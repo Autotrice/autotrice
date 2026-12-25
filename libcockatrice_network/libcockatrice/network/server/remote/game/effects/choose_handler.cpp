@@ -16,6 +16,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "exiled_with.h"
 #include "vote_expand.h"
 
@@ -291,6 +292,14 @@ public:
                 }
                 return {};
             }
+        }
+        // ACTING-PLAYER: `ValidTgts$ Player`: the player the link targets answers the prompt.
+        if (spec.targetedChooser && isName) {
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                return QStringLiteral("the player who names the card is not a single chosen target; choose by hand");
+            }
+            spec.chooserId = targeted.first()->getPlayerId();
         }
         QString value;
         const bool randomName = isName && spec.random;

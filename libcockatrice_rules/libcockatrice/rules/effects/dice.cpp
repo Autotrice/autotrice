@@ -64,7 +64,9 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (spec.isCoin && ability.has(QStringLiteral("ValidTgts"))) {
         // L6a: the flip's own target, read by the win/lose sub-abilities (Defined$ Targeted). A target the server
         // can't evaluate stays manual.
-        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // COMBAT-REFS: the arrow is checked with the same legality test as any target, which fills the combat
+        // relations ("creature blocking equipped creature").
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true);
         if (!target.isSupported()) {
             veto(QStringLiteral("ValidTgts"));
         }
