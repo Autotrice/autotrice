@@ -92,6 +92,16 @@ TEST(CantPreventStaticTest, AffectedRemembered)
         ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST"), svars));
 }
 
+TEST(CantPreventStaticTest, AffectedRememberedWithSpellDamageStaysManual)
+{
+    const QMap<QString, QString> svars{{"ST", "Mode$ CantPreventDamage | Affected$ Creature.IsRemembered"},
+                                       {"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"}};
+    EXPECT_EQ(effect("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST | SubAbility$ Dmg", svars),
+              kSameResolve);
+    EXPECT_EQ(effect("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST | SubAbility$ Dmg", svars),
+              kSameResolve);
+}
+
 TEST(CantPreventStaticTest, DamageInTheSameSpell)
 {
     const QMap<QString, QString> damage{{"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"}};

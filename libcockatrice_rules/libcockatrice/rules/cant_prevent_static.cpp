@@ -140,7 +140,7 @@ cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &lin
                 const bool bySpell =
                     (line.api == QLatin1String("DealDamage") || line.api == QLatin1String("DamageAll")) &&
                     !line.has(QStringLiteral("DamageSource"));
-                unread = !bySpell || conditional || (special && spec.affectedRemembered);
+                unread = !bySpell || conditional || spec.affectedRemembered;
             }
             static const QRegularExpression separator(QStringLiteral("[^A-Za-z0-9_]+"));
             for (const auto &[key, value] : line.params) {
