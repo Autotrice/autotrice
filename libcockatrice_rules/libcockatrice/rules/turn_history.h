@@ -95,6 +95,18 @@ struct TurnDamage
     CardFacts facts;
 };
 
+/// One source's combat damage to a player this turn (PROWL, FREERUNNING): who controlled the source, whether it was a
+/// commander, and its creature type words as they were when it dealt the damage (`*` for a Changeling, `?` for a
+/// source whose types were unreadable).
+struct TurnCombatHit
+{
+    int controllerId = -1;
+    int playerId = -1; ///< the damaged player
+    bool isCommander = false;
+    bool commanderKnown = false;
+    QSet<QString> types;
+};
+
 /// One damage event this turn, with both sides as they were when it happened: the source (identity, controller and
 /// facts at that moment) and what it damaged (a player, or a card with its identity, controller and facts). The
 /// server notes one for every DamageDone event, so the counts that look back over damage (`DamageThisTurn`,
@@ -235,9 +247,8 @@ struct TurnHistory
     /// The previous turn's damageTaken and combatDamageTaken, carried over when a turn begins.
     QHash<int, int> damageTakenLastTurn;
     QHash<int, int> combatDamageTakenLastTurn;
-    /// PROWL: for each player dealt combat damage this turn, the creature type words of the sources that dealt it
-    /// (`*` for a Changeling, `?` for a source whose types were unreadable).
-    QHash<int, QSet<QString>> combatDamageTypesTaken;
+    /// PROWL / FREERUNNING: each source's combat damage to a player this turn, with its controller and commander flag.
+    QList<TurnCombatHit> combatDamageSources;
     /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
     QHash<QPair<quintptr, int>, int> damageDoneBy;
     QHash<QPair<quintptr, int>, int> damageReceived;
@@ -278,9 +289,15 @@ struct TurnHistory
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
+    /// The part of attackedOpponentsByPlayer aimed at the player, not at a planeswalker or battle of theirs: what
+    /// "attacked you" reads (attackedPlayersLastTurn).
+    QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedDirectlyByPlayer;
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// End steps finished this turn: raised as an extra end step is entered after the first
+    /// (`Count$FinishedEndOfTurnsThisTurn`).
+    int endStepsFinished = 0;
     /// Each player's two newest combats as (turn epoch, combat number this turn), oldest first, recorded as a combat
     /// begins (the active player's). Carried into the next turn's history, so "your last combat" counts a combat in
     /// which nothing was picked; an undo that restores this turn's history takes it back too (Charm ChoiceRestriction$

@@ -21,6 +21,19 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         return false;
     }
     const QString op = t.left(2);
+    if (t.size() == 3 && t.at(0) == QLatin1Char('M') && t.at(1).isDigit() && t.at(2).isDigit()) {
+        // `M21`: left mod 2 == 1 (odd); `M20`: even.
+        const int modulus = t.at(1).digitValue();
+        const int remainder = t.at(2).digitValue();
+        if (modulus < 2 || remainder >= modulus) {
+            return false;
+        }
+        out.op = ConditionCompare::Mod;
+        out.modulus = modulus;
+        out.value = remainder;
+        out.operandSVar.clear();
+        return true;
+    }
     if (op == QLatin1String("GE")) {
         out.op = ConditionCompare::GE;
     } else if (op == QLatin1String("GT")) {
@@ -538,6 +551,8 @@ bool ConditionCompare::test(int left, int right) const
             return left == right;
         case NE:
             return left != right;
+        case Mod:
+            return modulus > 0 && left % modulus == right;
     }
     return false;
 }

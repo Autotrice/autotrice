@@ -105,32 +105,30 @@ public:
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
         // ValidTgts$ names that player directly ("target player investigates").
-        Server_Player *tokenMaker = ctx.caster;
+        QList<Server_Player *> makers{ctx.caster};
         if (ctx.targeted) {
             if (!ctx.targetPlayer || ctx.targetCard) {
                 return QStringLiteral("%1 needs one targeted player; resolve it by hand").arg(link.api);
             }
-            tokenMaker = ctx.targetPlayer;
+            makers = {ctx.targetPlayer};
         } else if (!defined.isEmpty() && defined != QLatin1String("You")) {
+            const rules::PlayerSpec named = rules::PlayerSpec::parse(defined);
+            // `Player.withMostType<Type>`: every player tied for the most makes the tokens, each in turn.
+            const bool mostForm = named.kind == rules::PlayerSpec::Kind::MostOfType;
             if (!ctx.definedPlayers ||
-                (defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
-                 defined != QLatin1String("TargetedController"))) {
+                (!mostForm && defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
+                 defined != QLatin1String("TargetedController") && defined != QLatin1String("RememberedController"))) {
                 return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, defined);
             }
-            const QList<Server_Player *> named = ctx.definedPlayers(defined);
-            if (named.size() != 1) {
+            // RememberedController of nothing remembered (an optional discard of no cards) makes no tokens.
+            if (defined == QLatin1String("RememberedController") && ctx.remembered && ctx.remembered->produced &&
+                ctx.remembered->cards.isEmpty()) {
+                return {};
+            }
+            makers = ctx.definedPlayers(defined);
+            if (!mostForm && makers.size() != 1) {
                 return QStringLiteral("%1 for %2 names no single player; resolve it by hand").arg(link.api, defined);
             }
-            tokenMaker = named.first();
-        }
-        // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players, so a
-        // later link reads them as `Defined$ Remembered` (the same set a RememberDiscardingPlayers$ Discard fills).
-        if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
-            ctx.remembered && tokenMaker) {
-            if (!ctx.remembered->players.contains(tokenMaker)) {
-                ctx.remembered->players.append(tokenMaker);
-            }
-            ctx.remembered->playersProduced = true;
         }
         int amount = 1;
         if (link.has(QString::fromLatin1(maker->amountParam)) &&
@@ -138,29 +136,41 @@ public:
                                      QStringLiteral("1"))) {
             return QStringLiteral("%1 with a computed amount is not resolved by the server yet").arg(link.api);
         }
-        const rules::ScriptAbility token =
-            rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
-                                            .arg(QString::fromLatin1(maker->tokenScript))
-                                            .arg(amount));
-        effectsupport::TokenPlan tokenPlan;
-        tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
-        if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
-            return reason;
+        for (Server_Player *tokenMaker : makers) {
+            // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players,
+            // so a later link reads them as `Defined$ Remembered` (the same set a RememberDiscardingPlayers$ Discard
+            // fills).
+            if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
+                ctx.remembered && tokenMaker) {
+                if (!ctx.remembered->players.contains(tokenMaker)) {
+                    ctx.remembered->players.append(tokenMaker);
+                }
+                ctx.remembered->playersProduced = true;
+            }
+            const rules::ScriptAbility token =
+                rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
+                                                .arg(QString::fromLatin1(maker->tokenScript))
+                                                .arg(amount));
+            effectsupport::TokenPlan tokenPlan;
+            tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+            if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
+                return reason;
+            }
+            // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
+            if (const QString reason =
+                    effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker, tokenPlan);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (ctx.tokensPlanned) {
+                *ctx.tokensPlanned = tokenPlan.total;
+            }
+            QList<FixedTokensEffect::Batch> batches;
+            for (const auto &[script, count] : tokenPlan.tokens) {
+                batches.append({script, rules::tokenAppearance(ctx.library->findToken(script)->faces[0]), count});
+            }
+            out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped, link.api));
         }
-        // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
-        if (const QString reason =
-                effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker, tokenPlan);
-            !reason.isEmpty()) {
-            return reason;
-        }
-        if (ctx.tokensPlanned) {
-            *ctx.tokensPlanned = tokenPlan.total;
-        }
-        QList<FixedTokensEffect::Batch> batches;
-        for (const auto &[script, count] : tokenPlan.tokens) {
-            batches.append({script, rules::tokenAppearance(ctx.library->findToken(script)->faces[0]), count});
-        }
-        out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped, link.api));
         return {};
     }
 

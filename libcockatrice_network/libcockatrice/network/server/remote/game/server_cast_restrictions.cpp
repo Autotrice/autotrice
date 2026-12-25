@@ -515,6 +515,17 @@ bool activationHasFlash(Server_Game *game,
     });
 }
 
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::ActivateAsIfHaste, source, [&](const Provider &p) {
+        return cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
 int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
 {
     if (!game->getAutomateCardEffects()) {
@@ -706,7 +717,8 @@ bool flashPermission(Server_Game *game,
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
-    return flash || castFlashThroughPermission(game, casterId, spell);
+    return flash || castFlashThroughPermission(game, casterId, spell) ||
+           castFlashThroughPriceOnlyStatic(game, library, casterId, spell);
 }
 } // namespace
 

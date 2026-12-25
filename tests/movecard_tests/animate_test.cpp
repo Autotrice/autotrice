@@ -6,6 +6,7 @@
 
 #include "game/effect_duration.h"
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -129,6 +130,9 @@ const char *kScripts[][2] = {
               "RemoveEnchantmentTypes$ True | SubAbility$ DBAttach\n"
               "SVar:DBAttach:DB$ Attach | ValidTgts$ Creature | AILogic$ Pump\n"
               "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddKeyword$ Flanking\n"},
+    {"hatchery", "Name:Test Hatchery\nManaCost:1\nTypes:Artifact\nA:AB$ Token | Cost$ 0 | TokenScript$ chosen_test | "
+                 "TokenTypes$ ChosenType | TokenOwner$ You | TokenColors$ ChosenColor | TokenPower$ 3 | "
+                 "TokenToughness$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mirror", "Name:Test Mirror\nManaCost:0\nTypes:Artifact Creature Golem\nPT:1/1\n"
                "A:AB$ ExchangePower | Cost$ 0 | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat\n"},
@@ -170,12 +174,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Awaken",         "Test Awaken",    "Test Bless",       "Test Forever",    "Test Rally",
-          "Test Rally Forever",  "Test Hostly",    "Test Stay",        "Test Forest",     "Test Terra",
-          "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
-          "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA", "Test Color All Zones", "Test Color Gated", "Test Color Anim", "Test Licid",
-          "Test Mirror",         "Test Hand Rally"}) {
+         {"Test Awaken",         "Test Awaken",       "Test Bless",       "Test Forever",      "Test Rally",
+          "Test Rally Forever",  "Test Hostly",       "Test Stay",        "Test Forest",       "Test Terra",
+          "Test Terra",          "Test Prism",        "Test Prism",       "Test Mimic",        "Azorius Keyrune",
+          "Amoeboid Changeling", "Test Schemer",      "Test Shrine",      "Test Color Pair",   "Test Color Bleach",
+          "Test Color Chosen",   "Test Color CDA",    "Test Color All Zones", "Test Color Gated", "Test Color Anim",
+          "Test Licid",          "Test Mirror",       "Test Hand Rally",  "Test Hatchery"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -201,6 +205,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("chosen_test",
+                                      "Name:ChosenType Token\nManaCost:no cost\nTypes:Creature\nPT:2/2\n");
         for (const auto &[file, name] : kRealScripts) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
@@ -672,6 +678,45 @@ TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
     land.targetCardId = forest->getId();
     game->addEotBuffs({land});
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
+}
+
+// t8-766: `TokenTypes$ ChosenType | TokenColors$ ChosenColor` make a token of the type and colour the host chose.
+TEST_F(AnimateTest, TokenTakesTheHostsChosenTypeAndColorAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *maker = put(players[0], "Test Hatchery", ZoneNames::TABLE);
+    ASSERT_NE(maker, nullptr);
+    GameEventStorage none;
+    // No choice made: the link is refused and nothing is created.
+    EXPECT_NE(activateAndResolve(players[0], maker, 0, none), Response::RespOk) << refusalOf(none).toStdString();
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+
+    maker->setChosenType("Elf");
+    maker->setChosenColor("Green");
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(players[0], maker, 0, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<Server_Card *> cards = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
+    Server_Card *token = nullptr;
+    for (Server_Card *c : cards) {
+        token = c != maker ? c : token;
+    }
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(token->getColor(), QString("g"));
+    EXPECT_TRUE(token->getTokenTypes().contains("Elf")) << token->getTokenTypes().toStdString();
+    EXPECT_TRUE(token->getTokenTypes().contains("Creature"));
+    EXPECT_EQ(token->getPT(), QString("3/3"));
+    // The rules engine reads the chosen type and colour, not only the script's own (colourless, typeless) face.
+    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
+    EXPECT_TRUE(facts.types.contains("Elf")) << facts.types.join(' ').toStdString();
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.colorsKnown);
+    EXPECT_EQ(facts.colors, QStringList{"Green"});
+    const rules::CardFacts planned =
+        effectsupport::plannedTokenFacts(server.library, "chosen_test", true, false, QString(), "Elf", "g");
+    EXPECT_TRUE(planned.types.contains("Elf"));
+    EXPECT_EQ(planned.colors, QStringList{"Green"});
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)

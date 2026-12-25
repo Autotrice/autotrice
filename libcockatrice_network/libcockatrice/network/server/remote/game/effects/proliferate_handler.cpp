@@ -50,9 +50,7 @@ bool proliferates(const Server_Player *p, const Server_Counter *counter)
     if (counter->getId() == p->getPoisonCounterId()) {
         return true;
     }
-    static const QStringList kinds = {QStringLiteral("poison"), QStringLiteral("energy"), QStringLiteral("experience"),
-                                      QStringLiteral("rad"), QStringLiteral("radiation")};
-    return kinds.contains(counter->getName().trimmed().toLower());
+    return !rules::playerCounterName(counter->getName()).isEmpty();
 }
 
 bool cardHasCounters(const Server_Card *card)
@@ -182,7 +180,7 @@ public:
                         total = {total.first + now->getCount() - before, now->getCount()};
                         if (Server_Game *game = p->getGame()) {
                             const int placer = game->setCounterActor(caster->getPlayerId());
-                            game->notePlayerCounterEvent(p->getPlayerId(), counter->getName().trimmed().toLower(),
+                            game->notePlayerCounterEvent(p->getPlayerId(), rules::playerCounterKey(counter->getName()),
                                                          now->getCount() - before);
                             game->setCounterActor(placer);
                         }

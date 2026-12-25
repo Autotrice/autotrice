@@ -47,6 +47,18 @@ struct TokenEffect
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
     static EndStep endStepFromName(const QString &name);
+    /// `AtEOTCondition$ <SVar>`: the end-step action is done only while this holds when the step begins (the card
+    /// text's "unless ..."). Only the two SVar shapes below are read; any other stays manual.
+    enum class EndStepCondition
+    {
+        None,
+        NoCitysBlessing,     ///< `Count$Blessing.0.1`: only if the duty's player lacks the city's blessing
+        SourceNotRingBearer, ///< `Count$Compare X EQ0.1.0` with `X=Count$Valid Card.Self+IsRingbearer`
+        Unsupported
+    } endStepCondition = EndStepCondition::None;
+    /// Reads the condition SVar @p name from @p svars (Unsupported when @p svars is null or the text is not one of
+    /// the shapes above). Shared by every parser that reads the key.
+    static EndStepCondition endStepConditionFromSVar(const QString &name, const QMap<QString, QString> *svars);
     /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
     /// replacement, so the original token is the token made): later links of the chain read the new tokens as
     /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run
@@ -59,6 +71,10 @@ struct TokenEffect
     /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
     /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.
     bool rememberSource = false;
+    /// `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor`: each new token is the creature type / colour the source
+    /// permanent chose (ChooseType / ChooseColor as it entered). The server reads the choice when the token is made.
+    bool chosenType = false;
+    bool chosenColor = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.

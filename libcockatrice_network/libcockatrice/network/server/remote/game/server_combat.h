@@ -291,6 +291,15 @@ struct PhaseSkipState
     bool used = false;
 };
 
+/// The lasting effects as they are before creatures die, to tell whether an undo that brings those back brings the
+/// effects back too (Server_Game::effectsBeforeDeaths).
+struct EffectsBeforeDeaths
+{
+    QList<EndOfTurnBuff> buffs;
+    QList<EffectStatic> effects;
+    int recordId = -1; ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
+};
+
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
 /// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
 /// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
@@ -312,11 +321,6 @@ struct CombatAdvance
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
         EffectStatic entry;
     };
-    struct ExpiredBuff
-    {
-        int index = 0;
-        EndOfTurnBuff buff;
-    };
     int phaseBefore = -1;
     int phaseAfter = -1;
     int activePlayer = -1;
@@ -326,9 +330,11 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    CombatState combatWithDied; ///< `combat` with the creatures that died as the combat ended (set by noteDeaths)
+    QList<Flag> attackingDied;  ///< those of them that died as the combat ended: their flag comes back with the card
     QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
-    QList<ExpiredBuff> buffs;
+    QList<EndOfTurnBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
@@ -351,10 +357,21 @@ void noteExpired(Server_Game *game,
                  CombatAdvance &advance,
                  const QList<int> &staticIds,
                  const QList<EndOfTurnBuff> &buffs);
+/// #3229: true when @p deaths, the state-based actions right after the hops, can become part of @p record, the damage
+/// or the resolve the hops followed, so that one undo takes back both.
+bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths);
+/// After @p deaths joined the record: the capture then describes the game after them.
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths);
 /// The reason the deal can't be undone after the hops (empty: it can). Changes nothing.
 QString check(Server_Game *game, const CombatAdvance &advance);
 /// Puts the game back as it was before the hops: phase, combat, attacking flags, expired effects.
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges);
+/// After apply, once the undo put the creatures of noteDeaths back on the battlefield: puts them back into the combat.
+/// @p restored maps (controller id, card id before) to the id a card has now.
+void putDiedBack(Server_Game *game,
+                 const CombatAdvance &advance,
+                 const QMap<QPair<int, int>, int> &restored,
+                 GameEventStorage &ges);
 } // namespace combatadvance
 
 /// Combat commands and the hooks that keep the combat state in step with the board. Every function
@@ -426,6 +443,8 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked);
 /// Ends the combat: forgets it, clears every attacking flag (declared or set by hand) and tells the clients.
 void reset(Server_Game *game, GameEventStorage &ges);
+/// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
+void attackStepBegan(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat

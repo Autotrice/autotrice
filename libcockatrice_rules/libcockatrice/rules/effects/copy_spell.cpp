@@ -12,8 +12,10 @@
 // trigger's activator or spell controller, the seat to your left, the players beside the trigger's controller), read
 // here while CopySpec refuses every Controller$ on this API. `NonLegendary$ True` is read too: the copy of a legendary
 // permanent spell isn't legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$
-// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type
+// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, numTargets type
 // filters, several targets, ...) stays manual.
+//
+// `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
 //
 // COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
 // copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one

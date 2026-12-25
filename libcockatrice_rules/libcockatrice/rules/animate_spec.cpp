@@ -734,6 +734,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
+        } else if (key == QLatin1String("ImprintCards") && isAnimate && value == QLatin1String("Remembered")) {
+            // The cards an earlier link of this resolve remembered become the animated permanent's imprinted set
+            // (Massimo: its granted trigger reads them as `Defined$ Imprinted`).
+            spec.imprintRemembered = true;
         } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
             // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
             // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
@@ -919,6 +923,18 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
+                }
+                // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
+                // printed keywords only; a granted one would do nothing, so it stays manual.
+                static const QStringList etbCounterKeywords{
+                    QStringLiteral("sunburst"), QStringLiteral("bloodthirst"), QStringLiteral("ravenous"),
+                    QStringLiteral("modular"),  QStringLiteral("graft"),       QStringLiteral("fabricate"),
+                    QStringLiteral("riot"),     QStringLiteral("unleash"),     QStringLiteral("amplify"),
+                    QStringLiteral("devour"),   QStringLiteral("mutate"),      QStringLiteral("reconfigure")};
+                for (const QString &keyword : plain) {
+                    if (etbCounterKeywords.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower())) {
+                        refuse(spec, QStringLiteral("keyword:") + keyword);
+                    }
                 }
             }
         } else if (key == QLatin1String("RemoveThisAbility")) {
@@ -1123,6 +1139,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     } else {
         // The note goes from this chain's remembering onto the permanents of that same remembering.
+        if (spec.imprintRemembered && (spec.defineRemembered || spec.noteRemembered)) {
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:ImprintCards")));
+        }
         if (spec.noteRemembered && !spec.defineRemembered) {
             refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RememberObjects")));
         }

@@ -42,3 +42,38 @@ TEST(T8_612StunRemoval, OtherCounterTypesAndShapesStayManual)
                           "ValidCounterType$ STUN | Layer$ CantHappen | Description$ x")
                     .vetoed);
 }
+
+namespace
+{
+const char *const kSinkBody =
+    "SVar:X:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | "
+    "ReplaceWith$ MoveLibrary\n"
+    "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+    "LibraryPosition$ -1 | SubAbility$ ExileSelf\n"
+    "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile";
+
+QStringList sinkReasons(const QString &effectParams)
+{
+    const QString ability = QStringLiteral("A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | RememberObjects$ "
+                                           "Targeted | ") +
+                            effectParams + QLatin1Char('\n') + QString::fromLatin1(kSinkBody);
+    // An instant: a creature face never reads a spell ability.
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Instant\n") + ability + QLatin1Char('\n');
+    const FaceSupport face = checkSupport(CardScript::parse(text).faces[0]);
+    return face.abilities.size() == 1 ? face.abilities[0].reasons : QStringList{QStringLiteral("no ability")};
+}
+} // namespace
+
+TEST(T8_612OnceOnlyMove, AnEffectThatOnlySinksItsRememberedSpellIsSupported)
+{
+    EXPECT_EQ(sinkReasons(QStringLiteral("ReplacementEffects$ X")), QStringList());
+}
+
+TEST(T8_612OnceOnlyMove, TheSelfExileTailStaysManualWhenTheEffectHoldsMoreOrAPermanentHoldsTheLine)
+{
+    EXPECT_TRUE(sinkReasons(QStringLiteral("ReplacementEffects$ X | StaticAbilities$ Other\n"
+                                           "SVar:Other:Mode$ CantBlockBy | ValidAttacker$ Creature"))
+                    .contains(QStringLiteral("replacement:once-only-move")));
+    const QByteArray own = QByteArray(kSinkBody).replace("SVar:X:", "R:");
+    EXPECT_TRUE(supportOf(own.constData()).vetoed);
+}

@@ -160,7 +160,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
         // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
         // joins the combat in the handler's copy step, the same one the single-source copy uses.
-        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+        // `Defined$ TriggeredSpellAbilityTargets` narrows the pick to the triggering spell's targets (Vesuvan
+        // Duplimancy); the handler reads that set and filters it by the selector. Other `Defined$` sets stay manual.
+        const bool choicesAmongSpellTargets =
+            DefinedSpec::parse(spec.defined).kind == DefinedSpec::TriggeredSpellAbilityTargets;
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted ||
+                                        (!spec.defined.isEmpty() && !choicesAmongSpellTargets) ||
                                         (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }

@@ -1183,6 +1183,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
@@ -1224,7 +1225,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
             g->heldHopReady()) {
+            const int phaseBefore = g->getActivePhase();
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
+            if (g->getActivePhase() != phaseBefore) {
+                g->applySbasAfterStepChange(ges); // the checks above ran before the step changed
+            }
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;

@@ -101,6 +101,9 @@ struct PlayPermission
     /// A resolved Effect's grant: the card whose ability made it. It never ends the grant (see sourceCardId); it
     /// tells that Effect's own cost statics the spell was cast through their permission.
     QPointer<QObject> effectHost = {};
+    /// An Effect's grant made for a card lying face down in exile: the only kind that lets another player's face-down
+    /// card be cast.
+    bool faceDownCard = false;
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -325,6 +328,14 @@ rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const
 /// MAYPLAY-FLASH: true when @p spell, now on the stack, was cast by @p casterId through a permission with
 /// `MayPlayWithFlash$ True`. Always false with automation off.
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell);
+
+/// A price-only MayPlay line (`MayPlayDontGrantZonePermissions$ True | MayPlayWithFlash$ True`: Aluren, Primal Prayers,
+/// Qasali Ambusher) lists no permission, so it is read straight from the lines of the battlefield and of @p spell
+/// itself: true when one names @p spell for @p casterId and its gate holds. Derived each time, nothing is stored.
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);

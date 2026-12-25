@@ -404,7 +404,9 @@ private:
         }
         for (const Server_Card *card : held) {
             const Server_CardZone *zone = card->getZone();
-            if (!zone || card->getFaceDown()) {
+            // A card exiled face down may still be played by the one the permission names (who may then look at
+            // it, see playPermissionsOf). In any other zone a face-down card says nothing of itself.
+            if (!zone || (card->getFaceDown() && zone->getName() != QLatin1String(ZoneNames::EXILE))) {
                 continue;
             }
             const int owner = zone->getPlayer()->getPlayerId();
@@ -481,6 +483,7 @@ private:
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
                 g.effectHost = const_cast<Server_Card *>(source);
+                g.faceDownCard = card->getFaceDown();
                 out.append(g);
             }
         }
@@ -513,22 +516,24 @@ public:
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
                              bool _gainsLife = false,
-                             bool _anyVictim = false)
+                             bool _anyVictim = false,
+                             int _amount = 0)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         EndOfTurnBuff shield;
-        // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
-        shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
+        // RX1: a shield on the caster, on the one card the effect imprinted ("damage dealt to that creature"), or an
+        // amount shield's target (a player has no victim card, only victimController).
+        shield.targetPlayerId = (victimController ? victimController : player)->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
         // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
         shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
-        shield.preventAmount = EndOfTurnBuff::kPreventAll;
+        shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
         shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
@@ -555,6 +560,7 @@ private:
     Server_Player *victimController;
     bool gainsLife;
     bool anyVictim;
+    int amount; ///< "the next N damage"; 0 prevents all
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -638,10 +644,22 @@ public:
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
                 if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
-                    const QList<EffectTarget> &named =
-                        link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
-                    if (link.param(QStringLiteral("ImprintCards")).trimmed() != QLatin1String("Targeted") ||
-                        named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
+                    QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                    // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
+                    // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
+                    const QString imprintForm = link.param(QStringLiteral("ImprintCards")).trimmed();
+                    bool imprintRead = imprintForm == QLatin1String("Targeted");
+                    if (!imprintForm.isEmpty() && !imprintRead) {
+                        named.clear();
+                        const rules::DefinedSpec imprintSpec = rules::DefinedSpec::parse(imprintForm);
+                        if (imprintSpec.isSupported() &&
+                            definedresolver::resolveCardsAnywhere(imprintSpec, ctx, named).isEmpty()) {
+                            imprintRead = true; // read: the single named card is the victim
+                        } else {
+                            named.clear();
+                        }
+                    }
+                    if (!imprintRead || named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
                         named.first().card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
                         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
@@ -654,10 +672,27 @@ public:
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                 }
+                if (line.prevention.shieldAmount > 0) {
+                    const EffectTarget target = ctx.targets.value(0);
+                    if (target.card && target.card->getZone() &&
+                        target.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                        victim = target.card;
+                        victimController = qobject_cast<Server_Player *>(victim->getZone()->getPlayer());
+                    } else if (!target.card) {
+                        victimController = target.player;
+                    }
+                    if (ctx.targets.size() != 1 || !victimController) {
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        return QStringLiteral("what this shield protects is not known; apply it by hand");
+                    }
+                }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife, line.prevention.anyTarget));
+                    line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
+                    line.prevention.shieldAmount));
                 return {};
             }
         }
@@ -944,7 +979,11 @@ public:
             return own ? own->getPlayerId() : e.controllerId;
         };
         const auto applyDuration = [&](EffectStatic &e) {
-            if (spec.permanent && !permissionsOnly) {
+            if (spec.startsOnTurnOf >= 0) {
+                // "During that player's next turn": waits for the turn, ends with it (RepeatEach
+                // NextTurnForEachPlayer).
+                e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
+            } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
             } else if (spec.untilNextTurn && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilTurnOf(e.controllerId);
@@ -1040,7 +1079,15 @@ public:
         if (targetedPlayerOnly) {
             playerForms.append(QStringLiteral("Targeted"));
         } else {
+            const bool ownTargetsArePlayers = link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
+                                              std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
+                                                          [](const EffectTarget &t) { return t.player && !t.card; });
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
+                // `ParentTarget & Targeted` with a player target: that part names the targeted player.
+                if (part.form == QLatin1String("Targeted") && ownTargetsArePlayers) {
+                    playerForms.append(part.form);
+                    continue;
+                }
                 // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
                 if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
@@ -1097,6 +1144,10 @@ public:
                 // No ValidTgts of its own: the parent link's targets (F1).
                 const QList<EffectTarget> &named =
                     link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                if (named.isEmpty() && link.has(QStringLiteral("ValidTgts")) && form != spec.rememberObjects &&
+                    link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    return {}; // `Self & Targeted` with "up to one" and none chosen: the rest of the set stands
+                }
                 if (named.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
                                       {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));

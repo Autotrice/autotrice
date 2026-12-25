@@ -125,6 +125,11 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
 void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
+    // SEARCH-RESTRICT: LibrarySearchStatic reads the whole line; the server applies it to library searches.
+    if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
+        reasons.append(search.reasons);
+        return;
+    }
     // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
     // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
     // state the server does not have yet.
@@ -613,6 +618,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("EffectZone") &&
                    reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
             continue; // a reader already named the zone it cannot be hosted from
+        } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) &&
+                   ability.has(QStringLiteral("AddAbility")) && !abilityGrant.abilitiesRun) {
+            // The AddAbility$ key names the refused grant (whatever order the params come in, whatever zone the grant
+            // reads from); a zone the walk hosts is no reason of its own.
+            continue;
         } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) && typeGrant.supported() &&
                    pt.kind == PtStatic::None && !pt.defining) {
             continue; // TypeGrant is applied from the zone the walk hosts it in

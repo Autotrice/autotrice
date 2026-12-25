@@ -2,6 +2,7 @@
 #define SERVER_CARD_EFFECTS_H
 
 #include "effect_duration.h"
+#include "remembered_object.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
@@ -45,6 +46,7 @@ class CardScriptLibrary;
 
 struct ControlEffect;
 struct EffectStatic;
+struct LeftEffects;
 
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
@@ -56,6 +58,8 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
+    const Server_Card *tokenObject = nullptr;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -66,6 +70,7 @@ struct ResolveSnapshotCard
     /// undo with the rest of the offer.
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
+    bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
@@ -103,6 +108,8 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
     /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
     std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    /// #3563: the temporary effects and duties that go with it (left_effects.h).
+    std::shared_ptr<const LeftEffects> leftEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -158,6 +165,9 @@ struct EndOfTurnBuff
     /// API-SMALL-4: Detain. The player who detained the permanent (-1: not a detain). It can't attack or block and its
     /// activated abilities can't be activated until that player's next turn (`duration` ends with that player's turn).
     int detainedBy = -1;
+    /// Encore: the permanent attacks this player this turn if able (-1: not a must-attack-player buff). Advisory like
+    /// goad: combatRestrictionIssues reports an attack on anyone else, or none. Lapses with the buff (end of turn).
+    int mustAttackPlayerId = -1;
     /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
     int mustBlockAttackerPlayerId = -1;
@@ -317,17 +327,17 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
-               goadedBy == o.goadedBy && detainedBy == o.detainedBy && sameAttackerAs(o) &&
-               canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
-               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
-               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
-               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               goadedBy == o.goadedBy && detainedBy == o.detainedBy && mustAttackPlayerId == o.mustAttackPlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
+               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
+               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
+               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
+               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
+               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
@@ -480,6 +490,14 @@ struct RegenFollowUp
     QString svar;       ///< the SVar holding the follow-up script
 };
 
+/// #3541: a card a running effect stopped remembering, and its place in the effect's remembered set.
+struct DroppedObject
+{
+    int effectId = -1;
+    int index = 0;
+    RememberedObject object;
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -517,6 +535,7 @@ struct ResolveRecord
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;
+    QString undoBlockedBy; ///< non-empty: it can't be undone exactly, so undo is refused with this reason
     int spellCardId = -1;
     QString spellName;
     /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller
@@ -556,6 +575,9 @@ struct ResolveRecord
     /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
     /// the returned card.
     std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
+    /// #3541: cards that effects dropped because of this resolve while they went on without them, in the order they
+    /// were dropped; undo puts each back into its effect, if that still runs.
+    QList<DroppedObject> droppedObjects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

@@ -56,15 +56,16 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedMillManaLineStaysManual)
         << mana.unsupported.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderIsReadFromTheGrantor)
 {
-    // Under-Construction Skyscraper: a rider's SVar lives on the grantor's face while the mana path
-    // reads the receiver's.
+    // Under-Construction Skyscraper: a rider's SVar lives on the grantor's face, so the rider names it.
     const ScriptAbility granted =
         ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | SubAbility$ Rider"));
     const ManaAbility mana = parseGrantedMana(grantorFace(), granted, QStringLiteral("G:0:0:Rider"));
-    EXPECT_TRUE(mana.unsupported.contains(QStringLiteral("grant:Mana.rider")))
+    EXPECT_FALSE(mana.unsupported.contains(QStringLiteral("grant:Mana.rider")))
         << mana.unsupported.join(',').toStdString();
+    EXPECT_EQ(mana.riderFace, QStringLiteral("Test"));
+    EXPECT_TRUE(mana.riderAsks);
 }
 
 TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
@@ -157,13 +158,13 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedManaOfAnyColourIsRead)
     EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithRiderStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithAScryRiderRuns)
 {
-    // Under-Construction Skyscraper: the rider's SVar lives on the grantor, so the mana path cannot resolve it.
+    // Under-Construction Skyscraper: the rider's SVar lives on the grantor, and the mana path resolves it there.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | "
                                                                "SubAbility$ DBScry"),
                                                 QStringLiteral("SVar:DBScry:DB$ Scry | ScryNum$ 1\n")));
-    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
+    EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
         << veto.join(',').toStdString();
 }
 

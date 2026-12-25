@@ -53,6 +53,7 @@ struct TriggerContext
     bool casterIsController = false;      ///< SpellCast events: the watcher's controller cast the spell
     bool casterIsTurnPlayer = false;      ///< SpellCast events: the caster is the player whose turn it is
     bool casterIsEnchantedPlayer = false; ///< SpellCast events: the caster is the player the watcher (an Aura) enchants
+    bool casterIsRemembered = false;      ///< SpellCast events: the watcher remembered the caster (`+!IsRemembered`)
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
@@ -64,6 +65,13 @@ struct TriggerContext
     QList<SpellTargetFacts> priorTargets; ///< Target events: the spell's or ability's earlier targets
     /// AbilityActivated events: the activator controlled the card the ability is on (`ValidSAonCard$ YouCtrl`).
     bool activatorIsSourceController = false;
+    /// AbilityActivated events: the activation's mana provenance (`ValidSA$ ...ManaFromTreasure`), read from the
+    /// paid ability token; unpaid or manual activations leave it unknown.
+    bool activationPaidKnown = false;
+    SpentProvenance activationSpentFrom;
+    bool activationHostKnown = false;
+    int activationHostId = -1;
+    int activationHostZoneChanges = 0;
     /// BecomeMonarch events: the watcher's controller held the monarch designation as the turn began.
     bool watcherWasMonarchAtTurnStart = false;
     bool subjectIsController =
@@ -94,6 +102,11 @@ struct TriggerContext
     bool sourceIsTurnPlayer = false;
     /// Taps events: the tap came from declaring the permanent an attacker (`Attacker$ True` / `False`).
     bool tappedAsAttacker = false;
+    /// Taps events: the tap paid a teamwork additional cost (`Teamwork$ True` / `False`).
+    bool tappedForTeamwork = false;
+    /// Scry events: `ToBottom$ True/False` judged from whether any card went to the bottom; -1 unknown.
+    bool scryBottomKnown = false;
+    int scryBottom = -1;
     bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
     /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
     bool sourceCardKnown = false;
@@ -157,6 +170,9 @@ struct TriggerContext
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
     bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player is one the card that granted the trigger remembered
+    /// (`Player.OriginalHostRemembered`).
+    bool damageTargetIsOriginalHostRemembered = false;
     /// DamageDone events: the damaged player controls more lands than the watcher's controller
     /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
     bool damageTargetMoreLandsThanYou = false;

@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -188,6 +189,12 @@ const char *kScripts[][2] = {
                 "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | TargetMin$ 0 | TargetMax$ 5\n"
                 "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ IncreaseCost | Relative$ True | "
                 "Cost$ W U | EffectZone$ All\nSVar:IncreaseCost:TargetedObjects$Amount/Minus.1\n"},
+    // Urza's Incubator's own lines, with a spell of two types and one of another type to price.
+    {"incubator", "Name:Test Incubator\nManaCost:3\nTypes:Artifact\nK:ETBReplacement:Other:ChooseCT\n"
+                  "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature\n"
+                  "S:Mode$ ReduceCost | ValidCard$ Creature.ChosenType | Type$ Spell | Amount$ 2\n"},
+    {"crafter", "Name:Test Crafter\nManaCost:3 U\nTypes:Creature Bird Wizard\nPT:3/3\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
     // Monastery Siege, Dragons.
     {"siege", "Name:Test Siege\nManaCost:2 U\nTypes:Enchantment\n"
               "S:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | "
@@ -247,7 +254,10 @@ std::string makeDeck(bool withBanner)
                              "Test Target Counter",
                              "Test Beyond",
                              "Test Colored Beyond",
-                             "Test Siege"}) {
+                             "Test Siege",
+                             "Test Incubator",
+                             "Test Crafter",
+                             "Test Ogre"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1400,4 +1410,61 @@ TEST_F(CostChangeTest, ATaxOnSpellsAimedAtYouReadsPlayerTargets)
     EXPECT_EQ(cost(atPlayer(players[1]), 1), "3 R");
     EXPECT_EQ(cost(at(theirs), 1), "3 R");
     EXPECT_EQ(cost(atPlayer(players[0]), 0), "3 R"); // your own spell
+}
+
+/// #1191: the type picked in the prompt as the card enters is the one the card shows and the one that is priced.
+TEST_F(CostChangeTest, TheTypePickedAsItEntersIsShownAndReducesOnlyThatType)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *inHand = put(p, "Test Incubator", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    const int incubatorId = inHand->getId();
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(p->getPlayerId());
+    move->set_start_zone(ZoneNames::HAND);
+    move->set_target_player_id(p->getPlayerId());
+    move->set_target_zone(ZoneNames::TABLE);
+    move->set_x(0);
+    move->set_y(0);
+    move->mutable_cards_to_move()->add_card()->set_card_id(incubatorId);
+    ResponseContainer moveRc(0);
+    GameEventStorage moveGes;
+    ASSERT_EQ(p->processGameCommand(command, moveRc, moveGes), Response::RespOk);
+    Server_Card *incubator = zone(p, ZoneNames::TABLE)->getCard(incubatorId);
+    ASSERT_NE(incubator, nullptr);
+
+    const int bird = pendingOptionIndex(game, QStringLiteral("Bird"));
+    ASSERT_GE(bird, 0) << "the type is asked as the card enters";
+    Command_PromptResponse pick;
+    pick.set_prompt_id(static_cast<quint32>(game->getPendingResolve()->promptId));
+    pick.add_option(static_cast<quint32>(bird));
+    ResponseContainer pickRc(0);
+    GameEventStorage pickGes;
+    ASSERT_EQ(p->cmdPromptResponse(pick, pickRc, pickGes), Response::RespOk);
+    EXPECT_EQ(incubator->getChosenType(), QStringLiteral("Bird"));
+    EXPECT_TRUE(incubator->getAnnotation().contains(QStringLiteral("Chosen: Bird")));
+
+    Server_Card *crafter = put(p, "Test Crafter", ZoneNames::STACK);
+    Server_Card *ogre = put(p, "Test Ogre", ZoneNames::STACK);
+    ASSERT_NE(crafter, nullptr);
+    ASSERT_NE(ogre, nullptr);
+    const auto cost = [p](const Server_Card *spell) {
+        GameEventStorage ges;
+        const Paid planned = pay(p, spell, ges, Pay{.preview = true});
+        EXPECT_EQ(planned.code, Response::RespOk);
+        return planned.response.cost();
+    };
+    EXPECT_EQ(cost(crafter), "1 U") << "a Bird costs {2} less";
+    EXPECT_EQ(cost(ogre), "3 R") << "not a Bird";
+
+    Command_UndoResolve undo;
+    ResponseContainer undoRc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(p->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
+    EXPECT_TRUE(incubator->getChosenType().isEmpty());
+    EXPECT_FALSE(incubator->getAnnotation().contains(QStringLiteral("Chosen:")));
+    EXPECT_EQ(cost(crafter), "3 U") << "no type is chosen any more";
+    EXPECT_EQ(cost(ogre), "3 R");
 }

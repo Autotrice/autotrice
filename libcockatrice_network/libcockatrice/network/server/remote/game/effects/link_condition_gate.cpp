@@ -332,10 +332,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+            targeting +=
+                (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && links.at(i).has(QStringLiteral("ValidTgts")))
+                    ? 1
+                    : 0;
             if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
                 ++destroys;
             } else {
@@ -548,6 +548,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
+        if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
+            !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
+            board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER
+        }
+        if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+            board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST
+        }
         if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
             board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
         }
@@ -682,6 +689,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::CardFacts facts = serverrules::factsOf(
             *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+        // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
+        effectsupport::applySpellChosenType(facts, ctx.remembered);
         if (zone && !onTable) {
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
@@ -701,11 +710,22 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.isImprinted = imprinted.contains(card);
             rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
             values.known = true;
+            // T8-675: `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
+            rules::CardFacts::CreatureTypeRef &types = facts.imprintedTypeRef;
+            types.known = true;
             for (const Server_Card *each : imprinted) {
                 if (!serverrules::exists(each)) {
                     continue;
                 }
                 const rules::CardFacts other = serverrules::factsOf(*ctx.library, each, false);
+                types.known = types.known && other.typesKnown;
+                types.typesMutable = types.typesMutable || other.typesMutable;
+                types.changeling = types.changeling || other.changeling;
+                for (const QString &t : other.types) {
+                    if (!types.types.contains(t)) {
+                        types.types.append(t);
+                    }
+                }
                 if (!other.cmcKnown) {
                     values.known = false;
                 } else if (!values.values.contains(other.cmc)) {
@@ -851,6 +871,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
                 return reason;
             }
+            if (gate.lkiNeedsFacts) {
+                // LKI: the card answers as it last was (CR 608.2h). No record for one of them: manual, never false.
+                for (const Server_Card *card : cards) {
+                    if (!ctx.remembered || !remembered || !ctx.remembered->lkiFacts.contains(card)) {
+                        return manual;
+                    }
+                    const rules::Match m = sel.matches(ctx.remembered->lkiFacts.value(card));
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                }
+                return {};
+            }
             for (const Server_Card *card : cards) {
                 const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
                 if (ctx.targetLastKnown && !gate.parentTarget &&
@@ -974,10 +1008,10 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
                 // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+                targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                              links.at(i).has(QStringLiteral("ValidTgts")))
+                                 ? 1
+                                 : 0;
                 writes.add(links.at(i));
             }
             // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the

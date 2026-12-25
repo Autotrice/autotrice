@@ -244,7 +244,8 @@ QStringList attachedToSearchReasons(const ScriptAbility &ability)
     bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               num == QLatin1String("1");
-    for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
+    for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames", "SameNameAsEach",
+                            "ShareLandType", "DifferentPower"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
@@ -266,7 +267,8 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
               !ability.has(QStringLiteral("AttachedTo")) &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
-    for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
+    for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames", "SameNameAsEach",
+                            "ShareLandType", "DifferentPower"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedToPlayer")};
@@ -288,7 +290,8 @@ QStringList attachAfterSearchReasons(const ScriptAbility &ability)
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1") &&
               !ability.has(QStringLiteral("AttachedTo")) && !ability.has(QStringLiteral("AttachedToPlayer")) &&
               !ability.has(QStringLiteral("GainControl")) && !ability.has(QStringLiteral("DefinedPlayer"));
-    for (const char *key : {"Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
+    for (const char *key : {"Reorder", "Tapped", "RememberChanged", "DifferentNames", "SameNameAsEach", "ShareLandType",
+                            "DifferentPower"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachAfter")};
@@ -305,6 +308,8 @@ QStringList atRandomSearchReasons(const ScriptAbility &ability)
     const bool atRandom = ability.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
     const bool shaped = ability.has(QStringLiteral("Reorder")) || ability.has(QStringLiteral("Chooser")) ||
                         ability.has(QStringLiteral("DifferentNames")) ||
+                        ability.has(QStringLiteral("SameNameAsEach")) || ability.has(QStringLiteral("ShareLandType")) ||
+                        ability.has(QStringLiteral("DifferentPower")) ||
                         !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty() ||
                         ability.has(QStringLiteral("OriginAlternative")) || ability.has(QStringLiteral("AttachedTo")) ||
                         ability.has(QStringLiteral("AttachAfter"));
@@ -318,6 +323,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "Destination",
                                        "ChangeType",
                                        "ChangeNum",
+                                       "NumCards",
                                        "Tapped",
                                        "Reveal",
                                        "Shuffle",
@@ -333,6 +339,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "Reorder",
                                        "ForgetOtherRemembered",
                                        "DifferentNames",
+                                       "SameNameAsEach",
+                                       "ShareLandType",
+                                       "DifferentPower",
                                        "NoShuffle",
                                        "NoReveal",
                                        "AttachedTo",
@@ -442,6 +451,14 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
+    // T8-297: `NumCards$ 1` is Forge's spelling of the default one-card search (Koth, Liliana of the Dark
+    // Realms); the search already takes ChangeNum$ (default 1), so the key is inert. Any other count, or one beside
+    // ChangeNum$, would be read wrongly and stays refused.
+    if (ability.has(QStringLiteral("NumCards")) &&
+        (ability.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1") ||
+         ability.has(QStringLiteral("ChangeNum")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.NumCards"));
+    }
     reasons.append(destAltSVarReasons(ability, svars)); // T8-131
     reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
@@ -458,6 +475,25 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
             (val == QLatin1String("True") && !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
+        }
+    }
+    // SET-CONSTRAINT: each of these shapes the one pick as a whole, so an EACH search (one pick per type) stays
+    // manual.
+    const bool eachSearch = !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
+    for (const char *key : {"ShareLandType", "DifferentPower"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && (ability.param(name).trimmed() != QLatin1String("True") || eachSearch)) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
+    }
+    if (ability.has(QStringLiteral("SameNameAsEach"))) {
+        // The count is one per referenced permanent, so a ChangeNum$ beside it would mean something else.
+        const QString value = ability.param(QStringLiteral("SameNameAsEach")).trimmed();
+        const bool readable = value == QLatin1String("ChosenCard") ||
+                              (value.startsWith(QLatin1String("Valid ")) &&
+                               ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true).isSupported());
+        if (!readable || eachSearch || ability.has(QStringLiteral("ChangeNum"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.SameNameAsEach"));
         }
     }
     // NO-SHUFFLE: like `Shuffle$ False`, the shuffle has to come from a later link, unless the pick is random: a
@@ -580,7 +616,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
-        destination != QLatin1String("Graveyard")) {
+        destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();

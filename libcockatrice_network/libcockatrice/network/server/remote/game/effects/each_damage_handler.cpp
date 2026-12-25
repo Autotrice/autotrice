@@ -406,8 +406,8 @@ public:
                 hit.source = damager.card;
                 hit.sourceControllerId = damager.controller->getPlayerId();
                 hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
-                hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
-                                                                         damager.controller->getPlayerId(), false);
+                hit.unpreventable = effectsupport::damageCantBePrevented(
+                    ctx.game, *ctx.library, damager.card, damager.controller->getPlayerId(), false, recipient.card);
                 if (counterRecipient) {
                     // CR 120.3c, 120.3h: a planeswalker loses loyalty counters, a battle defense counters.
                     hit.asCounter = true;

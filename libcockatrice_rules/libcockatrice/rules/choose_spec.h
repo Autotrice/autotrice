@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -49,6 +50,8 @@ struct ChooseSpec
     /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
     /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
     int chooserId = -1;
+    /// `ValidTgts$ Player` on a NameCard: the player the link targets names the card (no `Defined$`).
+    bool targetedChooser = false;
     bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
@@ -143,7 +146,15 @@ struct ChooseCardSpec
     /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
     /// graveyard), and the targets themselves are the choice, taken without asking again.
     bool targetZoneChoice = false;
-    QStringList reasons;     ///< why the choice can't be automated; empty when it can
+    /// `ControlAndNot$ True`: each chooser takes one of their own candidates and one of another player's.
+    bool controlAndNot = false;
+    /// `EachDifferentPower$ True`: one candidate of every power among them.
+    bool eachDifferentPower = false;
+    /// `WithDifferentPowers$ True`: the cards chosen together have different powers.
+    bool differentPowers = false;
+    /// `WithTotalPower$ N`: any number of the chooser's creatures whose total power is at most N.
+    std::optional<int> maxTotalPower;
+    QStringList reasons; ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
@@ -198,6 +209,9 @@ struct ChooseNumberSpec
     bool unbounded = false;
     /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
+    /// SECRET-NUMBERS: several players (Player, Opponent, TargetedAndYou) each choose with `Secretly$ True` and the
+    /// script runs results on them (secret_number_expand.h); plain integer bounds or none, never Random$.
+    bool group = false;
     /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
@@ -213,6 +227,10 @@ struct ChooseNumberSpec
     /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
     static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// SECRET-NUMBERS: @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
+/// a result that runs once per chooser.
+QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number = 1);
 
 class CardScriptLibrary;
 
@@ -298,6 +316,16 @@ struct EtbChooseSpec
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
     bool playerChoice = false;
     bool opponentsOnly = false;
+    /// `DB$ ChooseNumber | Defined$ You`: the controller names a number as the permanent enters and it keeps it
+    /// (`Count$ChosenNumber`, `cmcEQChosen`); @ref number holds the bounds, @ref secretNumber means it is not
+    /// published (`KeepSecret$ True`). Only a fully readable line is present: any other stays an unknown keyword.
+    bool numberChoice = false;
+    bool secretNumber = false;
+    ChooseNumberSpec number;
+    /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
+    /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
+    /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.
+    bool exileChoice = false;
     /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
     [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 

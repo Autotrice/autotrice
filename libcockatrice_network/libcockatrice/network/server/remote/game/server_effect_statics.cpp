@@ -242,6 +242,9 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (entry.forgetOnCast.isEmpty() == scoped) {
             continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
         }
+        if (!entry.duration.appliesAt(game->getActivePlayer(), game->getTurnNumber())) {
+            continue; // waits for its player's next turn ("during that player's next turn")
+        }
         const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;
         if (scoped && !scopedTo) {
             continue; // waiting for its spell (or spent): applies to nothing
@@ -366,6 +369,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const rules::CardFace *face = entryFaceOf(library, card, entry);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
+        source.rememberedCount = int(entry.remembered.size());
         source.chosenNumber = entry.chosenNumber;
         source.chosenColor = entry.chosenColor;
         source.chosenName = entry.chosenName;
@@ -380,6 +384,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.needsImprinted.append({read.sourceImprinted, read.targetImprinted});
                 source.retiresEffect.append(read.retiresEffect);
                 source.gainsLife.append(read.gainsLife);
+                source.needsRememberedPlayer.append(read.playerRemembered);
             }
         }
         for (const RememberedObject &object : entry.remembered) {
@@ -528,6 +533,7 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     card->setChosenType(copy->getChosenType());
     card->setChosenColor(copy->getChosenColor());
     card->setChosenName(copy->getChosenName());
+    card->setChosenNumber(copy->getChosenNumber(), copy->getChosenNumberSecret());
     return card;
 }
 
