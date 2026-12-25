@@ -111,7 +111,8 @@ const char *kScripts[][2] = {
     {"warder", "Name:Test Warder\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
                "A:AB$ Effect | Cost$ 0 | ReplacementEffects$ Guard\n"
                "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ You | "
-               "Description$ Prevent all damage that would be dealt to you this turn.\n"},
+               "Description$ Prevent all damage that would be dealt to you this turn.\n"
+               "A:AB$ Effect | Cost$ 0 | ReplacementEffects$ Guard | Duration$ UntilHostLeavesPlay\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -334,6 +335,26 @@ protected:
         return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     }
 
+    /// Copies Test Warder, resolves the copy into a token and resolves the token's ability @p index.
+    Server_Card *tokenWarderActivates(int index)
+    {
+        Server_Card *warder = nullptr;
+        Server_Card *copy = castAndCopy(QStringLiteral("Test Warder"), &warder);
+        if (!copy || resolveCmd(players[0], copy) != Response::RespOk) {
+            return nullptr;
+        }
+        Server_Card *token = zone(players[0], ZoneNames::TABLE)->getCards().value(0);
+        if (!token) {
+            return nullptr;
+        }
+        GameCommand activate;
+        activate.MutableExtension(Command_ActivateAbility::ext)->set_card_id(token->getId());
+        activate.MutableExtension(Command_ActivateAbility::ext)->set_ability_index(index);
+        EXPECT_EQ(send(players[0], activate), Response::RespOk);
+        EXPECT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
+        return token;
+    }
+
     QString described() const
     {
         return serverrules::effectDescriptions(game, server.library).join(QStringLiteral("; "));
@@ -401,30 +422,42 @@ TEST_F(CopySpellEffectTest, ACopiedSpellsTriggerOutlivesTheCopy)
     EXPECT_EQ(bear->getPT(), QStringLiteral("3/2")) << "an Effect its trigger makes reads the same copy";
 }
 
-// Only spell copies keep what they read: a token permanent's effect still goes with the token, and the state update
-// that lists the effects has no missing card to read.
+// Only spell copies keep what they read: a token permanent's effect takes no snapshot.
 TEST_F(CopySpellEffectTest, ATokenPermanentsEffectKeepsNoSnapshot)
 {
     startGame();
-    Server_Card *warder = nullptr;
-    Server_Card *copy = castAndCopy(QStringLiteral("Test Warder"), &warder);
-    ASSERT_NE(copy, nullptr);
-    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk);
-    Server_Card *token = zone(players[0], ZoneNames::TABLE)->getCards().value(0);
-    ASSERT_NE(token, nullptr);
-
-    GameCommand activate;
-    activate.MutableExtension(Command_ActivateAbility::ext)->set_card_id(token->getId());
-    activate.MutableExtension(Command_ActivateAbility::ext)->set_ability_index(0);
-    ASSERT_EQ(send(players[0], activate), Response::RespOk);
-    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
-    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+    ASSERT_NE(tokenWarderActivates(0), nullptr);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_EQ(game->getEffectStatics().first().spellCopy, nullptr);
+}
+
+// Disabled: the effect is wrongly pruned as soon as the token leaves, as for any token before #3083.
+TEST_F(CopySpellEffectTest, DISABLED_ATokensThisTurnEffectOutlivesTheToken)
+{
+    startGame();
+    Server_Card *token = tokenWarderActivates(0);
+    ASSERT_NE(token, nullptr);
+
+    ASSERT_EQ(moveCmd(players[0], {token}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "it lasts for its stated duration, not as long as its source";
+    EXPECT_TRUE(described().contains(QStringLiteral("Test Warder"))) << described().toStdString();
+
+    game->nextTurn();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(CopySpellEffectTest, ATokensHostBoundEffectEndsWhenTheTokenLeaves)
+{
+    startGame();
+    Server_Card *token = tokenWarderActivates(1);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_GE(game->getEffectStatics().first().hostZoneChanges, 0) << "tied to the token";
+    EXPECT_TRUE(described().contains(QStringLiteral("Test Warder"))) << described().toStdString();
 
     ASSERT_EQ(moveCmd(players[0], {token}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    EXPECT_FALSE(described().contains(QStringLiteral("Test Warder")));
+    EXPECT_FALSE(described().contains(QStringLiteral("Test Warder"))) << described().toStdString();
 }
 
 } // namespace
