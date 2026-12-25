@@ -379,6 +379,9 @@ struct EffectReplacementSource
     QList<bool> gainsLife;
     /// Parallel to @ref lines: a `GainLife` prevention that applies only to the players in @ref rememberedPlayers.
     QList<bool> needsRememberedPlayer;
+    /// t8-459: parallel to @ref lines: (the source must not be in @ref remembered, the source's controller must be
+    /// in @ref rememberedPlayers).
+    QList<QPair<bool, bool>> needsSourceForm;
     /// How many cards the effect stored, present or not: a once-only `Moved` line is applied only when it is one.
     int rememberedCount = 0;
 };

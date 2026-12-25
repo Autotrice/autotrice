@@ -327,6 +327,21 @@ bool stripHeldSets(QString &value, bool &remembered, bool &imprinted)
     return true;
 }
 
+/// t8-459: drops @p prop from a one-alternative selector @p value. False (value untouched) when it isn't there.
+bool stripProperty(QString &value, const QString &prop)
+{
+    const int dot = value.indexOf(QLatin1Char('.'));
+    if (dot <= 0 || value.contains(QLatin1Char(','))) {
+        return false;
+    }
+    QStringList props = value.mid(dot + 1).split(QLatin1Char('+'));
+    if (props.removeAll(prop) == 0) {
+        return false;
+    }
+    value = props.isEmpty() ? value.left(dot) : value.left(dot + 1) + props.join(QLatin1Char('+'));
+    return true;
+}
+
 /// EFFECT-REMEMBERED: whether @p value reads the remembered set only as the `IsRemembered` card property.
 bool onlyIsRemembered(const QString &value, const QString &word = QStringLiteral("Remembered"))
 {
@@ -631,7 +646,19 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
     // meaning (a plain `Prevent$ True` line).
     if (out.line.api == QLatin1String("DamageDone")) {
+        const bool prevents = out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True");
         for (auto &[key, value] : out.line.params) {
+            // t8-459: only a plain prevention reads these; the server checks them against the held sets.
+            if (prevents && key == QLatin1String("ValidSource")) {
+                if (stripProperty(value, QStringLiteral("!IsRemembered"))) {
+                    out.sourceNotRemembered = true;
+                    continue;
+                }
+                if (stripProperty(value, QStringLiteral("ControlledBy Player.IsRemembered"))) {
+                    out.sourceControllerRemembered = true;
+                    continue;
+                }
+            }
             bool rem = false;
             bool imp = false;
             if (key == QLatin1String("ValidSource") && stripHeldSets(value, rem, imp)) {
@@ -2208,6 +2235,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
+        bool targetShield = false; // t8-459: a once-only shield on the link's target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
         }
@@ -2263,7 +2291,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                               line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
                                                   QLatin1String("Player.IsRemembered");
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
-                                         redirectsToRemembered || rememberedPlayerStep;
+                                         redirectsToRemembered || rememberedPlayerStep ||
+                                         read.sourceNotRemembered || read.sourceControllerRemembered;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
                 const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
                                                                  pair.first == QLatin1String("ValidLKI") ||
@@ -2343,8 +2372,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
                 }
-                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted.
-                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard &&
+                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted. t8-459: or
+                // the one target the link remembers (`RememberObjects$ Targeted`), where the shield then sits.
+                const bool onTarget = read.targetRemembered && !read.targetImprinted &&
+                                      link.param(QStringLiteral("RememberObjects")).trimmed() ==
+                                          QLatin1String("Targeted") &&
+                                      link.has(QStringLiteral("ValidTgts"));
+                targetShield = targetShield || (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard &&
+                                                onTarget);
+                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard && !onTarget &&
                     (!read.targetImprinted || read.targetRemembered)) {
                     spec.reasons.append(QStringLiteral("replacement:prevent:ValidTarget"));
                     continue;
@@ -2377,10 +2413,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // An amount shield sits on the one target the link remembers; any other shield remembers nothing new.
         const QString kept = link.param(QStringLiteral("RememberObjects")).trimmed();
         const bool rememberObjectsOk =
-            amountShield ? kept == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts"))
+            amountShield || targetShield ? kept == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts"))
                          : !link.has(QStringLiteral("RememberObjects")) || kept == QLatin1String("Remembered");
+        // t8-459: `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Martyr's Cause): the shield sits on the target
+        // object or player and no Effect outlives it, so there is nothing for the leave watch to end.
+        if (targetShield && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
+            link.param(QStringLiteral("ExileOnMoved")).trimmed() == QLatin1String("Battlefield")) {
+            spec.reasons.removeAll(QStringLiteral("valid:Player"));
+        }
         if (chosenShield &&
-            (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
+            (spec.replacements.size() != 1|| link.has(QStringLiteral("StaticAbilities")) ||
              link.has(QStringLiteral("Triggers")) || !rememberObjectsOk || link.has(QStringLiteral("Duration")))) {
             spec.reasons.append(QStringLiteral("replacement:chosen-source-shape"));
         }

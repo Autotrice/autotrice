@@ -643,7 +643,11 @@ public:
                 // RX1: "damage dealt to that creature": the one card the link imprinted from its targets.
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
-                if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
+                // t8-459: a shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
+                const bool onTarget = line.prevention.shieldAmount > 0 ||
+                                      link.param(QStringLiteral("RememberObjects")).trimmed() ==
+                                          QLatin1String("Targeted");
+                if (line.prevention.hasTargetCard && !line.prevention.targetYou && !onTarget) {
                     QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
                     // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
                     // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
@@ -672,7 +676,7 @@ public:
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                 }
-                if (line.prevention.shieldAmount > 0) {
+                if (onTarget) {
                     const EffectTarget target = ctx.targets.value(0);
                     if (target.card && target.card->getZone() &&
                         target.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
