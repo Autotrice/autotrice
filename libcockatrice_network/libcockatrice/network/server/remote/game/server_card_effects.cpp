@@ -8981,8 +8981,7 @@ QString runResolveSegment(SegmentContext &seg,
         QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
     // T8-667: the verdict of the last guarded link, shared with a `Defined$ Remembered` tail that moves what it remembered.
-    guardedeffect::Reader lastGuard;
-    int lastGuardIndex = -1;
+    QMap<int, guardedeffect::Reader> guardsByLink; // link index -> its shared verdict
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
             // The link's redirected cards leave with the link, under its condition; those of other links stay last.
@@ -10291,12 +10290,17 @@ QString runResolveSegment(SegmentContext &seg,
                 *measured = verdict;
                 return verdict;
             };
-            lastGuard = sharedGuard;
-            lastGuardIndex = linkIndex;
-        } else if (lastGuard && lastGuardIndex >= 0 &&
-                   guardedeffect::rememberedTailOf(supportedLinks, lastGuardIndex, linkIndex)) {
-            sharedGuard = lastGuard;
-            guardCheckSvar = true;
+            guardsByLink.insert(linkIndex, sharedGuard);
+        } else {
+            // An intervening guarded link must not hide the guard whose remembered cards this link moves.
+            for (auto it = guardsByLink.constEnd(); it != guardsByLink.constBegin();) {
+                --it;
+                if (it.key() < linkIndex && guardedeffect::rememberedTailOf(supportedLinks, it.key(), linkIndex)) {
+                    sharedGuard = it.value();
+                    guardCheckSvar = true;
+                    break;
+                }
+            }
         }
         if (tokenImprintPending && readsImprinted(link)) {
             // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,

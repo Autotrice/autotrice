@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/guarded_effect.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -268,4 +269,21 @@ TEST_F(ReadAfterEarlierEffectTest, TheSourceIsBackOnTheBattlefieldWhenTheMillFil
     ASSERT_EQ(count(players[0], ZoneNames::TABLE), 1);
     Server_Card *back = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(back->getName(), QStringLiteral("Test Prodigy"));
+}
+
+// A guarded link of its own between the exile and the return does not hide the exile from the return: the return still
+// runs under the exile's verdict.
+TEST(RememberedTailGuard, AGuardedLinkBetweenTheExileAndTheReturnLeavesTheReturnATailOfTheExile)
+{
+    const QList<rules::ScriptAbility> links = {
+        rules::ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                   "RememberChanged$ True | ConditionCheckSVar$ X | "
+                                                   "ConditionSVarCompare$ GE5")),
+        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1 | "
+                                                   "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1")),
+        rules::ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                   "Destination$ Battlefield"))};
+    EXPECT_TRUE(guardedeffect::standsAlone(links.at(1)));
+    EXPECT_TRUE(guardedeffect::rememberedTailOf(links, 0, 2));
+    EXPECT_FALSE(guardedeffect::rememberedTailOf(links, 1, 2));
 }
