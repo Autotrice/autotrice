@@ -98,11 +98,12 @@ const char *kScripts[][2] = {
      "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny\n"
      "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
     // Harvest Mage: an activated Effect holds the line, active in the Command zone.
-    {"mage", "Name:Test Mage\nTypes:Creature Elf\n"
-             "A:AB$ Effect | Cost$ T | ReplacementEffects$ HarvestReplacement | AILogic$ Never | Stackable$ False\n"
-             "SVar:HarvestReplacement:Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
-             "ReplaceWith$ ProduceOne\n"
-             "SVar:ProduceOne:DB$ ReplaceMana | ReplaceMana$ Any\n"},
+    {"mage",
+     "Name:Test Mage\nTypes:Creature Elf\n"
+     "A:AB$ Effect | Cost$ T | ReplacementEffects$ HarvestReplacement | AILogic$ Never | Stackable$ False\n"
+     "SVar:HarvestReplacement:Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
+     "ReplaceWith$ ProduceOne\n"
+     "SVar:ProduceOne:DB$ ReplaceMana | ReplaceMana$ Any\n"},
 };
 
 std::string makeDeck()
@@ -256,10 +257,8 @@ protected:
         ASSERT_EQ(player->cmdResolveCard(resolve, rc2, ges2), Response::RespOk);
     }
 
-    static Response::ResponseCode tap(Server_Player *player,
-                                      const Server_Card *card,
-                                      const char *color = nullptr,
-                                      Response_TapForMana *out = nullptr)
+    static Response::ResponseCode
+    tap(Server_Player *player, const Server_Card *card, const char *color = nullptr, Response_TapForMana *out = nullptr)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card->getId());
@@ -316,7 +315,7 @@ TEST_F(ReplManaTest, ReplaceManaAnyMakesOneManaWhateverTheAmount)
     startGame();
     Server_Card *mage = put(players[0], "Test Mage");
     ASSERT_NE(mage, nullptr);
-    activateAndResolve(players[0], mage); // the AB$ Effect puts the replacement in the Command zone
+    activateAndResolve(players[0], mage);             // the AB$ Effect puts the replacement in the Command zone
     Server_Card *twin = put(players[0], "Test Twin"); // makes two colourless
     ASSERT_NE(twin, nullptr);
     Response_TapForMana asked;

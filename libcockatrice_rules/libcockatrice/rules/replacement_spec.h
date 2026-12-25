@@ -1020,12 +1020,11 @@ struct ReplacementSpec
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
-                                               activeZones.contains(QStringLiteral("Battlefield")) ||
-                                               // The server reads Effects in the Command zone, not Vanguard cards
-                                               // (Mirri), so a colour choice there is applied only to an Effect's line.
-                                               (activeZones.contains(QStringLiteral("Command")) &&
-                                                (!chooseAny || effectHeld));
+            const bool activeWhereManaIsMade =
+                activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
+                // The server reads Effects in the Command zone, not Vanguard cards
+                // (Mirri), so a colour choice there is applied only to an Effect's line.
+                (activeZones.contains(QStringLiteral("Command")) && (!chooseAny || effectHeld));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
                    (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }

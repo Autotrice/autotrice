@@ -136,8 +136,9 @@ TEST(T5ReplMana, ChoiceBodies)
     // The same Effect, read the way the support audit and the resolver read it (EffectStaticSpec::parse).
     {
         const QMap<QString, QString> svars = {
-            {"HarvestReplacement", "Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
-                                   "ReplaceWith$ HarvestProduce"},
+            {"HarvestReplacement",
+             "Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
+             "ReplaceWith$ HarvestProduce"},
             {"HarvestProduce", "DB$ ReplaceMana | ReplaceMana$ Any"}};
         const ScriptAbility link = ScriptAbility::parse(
             "AB$ Effect | Cost$ G T Discard<1/Card> | ReplacementEffects$ HarvestReplacement | AILogic$ Never | "
