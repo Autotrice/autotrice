@@ -908,6 +908,22 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
+    // KW-BESTOW: `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana
+    // cost; the spell is then an Aura spell with enchant creature. The cost is the generic AlternativeCost static
+    // (marked Bestow$, any zone) and the payment records it on the card; the server reads that record to give the spell
+    // and the attached permanent the Aura face, and to turn it back into a creature when it is unattached.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Bestow:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Bestow$ True")
+                    .arg(keyword.mid(7).section(QLatin1Char(':'), 0, 0).trimmed())));
+            break;
+        }
+    }
     // KW-WARP: `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
     // The permanent is exiled at the beginning of the next end step, and its owner may cast it from exile on a later
     // turn. The cost is the generic AlternativeCost static (marked Warp$, hand, or the graveyard through a Warp
