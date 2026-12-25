@@ -115,9 +115,9 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.
     EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ ReplacedCard").contains("param:Clone.CloneTarget"));
-    // CopySpellAbility's own target is not read.
+    // CopySpellAbility's own DefinedTarget$ is read only as Self (t8-746).
     EXPECT_TRUE(chain("SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You",
-                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self")
+                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted")
                     .contains("param:CopySpellAbility.DefinedTarget"));
     // A Play of randomly copied cards from every supported card is not something the server picks.
     EXPECT_TRUE(spell("Play | Cost$ 3 Discard<1/Card> | AnySupportedCard$ Instant | RandomCopied$ True | "

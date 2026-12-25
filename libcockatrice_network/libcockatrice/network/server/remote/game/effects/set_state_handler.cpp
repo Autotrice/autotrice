@@ -338,8 +338,9 @@ public:
             leave.leftBattlefield.append(effectsupport::snapshotCard(half, playerId, playerId, ZoneNames::EXILE, 0));
             for (Server_Card *attached : half->getAttachedCards()) {
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
-                    leave.detachedAttachments.append(
-                        {attached->getZone()->getPlayer()->getPlayerId(), attached->getId(), playerId, half->getId()});
+                    leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(),
+                                                      attached->getId(), playerId, half->getId(),
+                                                      attached->isBestowed()});
                 }
             }
         }

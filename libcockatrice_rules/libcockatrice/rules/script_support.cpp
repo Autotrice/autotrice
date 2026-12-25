@@ -86,7 +86,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberTargets", "ForgetOtherTargets"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         // RememberAllObjects: every object the sweep destroys is kept for the later links (Angrath's total power).
-        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "RememberAllObjects", "Zone"}},
+        {"DestroyAll",
+         {"ValidCards", "ValidTgts", "NoRegen", "NoRegenValid", "RememberDestroyed", "RememberAllObjects", "Zone"}},
         // RememberLKI: the destroyed cards stay remembered like RememberDestroyed (a later link reads their last
         // known values). ForgetOtherTargets: drops what earlier links remembered, beside RememberTargets$.
         {"Destroy",
@@ -109,7 +110,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle", "CounterNum"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle", "CounterNum",
+          "ReplaceDyingCondition"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -251,6 +253,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "AILogic", "AIBidMax", "BidResult"}},
         {"ChangeX", {}},
         {"DrainMana", {"ValidTgts", "TargetMin", "TargetMax"}},
+        // ACTIVATE-MANA-ABILITIES: the named player taps each land they control for mana (`Type$ Land | ManaAbility$
+        // True`, Drain Power); judged by checkLifeManaSmallParam. Any other activation stays manual.
+        {"ActivateAbility", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1242,6 +1247,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Exerted:
+        case TriggerSpec::Event::BecomesPlotted:
         case TriggerSpec::Event::Adapt:
         case TriggerSpec::Event::BecomeRenowned:
             scope.hasTriggeredCardFacts = true;
@@ -2018,9 +2024,38 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
             }
             return true;
         }
-        if (key == QLatin1String("DrainMana") || key == QLatin1String("RememberDrainedMana")) {
-            // The mana goes nowhere (DrainMana$ True gives it to the caster) or is read later as an amount.
+        if (key == QLatin1String("DrainMana")) {
+            // `DrainMana$ True`: the caster gains the mana the players lost (Drain Power). Anything else stays manual.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:DrainMana.") + key);
+            }
+            return true;
+        }
+        if (key == QLatin1String("RememberDrainedMana")) {
+            // The amount lost is read later by a trigger or a delayed trigger: not kept yet.
             reasons.append(QStringLiteral("param:DrainMana.") + key);
+            return true;
+        }
+        return false;
+    }
+    if (api == QLatin1String("ActivateAbility")) {
+        if (key == QLatin1String("Type")) {
+            if (value.trimmed() != QLatin1String("Land")) {
+                reasons.append(QStringLiteral("param:ActivateAbility.Type"));
+            }
+            return true;
+        }
+        if (key == QLatin1String("ManaAbility")) {
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ActivateAbility.ManaAbility"));
+            }
+            return true;
+        }
+        if (key == QLatin1String("Defined")) {
+            static const QSet<QString> allowed = {"Targeted", "Player", "You", "Opponent"};
+            if (!allowed.contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:ActivateAbility.") + value.trimmed());
+            }
             return true;
         }
         return false;
@@ -3425,6 +3460,20 @@ void checkParams(const ScriptAbility &ability,
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ReplaceDyingCondition") && allowed.contains(key)) {
+            // Only the Kicked gate is read (Scorching Lava); the rider needs ReplaceDyingDefined$ to mean anything.
+            if (value.trimmed() != QLatin1String("Kicked") || !ability.has(QStringLiteral("ReplaceDyingDefined"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("NoRegenValid") && allowed.contains(key)) {
+            // Creatures matching the selector can't be regenerated by this sweep (Catastrophe's land arm).
+            if (ability.api != QLatin1String("DestroyAll") || !ValidSelector::parse(value.trimmed()).isSupported()) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -5813,7 +5862,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
         ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule") ||
         ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut") ||
-        ability.api == QLatin1String("CantBecomeMonarch")) {
+        ability.api == QLatin1String("CantBecomeMonarch") || ability.api == QLatin1String("CantBeCopied") ||
+        ability.api == QLatin1String("CantDiscard")) {
         // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
         // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
         QStringList unread;
@@ -5833,6 +5883,10 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             unread.append(spec.reasons);
         } else if (ability.api == QLatin1String("CantBecomeMonarch")) {
             unread = CantBecomeMonarchStatic::parse(ability).reasons;
+        } else if (ability.api == QLatin1String("CantBeCopied")) {
+            unread = CantBeCopiedStatic::parse(ability).reasons;
+        } else if (ability.api == QLatin1String("CantDiscard")) {
+            unread = CantDiscardStatic::parse(ability).reasons;
         } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
             unread = CantPhaseStatic::parse(ability).reasons;
         } else {
@@ -6786,6 +6840,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(unless.unsupported);
         return reasons;
     }
+    // t8-721: an `Announce$` count is read only when the trigger's own cost is the announced repeat of a mana part.
+    if (withUnless.has(QStringLiteral("Announce")) && withUnless.has(QStringLiteral("UnlessTriggerCost")) &&
+        !unless.manaTimes) {
+        reasons.append(QStringLiteral("param:%1.Announce").arg(withUnless.api));
+        return reasons;
+    }
     if (unless.present && svars) {
         // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
@@ -7283,6 +7343,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // ChangeX rewrites the X of the spell a trigger is about; any other subject is not read. Judged for the
         // whole link so a ChangeX with no Defined$ is refused too.
         reasons.append(QStringLiteral("defined:ChangeX.") + ability.param(QStringLiteral("Defined")).trimmed());
+    }
+    if (ability.api == QLatin1String("ActivateAbility")) {
+        // The handler runs only `Type$ Land | ManaAbility$ True`; a link missing either is refused here too.
+        for (const char *required : {"Type", "ManaAbility"}) {
+            if (!ability.has(QString::fromLatin1(required))) {
+                reasons.append(QStringLiteral("param:ActivateAbility.") + QString::fromLatin1(required));
+            }
+        }
     }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
