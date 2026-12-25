@@ -175,15 +175,13 @@ void restoreRules(Server_Game *game, const RulesCapture &state)
 {
     RulesAccess::RulesState &r = RulesAccess::rulesOf(*game);
     // A moment an undone record took back is no reason: that record gave back what had ended.
-    if (state.turnBack && std::any_of(r.passedMoments.cbegin(), r.passedMoments.cend(), [&state](const auto &moment) {
+    const bool turnBack =
+        state.turnBack && std::any_of(r.passedMoments.cbegin(), r.passedMoments.cend(), [&state](const auto &moment) {
             return !moment.takenBack && moment.id > state.turnBack->lastMoment;
-        })) {
+        });
+    if (turnBack) {
         RuleFields::effects(r) = state.turnBack->effects;
         RuleFields::moments(r) = state.turnBack->moments;
-        // A creature that is still gone, sacrificed for mana, has its duty on that record.
-        r.endStepDuties.erase(std::remove_if(r.endStepDuties.begin(), r.endStepDuties.end(),
-                                             [game](const EndStepDuty &duty) { return !game->endStepDutyCard(duty); }),
-                              r.endStepDuties.end());
     }
 #define GAMESTATE_RESTORE_GROUP(g)                                                                                     \
     if (state.g) {                                                                                                     \
@@ -191,6 +189,19 @@ void restoreRules(Server_Game *game, const RulesCapture &state)
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_RESTORE_GROUP)
 #undef GAMESTATE_RESTORE_GROUP
+    if (!turnBack && !(state.turnBack && state.effects)) {
+        return;
+    }
+    // A creature that is still gone, sacrificed for mana, has its duty on that record. The exile of an unearthed one is
+    // not on it, but waits for the card as it does whenever that leaves (Server_Game::noteCardEntered).
+    for (int i = int(r.endStepDuties.size()) - 1; i >= 0; --i) {
+        if (!game->endStepDutyCard(r.endStepDuties.at(i))) {
+            const EndStepDuty duty = r.endStepDuties.takeAt(i);
+            if (duty.source == QLatin1String(Server_Game::UNEARTH_DUTY)) {
+                r.departedUnearths.append(duty);
+            }
+        }
+    }
 }
 
 QStringList differingRuleGroups(const RulesCapture &a, const RulesCapture &b)
