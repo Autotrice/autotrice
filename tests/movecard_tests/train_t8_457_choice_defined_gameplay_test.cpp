@@ -100,6 +100,10 @@ const char *kScripts[][2] = {
               "IsSingleTarget$ True | TriggerZones$ Battlefield | TargetsValid$ Creature.YouCtrl\n"
               "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredSpellAbilityTargets | Choices$ Card | "
               "NonLegendary$ True\n"},
+    {"duplia", "Name:Test Artifact Duplimancy\nManaCost:3 U\nTypes:Enchantment\n"
+               "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | Execute$ TrigCopy | ValidActivatingPlayer$ You | "
+               "IsSingleTarget$ True | TriggerZones$ Battlefield | TargetsValid$ Creature.YouCtrl\n"
+               "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredSpellAbilityTargets | Choices$ Artifact\n"},
     {"boon", "Name:Test Twin Boon\nManaCost:1 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -110,6 +114,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Duplimancy", "main");
+        deck.addCard("Test Artifact Duplimancy", "main");
         deck.addCard("Test Twin Boon", "main");
         deck.addCard("Test Bear", "main");
     }
@@ -390,6 +395,34 @@ TEST_F(ChoiceDefinedGameplayTest, ATokenTargetIsRefusedNotSilentlySkipped)
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_NE(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(tableSize(players[0]), before);
+}
+
+// The selector filters first: an uncopyable target (a token) that the selector rejects anyway is not a refusal.
+TEST_F(ChoiceDefinedGameplayTest, AnUncopyableTargetTheSelectorRejectsIsNotRefused)
+{
+    startGame();
+    Server_Card *plain = place(players[0], "Test Duplimancy", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *boon = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], boon, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], boon, bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card != bear && card->getName() == "Test Bear") {
+            token = card;
+        }
+    }
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(moveCmd(players[0], plain, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    place(players[0], "Test Artifact Duplimancy", ZoneNames::TABLE);
+    const int before = tableSize(players[0]);
+    Server_Card *boon2 = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], boon2, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], boon2, token), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), before) << "nothing matched, so nothing is copied";
 }
 
 } // namespace

@@ -1134,6 +1134,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_456_choices_and_for_each_loop_keys_test
   train_t8_457_choice_defined_gameplay_test
   train_t8_457_choice_zones_and_choice_lists_test
+  train_t8_457_saddlers_test
   t8_463_later_steps_that_check_a_remembered_card_test
   t8_472_one_of_each_sacrifice_and_choosing_a_test
   t8_502_cast_copies_remembered_foretell_granted_in_han_test

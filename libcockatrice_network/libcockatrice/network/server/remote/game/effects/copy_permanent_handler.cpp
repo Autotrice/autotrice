@@ -177,6 +177,12 @@ rules::CardFacts copyFactsOf(const EffectPlanContext &ctx, Server_Card *card, bo
 {
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, youControl, card == source);
     effectsupport::applySpellChosenType(facts, ctx.remembered);
+    // `SaddledThisTurn` on a creature read from a Mount's ability means "tapped to saddle that Mount this turn".
+    const Server_Game *game = ctx.caster ? ctx.caster->getGame() : nullptr;
+    if (game && source && source->isSaddled(game->getTurnEpoch())) {
+        facts.saddledThisTurnKnown = true;
+        facts.saddledThisTurn = card->hasSaddledMount(game->getTurnEpoch(), source->getId());
+    }
     return facts;
 }
 
@@ -1439,10 +1445,8 @@ QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPla
         if (candidates.contains(card)) {
             continue;
         }
-        // A target that left the battlefield (or is a token, a copy, face-down...) is not copied from here: refuse
-        // instead of silently narrowing the choice.
-        if (const QString block = copyBlock(*ctx.library, card); !block.isEmpty()) {
-            return refuse(block);
+        if (!card->getZone() || !card->getZone()->getPlayer()) {
+            return refuse(copyBlock(*ctx.library, card)); // not on a battlefield: nothing to read facts from
         }
         const bool mine = card->getZone()->getPlayer() == ctx.caster;
         const rules::CardFacts facts = copyFactsOf(ctx, card, mine, ctx.sourcePermanent);
@@ -1450,9 +1454,15 @@ QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPla
         if (match == rules::Match::Unknown) {
             return refuse(QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card)));
         }
-        if (match == rules::Match::Yes) {
-            candidates.append(card);
+        if (match != rules::Match::Yes) {
+            continue; // the selector rejects it, so whether it could be copied does not matter
         }
+        // A matching target that left the battlefield (or is a token, a copy, face-down...) is not copied from here:
+        // refuse instead of silently narrowing the choice.
+        if (const QString block = copyBlock(*ctx.library, card); !block.isEmpty()) {
+            return refuse(block);
+        }
+        candidates.append(card);
     }
     if (candidates.isEmpty()) {
         return {}; // nothing to choose from: no copy
