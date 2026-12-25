@@ -34,9 +34,9 @@ bool isCardOnlySelector(const ValidSelector &selector)
         !selector.keywordsRead().isEmpty() || !selector.shareValidRefs().isEmpty()) {
         return false;
     }
-    static const QStringList sourceWords = {"Self",      "Remembered", "Imprinted",   "Chosen",
-                                            "Triggered", "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy",
-                                            "Enchanted", "Equipped", "hasKeyword", "withKeyword"};
+    static const QStringList sourceWords = {"Self",     "Remembered", "Imprinted",   "Chosen",     "Triggered",
+                                            "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy", "Enchanted",
+                                            "Equipped", "hasKeyword", "withKeyword"};
     const QString source = QString(selector.source).remove(QStringLiteral("IsRemembered"));
     for (const QString &word : sourceWords) {
         if (source.contains(word)) {

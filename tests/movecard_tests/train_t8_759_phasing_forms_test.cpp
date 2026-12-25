@@ -47,7 +47,8 @@ TEST(T8_759PhasingForms, OtherAndNotRememberedSelectorsAreRead)
 TEST(T8_759PhasingForms, NearbyFormsStayManual)
 {
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Self").contains("param:Phases.AllValid"));
-    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Other | PhaseInOrOut$ True").contains("param:Phases.AllValid"));
+    EXPECT_TRUE(
+        reasons("DB$ Phases | AllValid$ Creature.Other | PhaseInOrOut$ True").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature | WontPhaseInNormal$ True")
                     .contains("param:Phases.WontPhaseInNormal"));
 }
