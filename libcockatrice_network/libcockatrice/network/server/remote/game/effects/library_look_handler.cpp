@@ -5,7 +5,8 @@
 // Planning reads the library once and changes nothing; the answers are stored as card ids, so an answer that no
 // longer fits the library (a shuffle, a draw) refuses the resolve instead of acting on the wrong card.
 // WithMayLook$ keeps a permission on the exiled cards so the activator's zone view shows them while they are face
-// down; ForceRevealToController$ / ForceRevealToChoser$ send the looked cards to that player privately.
+// down; ForceRevealToController$ / ForceRevealToChoser$ send the looked cards to that player privately, ForceReveal$
+// to the player it names. DefinedExiler$ records the named player as the one who exiled the cards.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -35,6 +36,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -211,7 +213,10 @@ struct LookResult
     /// DIG-WITHMAYLOOK: the player who may look at the face-down exiled cards (the activator), -1 without
     /// WithMayLook$.
     int mayLookPlayerId = -1;
-    /// ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private reveal.
+    /// DefinedExiler$: the player recorded as having exiled the cards, -1 to keep the move's own record.
+    int exilerPlayerId = -1;
+    /// ForceReveal$ / ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private
+    /// reveal.
     QList<int> privateRevealTo;
     bool fromBottom = false;   ///< FromBottom$: the bottom cards of the library are looked at, in library order
     QString exileCountersType; ///< ExileWithCounters$: the counter put on each exiled card
@@ -320,6 +325,10 @@ public:
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
                 exileOldIds.append(id);
+                // The move recorded the resolving controller; leaving exile again (the undo included) clears it.
+                if (result.exilerPlayerId >= 0) {
+                    card->setExiledByPlayerId(result.exilerPlayerId);
+                }
             }
         }
         // DIG-PARAMS: ExileWithCounters$ marks each exiled card with a counter of that type (the permission a later
@@ -757,7 +766,10 @@ public:
         const QString spellName = nameOf(ctx.spell);
         // DIG-PARAMS: a targeted Dig looks at the target player's library and the caster chooses (Forge's default).
         QList<Server_Player *> lookers;
-        if (ctx.targeted) {
+        // Defined$ beside a target may name another library (`ValidTgts$ Opponent | Defined$ You`).
+        const QString definedWord = link.param(QStringLiteral("Defined")).trimmed();
+        if (ctx.targeted && (definedWord.isEmpty() || definedWord == QLatin1String("Targeted") ||
+                             definedWord == QLatin1String("TargetedPlayer"))) {
             if (!ctx.targetPlayer) {
                 const QString reason = QStringLiteral("%1 needs a player target").arg(api);
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
@@ -780,6 +792,28 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
+        }
+        // ForceReveal$ / DefinedExiler$: the one player each names (null without the parameter).
+        Server_Player *revealTo = nullptr;
+        Server_Player *exiler = nullptr;
+        for (const auto &[key, out] : {std::pair{QStringLiteral("ForceReveal"), &revealTo},
+                                       std::pair{QStringLiteral("DefinedExiler"), &exiler}}) {
+            if (!isDig || !link.has(key)) {
+                continue;
+            }
+            rules::ScriptAbility who = link;
+            who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(key)});
+            QList<Server_Player *> named;
+            QString reason = effecthandlers::definedChoosers(who, ctx, named);
+            if (reason.isEmpty() && named.size() != 1) {
+                reason = QStringLiteral("can't tell which one player %1$ means; resolve it by hand").arg(key);
+            }
+            if (!reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            *out = named.first();
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
@@ -1002,7 +1036,10 @@ public:
                     }
                 }
             }
-            if ((forceRevealToController || withMayLook) && activatorId >= 0) {
+            // As in Forge, ForceReveal$ names who is shown the cards in the activator's place.
+            if (revealTo) {
+                result.privateRevealTo.append(revealTo->getPlayerId());
+            } else if ((forceRevealToController || withMayLook) && activatorId >= 0) {
                 result.privateRevealTo.append(activatorId);
             }
             if (forceRevealToChoser && chooserPlayerId >= 0 && !result.privateRevealTo.contains(chooserPlayerId)) {
@@ -1107,6 +1144,38 @@ public:
                         }
                     }
                 }
+                // `ForEachColorPair$` / `WithDifferentPowers$`: what the cards taken must be like as a set.
+                rules::SetConstraint constraint;
+                constraint.onePerColorPair = link.has(QStringLiteral("ForEachColorPair"));
+                constraint.differentPowers = link.has(QStringLiteral("WithDifferentPowers"));
+                auto factsFor = [&](const Server_Card *c) {
+                    return serverrules::factsOf(*ctx.library, c, p == ctx.caster, false);
+                };
+                if (constraint.onePerColorPair) {
+                    // Only two-colour cards can be taken, and one of each pair among them must be.
+                    QList<Server_Card *> twoColored;
+                    QSet<QString> pairs;
+                    for (Server_Card *c : std::as_const(eligible)) {
+                        const rules::CardFacts facts = factsFor(c);
+                        if (!facts.colorsKnown) {
+                            const QString reason =
+                                QStringLiteral("Dig can't read the colors of %1; resolve it by hand").arg(c->getName());
+                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                              link.api, reason, QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        if (facts.colors.size() != 2) {
+                            continue;
+                        }
+                        QStringList colors = facts.colors;
+                        colors.sort();
+                        pairs.insert(colors.join(QLatin1Char('/')));
+                        twoColored.append(c);
+                    }
+                    eligible = twoColored;
+                    unchecked.clear();
+                    change = int(pairs.size());
+                }
                 int take = qMin(change, int(eligible.size()));
                 int sureCount = int(eligible.size() - unchecked.size());
                 if (multiple) {
@@ -1144,17 +1213,29 @@ public:
                         }
                         chosen.append(pool.takeAt(*rank % int(pool.size())));
                     }
-                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
+                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3%5")
                                          .arg(n)
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
                                               : take == 1 ? QStringLiteral("a card")
                                                           : QStringLiteral("up to %1 cards").arg(take),
-                                              pickedName, yours) +
+                                              pickedName, yours,
+                                              constraint.onePerColorPair   ? QStringLiteral(" (one of each color pair)")
+                                              : constraint.differentPowers ? QStringLiteral(" (different powers)")
+                                                                           : QString()) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
+                }
+                if (constraint.onePerColorPair || constraint.differentPowers) {
+                    QList<rules::CardFacts> facts;
+                    for (const Server_Card *c : std::as_const(chosen)) {
+                        facts.append(factsFor(c));
+                    }
+                    if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                        return bad;
+                    }
                 }
                 if (multiple && !chosen.isEmpty()) {
                     // One card for each kind at most: the chosen cards must fill different kinds.
@@ -1416,6 +1497,7 @@ public:
             result.tapped = tapped;
             result.defenderPlayerId = defenderPlayerId;
             result.exileFaceDown = exileFaceDown;
+            result.exilerPlayerId = exiler ? exiler->getPlayerId() : -1;
             result.fromBottom = fromBottom;
             result.exileCountersType = exileCountersType;
             result.faceDown = faceDown;

@@ -536,6 +536,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *triggerSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -771,7 +773,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (player->getZones().value(ZoneNames::GRAVE)) {
             const QList<const Server_Card *> grave = cardsIn(player, ZoneNames::GRAVE);
             for (const Server_Card *card : grave) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
+                // 400.7).
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -1553,6 +1557,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // t8-742: the number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
+        // last-known information, CR 400.7: a flickered source is a new object). Unset: no faithful value, so unknown.
+        board.chosenNumber = ctx.spell->getOfferedChosenNumber();
+    } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered (static/replacement)
     } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
                ctx.spell->getAnnouncedNumber() >= 0) {
         board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast

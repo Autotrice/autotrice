@@ -141,6 +141,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenColor.clear();
         chosenName.clear();
         chosenNames.clear();
+        chosenNumber.reset();
+        chosenNumberSecret = false;
         chosenMode.clear();
         chosenPlayerId = -1;
     }
@@ -392,6 +394,9 @@ QString CardRulesState::chosenSummary() const
         if (!part.isEmpty()) {
             parts.append(part);
         }
+    }
+    if (chosenNumber && !chosenNumberSecret) {
+        parts.append(QString::number(*chosenNumber));
     }
     return parts.join(QStringLiteral(", "));
 }
