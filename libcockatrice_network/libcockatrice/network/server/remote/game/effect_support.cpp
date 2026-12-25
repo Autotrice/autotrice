@@ -174,20 +174,9 @@ void applyRememberedDefenderFacts(rules::CardFacts &facts,
     facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
-/// The seat after the caster's in turn order (player id order, conceded seats skipped), the same player
-/// `Defined$ NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
 int nextOpponentLeftId(const EffectPlanContext &ctx)
 {
-    QList<const Server_Player *> seats;
-    for (const Server_Player *p : ctx.players) {
-        if (p && !p->getConceded()) {
-            seats.append(p);
-        }
-    }
-    std::sort(seats.begin(), seats.end(),
-              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-    const int at = seats.indexOf(ctx.caster);
-    return at >= 0 && seats.size() > 1 ? seats[(at + 1) % seats.size()]->getPlayerId() : -1;
+    return nextOpponentLeftOf(ctx.players, ctx.caster);
 }
 
 /// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
@@ -201,6 +190,37 @@ void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, 
 }
 
 } // namespace
+
+int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Player *caster)
+{
+    QList<const Server_Player *> seats;
+    for (const Server_Player *p : players) {
+        if (p && !p->getConceded()) {
+            seats.append(p);
+        }
+    }
+    std::sort(seats.begin(), seats.end(),
+              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+    const int at = seats.indexOf(caster);
+    return at >= 0 && seats.size() > 1 ? seats[(at + 1) % seats.size()]->getPlayerId() : -1;
+}
+
+void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *caster,
+                               const Server_Card *offer,
+                               const Server_Player *controller)
+{
+    if (facts.controllerId < 0 && controller) {
+        facts.controllerId = controller->getPlayerId();
+    }
+    facts.nextOpponentLeftId = nextOpponentLeftOf(players, caster);
+    facts.choosingPlayerId = caster ? caster->getPlayerId() : -1;
+    if (offer && offer->isRememberedKnown() && controller) {
+        facts.rememberedPlayerKnown = true;
+        facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());
+    }
+}
 
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,

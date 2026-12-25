@@ -772,6 +772,21 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
+/// The seat after @p caster's in turn order among @p players (conceded seats skipped), the player
+/// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Player *caster);
+
+/// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
+/// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
+/// `ControlledBy ChoosingPlayer` (the caster: a Charm with another Chooser$ is refused by the support check, so it never
+/// reaches here) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers; left
+/// unknown when it carries no readable memory).
+void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *caster,
+                               const Server_Card *offer,
+                               const Server_Player *controller);
+
 /// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve, or an offer
 /// that could not be kept). The `ActivationLimit$` / `Valiant$` use each one counted is given back, unless @p keepUse:
 /// a declined offer was still triggered, so it keeps the turn's use.
