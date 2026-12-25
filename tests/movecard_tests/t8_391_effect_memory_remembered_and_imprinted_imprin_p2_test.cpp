@@ -83,21 +83,21 @@ TEST(EffectImprintFormsP2, TriggeredAttackerIsRead)
 // Flickerform-style: one set remembered, the imprint read from an earlier link kept.
 TEST(EffectImprintFormsP2, RememberAndImprintedTogetherAreRead)
 {
-    const QStringList reasons = faceReasons(
-        "A:AB$ Effect | Cost$ T | Triggers$ T1 | RememberObjects$ Remembered | ImprintCards$ Imprinted | "
-        "Duration$ Permanent\n"
-        "SVar:T1:Mode$ Phase | Phase$ End of Turn | Execute$ Go | TriggerDescription$ x\n"
-        "SVar:Go:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n");
+    const QStringList reasons =
+        faceReasons("A:AB$ Effect | Cost$ T | Triggers$ T1 | RememberObjects$ Remembered | ImprintCards$ Imprinted | "
+                    "Duration$ Permanent\n"
+                    "SVar:T1:Mode$ Phase | Phase$ End of Turn | Execute$ Go | TriggerDescription$ x\n"
+                    "SVar:Go:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n");
     EXPECT_FALSE(raises(reasons, QStringLiteral("ImprintCards.remembers"))) << reasons.join(", ").toStdString();
 }
 
 // Sudden Substitution: `ImprintCards$ TargetedSource` on a TargetOnly whose targets are cards.
 TEST(EffectImprintFormsP2, TargetOnlyTargetedSourceIsRead)
 {
-    const QStringList reasons = faceReasons(
-        "A:SP$ TargetOnly | TargetType$ Spell | ValidTgts$ Card.nonCreature | TgtZone$ Stack | "
-        "ImprintCards$ TargetedSource\n",
-        QStringLiteral("Instant"));
+    const QStringList reasons =
+        faceReasons("A:SP$ TargetOnly | TargetType$ Spell | ValidTgts$ Card.nonCreature | TgtZone$ Stack | "
+                    "ImprintCards$ TargetedSource\n",
+                    QStringLiteral("Instant"));
     EXPECT_FALSE(raises(reasons, QStringLiteral("TargetOnly.ImprintCards"))) << reasons.join(", ").toStdString();
 }
 

@@ -1564,7 +1564,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (spec.imprintObjects == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts")))) {
         spec.imprintObjects = QStringLiteral("Targeted");
     }
-    // `TargetedSource` on a link whose targets are cards only: a targeted card is its own source (as for RememberObjects).
+    // `TargetedSource` on a link whose targets are cards only: a targeted card is its own source (as for
+    // RememberObjects).
     if (spec.imprintObjects == QLatin1String("TargetedSource") && link.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec sourceTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         if (sourceTarget.hasCards && sourceTarget.players == TargetSpec::None) {
@@ -1581,8 +1582,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             imprintDefined.isSupported() && !spec.imprintObjects.contains(QLatin1Char('&')) &&
             (imprintDefined.kind == DefinedSpec::Enchanted || imprintDefined.kind == DefinedSpec::OriginalHost ||
              imprintDefined.kind == DefinedSpec::AttachedBy || imprintDefined.kind == DefinedSpec::Remembered ||
-             (imprintDefined.kind == DefinedSpec::Targeted && imprintDefined.parent) || imprintDefined.kind == DefinedSpec::ValidCards ||
-             imprintDefined.kind == DefinedSpec::TriggeredAttacker);
+             (imprintDefined.kind == DefinedSpec::Targeted && imprintDefined.parent) ||
+             imprintDefined.kind == DefinedSpec::ValidCards || imprintDefined.kind == DefinedSpec::TriggeredAttacker);
         if (!imprintForms.contains(spec.imprintObjects) && !imprintContextForm) {
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
         }
