@@ -348,6 +348,12 @@ public:
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
                     }
+                    // `ControlledBy RememberedController+!IsRemembered` (Craterous Stomp) reads the chain's memory.
+                    if (ctx.remembered && ctx.remembered->produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = ctx.remembered->cards.contains(permanent);
+                    }
+                    effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
                     const rules::Match m = spec.validCards.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));

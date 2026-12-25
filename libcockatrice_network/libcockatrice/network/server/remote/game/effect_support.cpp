@@ -656,6 +656,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -674,6 +675,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.colorsKnown = false;
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -722,6 +724,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 if (rememberedHere) {
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
