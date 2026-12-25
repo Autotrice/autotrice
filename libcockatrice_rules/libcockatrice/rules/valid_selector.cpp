@@ -2839,10 +2839,10 @@ ValidSelector ValidSelector::parse(const QString &text,
         "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
         "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
         "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
-        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
-        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
-        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
-        "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
+        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
+        "NotDefinedTriggeredAttacker", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended", "AdventureCard",
+        "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile", "inZoneLibrary",
+        "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -4459,6 +4459,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = notType(matchTriggerObject(card, TriggerObject::Card));
     } else if (prop == QLatin1String("NotDefinedTriggeredTarget")) {
         m = notType(matchTriggerObject(card, TriggerObject::Target));
+    } else if (prop == QLatin1String("NotDefinedTriggeredAttacker")) {
+        m = notType(matchTriggerObject(card, TriggerObject::Attacker));
     } else if (prop == QLatin1String("IsImprinted")) {
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!IsImprinted")) {
