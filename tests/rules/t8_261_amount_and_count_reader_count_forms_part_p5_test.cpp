@@ -29,11 +29,12 @@ const char *kMarauder =
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
     "SVar:Y:TargetedPlayer$Amount/Minus.Remembered$Valid Card.cmcGE4\n"
     "SVar:MaxTgt:PlayerCountOpponents$Amount\n";
-const char *kNamor = "Name:Namor\nManaCost:1 U U\nTypes:Creature Merfolk\nPT:2/4\n"
-                     "T:Mode$ SpellCast | ValidCard$ Card.nonCreature+ManaCostPartialBlue | ValidActivatingPlayer$ You | "
-                     "TriggerZones$ Battlefield | Execute$ TrigToken\n"
-                     "SVar:TrigToken:DB$ Token | TokenAmount$ Y | TokenScript$ u_1_1_merfolk\n"
-                     "SVar:Y:TriggeredCard$ChromaSource.Blue\n";
+const char *kNamor =
+    "Name:Namor\nManaCost:1 U U\nTypes:Creature Merfolk\nPT:2/4\n"
+    "T:Mode$ SpellCast | ValidCard$ Card.nonCreature+ManaCostPartialBlue | ValidActivatingPlayer$ You | "
+    "TriggerZones$ Battlefield | Execute$ TrigToken\n"
+    "SVar:TrigToken:DB$ Token | TokenAmount$ Y | TokenScript$ u_1_1_merfolk\n"
+    "SVar:Y:TriggeredCard$ChromaSource.Blue\n";
 const char *kEidolon = "Name:Eidolon\nManaCost:B\nTypes:Enchantment Creature Spirit\nPT:1/2\n"
                        "T:Mode$ ChangesZone | ValidCard$ Creature.enchanted | Origin$ Battlefield | Destination$ "
                        "Graveyard | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
