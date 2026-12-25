@@ -684,6 +684,7 @@ public:
         bool fromBattlefield = true;
         bool fromExile = false;
         bool fromHand = false;
+        bool fromCommand = false;
         bool fromLibrary = false;
         bool shuffle = false;
         bool bottomRandom = false;
@@ -760,10 +761,11 @@ public:
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
             fromExile = spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
             fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
+            fromCommand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Command;
             fromLibrary = spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
-            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary &&
+            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary && !fromCommand &&
                  spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
-                (playerTargeted && fromExile) ||
+                (playerTargeted && (fromExile || fromCommand)) || (fromCommand && destination != ZoneNames::TABLE) ||
                 (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
@@ -855,6 +857,7 @@ public:
         const QString originZone = fromBattlefield ? QString(ZoneNames::TABLE)
                                    : fromExile     ? QString(ZoneNames::EXILE)
                                    : fromHand      ? QString(ZoneNames::HAND)
+                                   : fromCommand   ? QString(ZoneNames::COMMAND)
                                    : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);

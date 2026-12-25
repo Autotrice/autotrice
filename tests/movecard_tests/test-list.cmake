@@ -1008,6 +1008,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_776_changezone_foretold_test
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
+  t8_799_zone_origin_lists_and_command_test
   train_t8_795_player_keyword_grants_test
   twisted_fates_test
   tap_untap_defined_test
