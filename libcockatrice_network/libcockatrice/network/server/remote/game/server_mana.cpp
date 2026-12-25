@@ -1165,6 +1165,7 @@ ManaReplacement replaceProduced(Server_Game *game,
     int type = -1;
     int color = -1;
     int only = -1;
+    bool single = false;
     for (rules::ReplacementSpec::ManaProduce line : changes) {
         if (line.chooseAny) {
             // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
@@ -1173,6 +1174,7 @@ ManaReplacement replaceProduced(Server_Game *game,
                 return out;
             }
             line.type = chosenColor;
+            single = single || line.singleMana;
         }
         multiply *= line.amountMultiplier;
         if (line.type < 0 && line.color < 0) {
@@ -1204,6 +1206,11 @@ ManaReplacement replaceProduced(Server_Game *game,
     };
     out.own = mapAll(own);
     out.bonus = mapAll(bonus);
+    if (single && out.own.size() + out.bonus.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the whole tap makes a single mana.
+        out.own = (out.own + out.bonus).left(1);
+        out.bonus.clear();
+    }
     return out;
 }
 
@@ -2492,7 +2499,18 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 ManaTapResult r;
                 r.status = ManaTapResult::NeedsChoice;
                 for (const QChar c : QStringLiteral("WUBRG")) {
-                    r.options << (plainPick ? QString(c) : QStringLiteral("bonus:") + c);
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
                 }
                 r.amount = produced.size();
                 r.abilityIndex = abilityIndex;
@@ -3553,8 +3571,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.overloadRecorded ||
-         record.mutateRecorded ||         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
-         record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
+         record.mutateRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded ||
+         record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {

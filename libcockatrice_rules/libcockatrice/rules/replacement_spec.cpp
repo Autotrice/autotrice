@@ -3793,12 +3793,15 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
     }
     out.bodyRead = true;
     QString typeText = body.param(QStringLiteral("ReplaceType")).trimmed();
+    bool fromReplaceMana = false;
     if (typeText.isEmpty()) {
         typeText = body.param(QStringLiteral("ReplaceMana")).trimmed();
+        fromReplaceMana = true;
     }
     if (!typeText.isEmpty()) {
         if (typeText.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
             out.chooseAny = true;
+            out.singleMana = fromReplaceMana;
         } else {
             out.type = manaTypeIndex(typeText);
             if (out.type < 0) {

@@ -106,6 +106,19 @@ TEST(T5ReplMana, ChoiceBodies)
     EXPECT_TRUE(any.manaProduce.chooseAny);
     EXPECT_TRUE(any.manaProduce.replacesMana());
 
+    // Harvest Mage: ReplaceMana$ Any makes a single mana; Pulse's ReplaceType$ Any keeps the amount.
+    const ReplacementSpec one = parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceOne",
+                                          {{"ProduceOne", "DB$ ReplaceMana | ReplaceMana$ Any"}});
+    EXPECT_TRUE(one.manaProduce.singleMana);
+    EXPECT_FALSE(any.manaProduce.singleMana);
+
+    // Mirri (a Vanguard card, ActiveZones$ Command): the server scans no Vanguard cards, so the line stays unread.
+    EXPECT_EQ(parseLine("Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land.Basic+YouCtrl | "
+                        "ReplaceWith$ ProduceAny",
+                        {{"ProduceAny", "DB$ ReplaceMana | ReplaceType$ Any"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+
     // Hall of Gemstone (a chosen colour the server does not keep): ReplaceColor$ Chosen.
     EXPECT_EQ(parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceChosen",
                         {{"ProduceChosen", "DB$ ReplaceMana | ReplaceColor$ Chosen"}})

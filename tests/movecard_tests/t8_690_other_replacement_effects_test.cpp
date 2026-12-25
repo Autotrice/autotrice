@@ -94,12 +94,15 @@ const char *kScripts[][2] = {
      "Name:Test Pulse\nTypes:Enchantment\n"
      "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny\n"
      "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
+    {"mage", "Name:Test Mage\nTypes:Creature Elf\n"
+             "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.YouCtrl | ReplaceWith$ ProduceOne\n"
+             "SVar:ProduceOne:DB$ ReplaceMana | ReplaceMana$ Any\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pulse", "Test Twin"}) {
+    for (const char *name : {"Test Pulse", "Test Mage", "Test Twin"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -273,6 +276,30 @@ TEST_F(ReplManaTest, OnlyBasicLandsYouControlAreChanged)
     ASSERT_NE(theirs, nullptr);
     EXPECT_EQ(tap(players[1], theirs), Response::RespOk);
     EXPECT_EQ(pool(players[1], "w"), 1);
+}
+
+TEST_F(ReplManaTest, ReplaceManaAnyMakesOneManaWhateverTheAmount)
+{
+    startGame();
+    put(players[0], "Test Mage");
+    Server_Card *twin = put(players[0], "Test Twin"); // makes two colourless
+    ASSERT_NE(twin, nullptr);
+    tap(players[0], twin); // no colour yet: asks
+    EXPECT_FALSE(twin->getTapped());
+    EXPECT_EQ(tap(players[0], twin, "R"), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+TEST_F(ReplManaTest, ReplaceTypeAnyKeepsTheAmount)
+{
+    startGame();
+    put(players[0], "Test Pulse");
+    Server_Card *plains = put(players[0], "Plains");
+    ASSERT_NE(plains, nullptr);
+    EXPECT_EQ(tap(players[0], plains, "R"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 1);
 }
 
 TEST_F(ReplManaTest, AnInvalidColourAnswerChangesNothing)
