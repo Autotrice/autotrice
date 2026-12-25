@@ -97,24 +97,25 @@ TEST(ActingPlayerReaderSmallerKeysP3, ExchangeControlOptionalTrueIsRead)
 
 TEST(ActingPlayerReaderSmallerKeysP3, FlipCoinFlipperStaysManual)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Goblin Assassin\nManaCost:3 R R\nTypes:Creature Goblin Assassin\nPT:2/2\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ AssassinsFlip | "
-        "TriggerDescription$ x\n"
-        "SVar:AssassinsFlip:DB$ FlipCoin | Flipper$ Player | NoCall$ True | RememberResult$ True | "
-        "SubAbility$ Assassination\n"
-        "SVar:Assassination:DB$ Sacrifice | Defined$ FlippedTails | SacValid$ Creature | Amount$ 1 | "
-        "SubAbility$ ResetFlips\n"
-        "SVar:ResetFlips:DB$ Cleanup | ClearCoinFlips$ True\n"));
+    const QStringList reasons = faceReasons(
+        QStringLiteral("Name:Goblin Assassin\nManaCost:3 R R\nTypes:Creature Goblin Assassin\nPT:2/2\n"
+                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+                       "AssassinsFlip | "
+                       "TriggerDescription$ x\n"
+                       "SVar:AssassinsFlip:DB$ FlipCoin | Flipper$ Player | NoCall$ True | RememberResult$ True | "
+                       "SubAbility$ Assassination\n"
+                       "SVar:Assassination:DB$ Sacrifice | Defined$ FlippedTails | SacValid$ Creature | Amount$ 1 | "
+                       "SubAbility$ ResetFlips\n"
+                       "SVar:ResetFlips:DB$ Cleanup | ClearCoinFlips$ True\n"));
     // Each player flipping their own coin needs a per-player flip loop on the server: stays manual.
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("Flipper"))) << reasons.join(", ").toStdString();
 }
 
 TEST(ActingPlayerReaderSmallerKeysP3, UnknownEffectOwnerStaysRefused)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Sample\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ Effect | EffectOwner$ Somebody | StaticAbilities$ S | Duration$ Permanent\n"
-        "SVar:S:Mode$ CantPlayLand | Player$ You | Description$ x\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("Name:Sample\nManaCost:U\nTypes:Sorcery\n"
+                                   "A:SP$ Effect | EffectOwner$ Somebody | StaticAbilities$ S | Duration$ Permanent\n"
+                                   "SVar:S:Mode$ CantPlayLand | Player$ You | Description$ x\n"));
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("Effect.EffectOwner")));
 }

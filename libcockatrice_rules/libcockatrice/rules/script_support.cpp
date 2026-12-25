@@ -7467,8 +7467,9 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
     if (ability.has(QStringLiteral("Activator"))) {
         // I6: read only where the server checks who activates (a printed activated ability), so a granted line with
-        // one stays manual (printedOnly). Player.Owner is the owner (server_abilities reads it); Player.EnchantedController is the
-        // controller of the permanent the source is attached to (server_abilities reads it).
+        // one stays manual (printedOnly). Player.Owner is the owner (server_abilities reads it);
+        // Player.EnchantedController is the controller of the permanent the source is attached to (server_abilities
+        // reads it).
         const QString who = ability.param(QStringLiteral("Activator")).trimmed();
         const bool readable = who == QLatin1String("Player") || who == QLatin1String("Player.Opponent") ||
                               who == QLatin1String("Opponent") || who == QLatin1String("You.!Active") ||

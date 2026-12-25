@@ -321,10 +321,8 @@ struct ActivationRestriction
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController,
-                         bool isActivePlayer,
-                         bool isHostController = false,
-                         bool isOwner = false) const;
+    bool
+    activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false, bool isOwner = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
