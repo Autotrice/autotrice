@@ -14,6 +14,7 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -438,6 +439,11 @@ public:
                                     defined == QLatin1String("Targeted");
         // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix).
         const bool validExileDefined = defined.startsWith(QLatin1String("ValidExile "));
+        // PLAY-NAMED-RANDOM: `AnySupportedCard$ Names:A,B,C | RandomCopied$ True`: the server picks one name at random
+        // and casts a free copy of it (the support check allows only this shape).
+        if (link.param(QStringLiteral("AnySupportedCard")).trimmed().startsWith(QLatin1String("Names:"))) {
+            return planNamedRandom(link, ctx, out);
+        }
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
@@ -1070,6 +1076,37 @@ public:
             }
             ctx.remembered->pendingTokenGroups.append(group);
         }
+        return {};
+    }
+
+    static QString planNamedRandom(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        QStringList names;
+        for (const QString &part : link.param(QStringLiteral("AnySupportedCard"))
+                                       .trimmed()
+                                       .mid(6)
+                                       .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            names.append(part.trimmed());
+        }
+        if (names.isEmpty() || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("RandomCopied")).trimmed() != QLatin1String("True") ||
+            link.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True") ||
+            link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
+            return QStringLiteral("this random cast isn't automated; resolve it by hand");
+        }
+        const QString name = names.at(int(QRandomGenerator::global()->bounded(quint32(names.size()))));
+        if (!ctx.library->find(name)) {
+            return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(name);
+        }
+        if (ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this action would create more than %1 copies, which exceeds the %1-token cap "
+                                      "and must be resolved manually")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            ++*ctx.tokensPlanned;
+        }
+        out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, name, QString()));
         return {};
     }
 

@@ -377,6 +377,7 @@ set(MOVECARD_GROUPED_TESTS
     tap_untap_all_test
     train_t8_712_cost_evidence_forage_test
     train_t8_758_animate_keys_test
+    t8_776_changezone_foretold_test
     train_t8_783_bid_life_test
     twisted_fates_test
     tap_untap_chosen_test
