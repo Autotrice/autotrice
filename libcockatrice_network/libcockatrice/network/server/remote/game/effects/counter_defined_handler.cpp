@@ -1125,7 +1125,32 @@ public:
             }
         } else if (link.has(QStringLiteral("CounterTypes"))) {
             for (const QString &kind : link.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
-                placed[kind.trimmed()] += count;
+                if (kind.trimmed() != QLatin1String("ChosenFromList")) {
+                    placed[kind.trimmed()] += count;
+                    continue;
+                }
+                // The caster picks one kind from TypeList$ (once, whatever the number of permanents).
+                if (subjects.isEmpty()) {
+                    markProduced();
+                    return {}; // nothing to put them on, so nothing to ask
+                }
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose a kind of counter to put on");
+                for (const QString &listed : link.param(QStringLiteral("TypeList")).split(QLatin1Char(','))) {
+                    PromptOption o;
+                    o.key = listed.trimmed();
+                    o.label = listed.trimmed();
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                placed[keys.value(0)] += count;
             }
         } else if (eachExisting) {
             // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a

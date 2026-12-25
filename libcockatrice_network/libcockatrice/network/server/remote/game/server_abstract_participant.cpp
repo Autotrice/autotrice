@@ -1224,7 +1224,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
             g->heldHopReady()) {
+            const int phaseBefore = g->getActivePhase();
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
+            if (g->getActivePhase() != phaseBefore) {
+                g->applySbasAfterStepChange(ges); // the checks above ran before the step changed
+            }
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;

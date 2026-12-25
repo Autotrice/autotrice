@@ -115,6 +115,15 @@ const char *kScripts[][2] = {
              "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
              "SVar:X:Count$Blessing.1.0\n"
              "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // Vona's Hunger as printed: Ascend, so ten permanents make the blessing as the spell resolves.
+    {"ascvona",
+     "Name:Test Ascvona\nManaCost:B\nTypes:Sorcery\nK:Ascend\n"
+     "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ EQ0 | SubAbility$ DBRepeat\n"
+     "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ "
+     "EQ1 | RepeatSubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ LoseLife | LifeAmount$ 5 | Defined$ Player.IsRemembered\n"
+     "SVar:X:Count$Blessing.1.0\n"},
     // #2451: a count of the player's creatures, then a sacrifice of a fixed size.
     {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\n"
@@ -132,7 +141,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fraying", "Test Share", "Test Vona", "Test Toll", "Test Twice"}) {
+    for (const char *name : {"Test Fraying", "Test Share", "Test Vona", "Test Ascvona", "Test Toll", "Test Twice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -377,6 +386,25 @@ TEST_F(T8_513LoopsTest, VonaWithBlessingSacrificesEachOpponentsShare)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+}
+
+// Ascend on resolution: ten permanents give the blessing before the gates are read, so the one-creature sacrifice is
+// gated off and the per-opponent loop runs instead (each opponent loses life and keeps their creature).
+TEST_F(T8_513LoopsTest, VonaAscendingOnResolutionTakesTheLoop)
+{
+    startGame();
+    for (int i = 0; i < 10; ++i) {
+        put(players[0], "Forest");
+    }
+    put(players[1], "Test Bear");
+    put(players[2], "Test Bear");
+    ASSERT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+    ASSERT_EQ(cast("Test Ascvona"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 1) << "player " << i;
+        EXPECT_EQ(players[i]->getLifeTotal(), 35) << "player " << i;
+    }
 }
 
 // #2451: losing life leaves the board alone, so the sacrifice after the count still runs for every player.

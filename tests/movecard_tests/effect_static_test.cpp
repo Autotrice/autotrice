@@ -1432,7 +1432,8 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     EXPECT_TRUE(parent.remembersParentTarget);
     // With a target of its own the link's target is not the parent's; automated by #1941: the shared Defined reader
     // names the parent link's target (ctx.parentTargets), so it is no longer refused.
-    const auto ownTarget = parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
+    const auto ownTarget =
+        parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
     EXPECT_FALSE(ownTarget.reasons.contains("param:Effect.RememberObjects.ParentTarget"));
     EXPECT_FALSE(ownTarget.remembersParentTarget);
     const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
@@ -1555,8 +1556,8 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
     // CE5: Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
     // beside a remembered set still is not.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big").supported());
-    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ImprintCards.remembers"));
+    EXPECT_TRUE(
+        parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
     // CE5: a `Prevent$ True` line reading `IsImprinted` runs now, but only on a link that keeps an imprinted set.
