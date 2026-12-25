@@ -107,6 +107,8 @@ struct ZoneMoveSpec
     /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
     /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
     bool imprintLast = false;
+    /// `Unimprint$ True` (ChangeZone): the cards imprinted before this move are forgotten once it is planned.
+    bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards

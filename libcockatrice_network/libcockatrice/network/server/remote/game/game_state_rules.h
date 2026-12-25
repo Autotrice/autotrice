@@ -394,7 +394,8 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
-           rsame(a.preventSpent, b.preventSpent) && rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventCombatOnly, b.preventCombatOnly) && rsame(a.preventSpent, b.preventSpent) &&
+           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&

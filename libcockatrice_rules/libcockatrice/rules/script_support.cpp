@@ -94,7 +94,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "ForgetOtherTargets", "MaxTotalTargetCMC"}},
         {"ChangeZone",
          {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
-          "AttachAfter"}},
+          "AttachAfter", "Unimprint"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
         {"Craft", {"Craft"}},

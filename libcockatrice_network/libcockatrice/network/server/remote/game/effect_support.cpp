@@ -322,7 +322,13 @@ QString planTokens(const rules::CardScriptLibrary &library,
         const bool powerOk = effect.powerExpr.isEmpty()
                                  ? scriptHasPower
                                  : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
-        const bool toughnessOk = effect.toughnessExpr.isEmpty()
+        // `TokenPower$ X | TokenToughness$ X` names one X: it is read once, so a random one is rolled once.
+        const bool sameX = !effect.powerExpr.isEmpty() && effect.toughnessExpr == effect.powerExpr;
+        if (sameX) {
+            toughness = power;
+        }
+        const bool toughnessOk = sameX ? powerOk
+                                 : effect.toughnessExpr.isEmpty()
                                      ? scriptHasToughness
                                      : amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness);
         if (!powerOk || !toughnessOk) {
@@ -3448,7 +3454,7 @@ int usePreventShields(Server_Game *game,
             break;
         }
         // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
-        if (buff.preventAmount <= 0 ||
+        if (buff.preventAmount <= 0 || (buff.preventCombatOnly && !game->inCombatDamageStep()) ||
             (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
             continue;
         }
