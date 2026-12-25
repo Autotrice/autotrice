@@ -329,3 +329,15 @@ TEST(RepeatPlayersReaderSupportTest, ALessThanFilterWithAnyOtherXStaysManual)
                                             "LifeAmount$ 1\nSVar:X:Count$YourLifeTotal\n");
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:Player.HasCardsInHand_Card_LTX")));
 }
+
+TEST(RepeatPlayersReaderSupportTest, YourTeamIsTheCasterAloneAndLeavesTheCoverageDump)
+{
+    // Azra Bladeseeker: no teams in the engine, so the caster's team is the caster.
+    const QStringList reasons = faceReasons(
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExploration\n"
+        "SVar:TrigExploration:DB$ RepeatEach | RepeatPlayers$ Player.YourTeam | RepeatSubAbility$ DBDiscardToDraw\n"
+        "SVar:DBDiscardToDraw:DB$ Draw | Defined$ Player.IsRemembered | UnlessCost$ Discard<1/Card> | "
+        "UnlessPayer$ Player.IsRemembered | UnlessSwitched$ True\n");
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:Player.YourTeam")));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(QLatin1Char(',')).toStdString();
+}
