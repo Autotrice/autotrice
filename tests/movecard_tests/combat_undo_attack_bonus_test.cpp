@@ -44,6 +44,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -466,6 +467,19 @@ protected:
         mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
         mustBlock.mustBlockAttackerCardId = attacker->getId();
         game->addEotBuffs({mustBlock});
+    }
+
+    /// @p action is to be done to @p card of player 0; it belongs to @p creator.
+    void addDuty(const Server_Card *card, const Server_Player *creator, rules::TokenEffect::EndStep action)
+    {
+        EndStepDuty duty;
+        duty.playerId = players[0]->getPlayerId();
+        duty.cardId = card->getId();
+        duty.card = card;
+        duty.action = int(action);
+        duty.creatorId = creator->getPlayerId();
+        duty.source = "Test Growth";
+        game->addEndStepDuty(duty);
     }
 
     /// @p target of player 0 gets +2/+0 for as long as @p source stays on the battlefield.
@@ -1264,6 +1278,57 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnoth
     ASSERT_NE(creature, nullptr);
     EXPECT_EQ(creature->getPT(), "3/2");
     EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+// What was to happen to a creature at the end step is due again only while that end step is still to come.
+TEST_F(CombatUndoAttackBonusTest, EndStepDutyIsDueAgainOnlyBeforeItsEndStep)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    ASSERT_TRUE(game->getEndStepDuties().isEmpty());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().card, creature);
+
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(Server_Game::END_PHASE);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "not at the end step of the next turn";
+}
+
+// With a turn in between: the end step of the one player is over, that of the other is still to come.
+TEST_F(CombatUndoAttackBonusTest, DutyOfAnotherPlayersEndStepIsStillDueInTheirTurn)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::YourExile);
+    addDuty(creature, players[1], rules::TokenEffect::EndStep::YourExile);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().creatorId, players[1]->getPlayerId());
+}
+
+// An end of combat that has begun since the death counts the same way.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverOnceThatCombatEnded)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
 // The same for a sacrifice.

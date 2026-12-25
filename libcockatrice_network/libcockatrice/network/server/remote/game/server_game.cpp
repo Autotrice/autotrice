@@ -3815,9 +3815,21 @@ bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords;
 }
 
+/// Whether the combat that was on when @p left was taken has come to its end, later in the same turn.
+bool endOfCombatPassed(const LeftEffects &left, int phase, int combatsBegun)
+{
+    return left.phase >= combat::FIRST_PHASE && left.phase < combat::LAST_PHASE &&
+           (phase >= combat::LAST_PHASE || combatsBegun > left.combatsBegun);
+}
+
 /// Whether an effect that was running when @p left was taken would still run in turn @p turn of @p activePlayer, at
 /// @p phase. Most undos go back in time as well, but one of an older resolve may not.
-bool lastsStill(const serverrules::Duration &duration, const LeftEffects &left, int turn, int activePlayer, int phase)
+bool lastsStill(const serverrules::Duration &duration,
+                const LeftEffects &left,
+                int turn,
+                int activePlayer,
+                int phase,
+                int combatsBegun)
 {
     using Kind = serverrules::Duration::Kind;
     constexpr int upkeep = Server_Game::UPKEEP_PHASE;
@@ -3826,7 +3838,8 @@ bool lastsStill(const serverrules::Duration &duration, const LeftEffects &left, 
         return true;
     }
     if (turn == left.turn) {
-        return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat && phase > endOfCombat) &&
+        return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat &&
+                 (phase > endOfCombat || (left.phase >= combat::FIRST_PHASE && combatsBegun > left.combatsBegun))) &&
                !(duration.kind == Kind::UntilUpkeep && duration.playerId == activePlayer && turn > duration.sinceTurn &&
                  left.phase < upkeep && phase >= upkeep);
     }
@@ -3844,6 +3857,40 @@ bool lastsStill(const serverrules::Duration &duration, const LeftEffects &left, 
         default:
             return false; // ended with the turn
     }
+}
+
+/// Whether the moment @p duty waits for has come since @p left was taken, up to @p phase of turn @p turn. It was due
+/// once: undoing the death later doesn't make it happen at the next such moment.
+bool momentPassed(const EndStepDuty &duty,
+                  const LeftEffects &left,
+                  int turn,
+                  int activePlayer,
+                  int phase,
+                  int combatsBegun)
+{
+    if (turn != left.turn && turn != left.turn + 1) {
+        return true; // not known whose turns were in between
+    }
+    const bool sameTurn = turn == left.turn;
+    const auto reached = [&](int due) { return phase >= due && (!sameTurn || left.phase < due); };
+    const bool endStepOfThatTurn = !duty.madeInEndStep && (!sameTurn || reached(Server_Game::END_PHASE));
+    const bool endStepOfThisTurn = !sameTurn && reached(Server_Game::END_PHASE);
+    switch (duty.when()) {
+        case EndStepDuty::When::EndStep:
+            return endStepOfThatTurn || endStepOfThisTurn;
+        case EndStepDuty::When::YourEndStep:
+            return (endStepOfThatTurn && duty.creatorId == left.activePlayer) ||
+                   (endStepOfThisTurn && duty.creatorId == activePlayer);
+        case EndStepDuty::When::EndOfCombat:
+            return !sameTurn || endOfCombatPassed(left, phase, combatsBegun) ||
+                   (left.phase < combat::FIRST_PHASE && combatsBegun > left.combatsBegun &&
+                    phase >= combat::LAST_PHASE);
+        case EndStepDuty::When::Upkeep:
+            return reached(Server_Game::UPKEEP_PHASE);
+        case EndStepDuty::When::YourUpkeep:
+            return reached(Server_Game::UPKEEP_PHASE) && duty.creatorId == activePlayer;
+    }
+    return true;
 }
 
 /// Points @p object at the token undo made again when it names one @p step moved. Whether it did.
@@ -3922,6 +3969,7 @@ std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_
     left.turn = turnNumber;
     left.activePlayer = activePlayer;
     left.phase = activePhase;
+    left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
     const auto key = reinterpret_cast<quintptr>(card);
     const bool token = card->getDestroyOnZoneChange();
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
@@ -4004,8 +4052,9 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
     if (cards.isEmpty()) {
         return;
     }
-    const auto stillLasts = [this](const LeftEffects &left, const EndOfTurnBuff &buff) {
-        return lastsStill(buff.duration, left, turnNumber, activePlayer, activePhase);
+    const int combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
+    const auto stillLasts = [&](const LeftEffects &left, const EndOfTurnBuff &buff) {
+        return lastsStill(buff.duration, left, turnNumber, activePlayer, activePhase, combatsBegun);
     };
     followBuffTargets(rules->eotBuffs);
     for (const auto &[snap, card] : cards) {
@@ -4028,6 +4077,10 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
             putEotBuffBack(buff);
         }
         for (EndStepDuty duty : snap->leftEffects->duties) {
+            if (momentPassed(duty, *snap->leftEffects, turnNumber, activePlayer, activePhase, combatsBegun)) {
+                continue;
+            }
+            duty.madeInEndStep = duty.madeInEndStep && turnNumber == snap->leftEffects->turn;
             duty.playerId = snap->playerId;
             duty.cardId = card->getId();
             duty.card = card;
@@ -4190,6 +4243,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
                     left.turn = turnNumber;
                     left.activePlayer = activePlayer;
                     left.phase = advance->phaseBefore; // the undo goes back to it
+                    left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
                     const auto onIt = [&snap](const EndOfTurnBuff &buff) {
                         return buff.targetPlayerId == snap.playerId && buff.targetCardId == snap.cardId;
                     };
