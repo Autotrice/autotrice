@@ -228,6 +228,12 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("Pump") &&
+               (ability.has(QStringLiteral("NoteCards")) || ability.has(QStringLiteral("NoteCardsFor")) ||
+                ability.has(QStringLiteral("ClearNotedCardsFor")))) {
+        // A Pump that only notes or clears the Defined$ players (`NoteCards$ Self | NoteCardsFor$ Discard`,
+        // `ClearNotedCardsFor$ Discard`) pumps nothing: it is the Bookkeeping note link, read by that one family.
+        ability.api = QStringLiteral("Bookkeeping");
     } else if (ability.api == QLatin1String("VillainousChoice")) {
         ability.api = QStringLiteral("GenericChoice");
         if (!ability.has(QStringLiteral("TempRemember"))) {

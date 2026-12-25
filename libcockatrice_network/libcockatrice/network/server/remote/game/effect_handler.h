@@ -244,9 +244,13 @@ struct EffectPlanContext
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.
     std::function<QString(const Server_Card *)> leavingDestination;
     std::function<void(const Server_Card *, const QString &destination)>
-        markLeaving;                                            ///< records that this link does so
-    std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
-    std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+        markLeaving; ///< records that this link does so
+    /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
+    /// be named by a later link (Dimir Doppelganger copies it), it only can't be exiled again to collect evidence.
+    std::function<bool(const Server_Card *)> isExiledFromGrave;
+    std::function<void(const Server_Card *)> markExiledFromGrave; ///< records that this link does so
+    std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
+    std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.

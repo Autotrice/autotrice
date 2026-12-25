@@ -98,6 +98,7 @@ const char *kScripts[][2] = {
     {"clone", "Name:Test Clone\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
               "K:ETBReplacement:Copy:DBCopy:Optional\n"
               "SVar:DBCopy:DB$ Clone | Choices$ Creature.OppCtrl | SpellDescription$ Enter as a copy.\n"},
+    {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wolf", "Name:Test Wolf\nManaCost:2 G\nTypes:Creature Wolf\nPT:3/3\n"},
 };
@@ -106,7 +107,7 @@ const char *kScripts[][2] = {
 std::string makeDeck(const QString &creature)
 {
     DeckList deck;
-    for (const char *name : {"Test Tapper", "Test Slayer", "Test Two Tapper", "Test Clone"}) {
+    for (const char *name : {"Test Tapper", "Test Slayer", "Test Two Tapper", "Test Clone", "Test Aura"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -265,6 +266,28 @@ protected:
         ASSERT_EQ(bear->getId(), wolf->getId()) << "the test needs two cards that share an id";
     }
 
+    /// Player 0 moves @p name from the hand to its empty battlefield, which asks the "as this enters" questions.
+    Server_Card *playFromHand(const QString &name)
+    {
+        Server_Card *inHand = put(players[0], name, ZoneNames::HAND);
+        if (!inHand) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(0);
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(0);
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        const QList<Server_Card *> table = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
+        return table.size() == 1 ? table.first() : nullptr;
+    }
+
     /// Answers the open prompt with the options that stand for @p cards.
     Response::ResponseCode pick(const QList<Server_Card *> &cards)
     {
@@ -367,25 +390,25 @@ TEST_F(PromptSameCardIdTest, EnteringAsACopyCopiesThePickedPermanent)
         game = nullptr;
         startGame();
         putPair();
-        // The question comes with a player's own move, so the card goes to the hand first and is then played.
-        Server_Card *inHand = put(players[0], "Test Clone", ZoneNames::HAND);
-        ASSERT_NE(inHand, nullptr);
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(0);
-        cmd->set_start_zone(ZoneNames::HAND);
-        cmd->set_target_player_id(0);
-        cmd->set_target_zone(ZoneNames::TABLE);
-        cmd->set_x(0);
-        cmd->set_y(0);
-        cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
-        const QList<Server_Card *> table = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
-        ASSERT_EQ(table.size(), 1);
-        Server_Card *clone = table.first();
+        Server_Card *clone = playFromHand("Test Clone");
+        ASSERT_NE(clone, nullptr);
         ASSERT_EQ(pick({picked == QLatin1String("Test Bear") ? bear : wolf}), Response::RespOk);
         EXPECT_EQ(clone->getCopyOf(), picked);
+    }
+}
+
+TEST_F(PromptSameCardIdTest, AnAuraThatIsNotCastEnchantsThePickedPermanent)
+{
+    for (const bool pickWolf : {false, true}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        putPair();
+        Server_Card *aura = playFromHand("Test Aura");
+        ASSERT_NE(aura, nullptr);
+        Server_Card *host = pickWolf ? wolf : bear;
+        ASSERT_EQ(pick({host}), Response::RespOk);
+        EXPECT_EQ(aura->getParentCard(), host);
     }
 }
 

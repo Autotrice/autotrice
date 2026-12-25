@@ -1545,9 +1545,13 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
         parse("SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | ImprintCards$ Self | Triggers$ Trig").supported());
+    // The card the source is attached to is read from the effect's own context.
+    const auto enchanted = parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big");
+    EXPECT_TRUE(enchanted.supported()) << enchanted.reasons.join(",").toStdString();
+    EXPECT_EQ(enchanted.imprintObjects, QString("Enchanted"));
     // Other forms, a second memory on the same link, and readers of an imprint the link never made stay manual.
-    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ImprintCards.Enchanted"));
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ NoSuchForm | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ImprintCards.NoSuchForm"));
     // CE5: Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
     // beside a remembered set still is not.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big").supported());

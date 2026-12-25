@@ -196,8 +196,10 @@ set(MOVECARD_STANDARD_TESTS
   fix_2579_mana_ability_facts_test
   fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
+  fix_3061_redirect_in_place_test
   fix_3135_chosen_player_pt_test
   fix_3135_chosen_player_left_and_graveyard_test
+  fix_3516_graveyard_exile_reuse_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -959,6 +961,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_719_death_clauses_test
   t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
+  train_t8_723_sel_remembered_test
   train_t8_726_static_damage_kind_test
   t8_727_sel_relation_words_test
   t8_729_static_cant_action_modes_test
@@ -1020,6 +1023,7 @@ set(MOVECARD_STANDARD_TESTS
   token_ateot_test
   token_attached_test
   token_attacking_test
+  token_batch_history_test
   token_created_expend_test
   token_etb_test
   token_identity_test
