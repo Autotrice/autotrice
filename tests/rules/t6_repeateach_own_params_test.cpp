@@ -103,8 +103,7 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
     for (const char *header :
          {"RepeatPlayers$ NonOpponent", "RepeatPlayers$ Player.YourTeam", "RepeatPlayers$ Targeted",
           "RepeatPlayers$ TargetedAndYou", "RepeatPlayers$ TargetedController", "RepeatPlayers$ ImprintedOwner",
-          "RepeatPlayers$ RememberedController", "RepeatPlayers$ .Chosen", "RepeatPlayers$ Opponent.LostLifeThisTurn",
-          "RepeatPlayers$ OppNonRememberedController", "RepeatPlayers$ Player.Allies",
+          "RepeatPlayers$ RememberedController", "RepeatPlayers$ .Chosen", "RepeatPlayers$ OppNonRememberedController",
           "RepeatPlayers$ Player.HasCardsInHand_Card_LTX", "RepeatPlayers$ TriggeredAttackedTarget",
           "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
           "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl", "RepeatPlayers$ Player | RepeatTargeted$ True",

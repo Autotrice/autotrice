@@ -147,16 +147,31 @@ TEST(RepeatEachOwnParams, AReadableGateDoesNotHideAnUnreadableBody)
 TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
 {
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
-    // table's players (Player), the caster's opponents (Opponent) or the caster (You) only, so every other form names a
-    // set the rules layer can't hand it.
-    for (const char *form : {"NonOpponent", "Player.YourTeam", "Player.Allies", "Targeted", "TargetedController",
-                             "TargetedAndYou", "RememberedController", "ImprintedController", "ImprintedOwner",
-                             ".Chosen", "Opponent.LostLifeThisTurn", "Player.HasCardsInHand_Card_LTX",
-                             "OppNonRememberedController", "OppNonTriggeredDefender", "TriggeredAttackedTarget"}) {
+    // table's players (Player), the caster's opponents (Opponent), the caster (You) and the few forms of the next test
+    // only, so every other form names a set the rules layer can't hand it. `LTX` needs the face's X, missing here.
+    for (const char *form :
+         {"NonOpponent", "Player.YourTeam", "Targeted", "TargetedController", "TargetedAndYou", "RememberedController",
+          "ImprintedController", "ImprintedOwner", ".Chosen", "Player.HasCardsInHand_Card_LTX",
+          "OppNonRememberedController", "TriggeredAttackedTarget"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
         EXPECT_FALSE(plan.isSupported()) << form;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
             << form << ": " << plan.reasons.join(",").toStdString();
+    }
+}
+
+TEST(RepeatEachOwnParams, AlliesOtherDefendersAndLostLifeAreRead)
+{
+    const QList<QPair<const char *, RepeatEachPlan::Who>> forms = {
+        {"Player.Allies", RepeatEachPlan::Who::Allies},
+        {"OppNonTriggeredDefender", RepeatEachPlan::Who::OpponentsExceptDefender},
+        {"Opponent.LostLifeThisTurn", RepeatEachPlan::Who::Spec},
+    };
+    for (const auto &[form, who] : forms) {
+        const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
+        EXPECT_FALSE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
+            << form << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_EQ(plan.who, who) << form;
     }
 }
 
