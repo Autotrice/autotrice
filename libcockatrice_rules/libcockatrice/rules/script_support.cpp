@@ -877,6 +877,20 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                ability.api != QLatin1String("CopySpellAbility") && ability.api != QLatin1String("ChangeTargets") &&
                targetCountBounds(ability).amounts.isEmpty();
     }
+    if (key == QLatin1String("Radiance")) {
+        // T8-RADIANCE: the target and every other permanent of the valid type sharing a colour with it. The server
+        // spreads the chosen targets once, before any effect runs, so every API reads the same set. A link with no
+        // target of its own repeats its parent's spread (checkChain insists the parent carries Radiance too).
+        if (!trueFlag) {
+            return false;
+        }
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            const TargetSpec spec = TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), svars);
+            return spec.isSupported() && spec.hasCards && spec.players == TargetSpec::None &&
+                   !ability.has(QStringLiteral("TgtZone"));
+        }
+        return hasTarget && ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+    }
     if (key == QLatin1String("TargetUnique")) {
         if (!ability.has(QStringLiteral("ValidTgts"))) {
             shared = false;
@@ -3729,7 +3743,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         // A1: Destroy and DealDamage with neither read Defined$ Self (the server's default); ChangeZone and Pump keep
         // the reason (a ChangeZone with no subject is a pick, not Self).
-        if (moves && api != QLatin1String("Destroy") &&
+        // A Pump with no ValidTgts$, Defined$ or ValidCard$ pumps its own source, Forge's default (Keldon Battlewagon).
+        const bool pumpsSelf = api == QLatin1String("Pump") && !ability.has(QStringLiteral("Defined")) &&
+                               !ability.has(QStringLiteral("ValidCard"));
+        if (moves && api != QLatin1String("Destroy") && !pumpsSelf &&
             !(takesDefinedCards(api) && ability.has(QStringLiteral("Defined")))) {
             reasons.append(QStringLiteral("targets:none"));
         }
@@ -3908,6 +3925,7 @@ struct ChainFlow
     bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
+    bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
@@ -4219,6 +4237,7 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         base.parentTargets = true;
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
         base.parentMayTargetPlayer = mayTargetPlayer(ability);
+        base.parentRadiant = ability.param(QStringLiteral("Radiance")).trimmed() == QLatin1String("True");
     }
     // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
     // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
@@ -4295,6 +4314,12 @@ void checkChain(const CardFace &face,
     }
     QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                                       flow.parentTargets && flow.parentLoneTarget);
+    // T8-RADIANCE: a link with no target of its own reads the parent's already-spread set, so it is only read under a
+    // parent that carries Radiance$ True too (spreading again from the spread set would reach too far).
+    if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Radiance")) && !flow.parentRadiant &&
+        !linkReasons.contains(QStringLiteral("param:%1.Radiance").arg(ability.api))) {
+        linkReasons.append(QStringLiteral("param:%1.Radiance").arg(ability.api));
+    }
     // CHOSEN-COLOR: an earlier ChooseColor link hands its colour to the links after it, so a Protection reading
     // `Gains$ ChosenColor` is automated there (the handler reads the colour the choice stored on the spell).
     if (flow.choseColor && ability.api == QLatin1String("Protection") &&
@@ -5443,6 +5468,7 @@ void checkChain(const CardFace &face,
         flow.parentTargets = true;
         flow.parentLoneTarget = !mayTakeSeveralTargets(ability);
         flow.parentMayTargetPlayer = mayTargetPlayer(ability);
+        flow.parentRadiant = ability.param(QStringLiteral("Radiance")).trimmed() == QLatin1String("True");
     }
     if (sub.isEmpty()) {
         return;
@@ -7939,6 +7965,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
             // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Replicate")) {
+            // REPLICATE: CardScript::parse writes the copy trigger; the optional cost is paid with the cast
+            // (CostPayer). A cost the payment can't plan (not a plain mana cost) stays manual.
+            entry.recognised = true;
+            const AltCastSpec replicate = AltCastSpec::parse(line.trimmed());
+            if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
+            }
         } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
             // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
             // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.

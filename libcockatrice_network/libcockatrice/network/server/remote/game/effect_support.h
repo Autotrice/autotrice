@@ -331,6 +331,16 @@ struct EventGateResult
     }
 };
 
+/// REPL-STUN: the refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
+/// that could take a stun counter off a permanent while a face-up `StunRemovalPrevention` line is live (the server
+/// enforces those lines only at the untap step). Empty when the link's counter kind is certainly not stun or nothing
+/// blocks.
+QString stunRemovalRefusal(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const QList<Server_Player *> &players,
+                           const rules::ScriptAbility &link,
+                           const QString &gapSource = {});
+
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
 /// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
