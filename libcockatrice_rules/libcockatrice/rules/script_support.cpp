@@ -187,7 +187,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "DamageMap"}},
         // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$
         // Player.!IsRemembered or Player.IsRemembered reads it); the server writes it, see server_card_effects.
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen"}},
+        // ChooseSubAbility$ / CantChooseSubAbility$: the branch spliced in right after the pick, or when nobody can be
+        // picked (the server expands it, see server_card_effects), before the link's own SubAbility$.
+        {"ChoosePlayer",
+         {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen", "ChooseSubAbility",
+          "CantChooseSubAbility"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
@@ -4113,6 +4117,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 /// battlefield) that depends on it is known to be unaskable up front. Holds the first API to change each.
 struct ChainFlow
 {
+    /// TEMP-CHOOSER: set inside a picked GenericChoice / VillainousChoice branch: the chooser stays the remembered
+    /// player through the branch's SubAbility$ links (a bare `Remembered` only with TempRemember$ Chooser).
+    bool tempChooser = false;
+    bool tempChooserBare = false;
     QString hand;
     QString board;
     /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
@@ -4583,6 +4591,16 @@ void checkChain(const CardFace &face,
         } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController && !flow.remembers &&
                    !readsStoredMemory(face)) {
             linkReasons.append(QStringLiteral("newController:RememberedController"));
+        }
+    }
+    // CHOOSER-HAND: `Count$ValidHand Card.OwnedBy Player.IsRemembered` in a chain counts the remembered player's hand,
+    // but no chooser is exposed as remembered when the amount is read (Sycorax Commander's damage option), so the
+    // server would have to guess a hand. It stays manual.
+    for (const auto &param : ability.params) {
+        const QString body = chainSvars.value(param.second.trimmed());
+        if (body.contains(QLatin1String("Count$ValidHand Card.OwnedBy Player.IsRemembered"))) {
+            linkReasons.append(QStringLiteral("count:ValidHand.Player.IsRemembered"));
+            break;
         }
     }
     if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
@@ -5186,6 +5204,26 @@ void checkChain(const CardFace &face,
             }
         }
     }
+    if (ability.api == QLatin1String("ChoosePlayer")) {
+        // The server splices ChooseSubAbility$ (a player was picked: it reads ChosenPlayer) or CantChooseSubAbility$
+        // (nobody could be picked) right after the pick, before the link's own SubAbility$; each is checked as a chain.
+        for (const QString &key : {QStringLiteral("ChooseSubAbility"), QStringLiteral("CantChooseSubAbility")}) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            int subTargeted = targeted;
+            bool subChosen = playerChosen || key == QLatin1String("ChooseSubAbility");
+            ChainFlow subFlow = flowAfterLink(flow, ability);
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                       depth + 1, triggerScope);
+            flow.writes.merge(subFlow.writes);
+        }
+    }
     if (ability.api == QLatin1String("AssignGroup")) {
         // ASSIGN-GROUP: the caster puts each player in one of the two Choices$ groups; the server then runs each
         // choice once per player assigned to it, that player remembered (a RepeatEach iteration over the player),
@@ -5266,6 +5304,8 @@ void checkChain(const CardFace &face,
                 // The picked mode runs for the chooser: `Player.IsRemembered` in it names that player (a bare
                 // `Remembered` only when TempRemember$ Chooser says the chooser is the remembered one).
                 modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
+                modeFlow.tempChooser = true;
+                modeFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
@@ -5306,6 +5346,8 @@ void checkChain(const CardFace &face,
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
             fallbackLink = bindTempRememberedChooser(fallbackLink, -1, ability.has(QStringLiteral("TempRemember")));
+            fallbackFlow.tempChooser = true;
+            fallbackFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
                        triggerScope);
         }
@@ -5513,8 +5555,13 @@ void checkChain(const CardFace &face,
                               !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Valid")) &&
                               !ability.has(QStringLiteral("ValidZone")) &&
                               ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
+    // PLAY-STORED-MEMORY: `Defined$ Remembered` reads what the permanent kept from an earlier resolve (a card its
+    // ETB replacement exiled); the server's Play reads that stored set.
+    const bool playReadsStored =
+        (playDefined == QLatin1String("Remembered") || playDefined.startsWith(QLatin1String("Remembered."))) &&
+        readsStoredMemory(face);
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
-        !playChosenName && !playBare && !playValidExile &&
+        !playChosenName && !playBare && !playValidExile && !playReadsStored &&
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
@@ -5834,8 +5881,17 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1,
-               triggerScope);
+    ScriptAbility next = ScriptAbility::parse(face.svars.value(sub));
+    if (flow.tempChooser) {
+        // A link that remembers cards makes a bare `Remembered` in the links after it those cards, not the chooser.
+        for (const auto &param : ability.params) {
+            if (param.first.startsWith(QLatin1String("Remember")) && param.first != QLatin1String("Remembered")) {
+                flow.tempChooserBare = false;
+            }
+        }
+        next = bindTempRememberedChooser(next, -1, flow.tempChooserBare);
+    }
+    checkChain(face, next, reasons, targeted, playerChosen, flow, depth + 1, triggerScope);
 }
 
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)

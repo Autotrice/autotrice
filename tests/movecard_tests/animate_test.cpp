@@ -148,6 +148,9 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Self | SetColor$ ChosenColor\n"},
     {"colorcda", "Name:Test Color CDA\nManaCost:2\nTypes:Creature\nPT:2/2\n"
                  "S:Mode$ Continuous | CharacteristicDefining$ True | SetColor$ All\n"},
+    {"colorallzones", "Name:Test Color All Zones\nManaCost:2 G\nTypes:Creature\nPT:2/2\n"
+                      "S:Mode$ Continuous | EffectZone$ All | Affected$ Card.Self | CharacteristicDefining$ False | "
+                      "SetColor$ All\n"},
     {"colorgated", "Name:Test Color Gated\nManaCost:1\nTypes:Artifact\n"
                    "S:Mode$ Continuous | Affected$ Creature | SetColor$ White | IsPresent$ Enchantment.YouCtrl\n"},
     {"coloranim", "Name:Test Color Anim\nManaCost:1 R\nTypes:Instant\n"
@@ -171,12 +174,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Awaken",         "Test Awaken",     "Test Bless",       "Test Forever",    "Test Rally",
-          "Test Rally Forever",  "Test Hostly",     "Test Stay",        "Test Forest",     "Test Terra",
-          "Test Terra",          "Test Prism",      "Test Prism",       "Test Mimic",      "Azorius Keyrune",
-          "Amoeboid Changeling", "Test Schemer",    "Test Shrine",      "Test Color Pair", "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA",  "Test Color Gated", "Test Color Anim", "Test Licid",
-          "Test Mirror",         "Test Hand Rally", "Test Hatchery"}) {
+         {"Test Awaken",         "Test Awaken",       "Test Bless",       "Test Forever",      "Test Rally",
+          "Test Rally Forever",  "Test Hostly",       "Test Stay",        "Test Forest",       "Test Terra",
+          "Test Terra",          "Test Prism",        "Test Prism",       "Test Mimic",        "Azorius Keyrune",
+          "Amoeboid Changeling", "Test Schemer",      "Test Shrine",      "Test Color Pair",   "Test Color Bleach",
+          "Test Color Chosen",   "Test Color CDA",    "Test Color All Zones", "Test Color Gated", "Test Color Anim",
+          "Test Licid",          "Test Mirror",       "Test Hand Rally",  "Test Hatchery"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -978,6 +981,31 @@ TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
     EXPECT_TRUE(bleached.colorsKnown);
     EXPECT_TRUE(bleached.colors.isEmpty());
     Q_UNUSED(bleach);
+}
+
+// T8-761 / CR 113.6b: a non-defining `EffectZone$ All` SetColor on the card itself holds in every zone.
+TEST_F(AnimateTest, SelfSetColorHostedFromAllZonesAppliesOffTheBattlefield)
+{
+    startGame();
+    const QStringList allFive{QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                              QStringLiteral("Red"), QStringLiteral("Green")};
+    Server_Card *card = put(players[0], "Test Color All Zones", ZoneNames::HAND);
+    EXPECT_EQ(serverrules::factsOf(server.library, card, true).colors, allFive);
+    EXPECT_EQ(serverrules::spellFactsOf(server.library, card, true).colors, allFive);
+    CardToMove toStack;
+    toStack.set_card_id(card->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::HAND), {&toStack},
+                                   players[0]->getZones().value(ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::spellFactsOf(server.library, card, true).colors, allFive);
+    EXPECT_EQ(serverrules::factsOf(server.library, card, true).colors, allFive);
+    CardToMove toTable;
+    toTable.set_card_id(card->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::STACK), {&toTable},
+                                   players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, card, true).colors, allFive);
 }
 
 TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
