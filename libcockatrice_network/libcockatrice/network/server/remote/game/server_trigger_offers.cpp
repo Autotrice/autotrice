@@ -1987,6 +1987,8 @@ void offerTriggers(Server_Game *game,
                 if (rule->subjectIsDamage) {
                     const int watcherId = watcher.controller->getPlayerId();
                     context.damageTargetYours = event.damagedPlayerId == watcherId;
+                    context.damageTargetIsSourceOwner =
+                        event.damageToPlayer && event.ownerId >= 0 && event.damagedPlayerId == event.ownerId;
                     context.damageTargetAttackedYouLastTurn =
                         event.damagedPlayerId >= 0 && game->getTurnHistory() &&
                         game->getTurnHistory()->attackedYouLastTurn(event.damagedPlayerId, watcherId);

@@ -1211,6 +1211,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_447_for_each_loop_leftovers_test
   train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
+  t8_459_target_shapes_and_prevention_filters_test
   train_t8_456_choices_and_for_each_loop_keys_test
   train_t8_457_choice_defined_gameplay_test
   train_t8_457_choice_zones_and_choice_lists_test

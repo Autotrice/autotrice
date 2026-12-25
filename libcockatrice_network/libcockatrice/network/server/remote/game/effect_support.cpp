@@ -4135,9 +4135,15 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
 bool heldSetsHold(const serverrules::EffectReplacementSource &entry,
                   int i,
                   const Server_Card *source,
+                  int sourceControllerId,
                   const Server_Card *victimCard,
                   const Server_Player *victim)
 {
+    const auto &[notRemembered, controllerRemembered] = entry.needsSourceForm[i];
+    if ((notRemembered && entry.remembered.contains(source)) ||
+        (controllerRemembered && !entry.rememberedPlayers.contains(sourceControllerId))) {
+        return false;
+    }
     const auto &[bySource, byTarget] = entry.needsRemembered[i];
     const auto &[impSource, impTarget] = entry.needsImprinted[i];
     if (bySource && !entry.remembered.contains(source)) {
@@ -4296,7 +4302,7 @@ bool effectPreventsDamage(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            if (!heldSetsHold(entry, i, source, victimCard, victim) || !spec.prevention.supported() ||
+            if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) || !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
@@ -4415,7 +4421,7 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
-                !heldSetsHold(entry, i, source, victimCard, victim) ||
+                !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
@@ -4713,7 +4719,7 @@ int replacedDamageAmount(Server_Game *game,
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
-                !heldSetsHold(entry, i, source, victimCard, victim) ||
+                !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
@@ -4920,7 +4926,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 spent.contains(entry.effectId)) {
                 continue;
             }
-            if (!heldSetsHold(entry, i, source, victimCard, victim) ||
+            if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -5129,7 +5135,7 @@ DamageBodyHit damageBody(Server_Game *game,
                                     (!entry.card || !entry.card->getZone() ||
                                      entry.card->getZone()->getName() != QLatin1String(ZoneNames::TABLE));
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
-                !heldSetsHold(entry, i, source, victimCard, victim) ||
+                !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
@@ -5479,6 +5485,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.providerId = source->getProviderId();
     event.faceDown = source->getFaceDown();
     event.controllerId = sourceController;
+    event.ownerId = source->getOwnerPlayerId();
     event.facts = serverrules::factsOf(library, source, true, true);
     event.facts.attacking = sourceAttacking;
     event.damagedPlayerId = victim->getPlayerId();
