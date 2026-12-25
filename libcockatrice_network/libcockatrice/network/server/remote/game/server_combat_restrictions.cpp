@@ -2012,6 +2012,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     excused =
                         excused || (&other != &attack &&
                                     (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                     mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId}) ||
                                      filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
                                     other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                 }
@@ -2043,34 +2044,35 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             if (!defender) {
                 continue;
             }
-            bool anyAble = false;
-            bool satisfied = false;
-            for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
-                bool selected = false;
-                for (const rules::ValidSelector &selector : *selectors) {
-                    selected = selected || matches(ctx, selector, blocker, attacker, attack.defenderPlayerId,
-                                                   attack.attackerPlayerId);
+            // CR 509.1c: each `MustBeBlockedBy` requirement is obeyed independently, if able.
+            bool violated = false;
+            for (const rules::ValidSelector &selector : *selectors) {
+                bool anyAble = false;
+                bool satisfied = false;
+                for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                    if (!matches(ctx, selector, blocker, attacker, attack.defenderPlayerId, attack.attackerPlayerId)) {
+                        continue;
+                    }
+                    if (attack.blockers.contains({attack.defenderPlayerId, blocker->getId()})) {
+                        satisfied = true;
+                        break;
+                    }
+                    // A creature blocking another attacker with a blocking requirement is excused.
+                    bool excused = false;
+                    for (const CombatAttack &other : attacks) {
+                        excused = excused ||
+                                  (&other != &attack &&
+                                   (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                    mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                   other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                    }
+                    anyAble = anyAble ||
+                              (!excused && hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) &&
+                               ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking));
                 }
-                if (!selected) {
-                    continue;
-                }
-                if (attack.blockers.contains({attack.defenderPlayerId, blocker->getId()})) {
-                    satisfied = true;
-                    break;
-                }
-                // CR 509.1c: a creature blocking another attacker with a blocking requirement is excused.
-                bool excused = false;
-                for (const CombatAttack &other : attacks) {
-                    excused = excused || (&other != &attack &&
-                                          (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
-                                           mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId})) &&
-                                          other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
-                }
-                anyAble = anyAble ||
-                          (!excused && hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) &&
-                           ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking));
+                violated = violated || (anyAble && !satisfied);
             }
-            if (anyAble && !satisfied) {
+            if (violated) {
                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                         QStringLiteral("%1 must be blocked by a creature it names if able").arg(nameOf(attacker)));
             }

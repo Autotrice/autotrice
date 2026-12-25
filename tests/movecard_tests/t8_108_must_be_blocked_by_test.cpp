@@ -119,13 +119,17 @@ const char *kScripts[][2] = {
     {"hunter", "Name:Test Hunter\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\nK:MustBeBlockedBy Creature.Dalek\n"},
     {"bat", "Name:Test Bat\nManaCost:1\nTypes:Creature Human\nPT:2/2\n"
             "S:Mode$ Continuous | Affected$ Creature.Self | AddKeyword$ MustBeBlockedBy Creature.Dalek\n"},
+    {"twin", "Name:Test Twin\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+             "K:MustBeBlockedBy Creature.Dalek\nK:MustBeBlockedBy Creature.Bear\n"},
+    {"bait", "Name:Test Bait\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
+             "S:Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Dalek", "Test Dalek", "Test Hunter", "Test Bat"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Dalek", "Test Dalek", "Test Hunter", "Test Bat", "Test Twin", "Test Bait"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -314,4 +318,24 @@ TEST_F(RestrictionTest, MustBeBlockedByAddsNothingBeforeBlockersAreDeclared)
     Server_Card *hunter = put(players[0], "Test Hunter");
     put(players[1], "Test Dalek");
     EXPECT_TRUE(issues({attack(hunter, 0, 1)}, false).isEmpty());
+}
+
+TEST_F(RestrictionTest, SeparateMustBeBlockedByRequirementsAreEachChecked)
+{
+    startGame();
+    Server_Card *twin = put(players[0], "Test Twin");
+    Server_Card *dalek = put(players[1], "Test Dalek");
+    Server_Card *bear = put(players[1], "Test Bear");
+    EXPECT_TRUE(anyIssueContains(issues({attack(twin, 0, 1, {{1, dalek}})}, true), "must be blocked by"));
+    EXPECT_TRUE(anyIssueContains(issues({attack(twin, 0, 1, {{1, bear}})}, true), "must be blocked by"));
+    EXPECT_TRUE(issues({attack(twin, 0, 1, {{1, dalek}, {1, bear}})}, true).isEmpty());
+}
+
+TEST_F(RestrictionTest, BlockingAMustBeBlockedByAttackerExcusesTheSoleCreatureFromAMustBeBlockedOne)
+{
+    startGame();
+    Server_Card *hunter = put(players[0], "Test Hunter");
+    Server_Card *bait = put(players[0], "Test Bait");
+    Server_Card *dalek = put(players[1], "Test Dalek");
+    EXPECT_TRUE(issues({attack(hunter, 0, 1, {{1, dalek}}), attack(bait, 0, 1)}, true).isEmpty());
 }
