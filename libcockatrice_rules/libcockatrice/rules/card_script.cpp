@@ -479,8 +479,8 @@ static void declareLoyaltyX(CardFace &face)
             continue;
         }
         for (const auto &pair : ability.params) {
-            if (pair.second.trimmed() == QLatin1String("X") && (pair.first == QLatin1String("TargetMin") ||
-                                                                 pair.first == QLatin1String("TargetMax"))) {
+            if (pair.second.trimmed() == QLatin1String("X") &&
+                (pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax"))) {
                 face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$xPaid"));
                 return;
             }
