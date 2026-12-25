@@ -2357,7 +2357,7 @@ void Server_Game::noteCardDrawn(const QObject *card, bool undo)
     }
 }
 
-void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts)
+void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts, const Server_Card *card)
 {
     if (!automateCardEffects) {
         return;
@@ -2366,6 +2366,7 @@ void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFac
     sac.playerId = playerId;
     sac.ownerId = ownerId;
     sac.facts = facts;
+    sac.card = {reinterpret_cast<quintptr>(card), card->getZoneChanges()};
     editTurnHistory().addSacrifice(sac);
 }
 

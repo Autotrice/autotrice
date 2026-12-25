@@ -2981,7 +2981,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                     sacFacts.typesKnown = false;
                     sacFacts.types.clear();
                 }
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
             }
             if (forget && forget(battlefield->getPlayerId(), permanent->getId())) {
                 continue;
@@ -7235,11 +7235,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // A SpellCast offer keeps the cast spell as its event spell, not as the event card.
                 triggeredCard = card->getOfferedEventSpell();
             }
+            const std::optional<DepartedEventCard> departedCard = card->getOfferedEvent().departedCard;
+            const DepartedEventCard *departed = departedCard ? &*departedCard : nullptr;
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
                 const rules::Match gate =
                     serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
                                                     qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                                                    card->getOfferedTriggerSource(), triggeredCard);
+                                                    card->getOfferedTriggerSource(), triggeredCard, nullptr, departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -7253,8 +7255,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 attacked.attackedPlayerIds = card->getOfferedEvent().eventTargetPlayers;
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource(), triggeredCard,
-                    attacked.attackedPlayersKnown ? &attacked : nullptr);
+                    card->getOfferedTriggerSource(), triggeredCard, attacked.attackedPlayersKnown ? &attacked : nullptr,
+                    departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -18838,7 +18840,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         if (what == EndStepDuty::What::Sacrifice) {
             game->noteSacrificed(token, controller->getPlayerId());
             game->noteSacrificed(controller->getPlayerId(), controller->getPlayerId(),
-                                 serverrules::factsOf(*library, token, true, false));
+                                 serverrules::factsOf(*library, token, true, false), token);
         }
         const int controllerId = controller->getPlayerId();
         const int oldId = token->getId();
