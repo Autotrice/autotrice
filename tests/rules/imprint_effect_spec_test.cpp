@@ -92,7 +92,7 @@ TEST(ImprintEffectSpecTest, EachKindOfStaticStillNeedsItsOwnSet)
                     .reasons.contains("static:remembered"));
     EXPECT_TRUE(parseLink("DB$ Effect | RememberObjects$ Self | StaticAbilities$ OnlyImp", kSvars)
                     .reasons.contains("static:imprinted"));
-    // An imprint read from an earlier link stays manual beside a remembered set.
+    // An imprint read from an earlier link runs beside a remembered set now (#3553).
     EXPECT_TRUE(
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Imprinted | StaticAbilities$ OnlyImp", kSvars)
             .reasons.contains("param:Effect.ImprintCards.remembers"));
