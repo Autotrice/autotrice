@@ -921,12 +921,16 @@ public:
                 if (!ctx.ask(confirm, reply)) {
                     return {};
                 }
+                // Answered either way, the remembered set is known: empty after a "no", so the declined card is
+                // not IsRemembered and isn't offered.
+                if (ctx.remembered) {
+                    ctx.remembered->produced = true;
+                }
                 if (reply.value(0) == QLatin1String("yes")) {
                     for (Server_Card *c : looked) {
                         result.announced.append(c->getName());
                         if (ctx.remembered) {
                             ctx.remembered->cards.append(c);
-                            ctx.remembered->produced = true;
                         }
                     }
                 }
