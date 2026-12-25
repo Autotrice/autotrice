@@ -1344,7 +1344,7 @@ public:
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
     /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
-    /// back.
+    /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
