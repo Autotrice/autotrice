@@ -709,6 +709,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_167_card_valued_references_choosefromdefined_test
   t8_172_key_changecontroller_param_across_1_effects_test
   t8_194_blocking_a_named_creature_attacking_or_blockin_test
+  t8_212_random_and_secret_choices_test
   t8_238_shares_owner_gameplay_test
   t8_249_trigger_parameters_smaller_keys_part_1_of_p4_test
   t8_269_effect_memory_remembered_and_imprinted_produc_p3_test
@@ -742,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_782_addphase_forms_test
+  t8_682_choice_values_and_candidate_lists_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
@@ -786,6 +788,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_296_urza_lands_server_test
   train_t8_358_continuous_static_keys_keys_part_3_of_p3_test
   train_t8_360_acting_player_reader_validtgts_p1_test
+  train_t8_361_acting_player_reader_validtgts_p2_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_372_acting_player_reader_smaller_keys_p3_rest_test
@@ -961,6 +964,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test
+  t8_685_zone_parameters_on_effects_test
   t8_689_damage_and_life_replacements_test
   train_t8_695_doubled_triggers_test
   train_t8_696_combat_relation_valid_filters_test
