@@ -130,6 +130,11 @@ const char *kScripts[][2] = {
                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof:Card.MonoColor:monocolored\n"},
     {"toxicgrant", "Name:Test Toxic Grant\nManaCost:1 B\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Toxic:1\n"},
+    {"greenbolt", "Name:Test Green Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"colorguard", "Name:Test Color Guard\nManaCost:W\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Protection from cardColors\n"},
+    {"ctrlguard", "Name:Test Ctrl Guard\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Protection from colorsYouCtrl\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
@@ -153,6 +158,7 @@ const char *kNames[] = {
     "Test Toxic Grant", "Plains",           "Island",
     "Swamp",            "Mountain",         "Forest",
     "Test Dual",        "Test Red Moon",    "Test Omen",
+    "Test Green Bolt",  "Test Color Guard", "Test Ctrl Guard",
     "Test No Script",
 };
 
@@ -445,6 +451,27 @@ TEST_F(KeywordGrantsRestTest, ChosenTypeProtectionFiltersByChosenCreatureTypeAnd
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_TRUE(guard->getChosenType().isEmpty());
     EXPECT_EQ(protectedFrom(LIB, bear, goblinSpell), rules::Match::Unknown);
+}
+
+// T8-396: protection from the holder's own colours, and from the colours of what its controller controls.
+TEST_F(KeywordGrantsRestTest, OwnColoursAndControlledColoursProtection)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear")); // green
+    Server_Card *redBolt = put(players[1], QStringLiteral("Test Red Bolt"), ZoneNames::STACK);
+    Server_Card *greenBolt = put(players[1], QStringLiteral("Test Green Bolt"), ZoneNames::STACK);
+    EXPECT_EQ(protectedFrom(LIB, bear, greenBolt), rules::Match::No);
+
+    Server_Card *colorGuard = put(players[0], QStringLiteral("Test Color Guard"));
+    ASSERT_NE(colorGuard, nullptr);
+    EXPECT_EQ(protectedFrom(LIB, bear, greenBolt), rules::Match::Yes);
+    EXPECT_EQ(protectedFrom(LIB, bear, redBolt), rules::Match::No);
+
+    // A white creature: protection from the colours of what its controller controls (white, green).
+    Server_Card *ctrlGuard = put(players[0], QStringLiteral("Test Ctrl Guard"));
+    ASSERT_NE(ctrlGuard, nullptr);
+    EXPECT_EQ(protectedFrom(LIB, ctrlGuard, greenBolt), rules::Match::Yes);
+    EXPECT_EQ(protectedFrom(LIB, ctrlGuard, redBolt), rules::Match::No);
 }
 
 TEST_F(KeywordGrantsRestTest, ChosenTypeProtectionAutomationOffGrantsNothing)
