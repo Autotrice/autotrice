@@ -447,8 +447,8 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, i
 
 std::optional<int> TurnHistory::countSacrificedTypes(int viewerId) const
 {
-    static const QStringList coreTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
-                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+    static const QStringList coreTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                          "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
     QSet<QString> seen;
     for (const TurnSacrifice &sac : sacrifices) {
         if (sac.playerId != viewerId) {
