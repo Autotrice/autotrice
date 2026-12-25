@@ -135,6 +135,8 @@ struct CardFacts
     /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
     /// triggering spell or ability; -1 outside a trigger that supplies them.
     int triggeredCardControllerId = -1;
+    /// SHARES-OWNER: the owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
+    int triggeredCardOwnerId = -1;
     int triggeredTargetControllerId = -1;
     int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
@@ -294,8 +296,9 @@ struct CardFacts
     bool attackingYou = false;
     bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
     bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
-    
-    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even
+    /// if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;
     bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
