@@ -62,7 +62,18 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
                 if (card.matches(land) != Match::Yes) {
-                    result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    // PLAYED-LAND-FILTER: a selector over the played land's own facts (and the board's names) is
+                    // judged against that land; one that reads the host (a chosen name, Self, ...) stays manual.
+                    static const QStringList hostWords = {"Named",     "Self",     "Chosen", "Remembered", "Imprinted",
+                                                          "Enchanted", "Equipped", "Exiled", "Targeted"};
+                    const bool readsHost = std::any_of(hostWords.cbegin(), hostWords.cend(),
+                                                       [&value](const QString &w) { return value.contains(w); });
+                    if (!readsHost && !value.contains(QLatin1Char(',')) && card.matches(land) != Match::No) {
+                        result.filtered = true;
+                        result.playedFilter = card;
+                    } else {
+                        result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    }
                 }
             }
             continue;
