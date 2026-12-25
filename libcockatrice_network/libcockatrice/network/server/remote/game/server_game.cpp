@@ -3916,6 +3916,56 @@ std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_
     return std::make_shared<const LeftEffects>(left);
 }
 
+void Server_Game::noteReturned(const ResolveSnapshotCard &snap, Server_Card *card)
+{
+    const auto key = reinterpret_cast<quintptr>(card);
+    const auto keyBefore = snap.tokenObject ? reinterpret_cast<quintptr>(snap.tokenObject) : key;
+    if (keyBefore == key && snap.cardId == card->getId()) {
+        return; // the same object under the same id
+    }
+    // What this object was before is the new one now, too.
+    for (ReturnedAs &each : returnedAs) {
+        if (each.nowKey == keyBefore && each.nowCardId == snap.cardId) {
+            each.now = card;
+            each.nowKey = key;
+            each.nowCardId = card->getId();
+        }
+    }
+    returnedAs.append(
+        ReturnedAs{snap.playerId, snap.cardId, keyBefore, card->getZoneChanges(), card, key, card->getId()});
+}
+
+void Server_Game::nameReturned(EndOfTurnBuff &buff) const
+{
+    const auto onTable = [](const ReturnedAs &each) -> Server_Card * {
+        auto *card = qobject_cast<Server_Card *>(each.now.data());
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return zone && zone->getPlayer() && zone->getName() == QLatin1String(ZoneNames::TABLE) ? card : nullptr;
+    };
+    for (auto it = returnedAs.crbegin(); buff.duration.sourceKey != 0 && it != returnedAs.crend(); ++it) {
+        if (it->key == buff.duration.sourceKey && it->zoneChanges == buff.duration.sourceZoneChanges) {
+            if (const Server_Card *card = onTable(*it)) {
+                buff.duration.sourceKey = reinterpret_cast<quintptr>(card);
+                buff.duration.sourceZoneChanges = card->getZoneChanges();
+                break;
+            }
+        }
+    }
+    for (auto it = returnedAs.crbegin(); buff.mustBlockAttackerCardId >= 0 && it != returnedAs.crend(); ++it) {
+        if (it->playerId == buff.mustBlockAttackerPlayerId && it->cardId == buff.mustBlockAttackerCardId) {
+            if (const Server_Card *card = onTable(*it)) {
+                if (buff.recordedAttackerCardId < 0) {
+                    buff.recordedAttackerPlayerId = buff.mustBlockAttackerPlayerId;
+                    buff.recordedAttackerCardId = buff.mustBlockAttackerCardId;
+                }
+                buff.mustBlockAttackerPlayerId = card->getZone()->getPlayer()->getPlayerId();
+                buff.mustBlockAttackerCardId = card->getId();
+                break;
+            }
+        }
+    }
+}
+
 void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards)
 {
     if (cards.isEmpty()) {
@@ -3943,6 +3993,7 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
             if (buff.duration.kind == serverrules::Duration::Kind::Perpetual) {
                 buff.duration.card = card; // a token is a new object
             }
+            nameReturned(buff);
             putEotBuffBack(buff);
         }
         for (EndStepDuty duty : snap->leftEffects->duties) {
@@ -3982,6 +4033,20 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
                 continue;
             }
             // It ended with its source. One on a permanent that isn't back yet comes with that permanent.
+            for (auto it = returnedAs.crbegin(); it != returnedAs.crend(); ++it) {
+                const auto *target = qobject_cast<const Server_Card *>(it->now.data());
+                if (it->playerId == tied.targetPlayerId && it->cardId == tied.targetCardId && target &&
+                    target->getZone() && target->getZone()->getPlayer()) {
+                    if (tied.recordedCardId < 0) {
+                        tied.recordedPlayerId = tied.targetPlayerId;
+                        tied.recordedCardId = tied.targetCardId;
+                    }
+                    tied.targetPlayerId = target->getZone()->getPlayer()->getPlayerId();
+                    tied.targetCardId = target->getId();
+                    break;
+                }
+            }
+            nameReturned(tied);
             Server_AbstractPlayer *holder = getPlayers().value(tied.targetPlayerId, nullptr);
             Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
             if (stillLasts(*snap->leftEffects, tied) &&

@@ -137,6 +137,9 @@ const char *kScripts[][2] = {
     {"blast", "Name:Test Blast\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"rite", "Name:Test Rite\nManaCost:B\nTypes:Instant\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature\n"},
+    {"lord", "Name:Test Lord\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+             "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddToughness$ 1 | "
+             "Description$ Other creatures you control get +0/+1.\n"},
     // Shuffles a creature it would damage into its owner's library.
     {"angel", "Name:Test Angel\nManaCost:1 U\nTypes:Creature Angel\nPT:2/9\n"
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.Self | ValidTarget$ Creature.Other | "
@@ -463,6 +466,41 @@ protected:
         mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
         mustBlock.mustBlockAttackerCardId = attacker->getId();
         game->addEotBuffs({mustBlock});
+    }
+
+    /// @p target of player 0 gets +2/+0 for as long as @p source stays on the battlefield.
+    void pumpWhile(const Server_Card *source, const Server_Card *target)
+    {
+        EndOfTurnBuff pump;
+        pump.targetPlayerId = players[0]->getPlayerId();
+        pump.targetCardId = target->getId();
+        pump.addPower = 2;
+        pump.duration.kind = serverrules::Duration::Kind::WhileSource;
+        pump.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        pump.duration.sourceZoneChanges = source->getZoneChanges();
+        game->addEotBuffs({pump});
+    }
+
+    /// Two spells kill the pumped creature and the creature its pump comes from, in either order. Undoing both brings
+    /// the pump back.
+    void killAndUndoTiedPump(Server_Card *source, bool sourceFirst)
+    {
+        Server_Card *pumped = put(players[0], "Test Squirrel");
+        pumpWhile(source, pumped);
+        const QString sourceName = source->getName();
+        ASSERT_EQ(resolve(players[0], castOn(sourceFirst ? source : pumped, "Test Doom")), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], castOn(sourceFirst ? pumped : source, "Test Doom")), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], sourceName), nullptr);
+        ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
+        // Two deaths, and the arrow of the second spell between them.
+        for (int i = 0; i < 3; ++i) {
+            ASSERT_EQ(undo(players[0]), Response::RespOk);
+        }
+        ASSERT_NE(onTableCalled(players[0], sourceName), nullptr);
+        pumped = onTableCalled(players[0], "Test Squirrel");
+        ASSERT_NE(pumped, nullptr);
+        EXPECT_EQ(pumped->getPT(), "3/1");
+        EXPECT_EQ(game->getEotBuffs().size(), 1);
     }
 
     /// All damage @p source would deal to player 1 this turn is prevented.
@@ -1055,6 +1093,97 @@ TEST_F(CombatUndoAttackBonusTest, ShieldAgainstATokenTheDamageKilledHoldsAgain)
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
     EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+}
+
+// The same for a card that comes back from the graveyard.
+TEST_F(CombatUndoAttackBonusTest, ShieldAgainstACreatureTheDamageKilledHoldsAgain)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    shieldFrom(attacker);
+    ASSERT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, attacker), 0);
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+}
+
+// And when a spell kills it.
+TEST_F(CombatUndoAttackBonusTest, ShieldAgainstACreatureASpellKilledHoldsAgain)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    shieldFrom(creature);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+}
+
+// The pumped creature and the source of its pump leave one after the other.
+TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenTheSourceDiedLast)
+{
+    startGame();
+    ASSERT_NO_FATAL_FAILURE(killAndUndoTiedPump(put(players[0], "Test Bear"), false));
+}
+
+TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenTheSourceDiedFirst)
+{
+    startGame();
+    ASSERT_NO_FATAL_FAILURE(killAndUndoTiedPump(put(players[0], "Test Bear"), true));
+}
+
+TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsTokenSourceDiedLast)
+{
+    startGame();
+    ASSERT_NO_FATAL_FAILURE(killAndUndoTiedPump(bearToken(), false));
+}
+
+TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsTokenSourceDiedFirst)
+{
+    startGame();
+    ASSERT_NO_FATAL_FAILURE(killAndUndoTiedPump(bearToken(), true));
+}
+
+// The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
+// without the lord's toughness.
+TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsSourceDiesRightAfterTheCreature)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *lord = put(players[0], "Test Lord");
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    pumpWhile(token, lord);
+    Server_Card *blocker = put(players[1], "Test Bear");
+    Server_Card *other = put(players[1], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(lord), Response::RespOk);
+    ASSERT_EQ(attack(token), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(blocker, lord), Response::RespOk);
+    ASSERT_EQ(block(other, token), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(lord->getPT(), "5/3");
+    ASSERT_EQ(token->getPT(), "3/4");
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Lord"), nullptr);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *back = onTableCalled(players[0], "Test Lord");
+        ASSERT_NE(back, nullptr);
+        ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+        EXPECT_ATTACKING_AGAIN(back, "5/3");
+        EXPECT_EQ(game->getEotBuffs().size(), 1);
+    }
 }
 
 // A card that comes back from the library has a new id, which the shield doesn't know, so the undo refuses.

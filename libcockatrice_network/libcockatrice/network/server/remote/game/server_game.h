@@ -1174,7 +1174,23 @@ public:
     /// #3563: what runs on @p card, or names it or lasts only while it stays, on @p playerId's battlefield now. Null
     /// when nothing does.
     std::shared_ptr<const LeftEffects> effectsLeavingWith(const Server_Card *card, int playerId) const;
-    /// The undo of that: each snapshot with the card that is back.
+    /// A permanent undo put back that is a new object (a token) or has a new id (it was stolen or in a library).
+    struct ReturnedAs
+    {
+        int playerId = -1; ///< what other undo entries still name it by
+        int cardId = -1;
+        quintptr key = 0;
+        int zoneChanges = 0;
+        QPointer<QObject> now; ///< the Server_Card it is now
+        quintptr nowKey = 0;   ///< its address and id, to follow it when it leaves and returns again
+        int nowCardId = -1;
+    };
+    QList<ReturnedAs> returnedAs; ///< oldest first
+    /// Undo put @p card back for @p snap: effects kept with other permanents find it under what it was before.
+    void noteReturned(const ResolveSnapshotCard &snap, Server_Card *card);
+    /// Points what @p buff names besides its own permanent at the cards those are now.
+    void nameReturned(EndOfTurnBuff &buff) const;
+    /// The undo of effectsLeavingWith: each snapshot with the card that is back.
     void restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards);
     /// The undo of @p step made its tokens again: what names one of them, in a running effect or in the undo history,
     /// names the new object.
