@@ -1242,6 +1242,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Exerted:
+        case TriggerSpec::Event::BecomesPlotted:
         case TriggerSpec::Event::Adapt:
         case TriggerSpec::Event::BecomeRenowned:
             scope.hasTriggeredCardFacts = true;
