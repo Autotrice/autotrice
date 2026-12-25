@@ -17434,6 +17434,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     cardKey(snap.offeredTriggerSourcePlayerId, sourceZoneName, snap.offeredTriggerSourceId),
                     snap.offeredTriggerSourceId);
                 if (Server_Card *source = sourceZone->getCard(sourceId)) {
+                    spellBack->setOfferedCantCopy(snap.offeredCantCopy);
                     if (snap.offeredAbility >= 0) {
                         spellBack->setOfferedAbility(snap.offeredAbility, source);
                     } else {

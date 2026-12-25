@@ -24,6 +24,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -50,6 +51,14 @@ TEST(CopySpellFlags, CantCopyIsRead)
     const FaceSupport s = judge(kGogo);
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(CopySpellFlags, GogoCostCarriesTheXMinimumTheServerEnforces)
+{
+    // "X can't be 0": the server refuses a smaller announced X from this bound (server_mana.cpp).
+    const Cost cost = Cost::parse(QStringLiteral("XMin1 X X T"));
+    EXPECT_EQ(cost.xMin, 1);
+    EXPECT_EQ(cost.mana.xCount(), 2);
 }
 
 TEST(CopySpellFlags, CantCopyWithABadValueStaysManual)
@@ -238,5 +247,25 @@ TEST_F(CantCopyStackTest, AbilityOnTheStackWithCantCopyCannotBeCopied)
     Server_Card *copyable = put(players[0], "Forest", ZoneNames::STACK);
     ASSERT_NE(copyable, nullptr);
     copyable->setOfferedAbility(1, gogo);
+    EXPECT_TRUE(serverrules::canBeCopied(copyable));
+}
+
+TEST_F(CantCopyStackTest, TheRestrictionHoldsAfterTheSourceIsGone)
+{
+    Server_Card *gogo = put(players[0], "Test Gogo", ZoneNames::TABLE);
+    ASSERT_NE(gogo, nullptr);
+    Server_Card *cantCopy = put(players[0], "Forest", ZoneNames::STACK);
+    ASSERT_NE(cantCopy, nullptr);
+    cantCopy->setOfferedAbility(0, gogo);
+    serverrules::latchOfferedCantCopy(server.library, cantCopy);
+    EXPECT_TRUE(cantCopy->getOfferedCantCopy());
+    // CR 113.7a: the source left (a deleted token reads as a null source) and the ability stays uncopyable.
+    cantCopy->setOfferedAbility(0, nullptr);
+    EXPECT_FALSE(serverrules::canBeCopied(cantCopy));
+    Server_Card *copyable = put(players[0], "Forest", ZoneNames::STACK);
+    ASSERT_NE(copyable, nullptr);
+    copyable->setOfferedAbility(1, gogo);
+    serverrules::latchOfferedCantCopy(server.library, copyable);
+    copyable->setOfferedAbility(1, nullptr);
     EXPECT_TRUE(serverrules::canBeCopied(copyable));
 }
