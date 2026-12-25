@@ -271,6 +271,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
+    plan.atEotCondition = effect.endStepCondition;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
     if ((effect.chosenType || effect.chosenColor) && !countersHandled) {
@@ -1872,6 +1873,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.spawnerEvent = card->getSpawnerEvent();
         snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
+        snap.offeredCantCopy = card->getOfferedCantCopy();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
             if (source->getZone() && source->getZone()->getPlayer()) {
@@ -2093,6 +2095,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
             c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
+                c->setOfferedCantCopy(snap.offeredCantCopy);
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);

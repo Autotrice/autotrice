@@ -806,11 +806,15 @@ public:
                     Server_Player *_taker = nullptr,
                     Server_Player *_mayLook = nullptr,
                     bool _foretold = false,
-                    QString _foretoldCost = QString())
+                    QString _foretoldCost = QString(),
+                    bool _hasFaceDownPT = false,
+                    int _faceDownPower = 0,
+                    int _faceDownToughness = 0)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
           origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook), foretold(_foretold),
-          foretoldCost(std::move(_foretoldCost))
+          foretoldCost(std::move(_foretoldCost)), hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower),
+          faceDownToughness(_faceDownToughness)
     {
     }
 
@@ -833,7 +837,16 @@ public:
             CardToMove move;
             move.set_card_id(card->getId());
             move.set_face_down(true);
-            mutators::moveCard(enterer, ges, hand, {&move}, to, x, 0);
+            const bool toTable = destination == QLatin1String(ZoneNames::TABLE);
+            mutators::moveCard(enterer, ges, hand, {&move}, to, x, toTable ? kAutoTableRow : 0);
+            if (toTable && hasFaceDownPT) {
+                // The same override LeaveGraveyardEffect gives: recomputePtStatics leaves a ptOverride card alone.
+                const QString ptString =
+                    QString::number(faceDownPower) + QLatin1Char('/') + QString::number(faceDownToughness);
+                enterer->setCardAttrHelper(ges, enterer->getPlayerId(), to->getName(), card->getId(), AttrPT, ptString);
+                card->setBasePT(ptString);
+                card->setPtOverride(true);
+            }
         } else {
             moveCards(ges, enterer, hand, {card}, to, x);
         }
@@ -902,6 +915,9 @@ private:
     bool foretold;          ///< `Foretold$ True`: the exiled card becomes foretold
     QString foretoldCost;   ///< `ForetoldCost$ True`: the foretell cost it is given (empty: the printed one)
     Server_Player *mayLook; ///< Z6 `WithMayLook$ True`: who may look at the face-down exiled card
+    bool hasFaceDownPT;     ///< T8-466 `FaceDownPower$`/`FaceDownToughness$`: a custom P/T for a face-down entry
+    int faceDownPower;
+    int faceDownToughness;
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -958,6 +974,25 @@ private:
     Server_Card *card;
     Server_Player *owner;
     int defenderPlayerId;
+};
+
+/// CollectEvidence cost (`MinTotalCMC$` on a graveyard exile pick): the cards were exiled as collecting evidence
+/// (CR 701.59), which `Mode$ CollectEvidence` triggers hear.
+class CollectEvidenceEffect : public PlannedEffect
+{
+public:
+    CollectEvidenceEffect(Server_Game *_game, int _playerId) : game(_game), playerId(_playerId)
+    {
+    }
+
+    void execute(GameEventStorage & /*ges*/, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        game->notePlayerEvent(rules::TriggerSpec::Event::CollectEvidence, playerId);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
 };
 
 /// param:ChangeZone.Blocking (`Blocking$ TriggeredAttacker`): the creature that just entered the battlefield blocks
@@ -2733,7 +2768,12 @@ public:
             taker = named.first();
         }
         // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
-        if (spec.faceDown &&
+        // T8-466: or the untargeted pick from the caster's own hand (planChosen), Tezzeret's "put cards from your hand
+        // onto the battlefield face down".
+        const bool faceDownHandPick = origin == QLatin1String(ZoneNames::HAND) &&
+                                      destination == QLatin1String(ZoneNames::TABLE) && !ctx.targeted &&
+                                      spec.defined.isEmpty() && spec.origins.size() == 1 && !spec.gainControl;
+        if (spec.faceDown && !faceDownHandPick &&
             (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
              (!ctx.targeted && spec.defined.isEmpty()) || spec.defined == QLatin1String("Remembered"))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -4435,6 +4475,52 @@ private:
         if (ctx.remembered) {
             ctx.remembered->produced = true;
         }
+        // `MinTotalCMC$ N` (a CollectEvidence cost): the pick is any number of the cards whose mana values total at
+        // least N. A pool that cannot reach N refuses the whole payment, so nothing moves.
+        int minTotalCmc = 0;
+        if (link.has(QStringLiteral("MinTotalCMC"))) {
+            if (!effectsupport::amountOf(link, QStringLiteral("MinTotalCMC"), ctx, &minTotalCmc) || minTotalCmc < 1 ||
+                origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
+                return manual;
+            }
+            // A card an earlier link of this cost already exiles can't be exiled again.
+            if (ctx.isLeaving) {
+                candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                                [&](const Server_Card *card) { return ctx.isLeaving(card); }),
+                                 candidates.end());
+            }
+            // A card whose mana value can't be read is left out of the pick; known cards that already reach N still
+            // pay.
+            int available = 0;
+            const Server_Card *unreadable = nullptr;
+            QList<Server_Card *> readable;
+            for (Server_Card *card : std::as_const(candidates)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, holderOf(card) == caster, false);
+                if (!facts.cmcKnown) {
+                    unreadable = unreadable ? unreadable : card;
+                    continue;
+                }
+                available += facts.cmc;
+                readable.append(card);
+            }
+            if (available < minTotalCmc && unreadable) {
+                return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(unreadable));
+            }
+            candidates = readable;
+            // Neither a card the cost exiles first nor an unreadable one may be offered or counted by the pick.
+            for (QList<Server_Card *> &list : matching) {
+                list.erase(std::remove_if(list.begin(), list.end(),
+                                          [&](Server_Card *card) { return !candidates.contains(card); }),
+                           list.end());
+            }
+            if (available < minTotalCmc) {
+                return QStringLiteral("the graveyard has mana value %1, not the %2 needed to collect evidence")
+                    .arg(available)
+                    .arg(minTotalCmc);
+            }
+            wanted = int(candidates.size());
+        }
         if (candidates.isEmpty() || wanted == 0) {
             forgetOthers(spec, ctx);
             // CR 701.20 / 701.24: "put ... into your library. Shuffle" shuffles even when no card was put there.
@@ -4656,6 +4742,19 @@ private:
                 }
             }
         }
+        if (minTotalCmc > 0) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false);
+                total += facts.cmcKnown ? facts.cmc : 0;
+            }
+            if (total < minTotalCmc) {
+                return QStringLiteral("the chosen cards total mana value %1, less than the %2 needed")
+                    .arg(total)
+                    .arg(minTotalCmc);
+            }
+        }
         // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
         // nothing moves; the player picks again.
         if (spec.differentNames) {
@@ -4816,9 +4915,11 @@ private:
             if (leavesHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(
                     ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
-                    QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr,
+                    QString(ZoneNames::HAND), spec.exileFaceDown || spec.faceDown,
+                    spec.gainControl ? ctx.caster : nullptr,
                     link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr,
-                    spec.foretold, foretoldCostText(ctx, card, spec)));
+                    spec.foretold, foretoldCostText(ctx, card, spec), spec.faceDown && spec.hasFaceDownPower,
+                    spec.faceDownPower, spec.faceDownToughness));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
@@ -4833,9 +4934,10 @@ private:
                 ctx.remembered->produced = true;
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
-                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
-                                                       pickCounterAmount));
-                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty()) {
+                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
+                                                       pickCounterType, pickCounterAmount));
+                // A face-down entry shows no name, so the "enters" notice stays out of the log.
+                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));
                 }
             }
@@ -4851,6 +4953,9 @@ private:
                 ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
                 ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(card));
             }
+        }
+        if (minTotalCmc > 0 && !chosen.isEmpty()) {
+            out.effects.append(std::make_shared<CollectEvidenceEffect>(ctx.game, caster->getPlayerId()));
         }
         bool enterPending = false;
         if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
@@ -4899,6 +5004,13 @@ private:
             if (doShuffle) {
                 out.effects.append(effecthandlers::makeShuffleEffect(owner));
             }
+        }
+        // T8-466 `FaceDownSetType$`: types beyond the face-down "Creature" (Tezzeret's artifact creatures), added once
+        // the picked cards are on the battlefield.
+        if (spec.faceDown && destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty() &&
+            std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
+                        [](const QString &type) { return type != QLatin1String("Creature"); })) {
+            return planStaticEffect(spec, ctx, chosen, out);
         }
         return {};
     }
@@ -5354,6 +5466,12 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+            // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again.
+            if (ctx.markLeaving && origin == QLatin1String(ZoneNames::GRAVE) &&
+                destination == QLatin1String(ZoneNames::EXILE)) {
+                ctx.markLeaving(card, destination);
+            }
             auto leave = std::make_shared<LeaveRememberedEffect>(
                 ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
                 spec.withCountersType, rememberedCounterAmount, attachHost, attachHostController, attachPlayer);
@@ -5568,6 +5686,12 @@ private:
         }
         if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
             return reason;
+        }
+        // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+        // (`ExileAnyGrave<1/Card.TriggeredNewCard>` then a CollectEvidence pick), which must not count or pick it
+        // again.
+        if (ctx.markLeaving && destination == QLatin1String(ZoneNames::EXILE)) {
+            ctx.markLeaving(card, destination);
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,

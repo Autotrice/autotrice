@@ -730,6 +730,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_479_gate_counted_for_the_card_that_entered_test
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
+  t8_466_moving_cards_face_down_between_zones_test
   t8_474_several_targets_for_face_down_and_reveal_test
   t8_482_damage_to_a_creature_replaced_by_other_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
@@ -936,6 +937,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  train_t8_712_cost_evidence_forage_test
   t8_713_trig_modes_test
   t8_720_repl_damage_test
   t8_719_death_clauses_test
@@ -944,7 +946,9 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
+  train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  t8_756_copyspell_flags_test
   train_t8_736_must_target_test
   train_t8_737_cumul_upkeep_test
   train_t8_751_exchange_control_forms_test
@@ -959,6 +963,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
   train_t8_758_animate_keys_test
+  t8_773_setstate_reveal_and_faces_test
   t8_776_changezone_foretold_test
   train_t8_783_bid_life_test
   twisted_fates_test

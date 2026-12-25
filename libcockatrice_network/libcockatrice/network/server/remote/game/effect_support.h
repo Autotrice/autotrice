@@ -137,6 +137,8 @@ struct TokenPlan
     bool blockingTriggeredAttacker = false; ///< TokenBlocking$ TriggeredAttacker
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
+    rules::TokenEffect::EndStepCondition atEotCondition =
+        rules::TokenEffect::EndStepCondition::None;                        ///< AtEOTCondition$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
     bool chosenType = false;     ///< TokenTypes$ ChosenType: the source's chosen creature type
     bool chosenColor = false;    ///< TokenColors$ ChosenColor: the source's chosen colour
