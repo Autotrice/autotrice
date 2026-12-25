@@ -3902,6 +3902,7 @@ QString ManaTapper::undo(
                 }
                 if (record.manaSpentRecorded) {
                     spell->setManaSpent({});
+                    spell->setConvoked(-1);
                     spell->setSpentFrom({});
                     spell->setSpendMatchesPrintedCost(false);
                 }
@@ -8464,6 +8465,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
+        spell->setConvoked(convokeCount); // Count: `Convoked$Amount`
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B

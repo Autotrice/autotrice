@@ -311,6 +311,7 @@ public:
             // CS3: a free cast pays nothing, so the paid event fires now with zero mana spent (`Spell.ManaSpent EQ0`).
             // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
             card->setManaSpent(QList<int>(6, 0));
+            card->setConvoked(0); // nothing to pay, so nothing convoked
             if (Server_Game *game = caster->getGame()) {
                 game->noteSpellCostPaid(card, &ges);
             }
