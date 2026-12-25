@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
+#include <QString>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -55,16 +56,13 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
-
-#include <QString>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/trigger_mode.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library (standalone test)
 
@@ -132,15 +130,15 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"sahirish",
-     "Name:Test Sahirish\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
-     "T:Mode$ DamageDone | ValidTarget$ You | ValidSource$ Card.YouCtrl | DamageAmount$ EQ1 | TriggerZones$ Battlefield | "
-     "Execute$ Tp\n"
-     "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Battlefield | ValidCause$ SpellAbility.YouCtrl | "
-     "LifeAmount$ EQ1 | Execute$ Tp | Secondary$ True\n"
-     "SVar:Tp:DB$ GainLife | LifeAmount$ 1 | SubAbility$ Dr\n"
-     "SVar:Dr:DB$ GainLife | LifeAmount$ 10 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ2\n"
-     "SVar:X:Count$ResolvedThisTurn\n"},
+    {"sahirish", "Name:Test Sahirish\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                 "T:Mode$ DamageDone | ValidTarget$ You | ValidSource$ Card.YouCtrl | DamageAmount$ EQ1 | "
+                 "TriggerZones$ Battlefield | "
+                 "Execute$ Tp\n"
+                 "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Battlefield | ValidCause$ SpellAbility.YouCtrl | "
+                 "LifeAmount$ EQ1 | Execute$ Tp | Secondary$ True\n"
+                 "SVar:Tp:DB$ GainLife | LifeAmount$ 1 | SubAbility$ Dr\n"
+                 "SVar:Dr:DB$ GainLife | LifeAmount$ 10 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ2\n"
+                 "SVar:X:Count$ResolvedThisTurn\n"},
     {"oppwatch", "Name:Test Oppwatch\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
                  "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Battlefield | ValidCause$ SpellAbility.OppCtrl | "
                  "LifeAmount$ EQ1 | Execute$ Tg\n"
@@ -355,7 +353,6 @@ protected:
         return card;
     }
 
-
     Server_Card *onTable(Server_Player *player, const QString &name)
     {
         Server_Card *card = inHand(player, name);
@@ -484,12 +481,12 @@ TEST_F(CauseGameTest, UndoGivesBackLifeAndTheCount)
 
 TEST(T8739TriggerValidCause, SecondaryTriggerSharesItsPrimarysResolvedCount)
 {
-    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
-        "Name:Sample\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
-        "T:Mode$ DamageDone | ValidTarget$ You | Execute$ Tp\n"
-        "T:Mode$ LifeLost | ValidPlayer$ You | Execute$ Tp | Secondary$ True\n"
-        "T:Mode$ LifeLost | ValidPlayer$ You | Execute$ Other\n"
-        "SVar:Tp:DB$ GainLife | LifeAmount$ 1\nSVar:Other:DB$ GainLife | LifeAmount$ 1\n"));
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Sample\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                       "T:Mode$ DamageDone | ValidTarget$ You | Execute$ Tp\n"
+                       "T:Mode$ LifeLost | ValidPlayer$ You | Execute$ Tp | Secondary$ True\n"
+                       "T:Mode$ LifeLost | ValidPlayer$ You | Execute$ Other\n"
+                       "SVar:Tp:DB$ GainLife | LifeAmount$ 1\nSVar:Other:DB$ GainLife | LifeAmount$ 1\n"));
     const auto &triggers = script.faces.first().triggers;
     ASSERT_EQ(triggers.size(), 3);
     EXPECT_EQ(rules::TriggerSpec::resolvedCountIndex(triggers, 0), 0);

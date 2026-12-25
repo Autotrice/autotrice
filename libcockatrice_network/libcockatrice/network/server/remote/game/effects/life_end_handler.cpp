@@ -642,7 +642,7 @@ public:
                 }
             }
             out.effects.append(std::make_shared<SetLifeEffect>(affected, target, ctx.game,
-                                                                ctx.caster ? ctx.caster->getPlayerId() : -1));
+                                                               ctx.caster ? ctx.caster->getPlayerId() : -1));
         } else {
             // Poison counters put on a player go through the player-counter replacements (CR 122.6); removal doesn't.
             QList<int> amounts;
@@ -781,7 +781,7 @@ private:
             }
         }
         out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals, ctx.game,
-                                                                       ctx.caster ? ctx.caster->getPlayerId() : -1));
+                                                                    ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
@@ -847,7 +847,7 @@ private:
             }
         }
         out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1], ctx.game,
-                                                                    ctx.caster ? ctx.caster->getPlayerId() : -1));
+                                                                ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
