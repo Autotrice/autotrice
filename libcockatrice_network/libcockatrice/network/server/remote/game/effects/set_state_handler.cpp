@@ -664,6 +664,9 @@ public:
             subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
+        // `Defined$ Valid <selector>` names every matching permanent: one with no face to turn to is simply skipped.
+        const bool selectorSet = spec.target == rules::SetStateSpec::Other &&
+                                 rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidCards;
         // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
         // turned over is its reason. The caller decides whether that reason refuses the whole effect.
         const auto planOne = [&](const EffectTarget &subject) -> QString {
@@ -704,6 +707,9 @@ public:
             }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
+                if (selectorSet) {
+                    return {}; // "transform all Humans": a token or face-down permanent can't turn over (CR 701.28c)
+                }
                 return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
             }
             if (turnUp) {
@@ -777,6 +783,9 @@ public:
             }
             const auto lookup = ctx.library->find(card->getName());
             if (!lookup) {
+                if (selectorSet) {
+                    return {}; // a permanent with no script has no other face to turn to (CR 701.28c)
+                }
                 return QStringLiteral("no card script for %1").arg(nameOf(card));
             }
             const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
@@ -794,6 +803,9 @@ public:
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
+                if (selectorSet) {
+                    return {}; // "transform all Humans": a permanent with no other face is not affected (CR 701.28c)
+                }
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));

@@ -1397,6 +1397,11 @@ bool playerCountSet(const QString &set, const BoardView &board, QList<int> &ids)
     if (set == QLatin1String("Remembered")) {
         return named(board.rememberedPlayerIds);
     }
+    if (set == QLatin1String("RememberedController")) {
+        // The controllers of the remembered cards, as the server read them; the stored remembered players when it
+        // read none (Tempt with Mayhem's copies).
+        return named(board.rememberedControllerIds ? board.rememberedControllerIds : board.rememberedPlayerIds);
+    }
     if (set == QLatin1String("RegisteredPlayers")) {
         return named(board.registeredPlayerIds);
     }
@@ -1556,6 +1561,10 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
             return std::nullopt;
         }
         return board.rememberedPlayerIds->contains(id) || id == board.viewerId;
+    }
+    if (test == QLatin1String("Opponent")) {
+        // An opponent of the one the count is read for (Faerie Slumber Party: each opponent who lost a creature).
+        return board.viewerId >= 0 ? std::optional<bool>(id != board.viewerId) : std::nullopt;
     }
     if (test == QLatin1String("isMonarch")) {
         const PlayerStats *player = statsOf(id, board);
@@ -2361,6 +2370,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             } else if (node.listName == QLatin1String("ParentTargeted")) {
                 if (board.parentTargetedCard) {
                     value = listProp(QList<CardFacts>{*board.parentTargetedCard}, node);
+                }
+            } else if (node.listName == QLatin1String("TargetedByTarget")) {
+                // The chain's targeted spell's own targets, from its arrows on the stack; unset when the server could
+                // not read them (the chain's target was no spell, or it left the stack), so the count stays manual.
+                if (board.targetedByTargetCards) {
+                    value = listProp(*board.targetedByTargetCards, node);
                 }
             } else if (node.listName == QLatin1String("SpellTargeted")) {
                 // A target that was a spell on the stack: empty (zero) when the chain's target was a permanent.
@@ -3671,6 +3686,8 @@ QString countListName(const QString &word)
         {QStringLiteral("ParentTargeted"), QStringLiteral("ParentTargeted")},
         // The targeted spell (a target that was on the stack), apart from `Targeted` (a target that was a permanent).
         {QStringLiteral("SpellTargeted"), QStringLiteral("SpellTargeted")},
+        // The targets of the spell the chain targeted (Bane's Contingency: does it target a commander you control).
+        {QStringLiteral("TargetedByTarget"), QStringLiteral("TargetedByTarget")},
         {QStringLiteral("TriggerRemembered"), QStringLiteral("TriggerRemembered")},
         // The exploited creature is the event's subject card, read like `TriggeredCard$` (Henry Wu).
         {QStringLiteral("TriggeredExploited"), QStringLiteral("TriggeredCard")},
@@ -3973,7 +3990,7 @@ QString playerCountSetName(const QString &setText)
         {QStringLiteral("RememberedPlayer"), QStringLiteral("Remembered")},
         // The controllers of the cards an earlier link remembered: the same player set, read by the shared
         // Defined$ reader (Tempt with Mayhem's "each opponent who copied the spell").
-        {QStringLiteral("RememberedController"), QStringLiteral("Remembered")},
+        {QStringLiteral("RememberedController"), QStringLiteral("RememberedController")},
         {QStringLiteral("RegisteredPlayers"), QStringLiteral("RegisteredPlayers")},
         {QStringLiteral("RegisteredOpponents"), QStringLiteral("RegisteredOpponents")},
         {QStringLiteral("DefinedRegistered"), QStringLiteral("RegisteredPlayers")},
@@ -4048,9 +4065,13 @@ bool parsePlayerCountTest(const QString &test,
                           Node &node,
                           QStringList &reasons)
 {
-    static const QStringList plain = {
-        "LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController", "Defending", "isMonarch",
-        "hasInitiative"};
+    static const QStringList plain = {"LostLifeThisTurn",
+                                      "hasFewerCreaturesInPlayThanYou",
+                                      "IsRememberedOrController",
+                                      "Defending",
+                                      "isMonarch",
+                                      "Opponent",
+                                      "hasInitiative"};
     if (plain.contains(test)) {
         node.listProp = test;
         return true;
@@ -6673,7 +6694,8 @@ bool nodeUsesTarget(const Node &root)
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
                 (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted") ||
-                 node.listName == QLatin1String("SpellTargeted"))) ||
+                 node.listName == QLatin1String("SpellTargeted") ||
+                 node.listName == QLatin1String("TargetedByTarget"))) ||
                node.kind == Node::TargetHand || node.targetHand || node.kind == Node::TargetedControllerZone ||
                node.kind == Node::TargetHistory || node.kind == Node::TargetView;
     });
@@ -6684,7 +6706,8 @@ bool nodeUsesTargetBeyondController(const Node &root)
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
                 (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted") ||
-                 node.listName == QLatin1String("SpellTargeted"))) ||
+                 node.listName == QLatin1String("SpellTargeted") ||
+                 node.listName == QLatin1String("TargetedByTarget"))) ||
                node.kind == Node::TargetHand || node.targetHand || node.kind == Node::TargetHistory ||
                node.kind == Node::TargetView;
     });

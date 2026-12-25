@@ -192,6 +192,9 @@ struct EffectPlanContext
     /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
     /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.
     std::optional<rules::CardFacts> targetLastKnown;
+    /// What the targeted spell itself targeted while it was on the stack, for `TargetedByTarget$` read by a guarded
+    /// step after an earlier link (a Counter) moved that spell. Unset otherwise.
+    std::optional<QList<rules::CardFacts>> targetedByTargetLastKnown;
     Server_Player *targetController =
         nullptr; ///< whose zone targetCard is in (the battlefield, unless targetZone says otherwise)
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when

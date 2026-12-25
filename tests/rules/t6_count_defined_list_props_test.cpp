@@ -180,8 +180,6 @@ TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
     const QList<QPair<QString, QString>> forms = {
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
         {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
-        {QStringLiteral("TargetedByTarget$Valid Card.IsCommander+YouCtrl+inZoneBattlefield"),
-         QStringLiteral("count:TargetedByTarget")},
         {QStringLiteral("Count$ValidLibrary Card.nonCreature+IsRemembered"), QStringLiteral("count:ValidLibrary")},
     };
     for (const auto &[text, reason] : forms) {
