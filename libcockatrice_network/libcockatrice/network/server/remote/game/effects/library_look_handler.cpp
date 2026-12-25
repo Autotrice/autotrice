@@ -1477,6 +1477,9 @@ public:
                     if (!result.top.contains(id) && !result.bottom.contains(id) && !result.mid.contains(id)) {
                         ctx.remembered->movedFromLibrary.insert(c);
                     }
+                    if (exileFaceDown && result.exile.contains(id)) {
+                        ctx.remembered->exiledFaceDown.insert(c);
+                    }
                 }
                 // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top
                 // (`RememberKept`), for the next links of this resolve.
