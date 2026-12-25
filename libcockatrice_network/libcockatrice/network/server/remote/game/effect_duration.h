@@ -153,9 +153,10 @@ struct Duration
 
     bool operator==(const Duration &o) const
     {
-        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && startsAtPlayerTurn == o.startsAtPlayerTurn && card == o.card &&
-               sourceKey == o.sourceKey && sourceZoneChanges == o.sourceZoneChanges &&
-               sourceController == o.sourceController && sourceTapped == o.sourceTapped;
+        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn &&
+               startsAtPlayerTurn == o.startsAtPlayerTurn && card == o.card && sourceKey == o.sourceKey &&
+               sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
+               sourceTapped == o.sourceTapped;
     }
     bool operator!=(const Duration &o) const
     {
@@ -191,7 +192,7 @@ inline QVariantMap toVariant(const Duration &d)
         {QStringLiteral("kind"), int(d.kind)},          {QStringLiteral("player"), d.playerId},
         {QStringLiteral("since"), d.sinceTurn},         {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
         {QStringLiteral("srcZc"), d.sourceZoneChanges}, {QStringLiteral("srcCtl"), d.sourceController},
-        {QStringLiteral("srcTapped"), d.sourceTapped}, {QStringLiteral("starts"), d.startsAtPlayerTurn}};
+        {QStringLiteral("srcTapped"), d.sourceTapped},  {QStringLiteral("starts"), d.startsAtPlayerTurn}};
 }
 
 /// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
