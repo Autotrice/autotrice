@@ -87,7 +87,6 @@ bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
     return spec.players != TargetSpec::None && spec.hasCards && spec.isSupported();
 }
 
-
 /// E1: the player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
 /// number) with a kind takes all of that kind, and with `CounterType$ All` every counter.
 QStringList
