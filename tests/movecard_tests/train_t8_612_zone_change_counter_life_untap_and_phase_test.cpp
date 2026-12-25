@@ -101,12 +101,28 @@ const char *kScripts[][2] = {
              "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
              "LibraryPosition$ -1 | SubAbility$ ExileSelf\n"
              "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"sinktop", "Name:Test Sinktop\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ StaticReplace | "
+                "RememberObjects$ Targeted\n"
+                "SVar:StaticReplace:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | "
+                "Destination$ Graveyard | ReplaceWith$ MoveLibrary\n"
+                "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+                "LibraryPosition$ 0 | SubAbility$ ExileSelf\n"
+                "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"sinktwo", "Name:Test Sinktwo\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ StaticReplace | "
+                "RememberObjects$ Targeted\n"
+                "SVar:StaticReplace:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | "
+                "Destination$ Graveyard | ReplaceWith$ MoveLibrary\n"
+                "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+                "LibraryPosition$ -1 | SubAbility$ ExileSelf\n"
+                "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Warden", "Test Gain", "Test Sink"}) {
+    for (const char *name : {"Test Warden", "Test Gain", "Test Gain", "Test Sink", "Test Sinktop", "Test Sinktwo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -333,31 +349,74 @@ TEST_F(T8_612StunTest, AutomatedCounterRemovalRefusesWhileAWardenIsOnTheBattlefi
 
 } // namespace
 
-TEST_F(T8_612StunTest, ASinkedSpellGoesToTheBottomOfItsOwnersLibrary)
+namespace
+{
+QList<int> deckIds(Server_Player *p)
+{
+    QList<int> ids;
+    for (const Server_Card *c : p->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(c->getId());
+    }
+    return ids;
+}
+} // namespace
+
+class T8_612SinkUndoTest : public T8_612StunTest
+{
+public:
+    void sinkAndUndo(const char *sinkName, bool top)
+    {
+        startGame();
+        Server_Card *gain = put(players[1], "Test Gain", ZoneNames::STACK);
+        Server_Card *sink = put(players[0], sinkName, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], sink, gain), Response::RespOk);
+        GameEventStorage sinkResolve;
+        ASSERT_EQ(resolve(players[0], sink, sinkResolve), Response::RespOk) << noticeText(sinkResolve).toStdString();
+
+        const int life = players[1]->getLifeTotal();
+        const QList<int> before = deckIds(players[1]);
+        const int graveSize = static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size());
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[1], gain, ges), Response::RespOk) << noticeText(ges).toStdString();
+        EXPECT_EQ(players[1]->getLifeTotal(), life + 3);
+        EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 0);
+        EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
+        const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
+        ASSERT_EQ(deck.size(), before.size() + 1);
+        EXPECT_EQ((top ? deck.first() : deck.last())->getName(), "Test Gain");
+
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[1], undo), Response::RespOk);
+        EXPECT_EQ(players[1]->getLifeTotal(), life);
+        EXPECT_EQ(deckIds(players[1]), before);
+        ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+        EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().first()->getName(), "Test Gain");
+        EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
+    }
+};
+
+TEST_F(T8_612SinkUndoTest, ASinkedSpellGoesToTheBottomOfItsOwnersLibraryAndUndoRestoresTheOrder)
+{
+    sinkAndUndo("Test Sink", false);
+}
+
+TEST_F(T8_612SinkUndoTest, ASinkedSpellGoesToTheTopOfItsOwnersLibraryAndUndoRestoresTheOrder)
+{
+    sinkAndUndo("Test Sinktop", true);
+}
+
+TEST_F(T8_612StunTest, AnEffectRememberingTwoSpellsSinksNoneOfThem)
 {
     startGame();
     Server_Card *gain = put(players[1], "Test Gain", ZoneNames::STACK);
-    Server_Card *sink = put(players[0], "Test Sink", ZoneNames::STACK);
+    Server_Card *gain2 = put(players[1], "Test Gain", ZoneNames::STACK);
+    Server_Card *sink = put(players[0], "Test Sinktwo", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], sink, gain), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], sink, gain2), Response::RespOk);
     GameEventStorage sinkResolve;
-    ASSERT_EQ(resolve(players[0], sink, sinkResolve), Response::RespOk) << noticeText(sinkResolve).toStdString();
-
-    const int life = players[1]->getLifeTotal();
-    const int deckSize = static_cast<int>(zone(players[1], ZoneNames::DECK)->getCards().size());
-    const int graveSize = static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size());
+    (void)resolve(players[0], sink, sinkResolve);
+    const QList<int> before = deckIds(players[1]);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[1], gain, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(players[1]->getLifeTotal(), life + 3);
-    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 0);
-    EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
-    const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
-    ASSERT_EQ(static_cast<int>(deck.size()), deckSize + 1);
-    EXPECT_EQ(deck.last()->getName(), "Test Gain");
-
-    GameEventStorage undo;
-    ASSERT_EQ(undoResolve(players[1], undo), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), life);
-    EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::DECK)->getCards().size()), deckSize);
-    ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().first()->getName(), "Test Gain");
+    (void)resolve(players[1], gain, ges);
+    EXPECT_EQ(deckIds(players[1]), before);
 }
