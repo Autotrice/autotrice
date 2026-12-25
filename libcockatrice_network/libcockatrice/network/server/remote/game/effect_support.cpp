@@ -855,6 +855,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
         }
+        // +1/+1 and -1/-1 counters an earlier link of the chain plans for the source move its power and toughness,
+        // whether or not every counter on the source is named.
+        if (ctx.plannedPowerDelta && ctx.sourcePermanent == source) {
+            const int delta = ctx.plannedPowerDelta(source);
+            if (board.sourcePower) {
+                *board.sourcePower += delta;
+            }
+            if (board.sourceToughness) {
+                *board.sourceToughness += delta;
+            }
+        }
     }
     if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
         !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {

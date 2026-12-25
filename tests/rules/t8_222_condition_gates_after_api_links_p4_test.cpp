@@ -176,11 +176,12 @@ TEST(T8_222ConditionGates, GateAfterAPlayerCounterAndAChoice)
     EXPECT_EQ(reasons, QStringList{QStringLiteral("unless:cost:ChosenNumber")}) << reasons.join(' ').toStdString();
 }
 
-// The mana is counted from its power when the link is planned, before the counter is on it: it would come up short.
-TEST(T8_222ConditionGates, GateAfterACounterAndAComputedManaAmountStaysManual)
+// The server plans the source's own +1/+1 counter ahead of the amount, so the power the mana is counted from already
+// includes it (t8-679).
+TEST(T8_222ConditionGates, GateAfterASelfCounterAndAComputedManaAmountIsRead)
 {
     const QStringList reasons = reasonsFor(card("Molten-Core Maestro"));
-    EXPECT_EQ(reasons, QStringList{QStringLiteral("condition:after-putcounter")}) << reasons.join(' ').toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();
 }
 
 TEST(T8_222ConditionGates, GateOnTheCardAnEarlierPeekAndRevealImprinted)
