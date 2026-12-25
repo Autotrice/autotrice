@@ -18,7 +18,6 @@
 // The handlers are registered here, the first time one of these links is expanded, so that this slice does not need
 // the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
 
-#include "defined_choosers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -28,6 +27,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 
 #include <QHash>

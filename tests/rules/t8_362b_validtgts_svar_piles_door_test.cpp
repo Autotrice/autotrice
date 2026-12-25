@@ -15,8 +15,8 @@ namespace
 
 QStringList faceReasons(const QString &lines)
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:Sample\nManaCost:1\nTypes:Instant\n") + lines);
+    const rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:Sample\nManaCost:1\nTypes:Instant\n") + lines);
     QStringList all;
     for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
         all.append(a.reasons);

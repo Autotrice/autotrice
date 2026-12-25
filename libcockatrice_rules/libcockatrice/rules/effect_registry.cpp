@@ -90,11 +90,10 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     const QString type = ability.param(QStringLiteral("Type")).trimmed();
     // The arrow may instead be read only by the link's `UnlessPayer$ Targeted...` gate or by the sub-ability that
     // follows (Rhystic Lightning: `UnlessPayer$ TargetedOrController`, `DB$ DealDamage | Defined$ Targeted`).
-    const bool targetedStore =
-        ability.has(QStringLiteral("ValidTgts")) &&
-        (type == QLatin1String("Targeted") ||
-         ability.param(QStringLiteral("UnlessPayer")).contains(QLatin1String("Targeted")) ||
-         ability.has(QStringLiteral("SubAbility")));
+    const bool targetedStore = ability.has(QStringLiteral("ValidTgts")) &&
+                               (type == QLatin1String("Targeted") ||
+                                ability.param(QStringLiteral("UnlessPayer")).contains(QLatin1String("Targeted")) ||
+                                ability.has(QStringLiteral("SubAbility")));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
