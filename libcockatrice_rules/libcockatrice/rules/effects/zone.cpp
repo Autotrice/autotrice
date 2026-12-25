@@ -892,8 +892,8 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     }
     // T8-466: `FaceDown$ True` on a pick from the caster's hand onto the battlefield (Tezzeret, Cruel Machinist): the
     // cards enter face down, with the custom P/T and set types faceDownReasons reads.
-    reasons.append(faceDownReasons(ability, fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand"),
-                                   destination));
+    reasons.append(
+        faceDownReasons(ability, fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand"), destination));
     // `Foretold$ True` (Ethereal Valkyrie): the card exiled face down from the hand becomes foretold; the server marks
     // it, and `ForetoldCost$ True` gives it the foretell cost "its mana cost reduced by {2}". Only that shape reads
     // them.

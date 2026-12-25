@@ -1,5 +1,6 @@
 /** @file t8_466_moving_cards_face_down_between_zones_test.cpp
- *  @brief T8-466: a hand pick onto the battlefield face down (Tezzeret, Cruel Machinist) with a custom P/T and set types.
+ *  @brief T8-466: a hand pick onto the battlefield face down (Tezzeret, Cruel Machinist) with a custom P/T and set
+ * types.
  *  @ingroup Tests
  */
 
@@ -29,14 +30,12 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
-
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -252,7 +251,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    /// Resolves the spell called @p spellName and picks the first @p picks cards offered. Returns the events of the pick.
+    /// Resolves the spell called @p spellName and picks the first @p picks cards offered. Returns the events of the
+    /// pick.
     void castAndPick(const QString &spellName, std::initializer_list<unsigned> picks, GameEventStorage &done)
     {
         for (int i = 0; i < 3; ++i) {
@@ -271,8 +271,8 @@ protected:
 /// The refusal reasons of the one ability on a test sorcery (empty when the server automates it).
 QString reasonsOf(const char *ability)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n');
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n") + QString::fromLatin1(ability) + QLatin1Char('\n');
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
     if (s.abilities.isEmpty()) {
         return QStringLiteral("no ability");
