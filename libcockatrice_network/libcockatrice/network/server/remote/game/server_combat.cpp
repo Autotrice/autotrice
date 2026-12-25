@@ -1300,6 +1300,199 @@ static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
     state.setBlockOffers({});
 }
 
+std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, const Server_Card *card)
+{
+    const CombatState &state = game->getCombat();
+    const QPair<int, int> key(playerId, card->getId());
+    bool takesPart = state.getTappedByDeclare().contains(key);
+    for (const CombatAttack &attack : state.getAttacks()) {
+        takesPart |= key == qMakePair(attack.attackerPlayerId, attack.attackerCardId) ||
+                     key == qMakePair(attack.defenderPlayerId, attack.defenderCardId) || attack.blockers.contains(key);
+    }
+    for (const CombatIssue &issue : state.getIssues()) {
+        takesPart |= key == qMakePair(issue.playerId, issue.cardId);
+    }
+    if (!takesPart) {
+        return nullptr;
+    }
+    auto place = std::make_shared<CombatPlace>();
+    place->combat = state;
+    place->serial = game->getCombatSerial();
+    const auto remember = [&](const QPair<int, int> &member) {
+        Server_Player *holder = findLivePlayer(game, member.first);
+        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (Server_Card *found = table && member.second >= 0 ? table->getCard(member.second) : nullptr) {
+            place->members.insert(member, {found, found->getZoneChanges()});
+        }
+    };
+    for (const CombatAttack &attack : state.getAttacks()) {
+        remember({attack.attackerPlayerId, attack.attackerCardId});
+        remember({attack.defenderPlayerId, attack.defenderCardId});
+        for (const auto &blocker : attack.blockers) {
+            remember(blocker);
+        }
+    }
+    return place;
+}
+
+void putBack(Server_Game *game,
+             GameEventStorage &ges,
+             const CombatPlace &place,
+             int playerId,
+             int oldCardId,
+             const Server_Card *card)
+{
+    Server_Player *holder = findLivePlayer(game, playerId);
+    if (!holder) {
+        return;
+    }
+    CombatState &state = game->getCombat();
+    const CombatState &before = place.combat;
+    const QPair<int, int> oldKey(playerId, oldCardId);
+    const QPair<int, int> newKey(playerId, card->getId());
+    const bool sameCombat = place.serial == game->getCombatSerial() && game->getActivePhase() >= FIRST_PHASE &&
+                            game->getActivePhase() <= LAST_PHASE;
+    if (!sameCombat) {
+        if (card->getAttacking()) {
+            setAttr(ges, holder, card->getId(), AttrAttacking, "0");
+        }
+        return;
+    }
+    // Where a creature of that combat is now; a card id of -1 when it is not on that battlefield as the same object.
+    const auto now = [&](const QPair<int, int> &old) -> QPair<int, int> {
+        if (old == oldKey) {
+            return newKey;
+        }
+        const auto member = place.members.constFind(old);
+        Server_Player *player = findLivePlayer(game, old.first);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (member == place.members.constEnd() || !table) {
+            return {old.first, -1};
+        }
+        const auto *same = qobject_cast<const Server_Card *>(member->card.data());
+        if (!same || !same->getZone()) {
+            same = table->getCard(old.second); // a token an undo made again keeps its id; the old one may still exist
+        }
+        return {old.first,
+                same && same->getZone() == table && same->getZoneChanges() == member->zoneChanges ? same->getId() : -1};
+    };
+
+    QList<CombatAttack> attacks = state.getAttacks();
+    // The undo of mana does not take back what was declared since: the creature blocks another attacker by now.
+    const auto blocksAnother = [&, current = attacks](const QPair<int, int> &oldBlocker,
+                                                      const QPair<int, int> &blocker) {
+        return std::any_of(current.cbegin(), current.cend(), [&](const CombatAttack &attack) {
+            if (!attack.blockers.contains(blocker)) {
+                return false;
+            }
+            return std::none_of(before.getAttacks().cbegin(), before.getAttacks().cend(), [&](const CombatAttack &old) {
+                return old.blockers.contains(oldBlocker) &&
+                       now({old.attackerPlayerId, old.attackerCardId}) ==
+                           qMakePair(attack.attackerPlayerId, attack.attackerCardId);
+            });
+        });
+    };
+    QList<CombatAttack> merged;
+    for (const CombatAttack &old : before.getAttacks()) {
+        const QPair<int, int> oldAttacker(old.attackerPlayerId, old.attackerCardId);
+        const QPair<int, int> attacker = now(oldAttacker);
+        const auto current = std::find_if(attacks.begin(), attacks.end(), [&](const CombatAttack &attack) {
+            return attacker == qMakePair(attack.attackerPlayerId, attack.attackerCardId);
+        });
+        const bool attackerIsBack = oldAttacker == oldKey;
+        if (current == attacks.end() && !(attackerIsBack && findLivePlayer(game, old.defenderPlayerId))) {
+            continue; // out of the combat for another reason
+        }
+        CombatAttack attack = old;
+        attack.attackerCardId = attacker.second;
+        const bool inCombat = current != attacks.end();
+        bool blockerMoved = false;
+        QList<QPair<int, int>> others; // blockers it has now that it did not have then
+        if (current != attacks.end()) {
+            attack = *current;
+            others = current->blockers;
+            attacks.erase(current);
+        }
+        attack.blocked |= old.blocked;
+        if (qMakePair(old.defenderPlayerId, old.defenderCardId) == oldKey &&
+            attack.defenderPlayerId == old.defenderPlayerId && attack.defenderCardId == old.defenderCardId) {
+            attack.defenderCardId = newKey.second;
+        } else if (attackerIsBack && old.defenderCardId >= 0) {
+            const int defenderCard = now({old.defenderPlayerId, old.defenderCardId}).second;
+            attack.defenderCardId = defenderCard >= 0 ? defenderCard : old.defenderCardId;
+        }
+        // In the order they were declared.
+        attack.blockers.clear();
+        for (const auto &oldBlocker : old.blockers) {
+            const QPair<int, int> blocker = now(oldBlocker);
+            const bool blocks = others.removeAll(blocker) > 0;
+            if (blocker.second < 0 || !(blocks || attackerIsBack || oldBlocker == oldKey)) {
+                continue;
+            }
+            if (!blocks && blocksAnother(oldBlocker, blocker)) {
+                blockerMoved = true;
+                continue;
+            }
+            attack.blockers.append(blocker);
+            if (before.effectOfferedBlockPair(oldAttacker, oldBlocker)) {
+                state.noteEffectOfferedBlockPair(attacker, blocker);
+            }
+            if (before.putOntoBattlefieldBlocking(oldAttacker, oldBlocker)) {
+                state.notePutBlocking(attacker, blocker);
+            }
+        }
+        attack.blockers.append(others);
+        if (!inCombat && blockerMoved && attack.blockers.isEmpty()) {
+            attack.blocked = false; // its block was changed, not lost
+        }
+        if (before.effectOfferedBlocked(oldAttacker)) {
+            state.noteEffectOfferedBlocked(attacker);
+        }
+        merged.append(attack);
+    }
+    state.setAttacks(merged + attacks);
+    if (card->getAttacking() && before.findAttack(oldKey.first, oldKey.second) &&
+        !state.findAttack(newKey.first, newKey.second)) {
+        setAttr(ges, holder, card->getId(), AttrAttacking, "0"); // the player it attacked has left
+    }
+
+    if (before.getTappedByDeclare().contains(oldKey)) {
+        state.addTappedByDeclare(newKey.first, newKey.second);
+    }
+    if (before.getDealtFirstStrike().contains(oldKey)) {
+        QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
+        dealt.insert(newKey);
+        state.setDealtFirstStrike(dealt);
+    }
+    // In the order they had.
+    QList<CombatIssue> left = state.getIssues();
+    QList<CombatIssue> issues;
+    for (CombatIssue issue : before.getIssues()) {
+        const QPair<int, int> oldCard(issue.playerId, issue.cardId);
+        const int cardNow = now(oldCard).second;
+        issue.cardId = cardNow >= 0 ? cardNow : issue.cardId;
+        const auto same = std::find_if(left.begin(), left.end(), [&](const CombatIssue &each) {
+            return each.playerId == issue.playerId && each.cardId == issue.cardId && each.reason == issue.reason;
+        });
+        if (same != left.end()) {
+            left.erase(same);
+        } else if (oldCard != oldKey) {
+            continue; // no longer so
+        }
+        issues.append(issue);
+    }
+    issues.append(left);
+    state.setIssues(issues);
+    if (state.getBlockersConfirmed() && !before.getBlockersConfirmed() && state.getDamageStep() == 0 &&
+        !state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
+        // The blocks were locked without this attack (lockBlocksIfAllConfirmed); its defender has not confirmed.
+        withdrawBlockOffers(game, ges);
+        game->noteBlocksLocked(false);
+        state.setBlockersConfirmed(false);
+    }
+    sendChanged(game, ges);
+}
+
 /// Names what an attack hit on a trigger event: the player, or the planeswalker / battle card on their battlefield.
 /// `Attacked$` words and AttackerUnblocked's `ValidDefender$` read the kind.
 static void noteDefender(Server_Game *game,

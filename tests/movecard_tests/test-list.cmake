@@ -1251,6 +1251,7 @@ set(MOVECARD_STANDARD_TESTS
   undauntedkw_test
   undo_dropped_remembered_test
   undo_fidelity_test
+  undo_removed_attacker_test
   undo_rewind_vote_test
   undo_rewind_resync_test
   undo_snapshot_entries_test
