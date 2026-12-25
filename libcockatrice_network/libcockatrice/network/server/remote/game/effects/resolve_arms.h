@@ -119,6 +119,9 @@ struct Step
     /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
+    /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
+    QString tokenChosenType;
+    QString tokenChosenColor;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
