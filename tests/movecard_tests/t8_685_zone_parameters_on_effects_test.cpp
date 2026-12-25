@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -476,6 +477,12 @@ TEST(ZoneParametersRealCards, HandAndGraveyardManaAbilitiesParse)
         ASSERT_GE(abilities.size(), 1) << path;
         EXPECT_EQ(abilities[0].activationZone, QString::fromLatin1(from)) << path;
         EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(' ').toStdString();
+        // The whole face parses: nothing else keeps the card manual.
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        EXPECT_FALSE(support.vetoed) << path << ": " << support.vetoReasons.join(' ').toStdString();
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            EXPECT_TRUE(ability.supported) << path << ": " << ability.reasons.join(' ').toStdString();
+        }
     }
 }
 
