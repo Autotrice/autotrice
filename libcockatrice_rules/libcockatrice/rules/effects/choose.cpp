@@ -776,15 +776,61 @@ static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
     return false;
 }
 
+/// A mandatory exile of one card you own from your graveyard that the permanent remembers, with no other parameter.
+static bool isEnterGraveyardExile(const ScriptAbility &link)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {QStringLiteral("ChangeType"),  QStringLiteral("ChangeNum"),
+                                          QStringLiteral("Hidden"),      QStringLiteral("Origin"),
+                                          QStringLiteral("Destination"), QStringLiteral("RememberChanged"),
+                                          QStringLiteral("Mandatory"),   QStringLiteral("SpellDescription")};
+    for (const auto &param : link.params) {
+        if (!allowed.contains(param.first)) {
+            return false;
+        }
+    }
+    const auto is = [&](const char *name, const char *value) {
+        return link.param(QLatin1String(name)).trimmed() == QLatin1String(value);
+    };
+    if (!is("Origin", "Graveyard") || !is("Destination", "Exile") || !is("ChangeNum", "1") || !is("Hidden", "True") ||
+        !is("RememberChanged", "True") || !is("Mandatory", "True")) {
+        return false;
+    }
+    // Card types only, each restricted to cards you own: the server reads your graveyard alone.
+    static const QRegularExpression ownCard(
+        QStringLiteral("^(Card|Artifact|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery)\\.YouOwn$"));
+    const QStringList alternatives = link.param(QStringLiteral("ChangeType")).trimmed().split(QLatin1Char(','));
+    for (const QString &alternative : alternatives) {
+        if (!ownCard.match(alternative.trimmed()).hasMatch()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
     const QStringList parts = line.split(QLatin1Char(':'));
+    const QString layer = parts.value(1).trimmed();
     if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
-        parts.value(1).trimmed() != QLatin1String("Other")) {
+        (layer != QLatin1String("Other") && layer != QLatin1String("Copy"))) {
         return out;
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    // Forge files the graveyard exile under the Copy layer (Living Lore), though nothing is copied.
+    if (parts.size() == 3 && isEnterGraveyardExile(link)) {
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.exileChoice = true;
+        return out;
+    }
+    if (layer != QLatin1String("Other")) {
+        return out;
+    }
     if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
         static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
                                               QStringLiteral("Max"),      QStringLiteral("ListTitle"),

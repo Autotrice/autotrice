@@ -5928,6 +5928,12 @@ void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
     ges.enqueueGameEvent(notice, casterPlayerId);
 }
 
+std::shared_ptr<PlannedEffect>
+effecthandlers::makeGraveyardExileEffect(Server_Game *game, Server_Card *card, Server_Player *owner)
+{
+    return std::make_shared<LeaveGraveyardEffect>(game, card, owner, QString::fromLatin1(ZoneNames::EXILE), 0);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 {
     return std::make_shared<ZoneHandler>();
