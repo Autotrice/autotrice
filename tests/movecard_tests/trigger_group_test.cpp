@@ -825,7 +825,7 @@ TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTh
     ASSERT_EQ(enterMany(p, 1, enterGes), Response::RespOk);
 
     const auto counters = [grower]() {
-        return grower->getCounter(Server_Card::canonicalCounterId(QStringLiteral("P1P1")));
+        return grower->getCounter(grower->counterIdForType(QStringLiteral("P1P1")));
     };
     const auto handSize = [p]() { return zone(p, ZoneNames::HAND)->getCards().size(); };
     // Sent the way a client's command arrives, so everything that runs after a command runs here too.
