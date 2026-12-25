@@ -738,6 +738,21 @@ QStringList checkChooseLink(const ScriptAbility &link)
     return checkChoose(link, false, nullptr);
 }
 
+/// Another ChooseNumber on @p face than the entry one (@p svar): the kept number would go stale.
+static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
+{
+    const auto picksNumber = [](const ScriptAbility &a) { return a.api == QLatin1String("ChooseNumber"); };
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && picksNumber(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
+    }
+    if (std::any_of(face.abilities.cbegin(), face.abilities.cend(), picksNumber)) {
+        return true;
+    }
+    return false;
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
@@ -767,7 +782,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
             return out;
         }
         const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
-        if (!number.reasons.isEmpty()) {
+        // The kept number is the one named on entry: a face that names another later stays manual.
+        if (!number.reasons.isEmpty() || choosesAnotherNumber(face, parts.value(2).trimmed())) {
             return out;
         }
         out.present = true;

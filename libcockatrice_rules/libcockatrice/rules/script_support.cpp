@@ -4386,21 +4386,8 @@ static bool entersChoosingPlayer(const CardFace &face)
 /// (and `cmcEQChosen`) on it means the number the permanent kept.
 static bool entersChoosingNumber(const CardFace &face)
 {
-    const EtbChooseSpec spec = EtbChooseSpec::parse(face);
-    if (!spec.isReadable() || !spec.numberChoice) {
-        return false;
-    }
-    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
-        if (it.key() != spec.svar && ScriptAbility::parse(it.value()).api == QLatin1String("ChooseNumber")) {
-            return false;
-        }
-    }
-    for (const ScriptAbility &ability : face.abilities) {
-        if (ability.api == QLatin1String("ChooseNumber")) {
-            return false;
-        }
-    }
-    return true;
+    const EtbChooseSpec spec = EtbChooseSpec::parse(face); // refuses a second ChooseNumber on the face
+    return spec.isReadable() && spec.numberChoice;
 }
 
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
