@@ -1046,6 +1046,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
         "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
+        // `ClearRememberedBeforeLoop$ True`: read only over named players (checked below).
+        "ClearRememberedBeforeLoop",
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
@@ -1156,6 +1158,15 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
+    }
+    if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
+        (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
+         plan.over != Over::Players ||
+         (players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
+          players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
+        // A pass over players frames its own player as the remembered one, so clearing the set first changes
+        // nothing the body reads; over cards or a remembered group the set is the loop's input.
+        r << QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop");
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {
         const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
