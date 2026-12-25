@@ -5428,6 +5428,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.providerId = source->getProviderId();
     event.faceDown = source->getFaceDown();
     event.controllerId = sourceController;
+    event.ownerId = source->getOwnerPlayerId();
     event.facts = serverrules::factsOf(library, source, true, true);
     event.facts.attacking = sourceAttacking;
     event.damagedPlayerId = victim->getPlayerId();
