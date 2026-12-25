@@ -83,6 +83,11 @@ struct ZoneMoveSpec
     /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
     /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
+    /// `Foretold$ True` (a hand pick exiled face down): the exiled card becomes foretold (CR 702.143). The server
+    /// reads it for that one shape; any other move stays manual.
+    bool foretold = false;
+    /// `ForetoldCost$ True` beside `Foretold$`: its foretell cost is its mana cost reduced by {2} (Ethereal Valkyrie).
+    bool foretoldCost = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
