@@ -1,6 +1,7 @@
 /** @file train_t8_372_acting_player_reader_smaller_keys_p3_rest_test.cpp
- *  @brief EffectOwner$ player forms, Activator$ Player.Owner, ExchangeControl Optional$ True and FlipCoin Flipper$:
- *         the support check no longer raises their reasons. Scripts are the Forge lines of the cards named.
+ *  @brief EffectOwner$ player forms (Moonhold, Oracle en-Vec, Chandra, Roaring Flame): the support check
+ *         no longer raises an EffectOwner reason. FlipCoin Flipper$ Player (Goblin Assassin) is pinned as still manual.
+ *         Scripts are the Forge lines of the cards named.
  *  @ingroup Tests
  */
 
@@ -75,6 +76,19 @@ TEST(ActingPlayerReaderSmallerKeysP3Rest, OracleEnVecTargetedPlayerOwner)
         "Oracle:{T}: Target opponent chooses any number of creatures they control. During that player's next turn, the "
         "chosen creatures attack if able, and other creatures can't attack. At the beginning of that turn's end step, "
         "destroy each of the chosen creatures that didn't attack this turn. Activate only during your turn.\n"));
+    EXPECT_FALSE(anyContains(reasons, QStringLiteral("EffectOwner"))) << reasons.join(", ").toStdString();
+}
+
+TEST(ActingPlayerReaderSmallerKeysP3Rest, MoonholdTargetedOwner)
+{
+    const QStringList reasons = faceReasons(QStringLiteral(
+        "Name:Moonhold\nManaCost:2 RW\nTypes:Instant\n"
+        "A:SP$ Effect | Name$ No Lands | ValidTgts$ Player | IsCurse$ True | StaticAbilities$ STCantPlayLand | "
+        "EffectOwner$ Targeted | AILogic$ BeginningOfOppTurn | ConditionManaSpent$ R | SubAbility$ WPaid\n"
+        "SVar:WPaid:DB$ Effect | Name$ No Creatures | IsCurse$ True | StaticAbilities$ STCantPlayCreats | "
+        "EffectOwner$ Targeted | AILogic$ BeginningOfOppTurn | ConditionManaSpent$ W\n"
+        "SVar:STCantPlayLand:Mode$ CantPlayLand | Player$ You | Description$ You can't play lands this turn.\n"
+        "SVar:STCantPlayCreats:Mode$ CantBeCast | ValidCard$ Creature | Caster$ You | Description$ x\n"));
     EXPECT_FALSE(anyContains(reasons, QStringLiteral("EffectOwner"))) << reasons.join(", ").toStdString();
 }
 
