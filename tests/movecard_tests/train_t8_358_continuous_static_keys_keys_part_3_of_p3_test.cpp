@@ -323,8 +323,8 @@ TEST_F(T8358P3Test, SupportCheckTakesTheMonarchFormOnly)
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | GainTextOf$ Card.TopGraveyardCreature | "
                          "GainTextAbilities$ True")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | FromDraftNotes$ Animus")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | FromDraftNotes$ Animus").isEmpty());
 }
 
 TEST_F(T8358P3Test, TheMonarchTakesTheEnchantedCreature)
