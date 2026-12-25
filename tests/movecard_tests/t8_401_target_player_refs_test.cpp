@@ -238,8 +238,8 @@ TEST_F(TargetPlayerRefTest, NextOpponentToYourLeftFollowsReseatedSeatOrder)
     const QList<Server_Player *> all{players[0], players[1], players[2]};
     // Seats 2, 1, 0: the seat after player 0 is player 2, not the next player id.
     game->reorderPlayerSeats({QStringLiteral("C"), QStringLiteral("B"), QStringLiteral("A")});
-    ASSERT_EQ(game->getSeatOrder(), (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId(),
-                                                players[0]->getPlayerId()}));
+    ASSERT_EQ(game->getSeatOrder(),
+              (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId(), players[0]->getPlayerId()}));
     EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[0]), players[2]->getPlayerId());
     EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[2]), players[1]->getPlayerId());
     rules::CardFacts facts;
