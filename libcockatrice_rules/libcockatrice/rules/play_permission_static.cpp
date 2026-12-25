@@ -575,6 +575,8 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
                 result.handScope = LookTopStatic::HandScope::All;
             } else if (selector == QLatin1String("Card.OppOwn")) {
                 result.handScope = LookTopStatic::HandScope::Opponents;
+            } else if (selector == QLatin1String("Card.YouOwn")) {
+                result.handScope = LookTopStatic::HandScope::Own;
             } else {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
             }
