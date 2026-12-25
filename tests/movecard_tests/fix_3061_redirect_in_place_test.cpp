@@ -110,6 +110,11 @@ const char *kScripts[][2] = {
                "Creature | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Opponent | NumCards$ 1 | "
                "Mode$ TgtChoose | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Opponent | LifeAmount$ "
                "4\n"},
+    {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
+    {"tuck", "Name:Test Tuck\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ "
+             "Battlefield | Destination$ Library | LibraryPosition$ 0\n"},
+    {"doom", "Name:Test Doom\nManaCost:B\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Creature | Power$ 4 | "
+             "Toughness$ 4 | Duration$ Permanent | AtEOT$ Destroy\n"},
 };
 
 std::string makeDeck()
@@ -476,6 +481,34 @@ TEST_F(RedirectInPlaceTest, UndoIsRefusedOnceACardHasLeftTheLibrary)
     const QStringList after = snapshot();
     EXPECT_NE(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(snapshot(), after);
+}
+
+/// A stolen card gets a new id on its way to its owner's library: undo has to know that one.
+TEST_F(RedirectInPlaceTest, AStolenCardPutIntoItsOwnersLibraryComesBack)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(cast("Test Steal", bear));
+    ASSERT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
+    ASSERT_NO_FATAL_FAILURE(cast("Test Tuck", bear));
+    EXPECT_TRUE(names(players[0], ZoneNames::TABLE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::DECK).value(0), QString("Test Bear"));
+    ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
+}
+
+/// The same for a stolen card the end step destroys and its own replacement puts on top of the library.
+TEST_F(RedirectInPlaceTest, AStolenCardTheEndStepPutsIntoItsOwnersLibraryComesBack)
+{
+    startGame();
+    Server_Card *zombie = put(players[1], "Test Zombie", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(cast("Test Steal", zombie));
+    ASSERT_NO_FATAL_FAILURE(cast("Test Doom", zombie));
+    ASSERT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Zombie"});
+    before = snapshot();
+    game->setActivePhase(10); // the end step
+    EXPECT_TRUE(names(players[0], ZoneNames::TABLE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::DECK).value(0), QString("Test Zombie"));
+    ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
 }
 
 } // namespace
