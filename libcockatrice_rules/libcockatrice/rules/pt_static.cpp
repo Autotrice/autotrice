@@ -403,7 +403,16 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (hostZone != QLatin1String("Battlefield")) {
             const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
-            if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
+            // T8-761: `EffectZone$ All` on a line that changes only its own card on the battlefield (the default
+            // AffectedZone) works from the battlefield alone: hosted in any other zone it affects nothing, because
+            // its one affected card is not on the battlefield there.
+            const bool selfOnBattlefield =
+                hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
+                !ability.has(QStringLiteral("AffectedDefined")) &&
+                ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
+            if (selfOnBattlefield) {
+                // read from the battlefield like the default zone
+            } else if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
                 result.hostZoneReason = reason;
             } else {
                 result.unsupported.append(reason);
