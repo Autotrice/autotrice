@@ -889,6 +889,15 @@ void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.saNamesSpell = anySpell;
     spec.saNamesAbility = anyAbility;
+    // Only the spell half judges whose turn it is, enchanted players and remembered players; an activation is matched
+    // on You / Opponent alone (activationMatches), so a trigger that hears abilities can't take those caster words.
+    const bool plainActivator = spec.activator == TriggerSpec::PlayerFilter::Any ||
+                                spec.activator == TriggerSpec::PlayerFilter::You ||
+                                spec.activator == TriggerSpec::PlayerFilter::Opponent;
+    if (anyAbility && (!plainActivator || spec.activatorActive || spec.activatorNotActive ||
+                       spec.activatorNotRemembered || spec.activatorEnchantedBy)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidActivatingPlayer"));
+    }
     if (control != 0) {
         const TriggerSpec::PlayerFilter controller =
             control > 0 ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;
