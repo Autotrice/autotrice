@@ -82,7 +82,7 @@ private:
         event.controllerId = roller->getPlayerId();
         event.eventAmount = amount;
         event.rollSides = sides;
-        event.rollHighest = highest;
+        event.rollHighest = kind == rules::TriggerSpec::Event::RolledDieOnce ? highest : -1;
         event.turnPlayerId = game->getActivePlayer();
         game->noteTriggerEvent(event);
     }

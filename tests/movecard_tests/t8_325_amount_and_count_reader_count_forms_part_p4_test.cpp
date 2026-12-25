@@ -4,9 +4,6 @@
  *  @ingroup Tests
  */
 
-#include <QDebug>
-#include <QFile>
-#include <optional>
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -19,6 +16,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDebug>
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
@@ -43,6 +41,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 RNG_Abstract *rng = nullptr; // this program is standalone, so it defines the server's dice source itself
 
@@ -264,7 +263,6 @@ public:
         }
         return result;
     }
-
 };
 
 } // namespace
@@ -310,6 +308,26 @@ TEST(FaridehScript, HighestResultIsRefusedOutsideADieTrigger)
             .faces[0]);
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities.first().reasons.isEmpty());
+}
+
+TEST(FaridehScript, HighestResultIsRefusedOnAPerDieTrigger)
+{
+    const auto reasonsFor = [](const char *mode) {
+        const rules::FaceSupport support = rules::checkSupport(
+            rules::CardScript::parse(QStringLiteral("Name:Probe\nManaCost:R\nTypes:Creature\nPT:1/1\n"
+                                                    "T:Mode$ %1 | TriggerZones$ Battlefield | ValidPlayer$ You | "
+                                                    "Execute$ Go\nSVar:Go:DB$ Draw | NumCards$ X\n"
+                                                    "SVar:X:TriggerCountMax$Result\n")
+                                         .arg(QLatin1String(mode)))
+                .faces[0]);
+        QStringList reasons = support.vetoReasons;
+        for (const auto &ability : support.abilities) {
+            reasons += ability.reasons;
+        }
+        return reasons.join(',').toStdString();
+    };
+    EXPECT_EQ(reasonsFor("RolledDieOnce"), "");
+    EXPECT_NE(reasonsFor("RolledDie"), "");
 }
 
 TEST_F(FaridehTest, ATenDrawsACardAndUndoPutsItBack)

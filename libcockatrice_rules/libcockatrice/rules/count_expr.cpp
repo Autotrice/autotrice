@@ -6687,6 +6687,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("CastSA>Count$")) ||
         trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
+        trimmed.startsWith(QLatin1String("TriggerCountMax$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
@@ -6917,8 +6918,12 @@ bool CountExpr::usesPlainTriggerAmount() const
 
 bool CountExpr::usesTriggerRollResult() const
 {
-    return root &&
-           (nodeUsesKind(*root, Node::TriggerRollResult) || nodeUsesKind(*root, Node::TriggerRollHighest));
+    return root && nodeUsesKind(*root, Node::TriggerRollResult);
+}
+
+bool CountExpr::usesTriggerRollHighest() const
+{
+    return root && nodeUsesKind(*root, Node::TriggerRollHighest);
 }
 
 bool CountExpr::usesTriggerScryNum() const

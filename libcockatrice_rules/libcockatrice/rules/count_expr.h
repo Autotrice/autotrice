@@ -526,6 +526,8 @@ public:
     [[nodiscard]] bool usesPlainTriggerAmount() const;
     /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
     [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCountMax$Result`: only a RolledDieOnce trigger carries the highest result of a roll.
+    [[nodiscard]] bool usesTriggerRollHighest() const;
     /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
     [[nodiscard]] bool usesTriggerScryNum() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
