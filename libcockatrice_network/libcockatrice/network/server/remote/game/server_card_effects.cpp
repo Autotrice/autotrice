@@ -6284,6 +6284,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         keptText.append(QString::number(one));
                     }
                     rolled.params.append({rules::rolledKeptParam(), keptText.join(',')});
+                    if (!kept.isEmpty()) {
+                        const int highest = *std::max_element(kept.cbegin(), kept.cend()) + modifier;
+                        rolled.params.append({rules::rolledHighestParam(), QString::number(highest)});
+                    }
                 }
                 if (!stores.isEmpty()) {
                     rolled.params.append({rules::rolledStoreParam(), stores.join(',')});

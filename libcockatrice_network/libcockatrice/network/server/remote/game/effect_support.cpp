@@ -1226,6 +1226,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
+        if (ctx.spell->getOfferedEvent().rollHighest >= 0) {
+            board.triggerRollHighest = ctx.spell->getOfferedEvent().rollHighest;
+        }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
         board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
