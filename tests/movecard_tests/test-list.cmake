@@ -944,6 +944,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_734a_rem_memory_server_test
   t8_746_copyspell_retarget_choices_test
   train_t8_751_exchange_control_forms_test
+  train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
