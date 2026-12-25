@@ -986,6 +986,7 @@ set(MOVECARD_STANDARD_TESTS
   token_ateot_test
   token_attached_test
   token_attacking_test
+  token_batch_history_test
   token_created_expend_test
   token_etb_test
   token_identity_test
