@@ -2003,8 +2003,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         int toughness = 0;
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal((deathtouch && amount > 0) ||
-                      (toughnessKnown && amount > 0 &&
-                       target->getDamage() + amount >= toughness));
+                      (toughnessKnown && amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
@@ -3726,17 +3725,6 @@ QString CombatResolver::deal(Server_Player *dealer,
             effect->execute(ges, record.steps);
         }
     }
-    if (!unpreventedBodies.isEmpty()) {
-        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
-            effect->execute(ges, record.steps);
-        }
-        // A damaged card that such a body moved is no longer there to die.
-        const auto leftTable = [](const Server_Card *card) {
-            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
-        };
-        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
-        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
-    }
     if (preventedTotal > 0) {
         summary += QStringLiteral("; %1 damage prevented").arg(preventedTotal);
     }
@@ -3772,6 +3760,19 @@ QString CombatResolver::deal(Server_Player *dealer,
                 record.offeredTokens.append({attackerId, offer->getId()});
             }
         }
+    }
+    // The unpreventable-damage bodies (Weeping Angel's shuffle) run after the DamageDone offers, so a watcher of the
+    // damaged creature still sees it on the battlefield.
+    if (!unpreventedBodies.isEmpty()) {
+        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
+            effect->execute(ges, record.steps);
+        }
+        // A damaged card that such a body moved is no longer there to die.
+        const auto leftTable = [](const Server_Card *card) {
+            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        };
+        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
+        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
     }
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters

@@ -4727,16 +4727,18 @@ DamageBodyHit damageBody(Server_Game *game,
         if (victimCard) {
             // CR 615.12: damage that can't be prevented is dealt whatever a preventing line says. The rest of an
             // `AlwaysReplace$` run chain still happens (Weeping Angel's shuffle); another body has nothing to do.
-            if (out.body.alwaysReplace && out.body.api == rules::ReplacementSpec::DamageBody::Chain && combat) {
-                out.dealsToo = true;
-            } else {
+            if (!(out.body.alwaysReplace && out.body.api == rules::ReplacementSpec::DamageBody::Chain && combat)) {
                 out = {};
+                return out;
             }
+            // CR 616.1: another effect that changes this damage still needs the player's order, so the checks below
+            // run for the chain too.
+            out.dealsToo = true;
+        } else {
+            refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
+                               .arg(holder->getName()));
             return out;
         }
-        refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
-                           .arg(holder->getName()));
-        return out;
     }
     // Other effects on the same damage are ordered by the damaged player (CR 616.1): only damage nothing else
     // would change gets the body, and then the body takes all of it.
