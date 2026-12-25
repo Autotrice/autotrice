@@ -4,11 +4,12 @@
 /// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo (S2).
 ///
 /// Internal to the snapshot code: include game_state_snapshot.h for the API. The fields of RulesState are listed in
-/// seven groups below, so a delta keeps only the groups that changed. What nearly every command changes (marks) is
-/// apart from the effects and the moments: undoing one that left those alone, such as an arrow, must not put back what
-/// they were then. Left OUT on purpose:
+/// seven groups below, so a delta keeps only the groups that changed. What nearly every command changes (marks, by
+/// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
+/// arrow, must not put back what they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
-///   nextMomentId, lastCombatSerial (a kept mana record can outlive a rewind, so a number must not come twice),
+///   nextMomentId, lastCombatSerial, nextTimestamp (what a rewind leaves alone, such as a kept mana record or a control
+///   effect an undo made again, has its number, so a number must not come twice),
 ///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
 ///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
 ///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
@@ -576,9 +577,9 @@ struct RuleFields
     }
     static auto marks(auto &r)
     {
-        return std::tie(r.nextTimestamp, r.playBook, r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch,
-                        r.castOffers, r.effectOffers, r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState,
-                        r.citysBlessingHolders, r.notedPlayers, r.monarchId, r.initiativeId, r.pendingDesignations);
+        return std::tie(r.playBook, r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers,
+                        r.effectOffers, r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders,
+                        r.notedPlayers, r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {
@@ -603,6 +604,16 @@ struct RulesCapture
     std::optional<momentsGroup> moments;
     std::optional<marksGroup> marks;
     std::optional<historyGroup> history;
+
+    /// Only in a delta over which the turn or the phase moved: what goes back too when a turn or phase change made
+    /// since has no entry of its own (a creature died in it, and that record is the entry).
+    struct TurnBack
+    {
+        effectsGroup effects;
+        momentsGroup moments;
+        momentsGroup momentsAfter; ///< at the end of the delta; the game's differ when such a change was made since
+    };
+    std::optional<TurnBack> turnBack;
 };
 
 } // namespace gamestate

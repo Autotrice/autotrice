@@ -205,8 +205,10 @@ void restoreGameScalars(Server_Game *game, const GameScalars &state);
 [[nodiscard]] std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game);
 /// Every group of both equal.
 [[nodiscard]] bool sameRules(const RulesCapture &a, const RulesCapture &b);
-/// The groups of @p before that differ from @p after (null when none does).
-[[nodiscard]] std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after);
+/// The groups of @p before that differ from @p after (null when none does). With @p turnMoved also the effects and the
+/// passed moments, for when the turn went on from @p after without an entry (see RulesCapture::TurnBack).
+[[nodiscard]] std::shared_ptr<const RulesCapture>
+diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved);
 /// Puts back the groups @p state holds, in place: no events, no triggers.
 void restoreRules(Server_Game *game, const RulesCapture &state);
 /// Names of the groups that differ, for test messages ("stack, effects").

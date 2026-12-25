@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -1835,6 +1836,52 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainWhenItsEndStepIsUndoneInTheNextT
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_EQ(game->getEndStepDuties().size(), 2);
+}
+
+// The death of a creature as the turn changes is the only entry of that change. The undo of the phase change before it
+// takes the turn back, so what ended with the turn is there again, also for a creature that died even earlier.
+TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierPhaseChangeIsUndone)
+{
+    startGame();
+    goTo(kMainOne);
+    Server_Card *died = put(players[0], "Test Bear");
+    Server_Card *stays = put(players[0], "Test Ogre");
+    Server_Card *shrunk = put(players[0], "Test Squirrel");
+    for (Server_Card *creature : {died, stays, shrunk}) {
+        ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    }
+    EndOfTurnBuff shrink;
+    shrink.targetPlayerId = players[0]->getPlayerId();
+    shrink.targetCardId = shrunk->getId();
+    shrink.addToughness = -3;
+    shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+    game->addEotBuffs({shrink});
+    addDuty(stays, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 3);
+    const int turn = game->getTurnNumber();
+    goTo(kDeclareAttackers - 1);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(players[0], next), Response::RespOk);
+    ASSERT_NE(game->getTurnNumber(), turn);
+    ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
+    ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
+
+    for (int i = 0; i < 4 && (game->getTurnNumber() != turn || game->getActivePhase() != kMainOne); ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    ASSERT_EQ(game->getActivePhase(), kMainOne);
+    ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
+    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    EXPECT_EQ(onTableCalled(players[0], "Test Ogre")->getPT(), "8/8");
+    EXPECT_EQ(game->getEotBuffs().size(), 3);
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "the spell that killed the Bear";
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 4);
 }
 
 // An end step the phase was set back from and to again is one more: a duty made in between is over after it.

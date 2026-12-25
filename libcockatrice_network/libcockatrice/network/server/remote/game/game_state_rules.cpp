@@ -151,7 +151,7 @@ bool sameRules(const RulesCapture &a, const RulesCapture &b)
     return true;
 }
 
-std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after)
+std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved)
 {
     auto delta = std::make_shared<RulesCapture>();
     bool any = false;
@@ -162,12 +162,20 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_DIFF_GROUP)
 #undef GAMESTATE_DIFF_GROUP
+    if (turnMoved && before.effects && before.moments && after.moments) {
+        delta->turnBack = RulesCapture::TurnBack{*before.effects, *before.moments, *after.moments};
+        any = true;
+    }
     return any ? std::shared_ptr<const RulesCapture>(delta) : nullptr;
 }
 
 void restoreRules(Server_Game *game, const RulesCapture &state)
 {
     RulesAccess::RulesState &r = RulesAccess::rulesOf(*game);
+    if (state.turnBack && !rsame(momentsGroup(RuleFields::moments(r)), state.turnBack->momentsAfter)) {
+        RuleFields::effects(r) = state.turnBack->effects;
+        RuleFields::moments(r) = state.turnBack->moments;
+    }
 #define GAMESTATE_RESTORE_GROUP(g)                                                                                     \
     if (state.g) {                                                                                                     \
         RuleFields::g(r) = *state.g;                                                                                   \
