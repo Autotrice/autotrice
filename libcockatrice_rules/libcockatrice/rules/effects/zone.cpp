@@ -428,7 +428,8 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
-    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner");
+    const bool deciderOk =
+        decider.isEmpty() || decider == QLatin1String("TargetedOwner") || decider == QLatin1String("ThisTargetedOwner");
     const bool libraryChoice =
         deciderOk && destination == QLatin1String("Library") && alternative == QLatin1String("Library") &&
         ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"));
@@ -709,12 +710,17 @@ QStringList atRandomReasons(const ScriptAbility &ability)
     // control change like the hand pick does.
     const bool gainControlOk = ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
                                origin == QLatin1String("Graveyard");
+    // A random card from a targeted player's graveyard (Tariel): the server takes it from that player's zone.
+    const bool playerTargetBad =
+        ability.has(QStringLiteral("ValidTgts")) &&
+        (origin != QLatin1String("Graveyard") || !targetsPlayersOnly(ability) ||
+         ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DefinedPlayer")));
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard") &&
          origin != QLatin1String("Sideboard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || playerTargetBad) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
@@ -1446,7 +1452,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it
     // under your control"); without it a returned card stays under its owner's control, whichever player runs it.
     // A hand pick is judged by its own reader, which reads the caster.
-    if (origin != QLatin1String("Hand")) {
+    // t8-628: `Origin$ All` ("exile it, then return it under an opponent's control": Solkanar the Tainted, Zuko) is
+    // wherever the earlier link left the card; the server reads the single named player it enters under.
+    if (origin == QLatin1String("All")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin != QLatin1String("Hand")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {

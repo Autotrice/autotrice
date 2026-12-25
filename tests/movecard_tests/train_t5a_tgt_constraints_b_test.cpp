@@ -158,7 +158,10 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
     expectSupported(head() + QStringLiteral("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | "
                                             "Destination$ Hand | TargetsWithSameCreatureType$ True | "
                                             "TargetMin$ 2 | TargetMax$ 2\n"));
-    blocked(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | Radiance$ True"),
+    // Radiance$ True is read now (t8-099): the server spreads the chosen target before any effect runs.
+    expectSupported(head() + QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | "
+                                            "Radiance$ True\n"));
+    blocked(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | Radiance$ False"),
             QStringLiteral("param:Pump.Radiance"));
     // TargetsAtRandom$ is read now (t5a-tgt-constraints-a): the server picks the targets itself.
     expectSupported(head() + QStringLiteral("A:SP$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | "

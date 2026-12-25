@@ -64,6 +64,16 @@ public:
     {
     }
 
+    bool foldConjureMove(const QString &zone, bool _tapped) override
+    {
+        if (!player->getZones().value(zone)) {
+            return false;
+        }
+        zoneName = zone;
+        tapped = _tapped;
+        return true;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = player->getZones().value(zoneName);
@@ -148,6 +158,7 @@ public:
         }
         const QString zoneName = rules::makeCardZone(link.param(QStringLiteral("Zone")).trimmed());
         QString name = link.param(QStringLiteral("Name")).trimmed();
+        bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
             // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
             // source permanent, which may hold an older choice).
@@ -158,8 +169,25 @@ public:
                 return reason;
             }
             name = *ctx.remembered->plannedChosenName;
+            noNameLeft = name.isEmpty();
         }
-        if (zoneName.isEmpty() || name.isEmpty() ||
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard")) {
+            // A duplicate of the card whose event set this trigger off: its name, read while it is still that card.
+            // An entry hands over the card itself; a zone change or death names it in the zone it moved to.
+            const Server_Card *event = nullptr;
+            if (ctx.spell) {
+                const auto &offered = ctx.spell->getOfferedEvent();
+                event = offered.cardPtr() ? offered.cardPtr() : offered.newCardPtr();
+            }
+            if (!event) {
+                const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            name = event->getName();
+        }
+        if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
         }
@@ -167,6 +195,9 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1 ||
             amount > 20) {
             return manual;
+        }
+        if (noNameLeft) {
+            return {}; // every name is already chosen: there is nothing to conjure (#2806)
         }
         const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
         if (!found) {
@@ -220,16 +251,16 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        uint seed = uint(qHash(QStringLiteral("draft")));
+        quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;
         for (const int part :
              {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
               ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
               int(ctx.caster->getZones().value(ZoneNames::GRAVE)
                       ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
                       : 0)}) {
-            seed = seed * 31u + uint(part);
+            seed = seed * 31ull + static_cast<quint64>(part);
         }
-        std::mt19937 gen(seed);
+        std::mt19937_64 gen(static_cast<std::uint64_t>(seed));
         std::shuffle(pool.begin(), pool.end(), gen);
         pool = pool.mid(0, kDraftOffered);
         PromptSpec spec;
@@ -257,8 +288,15 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(
-            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false));
+        auto effect =
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false);
+        if (link.param(QStringLiteral("RememberDrafted")).trimmed() == QLatin1String("True")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("Draft can't remember its card here yet");
+            }
+            ctx.remembered->pendingConjure = effect.get();
+        }
+        out.effects.append(effect);
         return {};
     }
 

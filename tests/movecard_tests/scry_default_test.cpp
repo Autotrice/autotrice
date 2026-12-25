@@ -1,6 +1,7 @@
 /** @file scry_default_test.cpp
  *  @brief Tests for a Scry without ScryNum$, which is scry 1: the support check, the prompt, undo, and the shapes
  *         that stay manual. Scripts are made-up cards.
+ *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
  *  @ingroup Tests
  */
 
@@ -279,9 +280,10 @@ TEST_F(ScryDefaultTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Surveil")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | ChangeNum$ 1")),
               QStringList{QStringLiteral("expr:Dig.DigNum")});
-    // The server would ask the caster, not each opponent.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ Opponent | Optional$ True")),
-              QStringList{QStringLiteral("param:Scry.Optional")});
+    // M374: each opponent is asked their own "may"; a player the server can't ask one by one stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ Opponent | Optional$ True")), QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ TriggeredPlayer | Optional$ True"))
+                    .contains(QStringLiteral("param:Scry.Optional")));
 }
 
 TEST_F(ScryDefaultTest, LooksAtOneCardAndUndoes)
@@ -323,7 +325,7 @@ TEST_F(ScryDefaultTest, KeepingTheCardLeavesTheLibraryAlone)
 TEST_F(ScryDefaultTest, ManualShapesAskNothing)
 {
     startGame();
-    for (const char *name : {"Test Unreadable Scry", "Test Opponents Scry"}) {
+    for (const char *name : {"Test Unreadable Scry"}) {
         Server_Card *card = cast(players[0], name);
         ASSERT_NE(card, nullptr);
         const QList<int> before = library(players[0]);
@@ -333,6 +335,34 @@ TEST_F(ScryDefaultTest, ManualShapesAskNothing)
         EXPECT_EQ(requestOf(ges).prompt().options_size(), 0) << name;
         EXPECT_EQ(library(players[0]), before) << name;
     }
+}
+
+// M374: "each opponent may scry 1" asks each opponent their own question; a "no" scries nothing for them.
+TEST_F(ScryDefaultTest, EachOpponentIsAskedTheirOwnMay)
+{
+    startGame();
+    Server_Card *card = cast(players[0], "Test Opponents Scry");
+    ASSERT_NE(card, nullptr);
+    const QList<int> casterBefore = library(players[0]);
+    const QList<int> declinedBefore = library(players[1]);
+    const QList<int> acceptedBefore = library(players[2]);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], card, asked), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[1], pendingId(), {1}, no), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId());
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[2], pendingId(), {0}, yes), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage bottom;
+    ASSERT_EQ(answer(players[2], pendingId(), {0}, bottom), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(library(players[0]), casterBefore);
+    EXPECT_EQ(library(players[1]), declinedBefore);
+    EXPECT_EQ(library(players[2]), acceptedBefore.mid(1) + acceptedBefore.mid(0, 1));
 }
 
 } // namespace

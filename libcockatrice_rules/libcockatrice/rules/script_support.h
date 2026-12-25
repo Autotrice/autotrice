@@ -316,10 +316,11 @@ struct ActivationRestriction
         AnyPlayer,           ///< `Player`: any player
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
+        EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer) const;
+    bool activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.

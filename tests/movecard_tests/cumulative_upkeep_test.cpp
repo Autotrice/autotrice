@@ -124,14 +124,17 @@ const char *kScripts[][2] = {
     {"hurt", "Name:Test Aching Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:PayLife<1>:Pay 1 life.\n"},
     {"dark",
      "Name:Test Dark Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:B PayLife<1>:Pay {B} and 1 life.\n"},
+    {"pest", "Name:Test Pest Wall\nManaCost:1\nTypes:Enchantment\n"
+             "K:Cumulative upkeep:AddCounter<1/P1P1/Creature/a creature>:Put a +1/+1 counter on a creature.\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm"}) {
+    for (const char *name : {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm",
+                             "Test Pest Wall", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -634,6 +637,41 @@ TEST_F(CumulativeUpkeepTest, ALifeCostIsOwedOncePerAgeCounterAndUndoReturnsIt)
     undoResolve(players[0]);
     EXPECT_EQ(ageOf(wall), 1);
     EXPECT_EQ(players[0]->getLifeTotal(), 39) << "the life comes back";
+}
+
+// t8-644: a counter put on another permanent is paid once per age counter, each time with its own pick.
+TEST_F(CumulativeUpkeepTest, ACounterOnAnotherPermanentIsPaidOncePerAgeCounter)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Pest Wall");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(wall && bear);
+    const auto bonus = [&bear]() {
+        const int id = bear->counterIdForType(QStringLiteral("P1P1"));
+        return id < 0 ? 0 : bear->getCounter(id);
+    };
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(bonus(), 1) << "one age counter, one +1/+1 counter";
+
+    toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(bonus(), 3) << "two age counters: two more +1/+1 counters";
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+
+    undoResolve(players[0]);
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(bonus(), 1) << "undo takes both back as one unit";
 }
 
 TEST_F(CumulativeUpkeepTest, ALifeCostDeclinedSacrificesAndLosesNoLife)

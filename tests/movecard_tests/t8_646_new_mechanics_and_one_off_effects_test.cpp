@@ -96,7 +96,14 @@ public:
 const char *kDraftScript = "Name:Test Draft\nManaCost:R\nTypes:Sorcery\n"
                            "A:SP$ Draft | Spellbook$ Test Bear,Test Bolt,Test Forest,Test Wolf,Test Missing\n";
 
+const char *kDraftPut = "Name:Test Draft Put\nManaCost:R\nTypes:Sorcery\n"
+                        "A:SP$ Draft | Spellbook$ Test Forest | RememberDrafted$ True | SubAbility$ DBPut\n"
+                        "SVar:DBPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered | "
+                        "Tapped$ True | SubAbility$ DBCleanup\n"
+                        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+
 const char *kScripts[][2] = {
+    {"draftput", kDraftPut},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
@@ -143,10 +150,13 @@ protected:
         for (int i = 0; i < 4; ++i) {
             deck.addCard("Test Draft", "main");
         }
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard("Test Draft Put", "main");
+        }
         for (int i = 0; i < 6; ++i) {
             deck.addCard("Test Bolt", "main");
         }
-        for (int i = 0; i < 30; ++i) {
+        for (int i = 0; i < 26; ++i) {
             deck.addCard("Test Bear", "main");
         }
         return deck.writeToString_Native().toStdString();
@@ -318,7 +328,8 @@ TEST_F(T8646Test, DraftOfAPlainSpellbookIsSupportedAndOneWithAnythingElseIsNot)
     EXPECT_TRUE(s.abilities[0].supported);
     QString remembered = QString::fromLatin1(kDraftScript);
     remembered.replace(QStringLiteral("Spellbook$"), QStringLiteral("RememberDrafted$ True | Spellbook$"));
-    EXPECT_FALSE(rules::checkSupport(rules::CardScript::parse(remembered).faces[0]).abilities[0].supported);
+    EXPECT_FALSE(rules::checkSupport(rules::CardScript::parse(remembered).faces[0]).abilities[0].supported)
+        << "nothing reads the remembered card";
     QString empty = QString::fromLatin1(kDraftScript);
     empty.replace(QRegularExpression(QStringLiteral("Spellbook\\$ [^\\n]*")), QStringLiteral("Spellbook$ "));
     EXPECT_FALSE(rules::checkSupport(rules::CardScript::parse(empty).faces[0]).abilities[0].supported);
@@ -349,4 +360,52 @@ TEST_F(T8646Test, DraftOffersThreeKnownCardsAndTheChosenOneGoesToHandAndUndoRemo
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(int(hand->getCards().size()), handBefore);
+}
+
+namespace
+{
+bool draftSupported(const QString &text)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    return !s.abilities.isEmpty() && s.abilities[0].supported;
+}
+} // namespace
+
+TEST_F(T8646Test, RememberedDraftIsSupportedOnlyWhenTheNextLinkMovesTheDraftedCard)
+{
+    EXPECT_TRUE(draftSupported(QString::fromLatin1(kDraftPut)));
+    QString exiled = QString::fromLatin1(kDraftPut);
+    exiled.replace(QStringLiteral("Destination$ Battlefield"), QStringLiteral("Destination$ Exile"));
+    EXPECT_FALSE(draftSupported(exiled)) << "Tapped$ is for the battlefield only";
+    exiled.replace(QStringLiteral(" | Tapped$ True"), QString());
+    EXPECT_TRUE(draftSupported(exiled));
+    QString graveyard = QString::fromLatin1(kDraftPut);
+    graveyard.replace(QStringLiteral("Destination$ Battlefield"), QStringLiteral("Destination$ Graveyard"));
+    EXPECT_FALSE(draftSupported(graveyard));
+    QString noMove = QString::fromLatin1(kDraftPut);
+    noMove.replace(QStringLiteral("SubAbility$ DBPut"), QStringLiteral("SubAbility$ DBCleanup"));
+    EXPECT_FALSE(draftSupported(noMove));
+}
+
+TEST_F(T8646Test, RememberedDraftPutsTheDraftedCardOnTheBattlefieldTappedAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draft Put", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    const int tableBefore = int(zone(players[0], ZoneNames::TABLE)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage answered;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
+    }
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), handBefore);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(int(table->getCards().size()), tableBefore + 1);
+    EXPECT_EQ(table->getCards().last()->getName(), QStringLiteral("Test Forest"));
+    EXPECT_TRUE(table->getCards().last()->getTapped());
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(int(table->getCards().size()), tableBefore);
 }

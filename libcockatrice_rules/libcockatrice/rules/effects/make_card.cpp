@@ -9,6 +9,7 @@
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
 #include "../effect_registry.h"
+#include "../script_support.h"
 #include "../zone_move_spec.h"
 #include "seek_make_card.h"
 
@@ -39,11 +40,13 @@ QStringList draftSpellbook(const QString &spellbook);
 namespace
 {
 
-QStringList
-checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+QStringList checkMakeCard(const ScriptAbility &ability,
+                          bool playerChosen,
+                          const QMap<QString, QString> *svars = nullptr,
+                          const TriggerScope &triggerScope = TriggerScope())
 {
-    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",  "Conjure", "RememberMade",
-                                          "Defined", "LibraryPosition", "Tapped"};
+    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",   "Conjure",    "RememberMade",
+                                          "Defined", "LibraryPosition", "Tapped", "DefinedName"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));
@@ -61,7 +64,18 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
             namedByLink = namedByLink || (link.isValid() && link.api == QLatin1String("NameCard"));
         }
     }
-    if (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink)) {
+    // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
+    // from the offered event and refuses at resolve when the trigger has no live card). Only a trigger whose event
+    // records a card (the one that entered, or the one in the zone it moved to) can name it. Every other reference
+    // (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
+    const bool namedByTrigger =
+        !ability.has(QStringLiteral("Name")) && (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard) &&
+        ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
+        ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger) {
+        reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
+    }
+    if (!namedByTrigger && (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
     if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
@@ -96,18 +110,71 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
     return reasons;
 }
 
-// Draft (Alchemy): the caster is offered up to three cards drawn at random from `Spellbook$` and conjures the one they
-// pick into their hand. Only that plain form is read: `RememberDrafted$` (the drafted card does not exist while the
-// chain is planned) and every other parameter stay manual.
-QStringList checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> * = nullptr)
+// DRAFT-REMEMBER: `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
+// `ChangeZone | Origin$ Hand | Destination$ Battlefield|Exile | Defined$ Remembered` (Tapped$ True on the battlefield
+// only) and the links after it only clear the memory. The drafted card does not exist while the chain is planned, so
+// the Draft conjures it straight into that destination (the handler folds the move in). Any other later reader of
+// the remembered card stays manual.
+bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Spellbook"};
+    if (!svars) {
+        return false;
+    }
+    const auto next = [&](const ScriptAbility &from) {
+        const QString name = from.param(QStringLiteral("SubAbility")).trimmed();
+        return name.isEmpty() || !svars->contains(name) ? ScriptAbility() : ScriptAbility::parse(svars->value(name));
+    };
+    const ScriptAbility move = next(ability);
+    if (!move.isValid() || move.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    static const QSet<QString> moveKeys = {"Origin", "Destination", "Defined", "Tapped", "SubAbility"};
+    for (const auto &pair : move.params) {
+        if (!moveKeys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+            return false;
+        }
+    }
+    const QString destination = move.param(QStringLiteral("Destination")).trimmed();
+    const bool tapped = move.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+    if (move.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Hand") ||
+        move.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
+        (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) ||
+        (move.has(QStringLiteral("Tapped")) && (!tapped || destination != QLatin1String("Battlefield")))) {
+        return false;
+    }
+    const ScriptAbility tail = next(move);
+    if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
+        return false;
+    }
+    if (tail.isValid()) {
+        if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility"))) {
+            return false;
+        }
+        for (const auto &pair : tail.params) {
+            if (pair.first != QLatin1String("ClearRemembered") && !isIgnoredParam(pair.first)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Draft (Alchemy): the caster is offered up to three cards drawn at random from `Spellbook$` and conjures the one they
+// pick into their hand. `RememberDrafted$` is read only in the chain shape above; every other parameter stays manual.
+QStringList checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+{
+    static const QSet<QString> allowed = {"Spellbook", "RememberDrafted"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:Draft"));
     }
     if (draftSpellbook(ability.param(QStringLiteral("Spellbook"))).isEmpty()) {
         reasons.append(QStringLiteral("param:Draft.Spellbook"));
+    }
+    if (ability.has(QStringLiteral("RememberDrafted")) &&
+        (ability.param(QStringLiteral("RememberDrafted")).trimmed() != QLatin1String("True") ||
+         !draftRememberedChainOk(ability, svars))) {
+        reasons.append(QStringLiteral("param:Draft.RememberDrafted"));
     }
     return reasons;
 }
@@ -133,7 +200,13 @@ void registerMakeCardChecks(EffectRegistry &registry)
     makeCard.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkMakeCard(ability, playerChosen);
     };
-    makeCard.checkWithSvars = checkMakeCard;
+    makeCard.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+        return checkMakeCard(ability, playerChosen, svars);
+    };
+    makeCard.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                                 const TriggerScope &triggerScope) {
+        return checkMakeCard(ability, playerChosen, svars, triggerScope);
+    };
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);

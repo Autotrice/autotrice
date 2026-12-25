@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -353,6 +354,18 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(merged);
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+}
+
+static bool mutateLeavingFlag = false;
+
+bool mutateLeavingSupported()
+{
+    return mutateLeavingFlag;
+}
+
+void setMutateLeavingSupportedForTest(bool supported)
+{
+    mutateLeavingFlag = supported;
 }
 
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
@@ -1602,16 +1615,34 @@ void fillCombatRelations(rules::CardFacts &facts,
                 history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            if (!attack) {
-                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
-                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
-                // refuse rather than answer No.
-                attackingYou = attacked.contains(youPlayer->getPlayerId());
-                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
-            }
+            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+            // refuse rather than answer No.
+            facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
+            facts.attackingYouLki = attacked.contains(youPlayer->getPlayerId());
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
+    }
+    // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
+    // A truncated history may have lost events, so it answers only where a hit was already found.
+    if (youPlayer) {
+        if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
+            bool dealt = false;
+            for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                if (event.recipientPlayerId == youPlayer->getPlayerId() && event.amount > 0 &&
+                    event.source == cardKey) {
+                    dealt = true;
+                    break;
+                }
+            }
+            if (dealt || !history->damageTruncated) {
+                facts.dealtDamageToYouKnown = true;
+                facts.dealtDamageToYou = dealt;
+            }
+        }
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -2509,6 +2540,62 @@ private:
     std::optional<BoardEvalScope> scope;
 };
 
+/// True while a ContinuousWalk is deciding `IsGoaded` for a card: its Affected$ reads build facts for that card
+/// again, and those nested fills must neither read nor write the per-command caches (see BoardEvalCache).
+thread_local bool goadFillActive = false;
+
+struct GoadFillGuard
+{
+    GoadFillGuard()
+    {
+        goadFillActive = true;
+    }
+    ~GoadFillGuard()
+    {
+        goadFillActive = false;
+    }
+    GoadFillGuard(const GoadFillGuard &) = delete;
+    GoadFillGuard &operator=(const GoadFillGuard &) = delete;
+};
+
+/// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
+/// cache, so a board with no goad pays no ContinuousWalk per facts read.
+bool boardMayGoad(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->anyGoadStatic) {
+        return *cache->anyGoadStatic;
+    }
+    auto mayGoad = [](const rules::ScriptAbility &ability) {
+        return ability.has(QStringLiteral("Goad")) || ability.has(QStringLiteral("AddStaticAbility"));
+    };
+    auto faceMayGoad = [&](const rules::CardFace *face) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), mayGoad);
+    };
+    bool found = false;
+    if (cache) {
+        ensureStaticIndex(*cache);
+        found = cache->anyStaticGrantor;
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            found = found || faceMayGoad(ref.printedFace);
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            found = found || faceMayGoad(ref.printedFace);
+        }
+    } else {
+        found = true;
+    }
+    if (!found) {
+        const QList<EffectStaticSource> effects = effectStaticSources(game, library);
+        found = std::any_of(effects.cbegin(), effects.cend(),
+                            [&](const EffectStaticSource &e) { return e.face && mayGoad(e.ability); });
+    }
+    if (cache) {
+        cache->anyGoadStatic = found;
+    }
+    return found;
+}
+
 /// Turns the printed ability facts in @p facts into the current ones. Kept out of the base-facts caches, which hold
 /// what the card prints: this answer has its own cache, and none is kept while a walk is judging a selector.
 void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
@@ -2545,11 +2632,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool youControlKnown = true)
 {
     rules::CardFacts facts;
-    BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
-                                   !judgingAbilityChanges && !keywordWalkActive() && !abilityLossWalkActive() &&
-                                   !RefCardsScope::current() && !TriggeredObjectsScope::current())
-                                      ? activeEvalCache(library, card)
-                                      : nullptr;
+    BoardEvalCache *noHostCache =
+        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
+         !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
+         !TriggeredObjectsScope::current())
+            ? activeEvalCache(library, card)
+            : nullptr;
     if (noHostCache) {
         if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
             it != noHostCache->sourceFactsNoHost.cend()) {
@@ -2559,7 +2647,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    BoardEvalCache *baseCache =
+        (readHost && !abilityLossWalkActive() && !goadFillActive) ? activeEvalCache(library, card) : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
@@ -2581,6 +2670,58 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
     if (!baseHit) {
+        // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
+        // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A
+        // line that can't be read for certain leaves the fact unknown when nothing else goads the card. The walk's
+        // own Affected$ read builds facts for this card again: while goadFillActive that nested fill answers only
+        // from the buff, reads no cache and writes none (so it never stores a partial answer).
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            Server_Game *game = card->getZone()->getPlayer()->getGame();
+            const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+            bool goaded = false;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+                    goaded = true;
+                    break;
+                }
+            }
+            if (goadFillActive) {
+                facts.combat.goadedKnown = goaded;
+                facts.combat.goaded = goaded;
+            } else {
+                bool unreadable = false;
+                if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
+                    const GoadFillGuard guard;
+                    ContinuousWalk walk(game, library, card);
+                    walk.forEach([&](const ContinuousStatic &line) {
+                        if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                            return;
+                        }
+                        const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                        if (!goad.supported()) {
+                            unreadable = true;
+                            return;
+                        }
+                        if (goad.condition.conditional) {
+                            const rules::Match gate = walk.gate(line, goad.condition);
+                            if (gate != rules::Match::Yes) {
+                                unreadable = unreadable || gate == rules::Match::Unknown;
+                                return;
+                            }
+                        }
+                        const rules::Match affected = walk.affects(line, goad.affected);
+                        if (affected == rules::Match::Yes) {
+                            goaded = true;
+                        } else if (affected == rules::Match::Unknown) {
+                            unreadable = true;
+                        }
+                    });
+                }
+                facts.combat.goadedKnown = goaded || !unreadable;
+                facts.combat.goaded = goaded;
+            }
+        }
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
@@ -2721,6 +2862,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.evoked = card->isEvoked();
         facts.blitzedKnown = true; // as evoked
         facts.blitzed = card->isBlitzed();
+        facts.dashedKnown = true;
+        facts.dashed = card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = card->isImpended();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -3032,6 +3177,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             facts.cmcKnown = true;
             facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+            // CR 712.8e: a transforming card's back face (a Disturb spell, a transformed permanent) has the mana value
+            // of the front face's mana cost, not its own "no cost".
+            if (const auto lookup = library.find(card->getName());
+                lookup && lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
+                lookup.script->faces.size() > 1 && face == &lookup.script->faces[1]) {
+                facts.cmc = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
+            }
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
@@ -3194,6 +3346,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
+                    facts.tributeDeclinedKnown = true;
+                    facts.tributeDeclined = card->isTributeDeclined();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
@@ -3289,6 +3444,23 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.controllerIsCorruptedKnown = true;
             const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+            // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the distinct sources that dealt
+            // combat damage to that player this turn (one entry per source, however many times it hit).
+            const std::shared_ptr<const rules::TurnHistory> damageHistory =
+                controller->getGame() ? controller->getGame()->getTurnHistory() : nullptr;
+            if (damageHistory && !damageHistory->damageTruncated) {
+                facts.controllerDamagersKnown = true;
+                facts.controllerDamagers.clear(); // facts can be filled more than once
+                QSet<QPair<quintptr, int>> seen;
+                for (const rules::TurnDamageEvent &damage : damageHistory->damageEvents) {
+                    if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != controller->getPlayerId() ||
+                        seen.contains(damage.source)) {
+                        continue;
+                    }
+                    seen.insert(damage.source);
+                    facts.controllerDamagers.push_back(damage.sourceFacts);
+                }
+            }
         }
         const QString &zoneName = zone->getName();
         if (zoneName == QLatin1String(ZoneNames::TABLE)) {
@@ -4444,6 +4616,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
+                                  controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
@@ -4826,7 +5000,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
                               (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
-                              (readingHalfway() ? 32 : 0);
+                              (readingHalfway() ? 32 : 0) | (goadFillActive ? 64 : 0);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;
@@ -4845,6 +5019,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
+        board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
             board.turnHistory = turnHistoryFor(controller->getGame());
@@ -4885,10 +5060,12 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.sourceTypeRef.typesMutable = true;
                     facts.attachedHostTypeRef.typesMutable = true;
                 }
-                if (source && source->getZone() && source->getZone()->getPlayer() &&
-                    source->getZone()->getPlayer()->getGame()) {
-                    fillCombatRelations(facts, card, source, nullptr,
-                                        source->getZone()->getPlayer()->getGame()->getCombat(), controller);
+                // Also without a source (a ValidTgts check, Response_ValidTargets): the `you`-relative history facts
+                // (`dealtDamageToYouThisTurn`, `attackingYou`) need only the controller.
+                if (Server_Game *combatGame = source && source->getZone() && source->getZone()->getPlayer()
+                                                  ? source->getZone()->getPlayer()->getGame()
+                                                  : (controller ? controller->getGame() : nullptr)) {
+                    fillCombatRelations(facts, card, source, nullptr, combatGame->getCombat(), controller);
                 }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());

@@ -84,6 +84,12 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A `staticAbilities$` line's `AddPower$ X` / `AddToughness$ X` count (Iron Man Armor): a layer 7c bonus the
+    /// server re-reads against the board on every recompute, like the live set count above.
+    bool liveAddPower = false;
+    bool liveAddToughness = false;
+    CountExpr addPowerExpr;
+    CountExpr addToughnessExpr;
     /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
@@ -169,6 +175,10 @@ struct AnimateSpec
     /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
     /// exiled instead (a bounce or a shuffle still moves it normally).
     bool exileIfDies = false;
+    /// A `Replacements$` untap line (`Event$ Untap | ValidCard$ Card.Self+counters_GE1_<TYPE> |
+    /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
+    /// step while it has a counter of this type. Empty when no such line is granted.
+    QString untapHeldCounter;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
