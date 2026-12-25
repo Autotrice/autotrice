@@ -1244,6 +1244,10 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
         }
     }
+    // `RememberedCard` is Forge's other spelling of the chain's remembered cards (`sharesCardTypeWith RememberedCard`).
+    if (prop.endsWith(QLatin1String(" RememberedCard"))) {
+        prop.chop(4);
+    }
     // SHARES-NAME-ALIAS: the same card sets under the spellings a `CantBeCast` name test uses. `ExiledWith`,
     // `Remembered.ExiledWithSource` and `ValidExile Card.ExiledWithSource` are the cards the source exiled that are
     // still in exile (the `Exiled` slot); `RememberedLKI` is the card an Effect remembered (the `Remembered` slot).
