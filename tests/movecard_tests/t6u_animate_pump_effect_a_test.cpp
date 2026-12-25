@@ -428,6 +428,27 @@ TEST_F(T6uAnimatePumpEffectATest, LaceFollowsASpellToAnotherPlayersStack)
     EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
 }
 
+// An ordinary move from the battlefield to the stack makes a new object: the colour does not come along.
+TEST_F(T6uAnimatePumpEffectATest, LaceEndsWhenThePermanentIsPutOntoTheStack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(isRed(bear));
+
+    ASSERT_TRUE(move(players[0], bear, ZoneNames::STACK));
+    ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::STACK));
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(isRed(bear));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
 // A countered spell is a new object in the graveyard: the colour ends with it.
 TEST_F(T6uAnimatePumpEffectATest, LaceEndsWhenTheSpellGoesElsewhere)
 {

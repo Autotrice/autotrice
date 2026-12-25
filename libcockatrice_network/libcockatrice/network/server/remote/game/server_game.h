@@ -277,6 +277,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
@@ -823,6 +824,30 @@ public:
     bool isDestroying() const
     {
         return destroyDepth > 0;
+    }
+    /// #3010: while one is alive, cards are being moved to take a resolve back, so a permanent returning to the stack
+    /// is the spell it was, not a new object.
+    class ResolveUndoScope
+    {
+    public:
+        explicit ResolveUndoScope(Server_Game *game) : game(game)
+        {
+            ++game->resolveUndoDepth;
+        }
+        ~ResolveUndoScope()
+        {
+            --game->resolveUndoDepth;
+        }
+        ResolveUndoScope(const ResolveUndoScope &) = delete;
+        ResolveUndoScope &operator=(const ResolveUndoScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a ResolveUndoScope is alive.
+    bool isUndoingResolve() const
+    {
+        return resolveUndoDepth > 0;
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.

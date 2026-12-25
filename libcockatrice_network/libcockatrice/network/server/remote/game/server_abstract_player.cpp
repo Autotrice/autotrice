@@ -1122,10 +1122,12 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->getOfferedTriggerSource()->unexhaust(card);
             }
         }
-        // Buffs that started on a spell go with it between the stack and the battlefield, both ways.
+        // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
+        // resolve is undone: any other move from the battlefield to the stack makes a new object (CR 400.7).
         if ((startzone->getName() == ZoneNames::STACK &&
              (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
-            (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK)) {
+            (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
+             game->isUndoingResolve())) {
             game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
