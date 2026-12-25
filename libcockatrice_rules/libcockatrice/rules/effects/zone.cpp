@@ -44,6 +44,13 @@ QStringList imprintReasons(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
         return {QStringLiteral("param:ChangeZone.Imprint")};
     }
+    // Unimprint$ True: ZoneMoveSpec::parse refuses any other value at resolve time, so refuse it here too.
+    // Without an Imprint$ on the same link (Distant Memories: a GenericChoice branch, which the resolver expands before
+    // the library search runs, behind a gate on the imprinted card) the server can't run it in order: it stays manual.
+    if (ability.has(QStringLiteral("Unimprint")) &&
+        (ability.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True") || !imprints(ability))) {
+        return {QStringLiteral("param:ChangeZone.Unimprint")};
+    }
     // ImprintLast$ narrows what Imprint$ keeps: without an Imprint$ on the same link there is nothing to narrow, and
     // the server would silently ignore it.
     if (ability.has(QStringLiteral("ImprintLast")) &&
@@ -1254,6 +1261,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
         ability.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
+    reasons.append(imprintReasons(ability).filter(QStringLiteral("Unimprint")));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // P3d1: "put a card an opponent owns from exile into its owner's graveyard": Origin$ Exile only, every alternative
     // of ChangeType$ naming `OppOwn` so the pick spans the opponents' exile, and nothing that decides how it moves.

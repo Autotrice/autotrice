@@ -1,4 +1,4 @@
-// T8-706 (rem-producers part 1): ChangeZone Unimprint$ (Duplicant, Distant Memories).
+// T8-706 (rem-producers part 1): ChangeZone Unimprint$.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -47,9 +47,18 @@ TEST(T8706RemProducers, DuplicantLinkLeavesNoUnimprintReason)
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:ChangeZone.Unimprint"))) << reasons.join(',').toStdString();
 }
 
-TEST(T8706RemProducers, DistantMemoriesLinkLeavesNoUnimprintReason)
+TEST(T8706RemProducers, UnimprintWithoutImprintStaysManual)
 {
+    // Distant Memories' shape: the GenericChoice branch can't run in order with the search, so it stays manual.
     const QStringList reasons =
         linkReasons("DB$ ChangeZone | Origin$ Exile | Destination$ Hand | Defined$ Imprinted | Unimprint$ True");
-    EXPECT_FALSE(reasons.contains(QStringLiteral("param:ChangeZone.Unimprint"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.Unimprint"))) << reasons.join(',').toStdString();
+}
+
+TEST(T8706RemProducers, InvalidUnimprintValueIsRefused)
+{
+    const QStringList reasons =
+        linkReasons("DB$ ChangeZone | Unimprint$ Maybe | Imprint$ True | ImprintLast$ True | Origin$ Battlefield | "
+                    "Destination$ Exile | ValidTgts$ Creature.!token");
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.Unimprint"))) << reasons.join(',').toStdString();
 }

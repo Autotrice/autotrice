@@ -1756,9 +1756,10 @@ public:
             return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
         }
         // `Unimprint$ True`: what was imprinted before this move is dropped from the source and this resolve's
-        // memory; cards this very move imprints (Duplicant's `Imprint$`) stay. One plan, so one undo unit.
-        const int keepFrom = ctx.remembered ? int(ctx.remembered->imprinted.size()) : 0;
-        QList<Server_Card *> old = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>{};
+        // memory; cards this very move imprints (Duplicant's `Imprint$`) stay. One plan, so one undo unit. A move
+        // that did not happen (declined `Optional$`, a question still pending) forgets nothing.
+        const QList<Server_Card *> before = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>{};
+        QList<Server_Card *> old = before;
         Server_Card *holder = ctx.sourcePermanent;
         const bool holds =
             holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
@@ -1769,17 +1770,30 @@ public:
                 }
             }
         }
+        const auto effectsBefore = out.effects.size();
         const QString reason =
             effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
         if (!reason.isEmpty()) {
             return reason;
         }
+        if (out.effects.size() == effectsBefore) {
+            return {};
+        }
         if (holds && !old.isEmpty()) {
-            out.effects.append(
+            // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
+            out.effects.insert(
+                effectsBefore,
                 effecthandlers::makeImprintEffect(holder, old, false, effecthandlers::RememberMode::Remove));
         }
         if (ctx.remembered) {
-            ctx.remembered->imprinted = ctx.remembered->imprinted.mid(keepFrom);
+            // Only the cards this move imprinted: whatever planMove forgot or kept of the old ones is dropped.
+            QList<Server_Card *> fresh;
+            for (Server_Card *each : ctx.remembered->imprinted) {
+                if (!before.contains(each)) {
+                    fresh.append(each);
+                }
+            }
+            ctx.remembered->imprinted = fresh;
         }
         return {};
     }
