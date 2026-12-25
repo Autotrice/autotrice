@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
     {"arcavios", "Name:Test Arcavios\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ "
                  "Library | Destination$ Hand | ShuffleNonMandatory$ True | OriginAlternative$ Graveyard,Sideboard | "
                  "ChangeType$ Instant.YouOwn | Optional$ True\n"},
+    {"ambush",
+     "Name:Test Ambush\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | "
+     "OriginAlternative$ Graveyard | Destination$ Hand | ChangeType$ Creature | Optional$ True | "
+     "ChangeNum$ 1 | Hidden$ True | Chooser$ Targeted\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -106,6 +110,7 @@ std::string makeDeck(int, bool)
     DeckList deck;
     deck.addCard("Test Finale", "main");
     deck.addCard("Test Arcavios", "main");
+    deck.addCard("Test Ambush", "main");
     deck.addCard("Test Zap", "side");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
@@ -262,6 +267,18 @@ protected:
         return nullptr;
     }
 
+    static void pointAtPlayer(Server_Player *from, Server_Card *spell, Server_Player *to)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(to->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
     static void pointAt(Server_Player *from, Server_Card *spell, Server_Player *to, Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -405,6 +422,29 @@ TEST_F(OriginAlternativeTest, TakesFromSideboardAndReveals)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].reason().find("Test Zap"), std::string::npos);
+}
+
+// t8-800 (Auditore Ambush): the targeted player is the one asked, and takes a card from their own graveyard.
+TEST_F(OriginAlternativeTest, TargetedPlayerSearchesOwnLibraryAndGraveyard)
+{
+    startGame();
+    Server_Card *dead = bury(players[1], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(dead, nullptr);
+    Server_Card *spell = cast(players[0], "Test Ambush");
+    pointAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the server resolves the card instead of refusing it";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the target decides Optional$";
+    GameEventStorage pick;
+    ASSERT_EQ(answer(players[1], pendingId(), {0u}, pick), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the target searches";
+    const int option = optionIn(requestOf(pick), ZoneNames::GRAVE);
+    ASSERT_GE(option, 0) << "their graveyard is searched too";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pendingId(), {unsigned(option)}, done), Response::RespOk);
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::HAND)->getCards().contains(dead));
 }
 
 } // namespace

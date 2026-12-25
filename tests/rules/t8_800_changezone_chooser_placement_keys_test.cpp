@@ -33,3 +33,10 @@ TEST(T8800ChangeZoneChooser, OtherSearchersOfSeveralZonesStayManual)
     EXPECT_FALSE(supported("ValidTgts$ Player | Origin$ Library | OriginAlternative$ Graveyard | Destination$ Hand | "
                            "ChangeType$ Card.namedFoo | ChangeNum$ 1 | Chooser$ Opponent"));
 }
+
+// Only the hand destination is read for that search.
+TEST(T8800ChangeZoneChooser, TargetedSearchOfSeveralZonesIntoOtherZonesStaysManual)
+{
+    EXPECT_FALSE(supported("ValidTgts$ Player | Origin$ Library | OriginAlternative$ Graveyard | "
+                           "Destination$ Battlefield | ChangeType$ Card.namedFoo | ChangeNum$ 1 | Chooser$ Targeted"));
+}

@@ -6767,8 +6767,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                             (controllerParam == QLatin1String("TargetedController") ||
                                              controllerParam == QLatin1String("TargetedPlayer") ||
                                              controllerParam == QLatin1String("Targeted"));
+                // t8-800: "target player searches their library ...: you may" (Auditore Ambush): the targeted player
+                // is the searcher, so the "may" is theirs too.
+                const QString searchChooser = link.param(QStringLiteral("Chooser")).trimmed();
+                const bool targetSearchDecides =
+                    link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                    link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                    (searchChooser == QLatin1String("Targeted") || searchChooser == QLatin1String("TargetedPlayer"));
                 const bool forTargetCtrl =
-                    targetControllerDecides || copyTargetCtrl ||
+                    targetControllerDecides || copyTargetCtrl || targetSearchDecides ||
                     link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                     link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
                 if (link.api == QLatin1String("CopySpellAbility") && !controllerParam.isEmpty() &&
@@ -6799,7 +6806,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (forTargetCtrl) {
                     Server_Player *responder = nullptr;
                     bool nobodyTargeted = false; // an "up to one target" with no target
-                    for (const rules::ScriptAbility &prev : chain) {
+                    // The searching link names its own player target (it is not in the chain yet).
+                    const QList<rules::ScriptAbility> targetLinks =
+                        targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                    for (const rules::ScriptAbility &prev : targetLinks) {
                         if (!prev.has(QStringLiteral("ValidTgts"))) {
                             continue;
                         }
@@ -6835,7 +6845,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         if (earlyTargets.size() == 1) {
                             responder = earlyTargets.first().controller;
-                            if (!responder && copyTargetCtrl) {
+                            if (!responder && (copyTargetCtrl || targetSearchDecides)) {
                                 responder = earlyTargets.first().player;
                             }
                         }
