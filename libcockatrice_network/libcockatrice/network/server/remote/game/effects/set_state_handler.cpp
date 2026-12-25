@@ -664,6 +664,10 @@ public:
             subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
+        // `Defined$ Valid <selector>` names every matching permanent: one with no face to turn to is simply skipped.
+        const bool selectorSet =
+            spec.target == rules::SetStateSpec::Other &&
+            rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidCards;
         // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
         // turned over is its reason. The caller decides whether that reason refuses the whole effect.
         const auto planOne = [&](const EffectTarget &subject) -> QString {
@@ -794,6 +798,9 @@ public:
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
+                if (selectorSet) {
+                    return {}; // "transform all Humans": a permanent with no other face is not affected (CR 701.28c)
+                }
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
