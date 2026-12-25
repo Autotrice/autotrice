@@ -66,6 +66,19 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
+    /// One paid `IgnoreEffectCost$`: `playerId` ignores the statics of `source` while it is the same object (its
+    /// battlefield timestamp) and the turn is `turnEpoch`.
+    struct IgnoredEffect
+    {
+        int playerId = -1;
+        const Server_Card *source = nullptr; ///< compared, never read
+        quint64 timestamp = 0;
+        int turnEpoch = 0;
+        /// The id of the resolve record of the first search it allowed; -1 before. The ignore counts as used while that
+        /// resolve waits for an answer or stays in the history, so undoing the resolution frees it again.
+        int usedAtRecord = -1;
+        bool operator==(const IgnoredEffect &) const = default;
+    };
     /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
     /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
     struct PendingExtraTurn
@@ -141,6 +154,8 @@ struct Server_Game::RulesState
     QSet<int> citysBlessingHolders;
     /// Bookkeeping `NoteCardsFor$` names: the players noted under each (`Player.NotedFor<name>`).
     QHash<QString, QSet<int>> notedPlayers;
+    /// `IgnoreEffectCost$`: the permanents whose static a player paid to ignore this turn.
+    QList<IgnoredEffect> ignoredEffects;
     bool endStepHandled = false;
     int handSizeHold = -1;       ///< the active player whose cleanup waits for a hand within the limit; -1 none
     int handSizeHoldLimit = -1;  ///< the limit the last HAND_SIZE_EXCEEDED named

@@ -245,6 +245,8 @@ public:
     void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// `Command_ActivateAbility.ignore_effect`: pays a static's `IgnoreEffectCost$` (server_ignore_effect.cpp).
+    Response::ResponseCode payToIgnoreEffect(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
     /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
     Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);

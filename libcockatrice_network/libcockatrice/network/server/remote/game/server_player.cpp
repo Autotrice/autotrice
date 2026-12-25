@@ -4256,6 +4256,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     if (conceded) {
         return Response::RespContextError;
     }
+    if (cmd.ignore_effect()) {
+        return payToIgnoreEffect(cmd, ges);
+    }
     if (cmd.cycle()) {
         return cycleFromHand(cmd, ges);
     }

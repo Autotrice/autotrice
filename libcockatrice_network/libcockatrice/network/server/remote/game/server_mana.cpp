@@ -3350,6 +3350,14 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
     return result;
 }
 
+/// The permanent an `IgnoreEffectCost$` payment names, on its controller's battlefield; null when it left.
+static const Server_Card *ignoredSource(Server_Game *game, int controllerId, int cardId)
+{
+    Server_AbstractPlayer *controller = game->getPlayer(controllerId);
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
+}
+
 QString ManaTapper::undo(
     Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges, bool checkOnly)
 {
@@ -3420,6 +3428,12 @@ QString ManaTapper::undo(
                              record.xBefore - record.xRemoved) {
                 return QStringLiteral("%1's counters changed since").arg(record.cardName);
             }
+        }
+    } else if (record.kind == ManaRecord::PayCost && record.ignoredControllerId >= 0) {
+        if (!game->ignoredEffectUnused(player->getPlayerId(),
+                                       ignoredSource(game, record.ignoredControllerId, record.cardId))) {
+            return QStringLiteral("%1's effect has already been ignored, or the turn or the permanent changed")
+                .arg(record.cardName);
         }
     } else if (record.kind == ManaRecord::PayCost) {
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
@@ -3805,6 +3819,9 @@ QString ManaTapper::undo(
                 spell->setCostCountersRemoved(-1);
             }
         }
+    }
+    if (record.ignoredControllerId >= 0 && record.kind == ManaRecord::PayCost) {
+        game->undoIgnoredEffect(player->getPlayerId(), ignoredSource(game, record.ignoredControllerId, record.cardId));
     }
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
