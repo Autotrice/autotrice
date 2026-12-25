@@ -325,4 +325,77 @@ TEST_F(T8634Test, DealtDamageToYouReadWithoutASource)
     EXPECT_EQ(no, 1);
 }
 
+// Witch-king of Angmar (`SacValid$ Creature.dealtCombatDamageThisTurn You`): the sacrifice pick fills the combat
+// relations for the caster, so a creature that hit the caster answers Yes and one that did not answers No.
+TEST_F(T8634Test, CombatDamageToYouIsKnownThroughFillCombatRelations)
+{
+    startGame();
+    Server_Card *hitter = put(players[1], "Test Bear");
+    Server_Card *idle = put(players[1], "Test Bear");
+    ASSERT_TRUE(hitter && idle);
+    rules::TurnDamageEvent event;
+    event.source = qMakePair(quintptr(hitter), hitter->getZoneChanges());
+    event.recipientPlayerId = players[0]->getPlayerId();
+    event.amount = 2;
+    event.combat = true;
+    auto history = std::make_shared<rules::TurnHistory>(*game->getTurnHistory());
+    history->damageEvents.append(event);
+    game->restoreTurnHistory(history, game->getTurnHistoryEpoch());
+    const auto sel = rules::ValidSelector::parse("Creature.dealtCombatDamageThisTurn You", false, true);
+    ASSERT_TRUE(sel.isSupported());
+    QList<Server_Card *> remembered;
+    auto matchOf = [&](Server_Card *card) {
+        rules::CardFacts facts = serverrules::factsOf(server.library, card, false, false);
+        EXPECT_EQ(sel.matches(facts), rules::Match::Unknown); // not read until the relations are filled
+        serverrules::fillCombatRelations(facts, card, nullptr, nullptr, game->getCombat(), players[0], &remembered);
+        return sel.matches(facts);
+    };
+    EXPECT_EQ(matchOf(hitter), rules::Match::Yes);
+    EXPECT_EQ(matchOf(idle), rules::Match::No);
+}
+
+// CR 113.7a / 608.2b: an ability token keeps the zone count its source had when it went on the stack, so the damage
+// record (keyed by that object) is still found once the source has left the battlefield.
+TEST_F(T8634Test, OfferedAbilityKeepsItsSourceZoneCount)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    Server_Card token(CardRef{}, 0, 0, 0, nullptr);
+    token.setOfferedAbility(0, source);
+    const int then = source->getZoneChanges();
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+    Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(source->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, grave, 0, 0), Response::RespOk);
+    EXPECT_GT(source->getZoneChanges(), then);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+}
+
+// Undo re-attaches the source after restoreRules(): the snapshotted count (LKI) must survive, not the source's count
+// now (CR 400.7).
+TEST_F(T8634Test, UndoReattachKeepsSnapshottedSourceZoneCount)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    Server_Card token(CardRef{}, 0, 0, 0, nullptr);
+    token.setOfferedTrigger(0, source);
+    const int then = source->getZoneChanges();
+    Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(source->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, grave, 0, 0), Response::RespOk);
+    ASSERT_GT(source->getZoneChanges(), then);
+    token.setOfferedTrigger(0, source, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+    token.setOfferedAbility(0, source, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+    token.setOfferedAbility(0, nullptr, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+}
+
 } // namespace

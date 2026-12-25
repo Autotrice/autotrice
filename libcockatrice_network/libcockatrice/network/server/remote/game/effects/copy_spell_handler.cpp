@@ -179,9 +179,11 @@ public:
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1};
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
+                                        original->getOfferedSourceZoneChanges()};
             } else if (original->isOfferedTrigger()) {
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
+                                        original->getOfferedSourceZoneChanges()};
             }
             Server_Card *copy = caster->createTokenCard(
                 stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
