@@ -25,14 +25,14 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 using namespace rules;
 
@@ -166,12 +166,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"copy", "Name:Test Copy\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Names a card and stays; an unrelated SVar elsewhere on the card sacrifices it, which this chain never reaches.
-    {"namer",
-     "Name:Test Namer\nManaCost:no cost\nTypes:Legendary Land\n"
-     "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
-     "TriggerZones$ Battlefield | Execute$ TrigName | TriggerDescription$ x\n"
-     "SVar:TrigName:DB$ NameCard | Defined$ You | ChooseFromList$ Test Copy\n"
-     "SVar:Unrelated:DB$ Sacrifice | SacValid$ Self\n"},
+    {"namer", "Name:Test Namer\nManaCost:no cost\nTypes:Legendary Land\n"
+              "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
+              "TriggerZones$ Battlefield | Execute$ TrigName | TriggerDescription$ x\n"
+              "SVar:TrigName:DB$ NameCard | Defined$ You | ChooseFromList$ Test Copy\n"
+              "SVar:Unrelated:DB$ Sacrifice | SacValid$ Self\n"},
 };
 
 std::string makeDeck()
