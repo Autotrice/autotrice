@@ -434,12 +434,20 @@ TEST_F(TokenEtbTest, ASpellsCreatureTokensOfferEveryonesCreatureEntersTriggers)
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(tokensNamed(players[0], "Soldier Token").size() + tokensNamed(players[0], "Soldier").size(), 2);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "one Soul Warden offer per Soldier";
-    EXPECT_EQ(offers(players[1]).size(), 2) << "another creature enters, whoever controls it";
+    // The same trigger for both Soldiers is one offer that counts two, and each resolve uses up one.
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 2) << "one Soul Warden trigger per Soldier";
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(offers(players[1]).first()->getOfferCount(), 2) << "another creature enters, whoever controls it";
 
     const int lifeBefore = players[0]->getLifeTotal();
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 1);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 1);
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 2);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(TokenEtbTest, UndoingTheResolveWithdrawsTheTokensOffers)
@@ -449,7 +457,8 @@ TEST_F(TokenEtbTest, UndoingTheResolveWithdrawsTheTokensOffers)
     place(players[0], "Soul Warden", ZoneNames::TABLE);
     ASSERT_EQ(cast(players[0], "Raise the Alarm"), Response::RespOk);
     ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 2);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2) << "one Soul Warden trigger per Soldier";
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }

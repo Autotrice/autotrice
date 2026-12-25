@@ -133,19 +133,53 @@ TEST(T6CountDefinedListProps, CommandersAreCountedInTheCommandZoneToo)
     }
 }
 
+// VALID-ALL: ValidAll names every zone of the game, so the greatest mana value among your commanders reads the
+// battlefield, the command zone (both partners), your hand and your library.
+TEST(T6CountDefinedListProps, ValidAllGreatestReadsEveryZone)
+{
+    const char *text = "Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost";
+    const auto commander = [](const char *name, int cmc, bool mine) {
+        CardFacts c = card(name, 1, cmc);
+        c.commanderKnown = true;
+        c.isCommander = true;
+        c.ownerKnown = true;
+        c.youOwn = mine;
+        return c;
+    };
+    BoardView board;
+    board.battlefield = {commander("Fielded", 3, true)};
+    board.commandZone = {commander("Waiting", 5, true), commander("Partner", 7, true), commander("Theirs", 8, false)};
+    board.commandKnown = true;
+    board.exileKnown = true;
+    board.yourHand = QList<CardFacts>{commander("Held", 2, true)};
+    // Your library is not listed: the count is unknown, never a low count of the other zones.
+    EXPECT_EQ(eval(text, board), std::nullopt);
+    board.yourLibrary = QList<CardFacts>{commander("Shelved", 6, true)};
+    EXPECT_EQ(eval(text, board), 7);
+    // A selector that could match another player's cards in a hand or library keeps the value manual.
+    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card.IsCommander$GreatestCardManaCost"), {})
+                     .isSupported());
+}
+
+// The creatures a tapXType cost tapped are read from the board; without a record the amount stays unknown (#3274).
+TEST(T6CountDefinedListProps, TappedCardPowerReadsTheTappedCreatures)
+{
+    const CountExpr expr =
+        CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), QStringLiteral("Tapped$CardPower")}});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(QLatin1Char(',')).toStdString();
+    BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.paidTapped = QList<CardFacts>{card("A", 2, 1), card("B", 3, 2)};
+    EXPECT_EQ(expr.evaluate(board), 5);
+}
+
 TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
 {
     // The reason names the form. Bare list heads reach the parser as SVar values, the way Forge
-    // scripts write them (`SVar:X:Tapped$CardPower`).
+    // scripts write them (`SVar:X:Collected$Amount`).
     const QList<QPair<QString, QString>> forms = {
-        {QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"),
-         QStringLiteral("count:ValidAll")},
-        {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
-        {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
         {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
-        {QStringLiteral("TargetedByTarget$Valid Card.IsCommander+YouCtrl+inZoneBattlefield"),
-         QStringLiteral("count:TargetedByTarget")},
         {QStringLiteral("Count$ValidLibrary Card.nonCreature+IsRemembered"), QStringLiteral("count:ValidLibrary")},
     };
     for (const auto &[text, reason] : forms) {

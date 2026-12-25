@@ -30,7 +30,8 @@ TEST(NameCardSpecTest, AFixedListIsOfferedAsTheOptions)
     const ChooseSpec spec = specOf("NameCard | Defined$ You | ChooseFromList$ Alpha One,Beta Two, Gamma; Three");
     EXPECT_TRUE(spec.reasons.isEmpty());
     EXPECT_EQ(spec.kind, ChooseSpec::Name);
-    EXPECT_EQ(spec.options, (QStringList{"Alpha One", "Beta Two", "Gamma; Three"}));
+    // The list is comma separated, so a script writes a name's own comma as a semicolon.
+    EXPECT_EQ(spec.options, (QStringList{"Alpha One", "Beta Two", "Gamma, Three"}));
 }
 
 TEST(NameCardSpecTest, ANameFromAFixedListIsSupported)
@@ -106,7 +107,7 @@ TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B")); // Q3c
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
     EXPECT_FALSE(
         supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ChooseFromDefinedCards$ Remembered"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ChooseFromList$ A,B"));

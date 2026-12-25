@@ -345,15 +345,21 @@ TEST(DamageBodyChainSpec, ChangeZoneWithAConditionStaysManual)
     EXPECT_FALSE(bodySupported(line, body));
 }
 
-TEST(DamageBodyChainSpec, CounterBodiesOnACreatureStayManual)
+TEST(DamageBodyChainSpec, ACounterBodyOnACreatureIsRead)
 {
-    // Ironscale Hydra / Vigor: the damage goes to a creature, which the body path does not run yet.
+    // Ironscale Hydra: read since #2823 as damage that becomes one counter, not as a body chain.
     const QString line = QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
                                         "ValidSource$ Creature | IsCombat$ True | ReplaceWith$ Counters | "
                                         "PreventionEffect$ True | AlwaysReplace$ True | ExecuteMode$ PerSource");
     const QString body = QStringLiteral("SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
-                                        "CounterNum$ 1");
-    EXPECT_EQ(parseLine(line, body).kind, rules::ReplacementSpec::Unsupported);
+                                        "CounterNum$ ");
+    const rules::ReplacementSpec spec = parseLine(line, body + QStringLiteral("1"));
+    ASSERT_EQ(spec.kind, rules::ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(spec.damageAmount.mode, rules::ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(spec.damageAmount.counterAmount, 1);
+    // A count that is neither a number nor the damage stays manual.
+    EXPECT_EQ(parseLine(line, body + QStringLiteral("X\nSVar:X:Count$Valid Creature")).kind,
+              rules::ReplacementSpec::Unsupported);
 }
 
 TEST_F(DamageBodyChainTest, ChangeZoneLinkExilesFromTheDamagedPlayersGraveyardAndUndoes)

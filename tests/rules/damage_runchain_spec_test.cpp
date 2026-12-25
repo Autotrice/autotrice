@@ -83,10 +83,16 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // Damage to any target, or to a card, is not a player-only line.
-    EXPECT_EQ(
-        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars).kind,
-        ReplacementSpec::Unsupported);
+    // Damage to a creature runs its body as a chain since #2810 (Weeping Angel). A filter nobody can read stays
+    // manual.
+    const ReplacementSpec creature =
+        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars);
+    EXPECT_EQ(creature.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(creature.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature.noSuchFilter | ReplaceWith$ Hit"),
+                        kMillSvars)
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(DamageRunchainSpecTest, PutCountersOnTheHolderForTheAmountIsApplied)
@@ -169,15 +175,29 @@ TEST(DamageRunchainSpecTest, OnceEffectLineWithGainLifeBodyRetiresAndGainsLife)
 
 TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
 {
-    // A fixed amount, another player, another API, and a body with no self-exile tail are not read.
+    // A fixed amount, another player and another API are not read.
     for (const QString &gain : {QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ Exile"),
                                 QStringLiteral("DB$ GainLife | Defined$ Opponent | LifeAmount$ X | SubAbility$ Exile"),
-                                QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"),
                                 QStringLiteral("DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile")}) {
         const EffectReplacementLine read = effectReplacementLine(kOnceLine, onceSvars(gain));
         EXPECT_FALSE(read.gainsLife) << gain.toStdString();
         EXPECT_FALSE(read.retiresEffect) << gain.toStdString();
     }
+}
+
+TEST(DamageRunchainSpecTest, GainLifeBodyWithNoTailGainsLifeAndDoesNotRetire)
+{
+    // Chant of Vitu-Ghazi (#2780): with no self-exile tail the shield lasts the turn.
+    const EffectReplacementLine read =
+        effectReplacementLine(kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X")));
+    EXPECT_TRUE(read.gainsLife);
+    EXPECT_FALSE(read.retiresEffect);
+    // A tail that is not the self-exile is still not read.
+    auto drawTail = onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Other"));
+    drawTail.insert(QStringLiteral("Other"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    const EffectReplacementLine other = effectReplacementLine(kOnceLine, drawTail);
+    EXPECT_FALSE(other.gainsLife);
+    EXPECT_FALSE(other.retiresEffect);
 }
 
 TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
@@ -336,8 +356,9 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
              "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
              // Anthem of Rakdos
              "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
-             "ValidSource$ Creature.EquippedBy",                                                // Mjölnir
-             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl",                                    // Fire Servant
+             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting (#3119)
+             "ValidSource$ Creature.EquippedBy",             // Mjölnir
+             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl", // Fire Servant
          }) {
         const ReplacementSpec spec = twice(QString::fromLatin1(filters));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
@@ -349,8 +370,6 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
 
 TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFilter)
 {
-    // Curse of Bloodletting: the player the Aura enchants is no target form the damage check reads.
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::Unsupported);
     // Bitter Feud: a source controlled by a chosen or remembered player, and the other chosen player.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.RememberedPlayerCtrl,Emblem.RememberedPlayerCtrl | "
                                    "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen"))

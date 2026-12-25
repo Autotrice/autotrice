@@ -105,11 +105,16 @@ bool parseTally(const QString &text, CostModifier &mod)
 {
     QString head = text.trimmed();
     int times = 1;
+    int offset = 0;
     const int slash = head.indexOf(QLatin1Char('/'));
     if (slash >= 0) {
         const QString suffix = head.mid(slash + 1).trimmed();
         bool ok = suffix == QLatin1String("Twice");
-        if (ok) {
+        if (suffix.startsWith(QLatin1String("Minus."))) {
+            // `TargetedObjects$Amount/Minus.1` ("for each target beyond the first")
+            offset = -suffix.mid(6).toInt(&ok);
+            ok = ok && offset < 0;
+        } else if (ok) {
             times = 2;
         } else if (suffix.startsWith(QLatin1String("Times."))) {
             times = suffix.mid(6).toInt(&ok);
@@ -125,28 +130,35 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::TotalCommanderCasts;
     } else if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
         mod.tally = CostModifier::Tally::OpponentsAttacked;
+    } else if (head == QLatin1String("Count$TypesSharedWith ValidExile Card.ExiledWithSource")) {
+        mod.tally = CostModifier::Tally::SharedTypesExiled;
+    } else if (head == QLatin1String("TargetedObjects$Amount")) {
+        mod.tally = CostModifier::Tally::TargetedObjects;
+    } else if (head == QLatin1String("TargetedObjectsDistinct$Amount")) {
+        mod.tally = CostModifier::Tally::TargetedObjectsDistinct;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
             return false;
         }
         const QStringList zones = head.mid(11, space - 11).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        static const QSet<QString> known = {"Battlefield", "Graveyard", "Exile", "Hand"};
+        static const QSet<QString> known = {"Battlefield", "Graveyard", "Exile", "Hand", "Library"};
         for (const QString &zone : zones) {
             if (!known.contains(zone)) {
-                return false; // libraries are hidden
+                return false;
             }
         }
         // Battlefield and graveyard counts are CountExpr's; only the zones it lacks are taken here.
-        if (!zones.contains(QLatin1String("Exile")) && !zones.contains(QLatin1String("Hand"))) {
+        if (!zones.contains(QLatin1String("Exile")) && !zones.contains(QLatin1String("Hand")) &&
+            !zones.contains(QLatin1String("Library"))) {
             return false;
         }
         const QString selector = head.mid(space + 1).trimmed();
         if (selector.contains(QLatin1Char('$'))) {
             return false;
         }
-        // Only your own hand may be counted: an opponent's is hidden.
-        if (zones.contains(QLatin1String("Hand"))) {
+        // Only your own hand or library may be counted: an opponent's is hidden.
+        if (zones.contains(QLatin1String("Hand")) || zones.contains(QLatin1String("Library"))) {
             for (const QString &alternative : selector.split(QLatin1Char(','))) {
                 if (!alternative.contains(QLatin1String("YouOwn")) && !alternative.contains(QLatin1String("YouCtrl"))) {
                     return false;
@@ -161,8 +173,49 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tallyZones = zones;
         mod.tallySelector = parsed;
     }
+    const bool targetTally =
+        mod.tally == CostModifier::Tally::TargetedObjects || mod.tally == CostModifier::Tally::TargetedObjectsDistinct;
+    if (offset != 0 && !targetTally) {
+        mod.tally = CostModifier::Tally::None;
+        return false;
+    }
     mod.tallyTimes = times;
+    mod.tallyOffset = offset;
     return true;
+}
+
+/// Reads `Activator$` into @p mod.activator / activatorText.
+void parseActivator(const QString &text, CostModifier &mod)
+{
+    using Activator = CostModifier::Activator;
+    mod.activatorText = text;
+    if (mod.activatorText.isEmpty()) {
+        mod.activator = Activator::Any;
+    } else if (mod.activatorText == QLatin1String("You")) {
+        mod.activator = Activator::You;
+    } else if (mod.activatorText == QLatin1String("Player")) {
+        mod.activator = Activator::Any; // W23-1: every player who casts or activates
+    } else if (mod.activatorText == QLatin1String("Opponent") ||
+               mod.activatorText == QLatin1String("Player.Opponent")) {
+        mod.activator = Activator::Opponent;
+    } else if (mod.activatorText == QLatin1String("You.Active")) {
+        // Professor Hojo: the static's controller, during their own turn.
+        mod.activator = Activator::YouActive;
+    } else if (mod.activatorText == QLatin1String("Player.Active")) {
+        mod.activator = Activator::Active;
+    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
+        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
+        mod.activator = Activator::NotActive;
+    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
+        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
+        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
+        mod.activator = Activator::Remembered;
+    } else if (mod.activatorText == QLatin1String("Player.EnchantedBy")) {
+        // The player the static's Aura source enchants (Curse of Silence); the server reads the source's attachment.
+        mod.activator = Activator::EnchantedBy;
+    } else {
+        mod.activator = Activator::Other;
+    }
 }
 
 } // namespace
@@ -171,6 +224,58 @@ bool CostModifier::isCostModifier(const ScriptAbility &ability)
 {
     return ability.isValid() && ability.kind == QLatin1String("Mode") &&
            (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
+}
+
+CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    Q_UNUSED(svars);
+    CostModifier mod;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("SetCost")) {
+        mod.reasons.append(QStringLiteral("not-set-cost"));
+        return mod;
+    }
+    if (ability.param(key("RaiseTo")).trimmed() != QLatin1String("True")) {
+        mod.reasons.append(QStringLiteral("set-cost:not-raise-to"));
+        return mod;
+    }
+    if (ability.param(key("Type")).trimmed() != QLatin1String("Spell")) {
+        mod.reasons.append(QStringLiteral("set-cost:type"));
+        return mod;
+    }
+    bool ok = false;
+    const int amount = ability.param(key("Amount")).trimmed().toInt(&ok);
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("set-cost:amount"));
+        return mod;
+    }
+    // The server reads these against the spell and the static's source: `ValidCard$` picks the spells floored,
+    // `Activator$` the casters, `IsPresent$` (Trinisphere: its source untapped) when the floor is on. A form it can't
+    // read keeps the line manual.
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
+    mod.validCardText =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    if (!mod.validCard.isSupported()) {
+        mod.reasons.append(QStringLiteral("set-cost:valid-card"));
+        return mod;
+    }
+    if (mod.activator == Activator::Other || mod.activator == Activator::Remembered ||
+        mod.activator == Activator::EnchantedBy) {
+        mod.reasons.append(QStringLiteral("set-cost:activator"));
+        return mod;
+    }
+    mod.condition = StaticCondition::parseParams(ability);
+    for (const QString &why : mod.condition.reasons) {
+        mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
+    }
+    if (!mod.reasons.isEmpty()) {
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.amount = amount;
+    mod.minimumTotal = true;
+    return mod;
 }
 
 CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -188,10 +293,35 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.applies = Applies::Spell;
     } else if (type == QLatin1String("Ability")) {
         mod.applies = Applies::Ability;
+    } else if (type == QLatin1String("Foretell")) {
+        // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
+        mod.applies = Applies::SpecialAction;
+        mod.specialActionKind = SpecialActionKind::Foretell;
     } else if (!type.isEmpty()) {
         mod.reasons.append(QStringLiteral("type:") + type);
     }
     mod.validSpell = ability.param(key("ValidSpell")).trimmed();
+    // `ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource` (Elite Spellbinder, Zero): the spell is the remembered
+    // card, cast through a play permission. The permission half is a fact of the cast, so it is read as the spell
+    // selector `Spell.MayPlaySource` the pricing seam already answers; the card half stays in ValidCard.
+    QString validCardParam =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    {
+        static const QString permission = QStringLiteral("CastSa Spell.MayPlaySource");
+        if (!validCardParam.contains(QLatin1Char(',')) && validCardParam.contains(permission)) {
+            QString rest = validCardParam;
+            rest.remove(QLatin1Char('+') + permission);
+            rest.remove(permission + QLatin1Char('+'));
+            rest.remove(QLatin1Char('.') + permission);
+            if (rest == permission) {
+                rest = QStringLiteral("Card");
+            }
+            if (!rest.contains(permission) && mod.validSpell.isEmpty()) {
+                validCardParam = rest;
+                mod.validSpell = QStringLiteral("Spell.MayPlaySource");
+            }
+        }
+    }
     if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any &&
         mod.validSpell.startsWith(QLatin1String("Activated"))) {
         mod.applies = Applies::Ability;
@@ -222,6 +352,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {
             // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
             // matches it; ordinary spell pricing skips it.
+            if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
+                mod.specialActionKind = SpecialActionKind::MorphUp;
+            }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
                    mod.validSpellSelector.isSupported() && !xCost) {
@@ -234,30 +367,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         }
     }
-    mod.activatorText = ability.param(key("Activator")).trimmed();
-    if (mod.activatorText.isEmpty()) {
-        mod.activator = Activator::Any;
-    } else if (mod.activatorText == QLatin1String("You")) {
-        mod.activator = Activator::You;
-    } else if (mod.activatorText == QLatin1String("Player")) {
-        mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") ||
-               mod.activatorText == QLatin1String("Player.Opponent")) {
-        mod.activator = Activator::Opponent;
-    } else if (mod.activatorText == QLatin1String("You.Active")) {
-        // Professor Hojo: the static's controller, during their own turn.
-        mod.activator = Activator::YouActive;
-    } else if (mod.activatorText == QLatin1String("Player.Active")) {
-        mod.activator = Activator::Active;
-    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
-        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
-        mod.activator = Activator::NotActive;
-    } else {
-        mod.activator = Activator::Other;
-    }
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
 
-    mod.validCardText =
-        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCardText = validCardParam;
     mod.validCard = ValidSelector::parse(mod.validCardText);
     for (const QString &part : mod.validCard.unsupported) {
         mod.reasons.append(QStringLiteral("valid:") + part);
@@ -312,6 +424,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         if (!ability.has(key("Amount"))) {
             mod.amount = 0;
+        } else if (!extra.mana.isEmpty() && mod.colors.isEmpty()) {
+            mod.scaleAddMana = true;
         }
     }
     if (mod.amount == 0 && !mod.counted && mod.tally == Tally::None && mod.colors.isEmpty() && mod.addMana.isEmpty() &&
@@ -330,8 +444,20 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.validTargetText = ability.param(key("ValidTarget")).trimmed();
         // `ValidTarget$Spell.X` names a spell on the stack: read X like a card (the server also checks the target
         // is a spell). Only when every alternative is a Spell, so a mixed list is not half-applied.
-        const QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
-        bool allSpells = !mod.validTargetText.isEmpty();
+        QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
+        // `Player.EnchantedBy`: the player the source Aura is attached to. It is a player word, not a card
+        // selector, so it is taken out of the text ValidSelector reads and matched by the server.
+        for (int i = alternatives.size() - 1; i >= 0; --i) {
+            if (alternatives.at(i).trimmed() == QLatin1String("Player.EnchantedBy")) {
+                mod.validTargetEnchantedPlayer = true;
+                alternatives.removeAt(i);
+            } else if (alternatives.at(i).trimmed() == QLatin1String("You")) {
+                // `You`: the static's controller as the target (Monastery Siege: spells that target you).
+                mod.validTargetController = true;
+                alternatives.removeAt(i);
+            }
+        }
+        bool allSpells = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
             const QString text = alternative.trimmed();
             allSpells = allSpells && (text == QLatin1String("Spell") || text.startsWith(QLatin1String("Spell.")));
@@ -342,9 +468,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             translated.append(allSpells ? QStringLiteral("Card") + text.mid(5) : text);
         }
         mod.validTargetSpellOnly = allSpells;
-        mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
-        for (const QString &part : mod.validTarget.unsupported) {
-            mod.reasons.append(QStringLiteral("validTarget:") + part);
+        if (!translated.isEmpty()) {
+            mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
+            for (const QString &part : mod.validTarget.unsupported) {
+                mod.reasons.append(QStringLiteral("validTarget:") + part);
+            }
         }
     }
     static const QSet<QString> conditionKeys = {
@@ -353,17 +481,23 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
     mod.relative = ability.param(key("Relative")).trimmed() == QLatin1String("True");
+    if (!mod.relative && (mod.tally == Tally::TargetedObjects || mod.tally == Tally::TargetedObjectsDistinct)) {
+        // The caster's arrows are only read when the amount is the spell being priced's.
+        mod.reasons.append(QStringLiteral("amount:") + ability.param(key("Amount")).trimmed());
+    }
     const bool relativeIsSelf = mod.relative && mod.validCardText == QLatin1String("Card.Self");
     // ...but only when the count is the board's, not something paid or chosen while casting this very spell.
     bool paidWhileCasting = false;
     if (relativeIsSelf && ability.has(key("Amount"))) {
         const QString text = ability.param(key("Amount")).trimmed();
         paidWhileCasting = mod.count.usesCastTimeValue();
+        const bool targetTallyOnly = mod.tally == Tally::TargetedObjects || mod.tally == Tally::TargetedObjectsDistinct;
         // Text fallback for forms that never parse into a tree (CostPaid, Targeted, CheckTgt), SVar bodies included.
         const QString body = svars.value(text, text);
         for (const QString &probe : {text, body}) {
             paidWhileCasting = paidWhileCasting || probe.contains(QLatin1String("xPaid")) ||
-                               probe.contains(QLatin1String("CostPaid")) || probe.contains(QLatin1String("Targeted")) ||
+                               probe.contains(QLatin1String("CostPaid")) ||
+                               (!targetTallyOnly && probe.contains(QLatin1String("Targeted"))) ||
                                probe.contains(QLatin1String("CheckTgt"));
         }
     }
@@ -484,6 +618,32 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     return mod;
 }
 
+CostModifier CostModifier::fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash)
+{
+    const QStringList parts = line.split(QLatin1Char(':'));
+    const bool is = parts.first().trimmed().compare(QLatin1String("MayFlashCost"), Qt::CaseInsensitive) == 0;
+    if (isMayFlash) {
+        *isMayFlash = is;
+    }
+    CostModifier mod;
+    if (!is) {
+        mod.reasons.append(QStringLiteral("not-mayflashcost"));
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.validCardText = QStringLiteral("Card.Self");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    bool ok = false;
+    const int amount = parts.size() >= 2 ? parts.at(1).trimmed().toInt(&ok) : 0;
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("mayflashcost:") + (parts.size() >= 2 ? parts.at(1).trimmed() : QString()));
+        return mod;
+    }
+    mod.amount = needsFlash ? amount : 0;
+    return mod;
+}
+
 CostModifier CostModifier::fromHarmonizeTap(int power)
 {
     CostModifier mod;
@@ -491,6 +651,15 @@ CostModifier CostModifier::fromHarmonizeTap(int power)
     mod.applies = Applies::Spell;
     mod.tapCreatureForPower = true;
     mod.amount = qMax(0, power);
+    return mod;
+}
+
+CostModifier CostModifier::fromEmergeSacrifice(int manaValue)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.amount = qMax(0, manaValue);
     return mod;
 }
 
@@ -535,23 +704,29 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     int minMana = 0;
     bool changed = false;
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Raise) {
+        if (mod.kind != CostModifier::Kind::Raise || mod.minimumTotal) {
             continue;
         }
         changed = true;
-        if (mod.colors.isEmpty()) {
+        if (mod.colors.isEmpty() && !mod.scaleAddMana) {
             addGeneric(result.mana, mod.amount);
         }
         for (int times = 0; times < mod.amount && !mod.colors.isEmpty(); ++times) {
             addShards(result.mana, mod.colors);
         }
-        addShards(result.mana, mod.addMana);
+        if (mod.scaleAddMana) {
+            for (int times = 0; times < mod.amount; ++times) {
+                addShards(result.mana, mod.addMana);
+            }
+        } else {
+            addShards(result.mana, mod.addMana);
+        }
         for (const CostPart &part : mod.extraParts) {
             result.parts.append(part);
         }
     }
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Reduce) {
+        if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
@@ -559,9 +734,28 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         minMana = qMax(minMana, mod.minMana);
     }
     // MinMana$: a reduction may not take the total below this (never above what the cost started at).
-    const int floor = qMin(minMana, startValue);
+    int floor = qMin(minMana, startValue);
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            floor = qMax(floor, mod.amount);
+        }
+    }
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            result.minimumMana = qMax(result.minimumMana, mod.amount);
+        }
+    }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
+    }
+    // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
+    for (const CostModifier &mod : modifiers) {
+        if (mod.paysGeneric) {
+            changed = true;
+            const int removed = removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - removed);
+            result.genericPaid += mod.amount - removed; // left to generic mana that depends on how symbols are paid
+        }
     }
     if (changed && !result.mana.isEmpty()) {
         result.empty = false;

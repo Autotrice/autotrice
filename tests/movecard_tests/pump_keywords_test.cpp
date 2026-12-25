@@ -125,6 +125,7 @@ const char *kScripts[][2] = {
               "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from green\n"},
     {"band", "Name:Test Band\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Banding\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/5\n"},
+    {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Creature Soldier\nPT:1/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -141,6 +142,7 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Wall", "main");
+        deck.addCard("Test Guard", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -621,8 +623,8 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
-    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
-    blocker->setPT("2/2");
+    Server_Card *blocker = put(players[1], "Test Guard", ZoneNames::TABLE);
+    blocker->setPT("1/4");
     castOk("Test Rot", bear);
     game->setActivePhase(5);
     GameEventStorage a;
@@ -647,9 +649,22 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
+    // Since #2908 the server deals it: as -1/-1 counters (CR 120.3d), never as marked damage.
+    const auto minusCounters = [](const Server_Card *card) {
+        return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
+    };
     GameEventStorage ges;
-    EXPECT_NE(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
     EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(minusCounters(blocker), 2);
+    EXPECT_EQ(bear->getDamage(), 1) << "the blocker has no wither";
+    EXPECT_EQ(minusCounters(bear), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    GameEventStorage undone;
+    ASSERT_EQ(undo(players[0], undone), Response::RespOk);
+    EXPECT_EQ(minusCounters(blocker), 0);
+    EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 TEST_F(PumpKeywordsTest, LandwalkGrantIsJudgedLikeThePrintedKeyword)

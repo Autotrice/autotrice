@@ -7,6 +7,7 @@
 #include "count_expr.h"
 #include "link_condition.h"
 #include "player_spec.h"
+#include "repeat_each.h"
 #include "target_spec.h"
 
 #include <QMap>
@@ -21,19 +22,138 @@ namespace rules
 inline bool plainBeforePause(const QString &api)
 {
     static const QSet<QString> apis = {
-        "ChangeZone",    "Destroy",       "DestroyAll",
-        "Token",         "DealDamage",    "DamageAll",
-        "Draw",          "GainLife",      "Tap",
-        "LoseLife",      "Untap",         "Pump",
-        "PumpAll",       "Cleanup",       "PutCounter",
-        "PutCounterAll", "RemoveCounter", "Mill",
-        "Discard",       "Sacrifice",     "Scry",
-        "Surveil",       "DamageResolve", "Nothing",
-        "TargetOnly",    "BecomeMonarch", "TakeInitiative",
-        "MakeCard",      "Seek",          "CopySpellAbility",
-        "CopyPermanent", "ChooseCard",    "ImmediateTrigger",
+        "ChangeZone",
+        "ChangeZoneAll",
+        "Destroy",
+        "DestroyAll",
+        "Token",
+        "DealDamage",
+        "DamageAll",
+        "Draw",
+        "GainLife",
+        "Tap",
+        "LoseLife",
+        "Untap",
+        "Pump",
+        "PumpAll",
+        "Cleanup",
+        "PutCounter",
+        "PutCounterAll",
+        "RemoveCounter",
+        "Mill",
+        // T8-651: a Dig moves its cards when its steps run (its picks are asked before any step runs), so a later
+        // link that counts the cards it remembered is planned in the resumed segment, once they are where they go.
+        "Dig",
+        "Discard",
+        "Sacrifice",
+        "Scry",
+        "Surveil",
+        "DamageResolve",
+        "Nothing",
+        "TargetOnly",
+        "BecomeMonarch",
+        "TakeInitiative",
+        "MakeCard",
+        // T8-661: a Draft asks its pick when the chain is planned and conjures the card when its step runs, so a
+        // chosen discard after it pauses until the drafted card is in hand.
+        "Draft",
+        "Seek",
+        "CopySpellAbility",
+        "CopyPermanent",
+        // T8-593: the Goad / Animate that names the tokens a CopyPermanent remembered runs straight through.
+        "Goad",
+        "Animate",
+        "ChooseCard",
+        "ImmediateTrigger",
+        // T8-512: a DigUntil after a shuffle reveals from the library the pause was made for.
+        "DigUntil",
+        // A Play that copies and casts a card makes a token the later links read (RememberPlayed): the resolver
+        // pauses before them once it exists, like a Token link's.
+        "Play",
     };
     return apis.contains(api);
+}
+
+/// #2900: links an optional Repeat's pass may hold. The resolver runs the pass and pauses before it asks "again?", so
+/// each must run straight through. A Dig counts here: it moves its cards when it runs, and a pick it asks for is
+/// answered before the pass runs.
+inline bool plainInOptionalPass(const QString &api)
+{
+    return api == QLatin1String("Dig") || plainBeforePause(api);
+}
+
+/// #2900: `RepeatOptional$ True`: after each pass the caster is asked whether to run another. The resolver plans one
+/// pass and pauses at the Repeat's marker, so the question comes after the pass has run.
+inline bool isOptionalRepeat(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Repeat") &&
+           link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
+           link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
+}
+
+/// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
+/// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
+/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
+inline bool unpromptedPick(const ScriptAbility &ability)
+{
+    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    for (const auto &pair : ability.params) {
+        if (common.contains(pair.first)) {
+            continue;
+        }
+        const QString value = pair.second.trimmed();
+        if (ability.api == QLatin1String("Sacrifice")) {
+            // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
+            // parameters ask nothing: only the sacrificed cards matter here.
+            if (pair.first.startsWith(QLatin1String("Condition")) ||
+                pair.first.endsWith(QLatin1String("Description")) ||
+                (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
+                continue;
+            }
+            if (pair.first == QLatin1String("SacValid") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue;
+            }
+            if (pair.first == QLatin1String("Defined") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue; // the source itself, which a missing Defined$ also names
+            }
+            if (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) {
+                continue;
+            }
+            if (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True")) {
+                continue; // bookkeeping only: remembering what the pick took asks nothing
+            }
+            return false;
+        }
+        const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+        if (pair.first == QLatin1String("Mode") &&
+            (value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
+            continue;
+        }
+        if (pair.first == QLatin1String("Defined") &&
+            (value == QLatin1String("You") || value == QLatin1String("Player") ||
+             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
+            // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
+            continue;
+        }
+        bool literal = false;
+        if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&literal) >= 0 &&
+            literal) {
+            continue;
+        }
+        if ((pair.first == QLatin1String("RememberDiscarded") || pair.first == QLatin1String("RememberSacrificed")) &&
+            value == QLatin1String("True")) {
+            continue; // bookkeeping only: remembering what the pick took asks nothing
+        }
+        return false;
+    }
+    if (ability.api == QLatin1String("Sacrifice")) {
+        return true;
+    }
+    // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
@@ -70,6 +190,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         if (ignored.contains(pair.first)) {
             continue;
         }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
+            continue;
+        }
         if (pair.first == validKey) {
             if (value.isEmpty() ||
                 (!discard && (value == QLatin1String("Self") || value == QLatin1String("Card.Self")))) {
@@ -91,7 +217,17 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
+        // T8-592: `Destroy$ True` destroys the picked permanents instead of sacrificing them; the server's
+        // sacrifice arm reads it the same way when the paused segment resumes.
+        if (!discard && pair.first == QLatin1String("Destroy") && value == QLatin1String("True")) {
+            continue;
+        }
         if (pair.first == QLatin1String("Defined")) {
+            // T8-592: ParentTarget is the earlier link's targeted player; the resumed segment carries that target
+            // (the server resolves it the same way as for an unpaused link).
+            if (value == QLatin1String("ParentTarget")) {
+                continue;
+            }
             if (PlayerSpec::parse(value).kind == PlayerSpec::Kind::Unsupported) {
                 return false;
             }
@@ -121,8 +257,8 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         }
         return false;
     }
-    return discard ? (clean.has(QStringLiteral("Defined")) || clean.has(QStringLiteral("ValidTgts"))) &&
-                         clean.has(QStringLiteral("Mode"))
+    // T8-661: a Discard with no Defined$ or ValidTgts$ is the effect's controller's (the resolver defaults it to You).
+    return discard ? clean.has(QStringLiteral("Mode"))
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));

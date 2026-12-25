@@ -16,6 +16,7 @@ set(HEADERS
     game/undo_entries.h
     game/rewind_vote.h
     game/server_card_effects.h
+    game/left_effects.h
     game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h
@@ -103,6 +104,7 @@ add_library(
   game/effects/immediate_trigger_handler.cpp
   game/effects/venture_handler.cpp
   game/effects/ring_tempts_handler.cpp
+  game/effects/attack_enlist_handler.cpp
   game/effects/attack_exert_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
@@ -123,6 +125,9 @@ add_library(
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/day_time_handler.cpp
+  game/effects/vote_done_handler.cpp
+  game/effects/change_speed_handler.cpp
+  game/effects/noted_players_handler.cpp
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/charm_memory_handler.cpp

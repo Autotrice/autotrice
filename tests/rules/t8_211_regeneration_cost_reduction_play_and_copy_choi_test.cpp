@@ -65,12 +65,11 @@ TEST(T8_211_CopyPermanent, ChoicesForAnotherControllerStayManual)
     EXPECT_TRUE(has(reasons, "valid:CopyPermanent.Choices")) << reasons.join(',').toStdString();
 }
 
-// REGEN-HOOK: running the sub-ability when the shield is used needs a hook in the resolver's regenerateCard();
-// until then the parameter stays a named gap.
-TEST(T8_211_Regenerate, RegenerationAbilityStaysManual)
+// REGEN-HOOK: the shield carries its RegenerationAbility$ and runs it once it is used, so the parameter is no gap.
+TEST(T8_211_Regenerate, RegenerationAbilityRunsFromTheShield)
 {
     const QStringList reasons = linkReasons(
         "Regenerate | RegenerationAbility$ DBImmediateTrigger",
         "SVar:DBImmediateTrigger:DB$ PutCounter | Defined$ EffectSource | CounterType$ M1M1 | CounterNum$ 1");
-    EXPECT_TRUE(has(reasons, "param:Regenerate.RegenerationAbility")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:Regenerate.RegenerationAbility")) << reasons.join(',').toStdString();
 }

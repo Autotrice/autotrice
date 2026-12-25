@@ -20,6 +20,7 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
     eventparams::readDesignation(trigger, spec);
+    eventparams::readOptionalDecider(trigger, spec);
 }
 
 /// The attacker passes ValidCard$ (a clear yes only), `Alone$ True`, `Attacked$` and the declaration facts

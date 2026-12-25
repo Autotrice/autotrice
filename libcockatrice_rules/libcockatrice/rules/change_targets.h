@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -32,7 +33,7 @@ struct ChangeTargetsSpec
     QString defined;   ///< `Defined$` as written
     QString validTgts; ///< `ValidTgts$` as written, empty when the link does not target
     ValidSelector tgts;
-    QString targetType; ///< `TargetType$` as written (empty: a spell)
+    QString targetType;              ///< `TargetType$` as written (empty: a spell)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
     /// `DefinedMagnet$ <Defined form>`: the new target is that permanent itself (`Self`: the source; `Enchanted`: the
     /// permanent the source is attached to), when it is a legal target. No choice is asked.
@@ -45,6 +46,16 @@ struct ChangeTargetsSpec
     QString targetingText;
     ValidSelector targeting;
     QList<ValidSelector::PlayerWord> targetingPlayers;
+    /// `ConditionTargetValidTargeting$`: the effect runs only when the stack object's target is one this filter
+    /// names (card alternatives in `conditionTargeting`, player words in `conditionTargetingPlayers`). Unlike
+    /// `TargetValidTargeting$` it is a condition on the effect, not a filter on the choice: when it fails the link
+    /// does nothing and still resolves.
+    QString conditionTargetingText;
+    ValidSelector conditionTargeting;
+    QList<ValidSelector::PlayerWord> conditionTargetingPlayers;
+    /// `ConditionTargetsSingleTarget$ True|False`: the effect runs only when the stack object has exactly one
+    /// target (or, `False`, when it does not). Same condition semantics as above.
+    std::optional<bool> conditionSingleTarget;
     /// `TargetRestriction$` as written; the new target must be one of the player words in `restrictPlayers` when it is
     /// a player, and match the card selector `restrict` when it is a card (`restrictsCards`).
     QString restrictText;
@@ -68,6 +79,10 @@ struct ChangeTargetsSpec
     [[nodiscard]] bool hasTargeting() const
     {
         return !targetingText.isEmpty();
+    }
+    [[nodiscard]] bool hasConditionTargeting() const
+    {
+        return !conditionTargetingText.isEmpty();
     }
     [[nodiscard]] bool hasRestriction() const
     {

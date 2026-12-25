@@ -1,6 +1,6 @@
 /** @file zone_all_shuffle_test.cpp
  *  @brief ChangeZoneAll into libraries with Shuffle$ True: the support check, who shuffles, the following links and
- *         the refused undo. Scripts are made-up cards.
+ *         undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -346,7 +346,7 @@ TEST_F(ZoneAllShuffleTest, SupportCheck)
     }
 }
 
-TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndUndoIsRefused)
+TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndIsUndone)
 {
     startGame();
     put(players[0], "Test Bear", ZoneNames::GRAVE);
@@ -360,8 +360,12 @@ TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndUndoIsRefus
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Enchantment"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
-    EXPECT_EQ(count(players[0], ZoneNames::DECK), deck + 1);
+    // The drawn card may be one that was just shuffled in: undo puts it back in the library first (#2790).
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), deck);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Renew"), 1);
 }
 
 TEST_F(ZoneAllShuffleTest, CreaturesGoIntoTheirOwnersLibraries)

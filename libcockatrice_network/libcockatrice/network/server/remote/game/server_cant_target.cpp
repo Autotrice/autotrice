@@ -9,16 +9,87 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <algorithm>
 #include <functional>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
 {
+
+bool ignoresTargetProtection(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *card,
+                             const Server_Player *player,
+                             bool hexproof)
+{
+    if (!game || !game->getAutomateCardEffects() || !caster || (!card && !player)) {
+        return false;
+    }
+    // One line of a static: @p entry is the Effect hosting it (null for a printed line on a permanent), @p controller
+    // the player who controls the host and @p host the card carrying it.
+    const auto lineIgnores = [&](const rules::ScriptAbility &line, const Server_Player *controller,
+                                 const Server_Card *host, const EffectStaticSource *entry) {
+        const rules::IgnoreProtectionStatic spec = rules::IgnoreProtectionStatic::parse(line);
+        if (!spec.isSupported() || spec.hexproof != hexproof) {
+            return false;
+        }
+        const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
+        if (spec.rememberedActivator) {
+            if (!entry || !entry->rememberedPlayers.contains(caster->getPlayerId())) {
+                return false;
+            }
+        } else if (!spec.activatorMatches(casterControls)) {
+            return false;
+        }
+        if (player) {
+            return spec.playerMatches(player->getPlayerId() == controller->getPlayerId());
+        }
+        if (!spec.hasCard || !card->getZone()) {
+            return false;
+        }
+        if (spec.effectSource) {
+            return host && card == host;
+        }
+        const int cardControllerId = card->getZone()->getPlayer()->getPlayerId();
+        rules::CardFacts facts =
+            factsOf(library, card, cardControllerId == controller->getPlayerId(), card == host, false, host);
+        if (entry) {
+            markRemembered(facts, *entry, card);
+        }
+        return spec.card.matches(facts) == rules::Match::Yes;
+    };
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.controller && lineIgnores(entry.ability, entry.controller, entry.card, &entry)) {
+            return true;
+        }
+    }
+    // A printed `S:Mode$ IgnoreHexproof | IgnoreShroud` line on a face-up permanent (Glaring Spotlight, Kaya, Bane of
+    // the Dead, Nowhere to Run) applies while that permanent is on the battlefield.
+    for (Server_Player *controller : livePlayers(game)) {
+        for (const Server_Card *host : permanentsOf(controller)) {
+            if (host->getFaceDown() || !exists(host)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, host);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (line.api == QLatin1String("IgnoreHexproof") || line.api == QLatin1String("IgnoreShroud")) {
+                    if (lineIgnores(line, controller, host, nullptr)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
 
 namespace
 {
@@ -47,6 +118,77 @@ QString zoneWord(const QString &zone)
         return QStringLiteral("exile");
     }
     return zone;
+}
+
+/// CANT-TARGET SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell
+/// is its face's own spell ability lines (a modal spell is judged on each), an activated ability its line, a trigger
+/// the trigger's line. Empty when none can be read.
+QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_Card *targeting)
+{
+    if (!targeting) {
+        return {};
+    }
+    if (targeting->isOfferedTrigger()) {
+        const Server_Card *source = targeting->getOfferedTriggerSource();
+        const rules::CardFace *face = source ? faceOf(library, source) : nullptr;
+        if (!face) {
+            return {};
+        }
+        rules::ScriptAbility line;
+        if (targeting->isOfferedAbility()) {
+            if (!rules::AttachSpec::activatedAbility(*face, targeting->getOfferedAbility(), line)) {
+                return {};
+            }
+        } else {
+            const int index = targeting->getOfferedTrigger();
+            if (index < 0 || index >= face->triggers.size()) {
+                return {};
+            }
+            line = face->triggers[index];
+        }
+        return line.has(QStringLiteral("ValidTgts")) ? QStringList{line.param(QStringLiteral("ValidTgts"))}
+                                                     : QStringList{};
+    }
+    const rules::CardFace *face = faceOf(library, targeting);
+    QStringList lines;
+    for (const rules::ScriptAbility &ability : face ? face->abilities : QList<rules::ScriptAbility>()) {
+        if (ability.kind == QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts"))) {
+            lines.append(ability.param(QStringLiteral("ValidTgts")));
+        }
+    }
+    return lines;
+}
+
+/// CANT-TARGET SourceCanOnlyTarget: whether @p targeting can target only what @p limit names: every target line it
+/// has requires every word @p limit requires. A line with a player alternative or a word the limit doesn't require
+/// answers no, so only a sure "only" refuses.
+bool targetsOnly(const rules::CardScriptLibrary &library,
+                 const Server_Card *targeting,
+                 const rules::ValidSelector &limit)
+{
+    const QStringList required = limit.requiredWords();
+    const QStringList lines = targetLinesOf(library, targeting);
+    if (required.isEmpty() || lines.isEmpty()) {
+        return false;
+    }
+    for (const QString &line : lines) {
+        const rules::TargetSpec target = rules::TargetSpec::parse(line);
+        if (target.players != rules::TargetSpec::None || !target.unsupported.isEmpty()) {
+            return false; // a player alternative, or a target line the parser can't fully read
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(line);
+        if (!selector.unsupported.isEmpty()) {
+            // `Wall.Bogus` still requires Wall, but the unreadable part could target anything: never "only Wall".
+            return false;
+        }
+        const QStringList words = selector.requiredWords();
+        for (const QString &word : required) {
+            if (!words.contains(word)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// The refusal from the first supported static on a face-up permanent for which @p test returns true.
@@ -155,39 +297,23 @@ QString firstRefusal(Server_Game *game,
     return {};
 }
 
-/// PLAYER-HEXPROOF: why @p player has hexproof, shroud or protection against @p targeting (cast by @p caster); empty
-/// when nothing the server can read gives it. Unreadable keywords, qualities and conditions give nothing.
-QString playerKeywordRefusal(Server_Game *game,
-                             const rules::CardScriptLibrary &library,
-                             const Server_Player *caster,
-                             const Server_Card *targeting,
-                             const Server_Player *player)
+/// PLAYER-HEXPROOF: the card whose live static gives @p player a keyword for which @p test returns true; null when none
+/// does. A line or condition the server can't read gives nothing.
+const Server_Card *
+playerKeywordHolder(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const Server_Player *player,
+                    const std::function<bool(const rules::PlayerKeywordStatic &, const Server_Card *)> &test)
 {
-    if (!game || !game->getAutomateCardEffects() || !targeting || !caster || !player) {
-        return {};
-    }
-    const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
-    const bool opponent = caster->getPlayerId() != player->getPlayerId();
     const QList<Server_Player *> players = livePlayers(game);
-    // Whether the static @p ability, held by @p card of the player, applies now and stops this targeting.
-    const auto stops = [&](const rules::ScriptAbility &ability, const Server_Card *card, const rules::CardFace *face,
+    // Whether the static @p ability, held by @p card of the player, applies now and passes the test.
+    const auto holds = [&](const rules::ScriptAbility &ability, const Server_Card *card, const rules::CardFace *face,
                            Server_Player *controller) {
         if (controller->getPlayerId() != player->getPlayerId()) {
             return false;
         }
         const rules::PlayerKeywordStatic spec = rules::PlayerKeywordStatic::parse(ability);
-        if (!spec.supported()) {
-            return false;
-        }
-        bool blocks = spec.shroud || (spec.hexproof && opponent);
-        if (!blocks && source) {
-            const rules::CardFacts facts = factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(),
-                                                   source == card, false, card);
-            for (const rules::ValidSelector &quality : spec.protections) {
-                blocks = blocks || quality.matches(facts) == rules::Match::Yes;
-            }
-        }
-        if (!blocks) {
+        if (!spec.supported() || !test(spec, card)) {
             return false;
         }
         if (spec.condition.conditional) {
@@ -203,40 +329,104 @@ QString playerKeywordRefusal(Server_Game *game,
         }
         return true;
     };
+    const auto cardHolds = [&](const Server_Card *card, const rules::CardFace *face, Server_Player *controller) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const rules::ScriptAbility &line) {
+                   return holds(line, card, face, controller);
+               });
+    };
     if (BoardEvalCache *cache = activeEvalCache(game, library)) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            const rules::CardFace *face = faceOf(library, ref.card);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &line : face->statics) {
-                if (stops(line, ref.card, face, ref.player)) {
-                    return QStringLiteral("%1 gives that player protection").arg(ref.card->getName());
-                }
+            if (ref.player->getPlayerId() == player->getPlayerId() &&
+                cardHolds(ref.card, faceOf(library, ref.card), ref.player)) {
+                return ref.card;
             }
         }
     } else {
         for (Server_Player *controller : players) {
+            if (controller->getPlayerId() != player->getPlayerId()) {
+                continue;
+            }
             for (const Server_Card *card : permanentsOf(controller)) {
                 const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &line : face->statics) {
-                    if (stops(line, card, face, controller)) {
-                        return QStringLiteral("%1 gives that player protection").arg(card->getName());
-                    }
+                if (cardHolds(card, face, controller)) {
+                    return card;
                 }
             }
         }
     }
     for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
-        if (entry.card && entry.face && stops(entry.ability, entry.card, entry.face, entry.controller)) {
-            return QStringLiteral("%1 gives that player protection").arg(entry.card->getName());
+        if (entry.card && entry.face && entry.controller &&
+            holds(entry.ability, entry.card, entry.face, entry.controller)) {
+            return entry.card;
         }
     }
-    if (source && playerProtectedFrom(game, library, player, source) == rules::Match::Yes) {
+    return nullptr;
+}
+
+/// Whether a protection @p spec, held by @p holder, gives its player covers @p source. @p playersOwn says that player
+/// controls the source.
+rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
+                                  const rules::PlayerKeywordStatic &spec,
+                                  const Server_Card *holder,
+                                  const Server_Card *source,
+                                  bool playersOwn)
+{
+    if (spec.everything) {
+        return rules::Match::Yes;
+    }
+    QList<rules::ValidSelector> protections = spec.protections;
+    if (spec.chosenTypeProtection && holder && !holder->getChosenType().trimmed().isEmpty()) {
+        const rules::ValidSelector chosen = rules::ValidSelector::parse(holder->getChosenType().trimmed());
+        if (chosen.unsupported.isEmpty()) {
+            protections.append(chosen);
+        }
+    }
+    if (protections.isEmpty()) {
+        return rules::Match::No;
+    }
+    if (!source) {
+        return rules::Match::Unknown;
+    }
+    const rules::CardFacts facts = factsOf(library, source, playersOwn, source == holder, false, holder);
+    rules::Match result = rules::Match::No;
+    for (const rules::ValidSelector &quality : std::as_const(protections)) {
+        const rules::Match m = quality.matches(facts);
+        if (m == rules::Match::Yes) {
+            return m;
+        }
+        if (m == rules::Match::Unknown) {
+            result = m;
+        }
+    }
+    return result;
+}
+
+/// PLAYER-HEXPROOF: why @p player has hexproof, shroud or protection against @p targeting (cast by @p caster); empty
+/// when nothing the server can read gives it. Unreadable keywords, qualities and conditions give nothing.
+QString playerKeywordRefusal(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *targeting,
+                             const Server_Player *player)
+{
+    if (!game || !game->getAutomateCardEffects() || !targeting || !caster || !player) {
+        return {};
+    }
+    const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
+    const bool opponent = caster->getPlayerId() != player->getPlayerId();
+    // IGNORE-PROTECTION: an Effect lets the caster target this player as though it had no shroud / hexproof.
+    const bool ignoreShroud = ignoresTargetProtection(game, library, caster, nullptr, player, false);
+    const bool ignoreHexproof = ignoresTargetProtection(game, library, caster, nullptr, player, true);
+    const Server_Card *holder = playerKeywordHolder(
+        game, library, player, [&](const rules::PlayerKeywordStatic &spec, const Server_Card *card) {
+            return (spec.shroud && !ignoreShroud) || (spec.hexproof && opponent && !ignoreHexproof) ||
+                   (source && playerStaticProtects(library, spec, card, source, !opponent) == rules::Match::Yes);
+        });
+    if (holder) {
+        return QStringLiteral("%1 gives that player protection").arg(holder->getName());
+    }
+    if (source && playerProtectedFrom(game, library, player, source, caster->getPlayerId()) == rules::Match::Yes) {
         return QStringLiteral("that player has protection from %1 this turn").arg(source->getName());
     }
     // A resolved Pump keeps its keyword on the player (card id -1) for its duration.
@@ -254,10 +444,10 @@ QString playerKeywordRefusal(Server_Game *game,
             return QStringLiteral("that player has protection from everything %1").arg(until);
         }
         // CR 702.18a shroud stops everyone; CR 702.11c hexproof only the opponents of its player.
-        if (buff.addKeywords.contains(QStringLiteral("Shroud"))) {
+        if (!ignoreShroud && buff.addKeywords.contains(QStringLiteral("Shroud"))) {
             return QStringLiteral("that player has shroud %1").arg(until);
         }
-        if (opponent) {
+        if (opponent && !ignoreHexproof) {
             for (const QString &keyword : buff.addKeywords) {
                 if (keyword == QLatin1String("Hexproof")) {
                     return QStringLiteral("that player has hexproof %1").arg(until);
@@ -297,6 +487,9 @@ QString cantTargetCardRefusal(Server_Game *game,
         if (!p.spec.hasCard || !p.spec.zones.contains(zone)) {
             return false;
         }
+        if (p.spec.hasSourceCanOnlyTarget && !targetsOnly(library, targeting, p.spec.sourceCanOnlyTarget)) {
+            return false;
+        }
         if (p.spec.anyCard) {
             return true;
         }
@@ -310,12 +503,71 @@ QString cantTargetCardRefusal(Server_Game *game,
     return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);
 }
 
+QList<MustTargetRule> mustTargetRules(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Player *caster,
+                                      const Server_Card *targeting)
+{
+    QList<MustTargetRule> out;
+    if (!game || !game->getAutomateCardEffects() || !targeting || !caster) {
+        return out;
+    }
+    const bool isAbility = targeting->isOfferedTrigger();
+    if (isAbility && !targeting->isOfferedAbility()) {
+        return out; // a triggered ability is not named by the printed statics
+    }
+    if (!isAbility && targeting->getDestroyOnZoneChange()) {
+        return out; // 707.10: a copy of a spell is not cast, so a Flagbearer doesn't bind its new targets
+    }
+    for (Server_Player *controller : livePlayers(game)) {
+        for (const Server_Card *card : permanentsOf(controller)) {
+            // 601.2c: targets are chosen as the spell is cast; a permanent that arrived after binds nothing.
+            if (targeting->getStackStamp() != 0 && card->getTimestamp() > targeting->getStackStamp()) {
+                continue;
+            }
+            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                const rules::MustTargetStatic spec = rules::MustTargetStatic::parse(line);
+                if (!spec.isSupported() || (isAbility ? !spec.activated : !spec.spell) ||
+                    !spec.bindsCaster(caster->getPlayerId() == controller->getPlayerId())) {
+                    continue;
+                }
+                out.append({spec.card, card, controller->getPlayerId()});
+            }
+        }
+    }
+    return out;
+}
+
+bool mustTargetMatches(const rules::CardScriptLibrary &library, const MustTargetRule &rule, const Server_Card *card)
+{
+    if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+        return false;
+    }
+    const bool yours = card->getZone()->getPlayer()->getPlayerId() == rule.controllerId;
+    return rule.selector.matches(factsOf(library, card, yours, card == rule.host, false, rule.host)) ==
+           rules::Match::Yes;
+}
+
 rules::Match playerProtectedFrom(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  const Server_Player *player,
-                                 const Server_Card *source)
+                                 const Server_Card *source,
+                                 int sourceControllerId)
 {
+    const bool playersOwn = sourceControllerId == player->getPlayerId();
     rules::Match result = rules::Match::No;
+    // PLAYER-HEXPROOF: a permanent's `Affected$ You | AddKeyword$ Protection:...` (Runed Halo, Absolute Virtue).
+    const auto protects = [&](const rules::PlayerKeywordStatic &spec, const Server_Card *card) {
+        const rules::Match m = playerStaticProtects(library, spec, card, source, playersOwn);
+        if (m == rules::Match::Unknown) {
+            result = m;
+        }
+        return m == rules::Match::Yes;
+    };
+    if (playerKeywordHolder(game, library, player, protects)) {
+        return rules::Match::Yes;
+    }
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
         if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
             (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
@@ -325,7 +577,7 @@ rules::Match playerProtectedFrom(Server_Game *game,
             if (spec.everything) {
                 continue;
             }
-            const rules::Match m = source ? spec.matches(factsOf(library, source, false)) : rules::Match::Unknown;
+            const rules::Match m = source ? spec.matches(factsOf(library, source, playersOwn)) : rules::Match::Unknown;
             if (m == rules::Match::Yes) {
                 return m;
             }
@@ -351,6 +603,47 @@ QString cantTargetPlayerRefusal(Server_Game *game,
     }
     const QString keyword = playerKeywordRefusal(game, library, caster, targeting, player);
     return keyword.isEmpty() ? QString() : QStringLiteral("that player can't be targeted: %1").arg(keyword);
+}
+
+SearchRestriction librarySearchRestriction(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const Server_Player *searching,
+                                           const Server_Player *owner,
+                                           int causeControllerId)
+{
+    SearchRestriction result;
+    if (!game || !game->getAutomateCardEffects() || !searching || !owner) {
+        return result;
+    }
+    const auto read = [&](const rules::ScriptAbility &ability, const Server_Card *card, int controllerId) {
+        const rules::LibrarySearchStatic spec = rules::LibrarySearchStatic::parse(ability);
+        if (!spec.supported() || !spec.affects(controllerId == searching->getPlayerId())) {
+            return;
+        }
+        using Kind = rules::LibrarySearchStatic::Kind;
+        if (spec.kind == Kind::TopFourOnly) {
+            result.topOnly = card;
+            result.topOnlyCount = rules::LibrarySearchStatic::topLimit;
+        } else if (spec.kind == Kind::CantSearch ||
+                   (searching->getPlayerId() == causeControllerId && searching == owner)) {
+            result.cantSearch = card;
+        }
+    };
+    const QList<Server_Player *> players = livePlayers(game);
+    for (Server_Player *controller : players) {
+        for (const Server_Card *card : permanentsOf(controller)) {
+            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->statics : decltype(face->statics){}) {
+                read(line, card, controller->getPlayerId());
+            }
+        }
+    }
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.card && entry.controller) {
+            read(entry.ability, entry.card, entry.controller->getPlayerId());
+        }
+    }
+    return result;
 }
 
 } // namespace serverrules

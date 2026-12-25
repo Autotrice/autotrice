@@ -100,16 +100,16 @@ TEST(RepeatEachAmountsT6, AConditionOnTheIterationCountIsReadPerIteration)
     EXPECT_NE(first.first().param("ConditionCheckSVar"), "Y");
 }
 
-TEST(RepeatEachAmountsT6, RememberedLkiCountsStayManual)
+TEST(RepeatEachAmountsT6, RememberedLkiPowerIsLeftToTheResolver)
 {
     // Olórin's Searing Light reads the exiled creature's last known power through a Valid filter:
-    // `RememberedLKI$Valid <sel>$CardPower` is not a list property the amount reader knows yet.
+    // `RememberedLKI$Valid <sel>$CardPower` is a list property the amount reader knows, and the pass frame
+    // supplies the player by the time the link is planned, so the amount is left as written.
     const rules::RepeatEachPlan plan =
         planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
                 {{QStringLiteral("X"), QStringLiteral("RememberedLKI$Valid Card.RememberedPlayerCtrl$CardPower")}});
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:DealDamage.NumDmg.expr")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }
 
 TEST(RepeatEachAmountsT6, ACardRepeatCountOfTheIterationCardIsLeftToTheResolver)

@@ -103,11 +103,11 @@ TEST(T8KeyValidParam, UnqualifiedHandPoolIsRead)
     EXPECT_FALSE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }
 
-// Twinning Glass: a card in hand that shares a name with a spell cast this turn. Still manual:
-// `sharesNameWith ThisTurnCast` needs the names of this turn's casts, which the facts do not keep.
-TEST(T8KeyValidParam, SharesNameWithThisTurnCastPoolStaysManual)
+// Twinning Glass: a card in hand that shares a name with a spell cast this turn. Read now: the
+// `ThisTurnCast` name reference is supplied by the play handler from the turn history.
+TEST(T8KeyValidParam, SharesNameWithThisTurnCastPoolIsRead)
 {
     const QStringList reasons = reasonsOf("Play | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
                                           "ValidSA$ Spell | Controller$ You | WithoutManaCost$ True | Optional$ True");
-    EXPECT_TRUE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }

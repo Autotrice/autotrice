@@ -38,8 +38,9 @@ const char *kTransformCard = "Name:Test Scout\n"
 
 TEST(SetStateSpec, ActivatedTransformSelf)
 {
-    const SetStateSpec s = parseLine("AB$ SetState | Cost$ 3 G | Defined$ Self | Mode$ Transform | SorcerySpeed$ True | "
-                                     "AILogic$ Always | SpellDescription$ Transform CARDNAME.");
+    const SetStateSpec s =
+        parseLine("AB$ SetState | Cost$ 3 G | Defined$ Self | Mode$ Transform | SorcerySpeed$ True | "
+                  "AILogic$ Always | SpellDescription$ Transform CARDNAME.");
     EXPECT_EQ(s.mode, SetStateSpec::Transform);
     EXPECT_EQ(s.target, SetStateSpec::Self);
     EXPECT_EQ(s.kind, "AB");
@@ -145,10 +146,26 @@ TEST(SetStateSpec, UnknownParamIsUnsupported)
     EXPECT_TRUE(s.reasons.contains("param:SetState.FaceDownPower"));
 }
 
-TEST(SetStateSpec, ManyTargetsUnsupported)
+TEST(SetStateSpec, SeveralTargetsAreReadWhenTheFaceCanCountThem)
 {
+    // t8-474: the handler turns every arrowed permanent over, so an integer bound is read.
     const SetStateSpec s = parseLine("AB$ SetState | Cost$ T | ValidTgts$ Creature | TargetMax$ 3 | Mode$ Transform");
-    EXPECT_TRUE(s.reasons.contains("targets:many"));
+    EXPECT_TRUE(s.isSupported()) << s.reasons.join(",").toStdString();
+    // An amount is judged with the face's SVars: a count the server can read is fine ...
+    CardFace face;
+    face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Creature"));
+    SetStateSpec counted;
+    EXPECT_TRUE(SetStateSpec::parseAbility(
+        &face,
+        ScriptAbility::parse("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ X | Mode$ TurnFaceDown"),
+        counted));
+    EXPECT_TRUE(counted.isSupported()) << counted.reasons.join(",").toStdString();
+    // ... one it can't stays named.
+    face.svars.insert(QStringLiteral("X"), QStringLiteral("Bad"));
+    SetStateSpec bad;
+    EXPECT_TRUE(SetStateSpec::parseAbility(
+        &face, ScriptAbility::parse("DB$ SetState | ValidTgts$ Creature | TargetMax$ X | Mode$ TurnFaceDown"), bad));
+    EXPECT_FALSE(bad.isSupported());
 }
 
 TEST(SetStateSpec, MeldAbility)

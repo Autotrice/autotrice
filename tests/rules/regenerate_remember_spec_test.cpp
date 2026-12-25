@@ -1,6 +1,6 @@
-// Regenerate RememberObjects$ and RegenerationAbility$: both stay refused. RegenerationAbility$ runs a sub-ability when
-// the shield is used, which the resolver's regenerateCard() doesn't do, and RememberObjects$ only feeds that
-// sub-ability. Scripts are made-up cards.
+// Regenerate RememberObjects$ and RegenerationAbility$: a RegenerationAbility$ whose SVar the server can read is
+// automated (the shield runs it when it is used); RememberObjects$ only feeds it and stays refused. Scripts are
+// made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -39,12 +39,14 @@ TEST(RegenerateRememberSpecTest, PlainRegenerateStaysSupported)
     EXPECT_TRUE(supported("Regenerate | Defined$ Self"));
 }
 
-TEST(RegenerateRememberSpecTest, RegenerationAbilityIsRefused)
+TEST(RegenerateRememberSpecTest, RegenerationAbilityIsSupportedWhenItsSVarIsReadable)
 {
     const char *extra = "SVar:TrigGain:DB$ GainControl | Defined$ ReplacedCard | NewController$ You\n";
-    EXPECT_FALSE(supported("Regenerate | ValidTgts$ Creature | RegenerationAbility$ TrigGain", extra));
-    EXPECT_TRUE(refusedMentioning("Regenerate | ValidTgts$ Creature | RegenerationAbility$ TrigGain",
-                                  QStringLiteral("RegenerationAbility"), extra));
+    EXPECT_TRUE(supported("Regenerate | ValidTgts$ Creature | RegenerationAbility$ TrigGain", extra));
+    // A follow-up naming an SVar the card doesn't have stays manual.
+    EXPECT_FALSE(supported("Regenerate | ValidTgts$ Creature | RegenerationAbility$ Missing", extra));
+    EXPECT_TRUE(refusedMentioning("Regenerate | ValidTgts$ Creature | RegenerationAbility$ Missing",
+                                  QStringLiteral("svar-missing"), extra));
 }
 
 TEST(RegenerateRememberSpecTest, RememberObjectsIsRefused)

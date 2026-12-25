@@ -35,10 +35,12 @@ TEST(T6TrigPhasePlayerParams, TapAndCounterModesReadWhoDidIt)
     const TriggerSpec removed =
         specOf("Mode$ CounterRemoved | ValidCard$ Card | CounterType$ TIME | ValidPlayer$ You | Execute$ X");
     EXPECT_TRUE(removed.unsupported.isEmpty());
-    // Counters put on a player (energy) raise no event, so ValidPlayer$ there stays manual rather than
-    // pretending the trigger can fire.
-    EXPECT_TRUE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | CounterType$ ENERGY | ValidPlayer$ You | "
-                       "Execute$ X")
+    // Counters put on a player (energy) raise an event since #2814 (Fabrication Module), so ValidPlayer$ is read
+    // there. A player nobody can be is not.
+    const TriggerSpec energy = specOf("Mode$ CounterAddedOnce | CounterType$ ENERGY | ValidPlayer$ You | Execute$ X");
+    EXPECT_TRUE(energy.unsupported.isEmpty()) << energy.unsupported.join(',').toStdString();
+    EXPECT_EQ(energy.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_TRUE(specOf("Mode$ CounterAddedOnce | CounterType$ ENERGY | ValidPlayer$ Nobody | Execute$ X")
                     .unsupported.contains(QStringLiteral("trigger-param:CounterAddedOnce.ValidPlayer")));
 }
 

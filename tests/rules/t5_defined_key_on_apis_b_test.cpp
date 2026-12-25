@@ -107,17 +107,17 @@ TEST(T5DefinedKeyOnApisB, DefinedPlayerYouRestatesTheMoverOnDefinedMoves)
 // The forms the server does not read stay manual with their reason, so a later slice can pick them up.
 TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
 {
-    // DamageSource$: only the source itself, the attached/triggered permanents, an earlier target or the link's own.
+    // DamageSource$: the event's source needs a damage trigger, and the imprinted card needs a link that imprints one.
     EXPECT_TRUE(spell("DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredSource", "")
                     .contains("param:DealDamage.DamageSource"));
-    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Remembered")
-                    .contains("param:DamageAll.DamageSource"));
+    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted")
+                    .contains("defined:DamageAll.Imprinted-without-producer"));
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.
     EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ ReplacedCard").contains("param:Clone.CloneTarget"));
-    // CopySpellAbility's own target is not read.
+    // CopySpellAbility's own DefinedTarget$ is read only as Self (t8-746).
     EXPECT_TRUE(chain("SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You",
-                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self")
+                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted")
                     .contains("param:CopySpellAbility.DefinedTarget"));
     // A Play of randomly copied cards from every supported card is not something the server picks.
     EXPECT_TRUE(spell("Play | Cost$ 3 Discard<1/Card> | AnySupportedCard$ Instant | RandomCopied$ True | "
@@ -131,29 +131,44 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("Pump | Defined$ Self | ThisDefinedAndTgts$ Self | NumAtt$ +3")
                     .contains("param:Pump.ThisDefinedAndTgts"));
     // ChooseFromDefined$ is only read for forms the Defined$ resolver knows in that shape.
-    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | Shuffle$ True | Origin$ Library | "
+    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
     // Manifest's DefinedPlayer$ is the caster, the opponents/every player or an earlier target's controller.
     EXPECT_TRUE(spell("ManifestDread | DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE1")
                     .contains("param:ManifestDread.DefinedPlayer"));
-    EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted")
-                    .join(QLatin1Char(' '))
-                    .contains("Manifest.DefinedPlayer"));
-    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is not read there.
+    // #2789: or this link's own player targets, but not on ManifestDread, and not some other player beside them.
+    EXPECT_EQ(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted"),
+              QStringList{});
+    EXPECT_TRUE(spell("ManifestDread | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted")
+                    .contains("targets:ManifestDread"));
+    EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ ChosenPlayer")
+                    .contains("param:Manifest.DefinedPlayer"));
+    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is accepted only when it names the same player (#3095).
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ TriggeredPlayer | "
+                      "DB$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ TriggeredPlayer | "
                       "Origin$ Hand | Destination$ Library | LibraryPosition$ -1")
                     .contains("param:ChangeZoneAll.DefinedPlayer"));
-    // AddOrRemoveCounter moves counters between permanents; a player counter is not read.
+    // AddOrRemoveCounter's DefinedPlayer$ is who decides: the player the trigger names (#3200), not a remembered one.
+    EXPECT_FALSE(chain("LifeGained | ValidPlayer$ You",
+                       "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                       "CounterType$ DOOM | CounterNum$ 1")
+                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ Remembered | "
                       "CounterType$ DOOM | CounterNum$ 1")
                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
-    // A move that takes the source with it is read only as `Self` beside a required target.
-    EXPECT_TRUE(chain("ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self",
-                      "DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
-                      "ThisDefinedAndTgts$ ParentTarget | Origin$ Battlefield | Destination$ Exile")
+    // A move that takes another card with its targets reads `Self` and `ParentTarget` (#2795: Don & Leo, Problem
+    // Solvers), but not the top card of a library (Suspend Aggression).
+    EXPECT_FALSE(
+        chain("Phase | Phase$ End of Turn | ValidPlayer$ You",
+              "DB$ TargetOnly | ValidTgts$ Artifact.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBMove\n"
+              "SVar:DBMove:DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+              "ThisDefinedAndTgts$ ParentTarget | Origin$ Battlefield | Destination$ Exile\n")
+            .join(QLatin1Char(' '))
+            .contains("ThisDefinedAndTgts"));
+    EXPECT_TRUE(spell("ChangeZone | ValidTgts$ Permanent.nonLand | ThisDefinedAndTgts$ TopOfLibrary | "
+                      "Origin$ Battlefield | Destination$ Exile")
                     .join(QLatin1Char(' '))
                     .contains("ThisDefinedAndTgts"));
     // A parameterized keyword grant whose parameter set is named separately is not read.

@@ -51,11 +51,10 @@ TEST(T6uCountExprB, NamedHandSelectorsParse)
 }
 
 // A selector that filters the hidden cards of a hand stays manual: only the size of another
-// player's hand is public.
+// player's hand is public. (A targeted player's revealed hand is the exception, see T6uCountExprA.)
 TEST(T6uCountExprB, FilteredHandSelectorsStayManual)
 {
-    for (const char *text : {"Count$ValidHand Mountain.TargetedPlayerCtrl,Card.TargetedPlayerCtrl+Red",
-                             "Count$ValidHand Creature.Legendary+IsRemembered",
+    for (const char *text : {"Count$ValidHand Creature.Legendary+IsRemembered",
                              "Count$ValidHand Artifact.RememberedPlayerCtrl", "Count$ValidHand Card.IsRemembered",
                              "Count$ValidHand Card.NamedCard", "Count$ValidHand Creature.OwnedBy TargetedController"}) {
         const CountExpr expr = CountExpr::parseAmount(QString::fromLatin1(text), {});

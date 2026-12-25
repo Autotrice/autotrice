@@ -7,13 +7,16 @@
 // in a row, N worked out once when the spell resolves (a literal, X paid, or a Count$ the server computes). The
 // stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time (RP1): the resolver plans
 // one pass, measures the stop condition against the planned state, and plans another pass or stops. They are
-// supported when the condition can be read there. RepeatOptional$ stays manual. A Repeat link's own ValidTgts$ is
-// picked once, before the first pass, as a TargetOnly link; the passes read it as Targeted.
+// supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported when every
+// link of the pass runs straight through: the resolver runs the pass, pauses, and asks on what the pass did (#2900).
+// A Repeat link's own ValidTgts$ is picked once, before the first pass, as a TargetOnly link; the passes read it as
+// Targeted.
 
 #include "../card_script.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_facts.h"
+#include "../paused_pick.h"
 #include "../planned_set_zones.h"
 #include "../script_support.h"
 #include "../static_condition.h"
@@ -262,7 +265,14 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
         } else {
             selector.clear();
         }
-        if (!setForm.match(text).hasMatch() || chainSet.match(selector).hasMatch()) {
+        // `Card.nonLand+SharesColorWithOther Remembered` (Grindstone): each remembered card against the rest of the set
+        static const QRegularExpression otherColor(QStringLiteral("[.+]SharesColorWithOther Remembered$"));
+        if (selector.contains(otherColor)) {
+            selector.remove(otherColor);
+        }
+        QString shape = text;
+        shape.remove(otherColor);
+        if (!setForm.match(shape).hasMatch() || chainSet.match(selector).hasMatch()) {
             why = QStringLiteral("set-shape");
             return CheckShape::Refused;
         }
@@ -400,6 +410,8 @@ QStringList checkRepeat(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"RepeatSubAbility", "MaxRepeat", "Mandatory", "ValidTgts", "TargetMin",
                                           "TargetMax", "TgtPrompt", "RepeatCheckSVar", "RepeatSVarCompare",
                                           "RepeatDefined", "RepeatPresent", "RepeatCompare",
+                                          // T8-514: a pass, then "repeat?" between passes
+                                          "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
                                           "__RepeatPass", "__RepeatLinks"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
@@ -417,8 +429,26 @@ QStringList checkRepeat(const ScriptAbility &ability,
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     const bool stopParam = ability.has(QStringLiteral("RepeatCheckSVar")) ||
                            ability.has(QStringLiteral("RepeatDefined")) || ability.has(QStringLiteral("RepeatPresent"));
+    // T8-514: RepeatOptional$ is a pass, then a yes/no question, asked at the marker the stop forms are measured at.
+    const QString optional = ability.param(QStringLiteral("RepeatOptional")).trimmed();
+    const bool repeatOptional = isOptionalRepeat(ability);
+    if (ability.has(QStringLiteral("RepeatOptional")) && optional != QLatin1String("True")) {
+        reasons << QStringLiteral("param:Repeat.RepeatOptional:%1").arg(optional);
+    }
+    if (repeatOptional && ability.has(QStringLiteral("RepeatOptionalDecider"))) {
+        // who answers the between-passes question is not read yet
+        reasons << QStringLiteral("param:Repeat.RepeatOptionalDecider");
+    }
+    if (repeatOptional) {
+        // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
+        for (const ScriptAbility &link : pass) {
+            if (splicedPassBlocker(link) || !plainInOptionalPass(link.api)) {
+                reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
+            }
+        }
+    }
     if (max.isEmpty()) {
-        if (!stopParam) {
+        if (!stopParam && !repeatOptional) {
             reasons << QStringLiteral("param:Repeat.MaxRepeat:missing");
         }
     } else if (bool literal = false; max.toInt(&literal) < 0 || !literal) { // parseAmount leaves integers to callers
@@ -456,6 +486,12 @@ QStringList checkRepeat(const ScriptAbility &ability,
     for (int round = 0; round < 2; ++round) {
         for (int i = 0; i < pass.size(); ++i) {
             keys << QStringLiteral("__Repeat%1_%2").arg(round).arg(i);
+        }
+    }
+    // A remembered draw may follow another in one chain, but a later pass's remember isn't vetted: stays manual.
+    for (const ScriptAbility &link : pass) {
+        if (link.has(QStringLiteral("RememberDrawn"))) {
+            reasons << QStringLiteral("param:Draw.RememberDrawn");
         }
     }
     const int lead = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;

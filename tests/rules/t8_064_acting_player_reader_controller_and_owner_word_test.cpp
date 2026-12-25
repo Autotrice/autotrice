@@ -145,11 +145,14 @@ TEST(T8ActingPlayerReader, NewControllerUnreadFormsStayManual)
 {
     // NewController$ goes through the same player table, but its accepting table (ControlSpec) is another slice's
     // file, so these forms stay manual here with their own reason for a later slice.
-    for (const char *who : {"ImprintedController", "RememberedController", "Opponent", "NonsenseController"}) {
+    for (const char *who : {"RememberedController", "NonsenseController"}) {
         EXPECT_TRUE(
             faceReasons(
                 QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ %1\n").arg(QString::fromLatin1(who)))
                 .contains(QStringLiteral("newController:%1").arg(QString::fromLatin1(who))))
             << who;
     }
+    // T8-494: the controller of an imprinted card is one player the control reader names.
+    EXPECT_FALSE(faceReasons(QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ ImprintedController\n"))
+                     .contains(QStringLiteral("newController:")));
 }

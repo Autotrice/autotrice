@@ -218,12 +218,16 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
               QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Creature | NoPeek$ True")).isEmpty());
+    // #2977: Defined$ beside a target names whose libraries are read (Keen Duelist); "each player" stays manual.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou")),
+        QStringList{});
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou"))
-            .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2"))
-            .isEmpty());
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ Player")).isEmpty());
+    // t8-474: each target player's library is read, so two targets are fine.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | "
+                                                    "TargetMax$ 2")),
+              QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
             .isEmpty());

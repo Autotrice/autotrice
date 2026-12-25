@@ -440,6 +440,23 @@ TEST_F(TargetOnlyTest, OnlyTheTopGraveyardCreatureIsATarget)
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
 }
 
+TEST_F(TargetOnlyTest, TopGraveyardCreatureLiesUnderALand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Field", ZoneNames::GRAVE); // a land on top: the Bear is still the topmost creature
+    Server_Card *spell = put(players[0], "Test Top Tomb", ZoneNames::STACK);
+    Command_QueryValidTargets query;
+    query.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage qges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(query, rc, qges), Response::RespOk);
+    const auto *valid = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(valid, nullptr);
+    ASSERT_EQ(valid->legal_cards_size(), 1);
+    EXPECT_EQ(valid->legal_cards(0).card_id(), bear->getId());
+}
+
 TEST_F(TargetOnlyTest, ActivePlayerCtrlTargetsOnlyTheTurnPlayersPermanents)
 {
     startGame();
@@ -513,7 +530,7 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Land")),
               QStringList{});
-    // A card target ("destroy all Auras attached to target creature") is not a player target: it stays manual.
+    // A card target is read on DestroyAll (#2759), but not with an X nothing defines; on DamageAll it stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Creature | ValidCards$ Creature.powerGTX"))
             .isEmpty());
@@ -523,7 +540,8 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A | LoseSubAbility$ B")),
               QStringList{});
-    EXPECT_FALSE(
+    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());
 }

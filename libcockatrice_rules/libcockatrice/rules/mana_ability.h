@@ -12,9 +12,11 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
+#include <optional>
 
 /**
  * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
@@ -37,6 +39,7 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
+    bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
     bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
     bool restricted = false;   ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
@@ -55,6 +58,10 @@ struct ManaAbility
     /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
     /// mana.
     QString riderSvar;
+    /// The face whose SVars hold `riderSvar` for a granted line (empty: the permanent's own face).
+    QString riderFace;
+    /// The rider asks its controller something (`DB$ Scry`), so it waits on the stack instead of resolving at once.
+    bool riderAsks = false;
     StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
     /// produces what @c upgraded says instead. Null for every other ability.
@@ -63,6 +70,9 @@ struct ManaAbility
     /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
+    /// `ActivationZone$ Hand` / `Graveyard` with a cost that exiles the card itself from that zone (Spirit Guides):
+    /// `Hand` or `Graveyard`. Empty: a battlefield ability.
+    QString activationZone;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
@@ -74,6 +84,13 @@ struct ManaAbility
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
+    /// MANA-X-SAC: the N is `X` (`Sac<X/Valid>`): the player picks at least one permanent and X is how many they
+    /// sacrificed. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
+    bool sacAmountIsX = false;
+    QString sacRaw; ///< the whole cost part as written, for naming it in a reason
+    /// `Exile<1/Valid>` (Food Chain): the pick in sacValid is exiled, not sacrificed; the amount may read it as
+    /// `Exiled$CardManaCost`.
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>` in the cost: the player taps N untapped permanents they control that match
     /// tapSelector. Picked like the sacrifice above (numeric entries of Command_TapForMana::choice); a cost never has
     /// both. Empty when the cost has none.
@@ -83,6 +100,9 @@ struct ManaAbility
     /// MANA-X-TAP: the N is `X` (`tapXType<X/Valid>`): the player picks at least one permanent and X is how many they
     /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
     bool tapAmountIsX = false;
+    /// MANA-UNTAP-PICK: the pick is `untapYType<N/Valid>`: the permanents must be tapped already (they may be an
+    /// opponent's) and become untapped, instead of the reverse.
+    bool tapUntaps = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
     QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
@@ -128,6 +148,12 @@ struct ManaAbility
     bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    /// MANA-ACTIVATION-GATES: `SorcerySpeed$ True` — the casting timing: only in the controller's own main phase
+    /// with nothing on the stack. The server refuses the tap otherwise; play by hand still works.
+    bool sorcerySpeed = false;
+    /// MANA-ACTIVATION-GATES: `ActivationPhases$` — the server phase numbers (1 = upkeep .. 10 = end step) the
+    /// ability may be activated in; empty = any. A present but unreadable value is a parse reason instead.
+    QSet<int> activationPhases;
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
     bool counted = false;
@@ -147,6 +173,11 @@ struct ManaAbility
     /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
     /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
     bool reflectExiledWith = false;
+    /// MANA-REFLECT-PICK: `Valid$ Defined.Sacrificed` / `Defined.Untapped`: the colours of the permanent the cost
+    /// sacrifices or untaps (Squandered Resources, Benthic Explorers). The server reads the pick; before it is made it
+    /// offers the colours of every candidate. reflectValid is then unused.
+    bool reflectSacrificed = false;
+    bool reflectUntapped = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -171,6 +202,11 @@ struct GrantedManaLine
     ScriptAbility line;
     const CardFace *grantor = nullptr;
 };
+
+/// The reasons the activate path can't run the chain of @p line, a granted activated ability whose SVars are on
+/// @p grantor. A Mana line that is no mana ability is judged as the stack resolves it, like a printed one.
+/// @p remembers says the host keeps cards the chain can read (an Effect's emblem).
+QStringList checkGrantedChain(const CardFace &grantor, const ScriptAbility &line, bool remembers = false);
 
 /// One granted line as a ManaAbility whose `source` is @p key. A rider (`SubAbility$`) or an activation condition is
 /// reported unsupported: both read the grantor's SVars at tap time and the mana path reads the permanent's own face.
@@ -274,6 +310,13 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
+    /// `DB$ RepeatEach | RepeatCards$ <valid> | RepeatSubAbility$ <ManaReflected>` (Sasaya's Essence): the reflected
+    /// mana is added once for each battlefield card matching @c repeatSelector (read against the tapped permanent as
+    /// `TriggeredCard`), instead of once. @c repeatExcludesTapped is the `+!TriggeredCard` part: the tapped permanent
+    /// itself is not counted.
+    bool repeatEach = false;
+    ValidSelector repeatSelector;
+    bool repeatExcludesTapped = false;
     /// `Produced$ Any` / `Combo Any`: `anyColorAmount` mana of colours (WUBRG) the tapping player picks. `fixed` is
     /// then empty.
     bool anyColor = false;
@@ -294,6 +337,13 @@ struct ManaBonus
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);
+
+/// The bonus one `Mode$ TapsForMana` line adds, its Execute$ read from @p face; empty when it adds no mana.
+std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &trigger);
+
+/// manaBonusOf for a line an end-of-turn Effect holds (`Triggers$`): forms the mana path can't run there are
+/// listed in ManaBonus::unsupported.
+std::optional<ManaBonus> effectManaBonusOf(const CardFace &face, const ScriptAbility &trigger);
 
 /// Colour letters (`WUBRG` order) of a card's colour identity: the mana cost, `Colors:` indicator and mana
 /// symbols in the oracle text of every face. Empty for a colourless identity.

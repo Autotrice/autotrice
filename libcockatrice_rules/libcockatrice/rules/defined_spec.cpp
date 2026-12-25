@@ -163,6 +163,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // The chain's targets, the link's own included; a trailing filter keeps only the matching cards.
         spec.kind = Targeted;
         parseFilter(spec, v);
+    } else if (v == QLatin1String("TargetedSource")) {
+        spec.kind = Targeted;
+        spec.targetedSource = true;
     } else if (v == QLatin1String("ParentTarget") || v.startsWith(QLatin1String("ParentTarget."))) {
         spec.kind = Targeted;
         spec.parent = true;
@@ -192,8 +195,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v.startsWith(QLatin1String("AttachedBy "))) {
         // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
-        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). Only the
-        // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
+        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). The trigger-subject
+        // forms read the offer's record of the host of the card that set it off, as it left; `Sacrificed` reads the
+        // host a cost's sacrificed Aura was on (kept when it left the battlefield).
         const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
         switch (inner.kind) {
             case Triggered:
@@ -202,6 +206,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             case TriggeredBlocker:
             case TriggeredTarget:
             case TriggeredSource:
+            // CONNECT: the host of a sacrificed Aura, read from what the cost left behind (the Crown cycle).
+            case Sacrificed:
                 if (inner.selectorErrors.isEmpty()) {
                     spec.kind = AttachedBy;
                     spec.parts = {inner};
@@ -226,8 +232,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
-    } else if (v == QLatin1String("TriggeredCards")) {
+    } else if (v == QLatin1String("TriggeredCards") || v.startsWith(QLatin1String("TriggeredCards."))) {
+        // COPY-BATCH: the batch of a ChangesZoneAll trigger, a trailing `.selector` keeping only matching cards
+        // (`TriggeredCards.Artifact,Creature`: an artifact or creature card of the batch).
         spec.kind = TriggeredCards;
+        parseFilter(spec, v);
     } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy, spec.plural); triggered != Unsupported) {
         // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource /
         // TriggeredSpellAbilityTargets, each with or without the LKICopy spelling, a plural spelling and a trailing
@@ -277,10 +286,15 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
-    } else if (v == QLatin1String("OriginalHost")) {
+    } else if (v == QLatin1String("OriginalHost") || v.startsWith(QLatin1String("OriginalHost."))) {
+        // The card the ability was printed on; a trailing filter (`OriginalHost.inZoneBattlefield`) keeps it only
+        // when it matches.
         spec.kind = OriginalHost;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("Sacrificed") || v == QLatin1String("SacrificedCards")) {
         spec.kind = Sacrificed;
+    } else if (v == QLatin1String("Tapped")) {
+        spec.kind = PaidTapped;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
@@ -393,7 +407,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if ((kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
-         kind == TriggeredTarget || kind == TriggeredSource) &&
+         kind == TriggeredTarget || kind == TriggeredSource || kind == TriggeredCards) &&
         !selectorErrors.isEmpty()) {
         // A filtered trigger subject (`TriggeredCardLKICopy.Spider`): the selector must be fully understood.
         QStringList out;
@@ -431,6 +445,14 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
+    if (kind == Targeted && targetedSource && api != QLatin1String("Pump")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
+    }
+    if (kind == PaidTapped && api != QLatin1String("PutCounter")) {
+        // PAID-TAPPED: only PutCounter reads the cost-tapped permanents (the handler resolves them through the
+        // shared resolver); another API stays manual.
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
+    }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
@@ -442,10 +464,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
     // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
     // the object refuses at resolve.
-    // TopOfLibrary is read by Play (the top card of the caster's library is cast); BottomOfLibrary by ChangeZone
-    // (the bottom card of the caster's library moves).
+    // TopOfLibrary is read by Play (the top card of the caster's library is cast) and Clone (the top card is copied);
+    // BottomOfLibrary by ChangeZone (the bottom card of the caster's library moves).
     if (kind == Unsupported || kind == ValidCards || kind == AllCards || kind == PlayerPart ||
-        (kind == TopOfLibrary && api != QLatin1String("Play")) ||
+        (kind == TopOfLibrary && api != QLatin1String("Play") && api != QLatin1String("Clone")) ||
         (kind == BottomOfLibrary && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }

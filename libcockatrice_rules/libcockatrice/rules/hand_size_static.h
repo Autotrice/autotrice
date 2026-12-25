@@ -21,7 +21,7 @@ namespace rules
  * A dynamic amount (`SetMaxHandSize$ X` with `SVar:X:Count$...`) is read when the face's svars
  * resolve it to a supported count expression; the server evaluates it with the static's own card as
  * the source. Lines with conditions (`Condition$`, `IsPresent$`, `CheckSVar$`), amounts that need a
- * target or the library, unsupported `Affected$` selectors (`Player.Chosen`), or extra continuous
+ * target or the library, unsupported `Affected$` selectors, or extra continuous
  * effects on the same line remain unsupported and keep vetoing the card.
  */
 struct HandSizeStatic
@@ -40,6 +40,7 @@ struct HandSizeStatic
         You,
         Player,
         Opponent,
+        Chosen, ///< `Player.Chosen`: the player the static's permanent chose as it entered
     };
 
     Kind kind = None;

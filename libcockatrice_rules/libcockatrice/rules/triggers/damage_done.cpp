@@ -34,6 +34,9 @@ bool DamageParty::acceptsPlayer(const DamagePlayerFacts &facts) const
     if (isRemembered && facts.isRemembered) {
         hit = true;
     }
+    if (originalHostRemembered && facts.originalHostRemembered) {
+        hit = true;
+    }
     if (moreLandsThanYou && facts.moreLandsThanYou) {
         hit = true;
     }
@@ -93,6 +96,12 @@ PlayerSpec playerForm(const QString &term)
 /// False when the term names one no fact answers (the caller keeps its reason).
 bool readPlayerTerm(const QString &term, DamageParty &out)
 {
+    // The remembered players of the card that granted this trigger (Hellish Rebuke: the player who cast it): the
+    // shared player reader has no word for it, so it is read here.
+    if (term.trimmed() == QLatin1String("Player.OriginalHostRemembered")) {
+        out.originalHostRemembered = true;
+        return true;
+    }
     const PlayerSpec who = playerForm(term);
     switch (who.kind) {
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -199,7 +208,7 @@ QStringList parseParty(const QString &text, DamageParty &out, bool allowAttacked
         // had-to-attack) keeps its reason, as on every trigger selector (#2426).
         out.card = ValidSelector::parse(joined, false, false, true, false, true);
         unreadable.append(out.card.unsupported);
-        for (const QString &prop : eventparams::unfilledCombatProps(out.card)) {
+        for (const QString &prop : eventparams::unfilledCombatProps(out.card, true)) {
             if (!unreadable.contains(prop)) {
                 unreadable.append(prop);
             }
@@ -218,9 +227,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",  "ValidTarget",
-                                        "CombatDamage",      "PlayerTurn",   "OpponentTurn", "DamageAmount",
-                                        "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones",    "ValidSource", "ValidTarget",
+                                        "CombatDamage",      "PlayerTurn",      "OpponentTurn", "DamageAmount",
+                                        "AtLeastOneInstance", "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -269,6 +278,20 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
             spec.amountTargetToughness = true;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("DamageAmount"));
+        }
+    }
+    if (trigger.has(QStringLiteral("AtLeastOneInstance"))) {
+        static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
+        const QString text = trigger.param(QStringLiteral("AtLeastOneInstance")).trimmed();
+        const auto match = compare.match(text);
+        // One damage instance is one (source, thing damaged) hit. DamageDealtOnce folds several hits into one offer,
+        // and the per-event match runs before that fold: an offer exists exactly when some hit passes, which is what
+        // AtLeastOneInstance$ asks. So it shares DamageAmount$'s compare fields for that mode only.
+        if (match.hasMatch() && spec.dealtOnce && !trigger.has(QStringLiteral("DamageAmount"))) {
+            spec.amountCompare = match.captured(1);
+            spec.amountOperand = match.captured(2).toInt();
+        } else {
+            spec.unsupported.append(prefix + QStringLiteral("AtLeastOneInstance"));
         }
     }
     if (trigger.has(QStringLiteral("CombatDamage"))) {
@@ -334,6 +357,7 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         facts.attackedYouLastTurn = context.damageTargetAttackedYouLastTurn;
         facts.enchantedByWatcher = context.damageTargetEnchantedBy;
         facts.isRemembered = context.damageTargetIsRemembered;
+        facts.originalHostRemembered = context.damageTargetIsOriginalHostRemembered;
         facts.moreLandsThanYou = context.damageTargetMoreLandsThanYou;
         if (context.damageTargetCountersKnown && d.target.hasCounterCompare) {
             facts.counterCountKnown = true;

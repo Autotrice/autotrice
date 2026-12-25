@@ -63,6 +63,8 @@ struct AnimateSpec
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
     QString defineMemoryForm;
+    /// `ImprintCards$ Remembered`: the animated permanents imprint the cards an earlier link remembered.
+    bool imprintRemembered = false;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
     /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
@@ -84,6 +86,12 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A `staticAbilities$` line's `AddPower$ X` / `AddToughness$ X` count (Iron Man Armor): a layer 7c bonus the
+    /// server re-reads against the board on every recompute, like the live set count above.
+    bool liveAddPower = false;
+    bool liveAddToughness = false;
+    CountExpr addPowerExpr;
+    CountExpr addToughnessExpr;
     /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
@@ -94,6 +102,9 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
+    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
+    QString newName;
     bool removeCardTypes = false;
     bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
@@ -116,6 +127,9 @@ struct AnimateSpec
     /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
     /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
+    /// `CantHaveKeyword$ A & B` (AnimateAll): the same keywords also can't be gained back while the buff stands
+    /// (EndOfTurnBuff::cantHaveKeywords). Only read when every one is also in `removeKeywords`.
+    QStringList cantHaveKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
@@ -134,6 +148,11 @@ struct AnimateSpec
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
     Duration duration = EndOfTurn;
+    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
+    /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
+    bool zoneHand = false;
+    bool perpetual = false;
     /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
     /// stops holding.
     [[nodiscard]] bool tiedToSource() const
@@ -166,6 +185,10 @@ struct AnimateSpec
     /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
     /// exiled instead (a bounce or a shuffle still moves it normally).
     bool exileIfDies = false;
+    /// A `Replacements$` untap line (`Event$ Untap | ValidCard$ Card.Self+counters_GE1_<TYPE> |
+    /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
+    /// step while it has a counter of this type. Empty when no such line is granted.
+    QString untapHeldCounter;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

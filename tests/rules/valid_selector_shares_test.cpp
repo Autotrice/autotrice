@@ -220,10 +220,11 @@ TEST(ValidSelectorSharesTest, FirstTurnControlled)
     EXPECT_EQ(plain.matches(f), Match::Unknown);
     EXPECT_EQ(neg.matches(f), Match::Unknown);
     f.controlledSinceTurnKnown = true;
-    f.controlledSinceTurnStart = true;
+    // Forge's firstTurnControlled: it came under its controller's control this turn (still summoning sick).
+    f.controlledSinceTurnStart = false;
     EXPECT_EQ(plain.matches(f), Match::Yes);
     EXPECT_EQ(neg.matches(f), Match::No);
-    f.controlledSinceTurnStart = false;
+    f.controlledSinceTurnStart = true;
     EXPECT_EQ(plain.matches(f), Match::No);
     EXPECT_EQ(neg.matches(f), Match::Yes);
 }

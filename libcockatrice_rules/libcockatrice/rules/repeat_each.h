@@ -18,6 +18,9 @@ namespace rules
 /// writes `RepeatEachPlayer:<player id>` into each iteration's links.
 /// Not a Forge name on purpose: Forge's own `Defined$ RememberedPlayer` outside a RepeatEach has no player to resolve.
 constexpr const char *kRememberedPlayer = "RepeatEachPlayer";
+/// Written by RepeatEachPlan::instantiate() on an Effect link of a `NextTurnForEachPlayer$` loop: the player whose next
+/// turn the effect lasts through (it does nothing before that turn begins).
+constexpr const char *kStartsOnTurnOf = "__StartsOnTurnOf";
 
 /// `Defined$` value naming the controller of the card a RepeatEach over cards is on (`RememberedController`). The
 /// plan writes it into the chain; RepeatEachPlan::instantiateCard() turns it into `RepeatEachPlayer:<controller id>`.
@@ -37,9 +40,11 @@ QString assignGroupPassLink(const ScriptAbility &choice);
 
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
- * player (`RepeatPlayers$ Player`, `Opponent` or `Player.Opponent`), with the player the iteration is on standing in
- * for `Defined$ Player.IsRemembered` / `Defined$ Remembered`. The chain is rewritten link by link: the SubAbility$
- * links are flattened into a list and the remembered player becomes `RepeatEachPlayer[:id]`, so the ordinary
+ * player (`RepeatPlayers$ Player`, `Opponent`, `Player.Opponent`, or `OppNonDefendingPlayer`: every opponent of the
+ * caster except the player this combat's attacker is attacking, which the resolver reads from the trigger event),
+ * with the player the iteration is on standing in for `Defined$ Player.IsRemembered` / `Defined$ Remembered`. The
+ * chain is rewritten link by link: the SubAbility$ links are flattened into a list and the remembered player becomes
+ * `RepeatEachPlayer[:id]`, so the ordinary
  * effect planner reads it through its player lookup. `PlayerCountRemembered$LifeTotal | CardsInHand |
  * CardsInLibrary | CardsInGraveyard` (optionally `/HalfUp` or `/HalfDown`) amounts become literals read when the
  * iteration is planned, and only in the first link of the chain (the planner reads every player's state before
@@ -76,6 +81,11 @@ struct RepeatEachPlan
     {
         Players,
         Opponents,
+        /// `RepeatPlayers$ You`: one pass, for the caster (a vote's per-player count read for just you).
+        You,
+        /// `OppNonDefendingPlayer`: every opponent except the player the attacking creature is attacking (Myriad).
+        /// The resolver knows the defending player from the trigger event; without one it refuses the loop.
+        OpponentsExceptDefender,
     };
     /// A numeric parameter of a chain link whose value reads the iteration's player.
     struct Amount
@@ -93,6 +103,9 @@ struct RepeatEachPlan
         /// The amount is a `ConditionCheckSVar$` gate: instantiate() writes the number it read, as `Number$N`, so
         /// the link's own check runs on the per-iteration value.
         bool condition = false;
+        /// The amount reads a remembered last-known list (`RememberedLKI$...`): the list is materialized when the
+        /// pass is planned, so links of the pass changing the cards themselves don't change what it records.
+        bool lastKnownList = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,
@@ -108,6 +121,9 @@ struct RepeatEachPlan
     Who who = Who::Players;
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
+    /// `DefinedCards$ Remembered.<type>`: the selector (`Card.<type>`) the remembered cards must match,
+    /// Over::DefinedCards
+    QString definedValid;
     /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
     /// run the chain once each. Over::Types
     QString typesValid;
@@ -120,6 +136,8 @@ struct RepeatEachPlan
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
+    /// `NextTurnForEachPlayer$ True`: each pass's Effect links carry `__StartsOnTurnOf$ <player id>` (instantiate()).
+    bool nextTurnForEachPlayer = false;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
     /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
     /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.
@@ -146,6 +164,10 @@ struct RepeatEachPlan
     bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
+    /// `AmountFromVotes$ True`: each pass reads how many votes its card got as `Votes`. Only a loop over the cards a
+    /// vote remembered (`DefinedCards$ Remembered`, `UseImprinted$ True`) has them; the resolver inlines the count
+    /// into the pass's links.
+    bool amountFromVotes = false;
     /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
     /// so each pass sees only its own card and the links after the loop see empty memory.
     bool clearRemembered = false;
@@ -179,6 +201,9 @@ struct RepeatEachPlan
     /// True when a count amount (Amount::count) may no longer be what the board says now once @p earlier has run: the
     /// links of this resolve that come before the RepeatEach.
     [[nodiscard]] bool countsDisturbedBy(const QList<ScriptAbility> &earlier) const;
+    /// #2451: a pass over players has an @p api link (Discard or Sacrifice) whose cards somebody picks. The server
+    /// can't ask it once an earlier link of the spell has changed every player's hand or board.
+    [[nodiscard]] bool asksForPick(const QString &api) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

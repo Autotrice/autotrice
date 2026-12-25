@@ -107,7 +107,7 @@ TEST(T5CostUnless, DrawNamesThePlayerWhoDraws)
 
     // The server checks the payer's library, so the named player must be the payer.
     EXPECT_FALSE(specOf(QStringLiteral("Draw<1/Player.TriggeredPlayer>")).isSupported());
-    // `Player.targetedBy` is a player form no reader knows.
+    // The same for the targeted player: here the payer is somebody else.
     EXPECT_FALSE(specOf(QStringLiteral("Draw<4/Player.targetedBy>")).isSupported());
     // A counted Draw amount is worked out when planned.
     EXPECT_TRUE(specOf(QStringLiteral("Draw<X/You>"), "SVar:X:Count$Valid Artifact.YouCtrl\n").isSupported());
@@ -162,7 +162,7 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
         {QStringLiteral("DefinedCost_ChosenCard"), QStringLiteral("unless:cost:DefinedCost_ChosenCard")},
         {QStringLiteral("DefinedSACost_TriggeredSpellAbility"),
          QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
-        {QStringLiteral("CollectEvidence<9>"), QStringLiteral("unless:cost:CollectEvidence<9>")},
+        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("unless:cost:CollectEvidence<X>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
         {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
         {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
@@ -180,6 +180,7 @@ TEST(T5CostUnless, FaceSupportReportsTheSameShapes)
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Draw<1/Player.Activator>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ 1 PayLife<1>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ PutCardToLibFromHand<1/0/Card>")).isEmpty());
-    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>"))
-                    .contains(QStringLiteral("unless:cost:CollectEvidence<9>")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>")).isEmpty());
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<X>"))
+                    .contains(QStringLiteral("unless:cost:CollectEvidence<X>")));
 }

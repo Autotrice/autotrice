@@ -84,12 +84,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     if (step.isEmpty() && (firstUpkeep || firstUpkeepThisGame)) {
         step = QStringLiteral("Upkeep");
     }
-    // M1-3: no player gets priority in Untap (0) and Cleanup (11), so only a `Static$ True` line (one the server
-    // runs, or an Effect's that ends itself, which effectEndsTriggerLine rewrites to Execute$ EndsEffectNoop) has a
-    // number there. An ordinary line stays manual.
+    // M1-3: no player gets priority in Untap (0), so only a `Static$ True` line has a number there. Cleanup (11)
+    // is read for an ordinary line too: the server waits there for the step's triggers before the turn ends
+    // (CLEANUP-WAIT in nextTurn).
     const bool staticStep = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
                             trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar);
-    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases)) {
+    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases, /*cleanupRuns=*/true)) {
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
@@ -194,7 +194,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         static const QHash<QString, QString> zoneNames = {
             {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
             {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
-        const QString zone = zoneNames.value(trigger.param(QStringLiteral("EffectZone")).trimmed());
+        const QString zone = zoneNames.value(triggerZoneNames(trigger).value(0));
         if (zone.isEmpty()) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.EffectZone"));
             ready = false;
@@ -265,6 +265,7 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isMonarch = context.turnPlayerIsMonarch;
     facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
     facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isChosen = context.turnPlayerIsChosen;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
     facts.isCardOwner = context.turnPlayerIsCardOwner;

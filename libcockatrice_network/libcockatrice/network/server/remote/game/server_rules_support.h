@@ -19,6 +19,7 @@ class CombatState;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct CombatBlockSnapshot;
 
 namespace rules
 {
@@ -76,6 +77,10 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
+/// SPLICE: the face of the @p index-th card spliced onto @p spell, read by the name noted when it was spliced: the
+/// spell keeps that text whatever happens to the card in hand (CR 702.47).
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index);
+
 /// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
 /// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
 /// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
@@ -85,6 +90,11 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 /// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
+
+/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
+bool mutateLeavingSupported();
+void setMutateLeavingSupportedForTest(bool supported);
 
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
@@ -100,6 +110,12 @@ bool mergeCardInto(Server_Game *game,
 /// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in
+/// its type line (@p tokenTypes, "Creature Elf") and the chosen colour letter in @p color (w/u/b/r/g). Folds both into
+/// @p facts once the script's own types and colours are read: the type line replaces the types, a single colour letter
+/// replaces the colours. An empty @p tokenTypes or a multi-colour/empty @p color ("m") changes nothing.
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts);
 
 /// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
 /// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements
@@ -223,7 +239,10 @@ public:
                           bool triggeredTargetKnown,
                           const QList<Server_Card *> &triggeredCards = {},
                           bool triggeredCardsKnown = false,
-                          std::optional<int> xValue = std::nullopt);
+                          std::optional<int> xValue = std::nullopt,
+                          const QString &producedMana = QString(),
+                          bool producedKnown = false,
+                          bool triggeredAttackerKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -231,6 +250,9 @@ public:
 
     const Server_Card *triggeredCard = nullptr;
     const Server_Card *triggeredAttacker = nullptr;
+    /// The event recorded an attacker, even if it has since left (triggeredAttacker is then null): no live card is
+    /// it, so `NotDefinedTriggeredAttacker` stays answerable (CR 400.7).
+    bool triggeredAttackerKnown = false;
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
@@ -242,6 +264,9 @@ public:
     /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
     /// `cmcEQX`-style tests in selectors the resolve evaluates.
     std::optional<int> xValue;
+    /// `TriggeredProduced`: the mana letters the triggering tap produced, known only for a mana event.
+    QString producedMana;
+    bool producedKnown = false;
     /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;
@@ -265,6 +290,18 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// The names of the non-token permanents in the game other than @p excluded (the `NonToken` name set of a
+/// `sharesNameWith NonToken` check, minus the card being judged). Names come from the same readers as factsOf, so a
+/// copy (CR 707.2) leaves the set unknown and a split card's halves count only off the stack (CR 712.8e / 709.5d).
+/// Mana values are not filled.
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded);
+
+/// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
+/// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
+/// the legend rule read this; script lookups keep Server_Card::getName().
+QString nameInEffect(const Server_Card *card);
+
 /// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
 /// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in
@@ -278,6 +315,22 @@ void fillDamagedByFacts(rules::CardFacts &facts,
                         const Server_Card *source,
                         int sourceZoneChanges = -1,
                         const QList<const Server_Card *> *remembered = nullptr);
+
+/// SHARES-VALID-REF: fills `CardFacts::selectorRefs` for every nested `Valid <selector>` reference @p selector names
+/// (`sharesCreatureTypeWith Valid Creature.YouCtrl`), from the battlefield cards matching the nested selector, read
+/// as controlled by @p youId. Each reference costs one board pass; a reference not in @p selector is left unset, so
+/// it answers Unknown rather than "every card". Nothing is filled when @p youId is unknown (< 0).
+void fillSelectorRefFacts(rules::CardFacts &facts,
+                          const rules::ValidSelector &selector,
+                          Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int youId,
+                          const Server_Card *source = nullptr);
+
+/// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
+/// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
+/// must know whether its own exile path records before reading a No out of it.
+QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
 
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
@@ -293,15 +346,22 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
 /// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
-/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. Only boards built for
-/// ValidSelector::parse(..., allowCombatRefs) call it.
+/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. @p snapshot (copied by
+/// snapshotCombatRelations before a cost sacrificed the source) answers the two source-relative forms while the
+/// source is gone. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
                          const Server_Player *you = nullptr,
-                         const QList<Server_Card *> *remembered = nullptr);
+                         const QList<Server_Card *> *remembered = nullptr,
+                         const CombatBlockSnapshot *snapshot = nullptr);
+
+/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
+/// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
+void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
@@ -399,6 +459,11 @@ int countControlledPermanents(const Server_Player *player);
 std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
                                              const Server_Player *player,
                                              const Server_Player *you);
+
+/// Whether @p player controls strictly more permanents than each other live player: the
+/// `Player.withMostPermanentInPlay` word (Forge's "more permanents than each other player"; a tie names nobody).
+/// Unset without a board to read.
+std::optional<bool> controlsMostPermanents(const Server_Player *player);
 
 /// Whether @p player has more (or, with @p fewer, fewer) of @p count than @p reference: the comparison a
 /// `Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer` target form carries. Unset when a count

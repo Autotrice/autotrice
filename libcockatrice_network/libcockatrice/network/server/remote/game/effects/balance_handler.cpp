@@ -51,8 +51,8 @@ struct Pick
 class BalanceEffect : public PlannedEffect
 {
 public:
-    BalanceEffect(Server_Game *_game, const rules::CardScriptLibrary *_library, QList<Pick> _picks)
-        : game(_game), library(_library), picks(std::move(_picks))
+    BalanceEffect(Server_Game *_game, const rules::CardScriptLibrary *_library, QList<Pick> _picks, QString _spellName)
+        : game(_game), library(_library), picks(std::move(_picks)), spellName(std::move(_spellName))
     {
     }
 
@@ -77,7 +77,11 @@ public:
             step.destination = ZoneNames::GRAVE;
             step.cards = sacrificed;
             QList<Event_GameLogNotice> notices;
-            resolvearms::runLeaveStep(game, *library, step, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+            resolvearms::runLeaveStep(
+                game, *library, step, spellName, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+            for (const Event_GameLogNotice &notice : notices) {
+                ges.enqueueGameEvent(notice, picks.first().holder->getPlayerId());
+            }
         }
         for (Server_Player *p : discarders) {
             resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};
@@ -90,6 +94,7 @@ private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
     QList<Pick> picks;
+    QString spellName; ///< the card resolved, named in the gap log and the notices
 };
 
 class BalanceHandler : public EffectHandler
@@ -109,7 +114,7 @@ public:
     {
         auto refuse = [&](const QString &why) -> QString {
             if (!why.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? ctx.spell->getName() : QStringLiteral("Balance"), {}, link.api, why,
                                   QStringLiteral("resolve"));
             }
             return why;
@@ -261,7 +266,8 @@ public:
             }
         }
         if (!picks.isEmpty()) {
-            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks));
+            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks,
+                                                               ctx.spell ? nameOf(ctx.spell) : QString(kFamily)));
         }
         return {};
     }

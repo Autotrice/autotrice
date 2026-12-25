@@ -130,13 +130,43 @@ const char *kScripts[][2] = {
     {"peeker", "Name:Test Peeker\nManaCost:1 U\nTypes:Sorcery\n"
                "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | NumCards$ Count$ValidHand Mountain.TargetedPlayerCtrl\n"},
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    // #2758: returns permanents, then counts the opponents who control one of them (Sudden Salvation's lines).
+    {"salvation",
+     "Name:Test Salvation\nManaCost:2 W W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Permanent.ThisTurnEnteredFrom_Battlefield | TargetMin$ 0 | "
+     "TargetMax$ 3 | Origin$ Graveyard | Destination$ Battlefield | Tapped$ True | RememberChanged$ True | "
+     "SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ You | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered\n"},
+    // Mills, then counts the milled lands where they landed.
+    {"confession", "Name:Test Confession\nManaCost:4 U\nTypes:Sorcery\n"
+                   "A:SP$ Mill | NumCards$ 3 | ValidTgts$ Player | RememberMilled$ True | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                   "SVar:X:Remembered$Valid Land.inZoneGraveyard\n"},
+    {"rebuilder", "Name:Test Rebuilder\nManaCost:3 U\nTypes:Sorcery\n"
+                  "A:SP$ Mill | NumCards$ 3 | ValidTgts$ Opponent | RememberMilled$ True | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:Count$ValidGraveyard Land.IsRemembered\n"},
+    // T8-651: exiles the top three cards of its caster's library, then counts the exiled lands where they landed.
+    {"exiler",
+     "Name:Test Exiler\nManaCost:3 U\nTypes:Sorcery\n"
+     "A:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$ValidExile Land.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Rememberer", "Test Training Relic", "Test Counter Bear",
-                             "Test Revealer", "Test Peeker"}) {
+    for (const char *name :
+         {"Test Bear", "Test Rememberer", "Test Training Relic", "Test Counter Bear", "Test Revealer", "Test Peeker",
+          "Test Goblin", "Test Salvation", "Test Rebuilder", "Test Confession", "Test Exiler"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -250,6 +280,50 @@ protected:
         return nullptr;
     }
 
+    /// Resolves @p spellName, which mills three cards of player 1 and draws a card for each land among them.
+    void expectDrawPerMilledLand(const char *spellName)
+    {
+        ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::GRAVE)); // an old land: not milled by this
+        // Two lands and a creature on top of the library.
+        for (const char *name : {"Mountain", "Mountain", "Test Bear"}) {
+            ASSERT_TRUE(moveOneFromDeck(players[1], name, ZoneNames::DECK));
+        }
+        int lands = 0;
+        for (int i = 0; i < 3; ++i) {
+            lands +=
+                zone(players[1], ZoneNames::DECK)->getCards().at(i)->getName() == QLatin1String("Mountain") ? 1 : 0;
+        }
+        ASSERT_GE(lands, 1);
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_TRUE(spell);
+        ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
+        const int before = handSize(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+        EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 4);
+        EXPECT_EQ(handSize(players[0]), before + lands);
+    }
+
+    /// Moves @p card from the battlefield to its owner's graveyard.
+    static Server_Card *bury(Server_Player *player, Server_Card *card)
+    {
+        if (!card) {
+            return nullptr;
+        }
+        const QList<Server_Card *> before = zone(player, ZoneNames::GRAVE)->getCards();
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+        for (Server_Card *moved : zone(player, ZoneNames::GRAVE)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
+    }
+
     static bool moveOneFromDeck(Server_Player *player, const QString &name, const char *to)
     {
         const QList<Server_Card *> cards = zone(player, ZoneNames::DECK)->getCards();
@@ -343,10 +417,8 @@ protected:
     }
 
     /// Activates the ability @p key the card @p grantor grants on @p card, and returns the ability token.
-    Response::ResponseCode activate(Server_Player *player,
-                                    Server_Card *card,
-                                    const std::string &key,
-                                    Server_Card **token = nullptr)
+    Response::ResponseCode
+    activate(Server_Player *player, Server_Card *card, const std::string &key, Server_Card **token = nullptr)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(card->getId());
@@ -473,27 +545,31 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, DISABLED_PrintedAbilit
 }
 
 // A hand an earlier link revealed is counted card by card for the targeted player.
-TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, DISABLED_RevealedTargetHandCountsItsMatchingCards)
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, RevealedTargetHandCountsItsMatchingCards)
 {
     startGame();
     ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::HAND));
     ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::HAND));
-    int mountains = 0;
+    ASSERT_TRUE(moveOneFromDeck(players[1], "Test Goblin", ZoneNames::HAND));
+    ASSERT_TRUE(moveOneFromDeck(players[1], "Test Bear", ZoneNames::HAND));
+    int counted = 0; // Mountains and red cards
     for (const Server_Card *card : zone(players[1], ZoneNames::HAND)->getCards()) {
-        mountains += card->getName() == QLatin1String("Mountain") ? 1 : 0;
+        counted +=
+            card->getName() == QLatin1String("Mountain") || card->getName() == QLatin1String("Test Goblin") ? 1 : 0;
     }
-    ASSERT_GE(mountains, 2);
+    ASSERT_GE(counted, 3);
+    ASSERT_LT(counted, handSize(players[1])) << "the hand holds other cards too";
     Server_Card *spell = put(players[0], "Test Revealer", ZoneNames::STACK);
     ASSERT_TRUE(spell);
     ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
     const int before = handSize(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(handSize(players[0]), before + mountains);
+    EXPECT_EQ(handSize(players[0]), before + counted);
 }
 
 // Without the reveal the target's hand contents are hidden: the count stays manual and nothing is drawn.
-TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, DISABLED_UnrevealedTargetHandIsNotCounted)
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, UnrevealedTargetHandIsNotCounted)
 {
     startGame();
     ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::HAND));
@@ -502,8 +578,132 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, DISABLED_UnrevealedTar
     ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
     const int before = handSize(players[0]);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    resolve(players[0], spell, ges);
     EXPECT_EQ(handSize(players[0]), before);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell)) << "left to the player";
+    EXPECT_FALSE(noticeText(ges).isEmpty()) << "the player is told";
+}
+
+// #2758: the returned permanents are counted once they are on the battlefield, not while they are still in graveyards.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ReturnedPermanentsCountTheirControllers)
+{
+    startGame();
+    Server_Card *mine = bury(players[0], put(players[0], "Test Bear"));
+    Server_Card *second = bury(players[1], put(players[1], "Test Bear"));
+    Server_Card *third = bury(players[2], put(players[2], "Test Bear"));
+    Server_Card *spell = put(players[0], "Test Salvation", ZoneNames::STACK);
+    ASSERT_TRUE(mine && second && third && spell);
+    for (Server_Card *target : {mine, second, third}) {
+        ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
+    }
+    const int before = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    for (Server_Player *player : players) {
+        EXPECT_EQ(zone(player, ZoneNames::TABLE)->getCards().size(), 1);
+    }
+    EXPECT_EQ(handSize(players[0]), before + 2) << "two opponents control a returned permanent";
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), before);
+    for (Server_Player *player : players) {
+        EXPECT_TRUE(zone(player, ZoneNames::TABLE)->getCards().isEmpty());
+    }
+}
+
+// Two permanents of one opponent count that opponent once, and permanents that were not returned don't count.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, OneOpponentWithTwoReturnedPermanentsCountsOnce)
+{
+    startGame();
+    ASSERT_TRUE(put(players[2], "Test Bear"));
+    Server_Card *first = bury(players[1], put(players[1], "Test Bear"));
+    Server_Card *second = bury(players[1], put(players[1], "Test Bear"));
+    Server_Card *spell = put(players[0], "Test Salvation", ZoneNames::STACK);
+    ASSERT_TRUE(first && second && spell);
+    ASSERT_EQ(arrow(players[0], spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
+    const int before = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_EQ(handSize(players[0]), before + 1);
+}
+
+// The same for milled cards: they are counted in the graveyard, after the mill.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, MilledCardsAreCountedWhereTheyLanded)
+{
+    startGame();
+    expectDrawPerMilledLand("Test Rebuilder");
+}
+
+// `Remembered$Valid Land.inZoneGraveyard` (Coerced Confession, Dread Summons) asks where each remembered card is.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, RememberedCardsAreAskedForTheirZoneAfterTheMill)
+{
+    startGame();
+    expectDrawPerMilledLand("Test Confession");
+}
+
+// T8-651: a Dig that takes everything exiles its cards, then the draw counts the exiled lands.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ExiledCardsOfADigAreCountedWhereTheyLanded)
+{
+    startGame();
+    for (const char *name : {"Mountain", "Mountain", "Test Bear"}) {
+        ASSERT_TRUE(moveOneFromDeck(players[0], name, ZoneNames::DECK));
+    }
+    int lands = 0;
+    for (int i = 0; i < 3; ++i) {
+        lands += zone(players[0], ZoneNames::DECK)->getCards().at(i)->getName() == QLatin1String("Mountain") ? 1 : 0;
+    }
+    ASSERT_GE(lands, 1);
+    Server_Card *spell = put(players[0], "Test Exiler", ZoneNames::STACK);
+    ASSERT_TRUE(spell);
+    const int before = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 3);
+    EXPECT_EQ(handSize(players[0]), before + lands);
+}
+
+// #2758: which chains the server says it can run.
+TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
+{
+    const auto reasons = [](const char *count, const char *first, const char *second) {
+        rules::CardFace face;
+        face.svars.insert(QStringLiteral("X"), QString::fromLatin1(count));
+        face.svars.insert(QStringLiteral("Next"), QString::fromLatin1(second));
+        return rules::checkAbilityChain(face, rules::ScriptAbility::parse(QString::fromLatin1(first)))
+            .join(QLatin1Char(','))
+            .toStdString();
+    };
+    const char *mill = "SP$ Mill | NumCards$ 3 | RememberMilled$ True | SubAbility$ Next";
+    const char *dig = "SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | DestinationZone2$ Graveyard | NoReveal$ True | "
+                      "RememberMovedToZone$ 2 | SubAbility$ Next";
+    const char *inGrave = "Count$ValidGraveyard Creature.IsRemembered";
+    EXPECT_EQ(reasons(inGrave, mill, "DB$ GainLife | LifeAmount$ X"), "");
+    EXPECT_EQ(reasons(inGrave, mill, "DB$ Token | TokenScript$ w_1_1_soldier | TokenAmount$ X"), "");
+    // T8-651: the resolver pauses behind a Dig (Discerning Taste, Dihada's -3) and counts once the cards have moved.
+    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ X"), "");
+    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"), "");
+    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", mill, "DB$ GainLife | LifeAmount$ X"), "");
+    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", dig, "DB$ GainLife | LifeAmount$ X"), "");
+    // Recorded moves don't know which cards are remembered (Werewolf Ransacker).
+    EXPECT_EQ(reasons("Count$ThisTurnEntered_Graveyard_from_Battlefield_Artifact.IsRemembered",
+                      "SP$ Destroy | ValidTgts$ Artifact | RememberTargets$ True | SubAbility$ Next",
+                      "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"),
+              "count:ThisTurnEntered");
+    // The size of the remembered list doesn't depend on where the cards are.
+    EXPECT_EQ(reasons("Remembered$Amount", dig, "DB$ GainLife | LifeAmount$ X"), "");
+    // Ellywick Tumblestrum's -2: the picked card is not in the hand yet, so the condition stays manual.
+    EXPECT_EQ(reasons("Count$ValidHand Creature.Legendary+IsRemembered",
+                      "AB$ Dig | DigNum$ 6 | ChangeNum$ 1 | Optional$ True | ChangeValid$ Creature | "
+                      "RememberChanged$ True | RestRandomOrder$ True | SubAbility$ Next",
+                      "DB$ GainLife | Defined$ You | LifeAmount$ 3 | ConditionCheckSVar$ X"),
+              "count:ValidHand");
+    // Only a revealed hand can be looked into.
+    const char *hand = "Count$ValidHand Mountain.TargetedPlayerCtrl,Card.TargetedPlayerCtrl+Red";
+    EXPECT_EQ(reasons(hand, "SP$ RevealHand | ValidTgts$ Opponent | SubAbility$ Next", "DB$ Draw | NumCards$ X"), "");
+    EXPECT_EQ(reasons(hand, "SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ Next", "DB$ Draw | NumCards$ X"),
+              "count:ValidHand");
 }
 
 } // namespace

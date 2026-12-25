@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// Mode$ CounterAddedOnce: one or more counters of one kind were put on a permanent on a battlefield in one go (the
-// server sees each counter change as one event, so there is nothing to batch). ValidCard$ is judged against the
-// permanent, CounterType$ against the kind, and ValidSource$ against who put the counters there. Counters put on
-// players (ValidPlayer$, energy), CounterAmount$ and PlayerTurn$ are not tracked and keep the trigger manual. Mode$
+// Mode$ CounterAddedOnce: one or more counters of one kind were put on a permanent on a battlefield, or on a
+// player (energy, poison, ...) in one go (the server sees each counter change as one event, so there is nothing to
+// batch). ValidCard$ is judged against the permanent, CounterType$ against the kind, ValidPlayer$ against the
+// player the counters went on (or the permanent's controller for a card) and ValidSource$ against who put the
+// counters there. CounterAmount$ is not tracked and keeps the trigger manual. Mode$
 // CounterAdded (one trigger per counter) is a separate mode, counter_added.cpp. CounterRemovedOnce and CounterRemoved
 // are parsed here too.
 // Mode$ CounterAddedAll / CounterTypeAddedAll: counters on one or more permanents in one command, offered once
 // (TriggerSpec::BatchScope::Watcher); TriggerCount$Amount is how many counters were put.
 
+#include "../defined_spec.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -28,7 +30,7 @@ QString serverCounterType(const QString &forge)
     if (lower == QLatin1String("m1m1")) {
         return QStringLiteral("-1/-1");
     }
-    return lower;
+    return playerCounterKey(lower); // a player's rad counter is "radiation" to the server
 }
 
 /// Counters only go on permanents on the battlefield, so `.inRealZoneBattlefield` says nothing more: it is dropped from
@@ -60,13 +62,19 @@ QStringList battlefieldAlternatives(const QString &text, bool dropPlayers)
 void parseCounterAddedOnce(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::CounterAddedOnce;
-    eventparams::checkParams(trigger, spec, QStringLiteral("CounterAddedOnce"),
-                             {"ValidCard", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("CounterAddedOnce"),
+        {"ValidCard", "ValidPlayer", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
     const QString written = trigger.param(QStringLiteral("ValidCard")).trimmed();
     const QString valid = battlefieldAlternatives(written, false).join(QLatin1Char(','));
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
         eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    // ValidPlayer$: the player the counters went on (a player counter event), or the permanent's controller.
+    const QString validPlayer = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (!validPlayer.isEmpty() && !eventparams::playerFilter(validPlayer, spec.player, &spec.playerActive)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:CounterAddedOnce.ValidPlayer"));
+    }
     // ValidSource$ You / Opponent: who put the counters (the same filter CounterPlayerAddedAll reads).
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
     if (source == QLatin1String("You")) {
@@ -260,6 +268,12 @@ bool counterAddedMatches(const TriggerSpec &spec, const TriggerContext &context)
         (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
         return false;
     }
+    // ValidPlayer$: who the counters went on (the recipient of a player counter, or the permanent's controller).
+    if (spec.player != Filter::Any &&
+        !eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
+                                    context.subjectIsTurnPlayer)) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
@@ -285,7 +299,7 @@ void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry)
     rule.event = TriggerSpec::Event::CounterAddedOnce;
     rule.matches = counterAddedMatches;
     rule.subjectIsLive = true;
-    rule.defaultText = QStringLiteral("When counters are put on a permanent.");
+    rule.defaultText = QStringLiteral("When counters are put on a permanent or player.");
     mode.events.append(rule);
     registry.add(mode);
 

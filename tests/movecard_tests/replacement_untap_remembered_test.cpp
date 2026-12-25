@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -110,6 +111,12 @@ const char *kScripts[][2] = {
               "A:SP$ Effect | ReplacementEffects$ Stay | Duration$ UntilTheEndOfYourNextUntap\n"
               "SVar:Stay:Event$ Untap | ValidCard$ Creature.YouCtrl | ValidStepTurnToController$ Player.Activator"
               " | Layer$ CantHappen\n"},
+    // t8-408: no step named, so the remembered creature can't be untapped by anything (Spider-Woman).
+    {"web", "Name:Test Web\nManaCost:1 U\nTypes:Sorcery\n"
+            "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBHold\n"
+            "SVar:DBHold:DB$ Effect | ReplacementEffects$ Stay | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield"
+            " | Duration$ Permanent\n"
+            "SVar:Stay:Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen\n"},
     // S5c: the step of a remembered player (Blinding Beam): "creatures don't untap during target player's next
     // untap step".
     {"odd", "Name:Test Odd\nManaCost:1 U\nTypes:Sorcery\n"
@@ -124,6 +131,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 7 == 0   ? "Test Bontu"
+                     : i == 5     ? "Test Web"
                      : i % 4 == 1 ? "Test Brace"
                      : i % 4 == 2 ? "Test Freeze"
                      : i % 4 == 3 ? "Test Odd"
@@ -377,6 +385,24 @@ TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayers
     EXPECT_TRUE(theirs->getDoesntUntap());
     game->setActivePhase(1);
     EXPECT_FALSE(theirs->getDoesntUntap()); // the untap step is over
+}
+
+// t8-408: a stepless Effect untap line holds the remembered creature in every untap step and against untap effects.
+TEST_F(ReplacementUntapRememberedTest, ASteplessHoldStopsTheRememberedCreatureFromUntappingAtAll)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *other = put(players[1], "Test Bear");
+    QString notice;
+    ASSERT_EQ(cast(players[0], "Test Web", bear, &notice), Response::RespOk) << notice.toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    other->setTapped(true);
+    game->setActivePlayer(1);
+    EXPECT_TRUE(bear->getDoesntUntap());
+    EXPECT_FALSE(other->getDoesntUntap());
+    const rules::CardScriptLibrary &lib = server.library;
+    EXPECT_TRUE(effectsupport::untapEffectBlocked(game, lib, bear, players[1]));
+    EXPECT_FALSE(effectsupport::untapEffectBlocked(game, lib, other, players[1]));
 }
 
 TEST_F(ReplacementUntapRememberedTest, NothingIsHeldWithAutomationOff)

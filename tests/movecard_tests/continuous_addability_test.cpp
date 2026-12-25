@@ -121,13 +121,21 @@ const char *kScripts4[][2] = {
      "| Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
     {"loyaltywalker", "Name:Test LoyaltyWalker\nManaCost:2 U\nTypes:Planeswalker Test\nLoyalty:4\n"
                       "A:AB$ Pump | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
+    // #3026: granted abilities whose cost moves counters, which the activation path doesn't pay.
+    {"removegrant", "Name:Test RemoveGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | "
+                    "Affected$ Creature.YouCtrl | AddAbility$ Gain\nSVar:Gain:AB$ GainLife | "
+                    "Cost$ SubCounter<2/CHARGE> | LifeAmount$ 1\n"},
+    {"putgrant", "Name:Test PutGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | "
+                 "Affected$ Creature.YouCtrl | AddAbility$ Gain\nSVar:Gain:AB$ GainLife | "
+                 "Cost$ AddCounter<1/M1M1> | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn",
-                             "Test FoeTurn", "Test Limited", "Test LoyaltyGrant", "Test LoyaltyWalker"}) {
+    for (const char *name :
+         {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn", "Test FoeTurn",
+          "Test Limited", "Test LoyaltyGrant", "Test LoyaltyWalker", "Test RemoveGrant", "Test PutGrant"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -475,6 +483,34 @@ TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityWithTooFewCountersIsRefuse
     EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(loyaltyOf(walker), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+}
+
+/// #3026: with or without the counters, the ability must not reach the stack unpaid.
+TEST_F(ContinuousAddabilityTest, GrantedAbilityWithACounterCostIsNotActivatedUnpaid)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    const int charge = bear->counterIdForType(QStringLiteral("CHARGE"));
+    const int minus = bear->counterIdForType(QStringLiteral("M1M1"));
+    for (const char *name : {"Test RemoveGrant", "Test PutGrant"}) {
+        Server_Card *grantor = put(players[0], name);
+        for (const int held : {0, 3}) {
+            for (const bool pay : {false, true}) {
+                SCOPED_TRACE(QStringLiteral("%1, %2 counters, pay %3").arg(name).arg(held).arg(pay).toStdString());
+                bear->setCounter(charge, held);
+                Command_ActivateAbility cmd;
+                cmd.set_card_id(bear->getId());
+                cmd.set_ability_key(keyOf(grantor));
+                cmd.set_pay_cost(pay);
+                ResponseContainer rc(0);
+                GameEventStorage ges;
+                EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+                EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+                EXPECT_EQ(bear->getCounter(charge), held);
+                EXPECT_EQ(bear->getCounter(minus), 0);
+            }
+        }
+    }
 }
 
 } // namespace

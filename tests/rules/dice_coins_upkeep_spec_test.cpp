@@ -121,8 +121,8 @@ TEST(DiceCoinsUpkeepSpecTest, CumulativeUpkeepAndUnsupportedTriggersAndReplaceme
                                        "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
                          .faces[0]);
     ASSERT_EQ(payTrig.abilities.size(), 1);
-    EXPECT_FALSE(payTrig.abilities[0].supported);
-    EXPECT_TRUE(payTrig.abilities[0].reasons.contains(QStringLiteral("trigger:PayCumulativeUpkeep")));
+    // Mode$ PayCumulativeUpkeep is read now (t8-499).
+    EXPECT_TRUE(payTrig.abilities[0].supported) << payTrig.abilities[0].reasons.join(",").toStdString();
 
     const FaceSupport plusRoll = checkSupport(
         CardScript::parse("Name:Test Roll Booster\nManaCost:1 R\nTypes:Enchantment\n"

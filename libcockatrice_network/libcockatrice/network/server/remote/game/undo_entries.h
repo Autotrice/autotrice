@@ -137,12 +137,19 @@ constexpr int SYSTEM_ACTOR = -1;
 /// record a resolve of its own, so the work before it keeps its entry. No-op outside a scope or after a resolve.
 void closeSegment(Server_Game *game);
 
+/// True while a prompt is open whose answer makes the record that undo takes back, so the command that opened it makes
+/// no entry. A card's own enter question is not one (#2569): the card was played by the command itself.
+bool promptMakesRecord(const Server_Game *game);
+
 /// A group of triggers one event fired together: a fresh group id (> 0) for the caller to put on every record.
 int newGroupId(Server_Game *game);
 
 /// The open command's work was added to an earlier resolve record (Server_Game::addToResolve), so undoing that record
 /// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
 void noteJoinedRecord(Server_Game *game);
+
+/// True when the open command pushed a resolve record of its own (not an earlier command's record).
+bool commandMadeResolve(Server_Game *game);
 
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
 /// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then

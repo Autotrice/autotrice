@@ -31,18 +31,37 @@ TEST(CopySpellController, YouIsSupported)
     EXPECT_FALSE(mentions(s, "CopySpellAbility.Controller")) << s.abilities.value(0).reasons.join(",").toStdString();
 }
 
-TEST(CopySpellController, TriggeredCardControllerNeedsATriggeredSpell)
+TEST(CopySpellController, TriggeredCardControllerIsReadForATriggeredOrTargetedSpell)
 {
     const FaceSupport ok = judge("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ TriggeredCardController");
     EXPECT_FALSE(mentions(ok, "CopySpellAbility.Controller")) << ok.abilities.value(0).reasons.join(",").toStdString();
-    const FaceSupport targeted =
-        judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | Controller$ TriggeredCardController");
-    EXPECT_TRUE(mentions(targeted, "CopySpellAbility.Controller"));
+    // #2941: the trigger names the player, so the copied spell may be a target too.
+    const CardFace watcher =
+        CardScript::parse("Name:T\nManaCost:U\nTypes:Enchantment\n"
+                          "T:Mode$ SpellCast | ValidCard$ Instant | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                          "SVar:TrigCopy:DB$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | "
+                          "Controller$ TriggeredCardController\n")
+            .faces.value(0);
+    const FaceSupport targeted = checkSupport(watcher);
+    ASSERT_EQ(targeted.abilities.size(), 1);
+    EXPECT_FALSE(mentions(targeted, "CopySpellAbility.Controller"))
+        << targeted.abilities.value(0).reasons.join(",").toStdString();
+    const FaceSupport several =
+        judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | Controller$ Opponent");
+    EXPECT_TRUE(mentions(several, "CopySpellAbility.Controller"));
 }
 
-TEST(CopySpellController, OtherControllersAndRememberStayManual)
+TEST(CopySpellController, SharedPlayerWordsAreReadAndUnknownFormsStayManual)
 {
-    for (const char *who : {"Opponent", "TargetedController", "NonTriggeredCardController", "NextOpponentToYourLeft"}) {
+    // The shared PlayerSpec reader names these, and the server resolves them (the target's controller, the seat to
+    // your left, each other player, the triggering spell's controller).
+    for (const char *who :
+         {"TargetedController", "NextOpponentToYourLeft", "NonTriggeredCardController", "TriggeredSpellAbilityController"}) {
+        const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
+        EXPECT_FALSE(mentions(s, "CopySpellAbility.Controller")) << who;
+    }
+    // A word the reader does not know, or one that names several players the copy doesn't plan for, stays manual.
+    for (const char *who : {"Opponent", "BogusPlayer"}) {
         const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
         EXPECT_TRUE(mentions(s, "CopySpellAbility.Controller")) << who;
     }

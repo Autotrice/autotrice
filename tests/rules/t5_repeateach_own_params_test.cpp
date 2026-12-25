@@ -147,9 +147,9 @@ TEST(RepeatEachOwnParams, AReadableGateDoesNotHideAnUnreadableBody)
 TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
 {
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
-    // table's players (Player) or the caster's opponents (Opponent) only, so every other form names a set the
-    // rules layer can't hand it.
-    for (const char *form : {"You", "NonOpponent", "Player.YourTeam", "Player.Allies", "Targeted", "TargetedController",
+    // table's players (Player), the caster's opponents (Opponent) or the caster (You) only, so every other form names a
+    // set the rules layer can't hand it.
+    for (const char *form : {"NonOpponent", "Player.YourTeam", "Player.Allies", "Targeted", "TargetedController",
                              "TargetedAndYou", "RememberedController", "ImprintedController", "ImprintedOwner",
                              ".Chosen", "Opponent.LostLifeThisTurn", "Player.HasCardsInHand_Card_LTX",
                              "OppNonRememberedController", "OppNonTriggeredDefender", "TriggeredAttackedTarget"}) {
@@ -158,6 +158,34 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
             << form << ": " << plan.reasons.join(",").toStdString();
     }
+}
+
+TEST(RepeatEachOwnParams, RepeatPlayersYouIsOnePassForTheCaster)
+{
+    // Mob Verdict: "For each vote you received, draw a card."
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ You"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_EQ(plan.over, RepeatEachPlan::Over::Players);
+    EXPECT_EQ(plan.who, RepeatEachPlan::Who::You);
+}
+
+TEST(RepeatEachOwnParams, AmountFromVotesOverPlayersNeedsAnEarlierVoteForPlayers)
+{
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ Player | AmountFromVotes$ True"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amountFromVotes);
+
+    const char *loop = "SVar:R:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ P | AmountFromVotes$ True\n"
+                       "SVar:P:DB$ Draw | Defined$ Remembered | NumCards$ Votes\n";
+    const FaceSupport voted =
+        supportOf("SP$ Vote | Defined$ Player | VotePlayer$ Player | StoreVoteNum$ True | SubAbility$ R", loop);
+    ASSERT_FALSE(voted.abilities.isEmpty());
+    EXPECT_TRUE(voted.abilities[0].supported) << voted.abilities[0].reasons.join(",").toStdString();
+    // Nothing voted for players before this loop, so there are no counts to read.
+    const FaceSupport unvoted = supportOf("SP$ Draw | SubAbility$ R", loop);
+    ASSERT_FALSE(unvoted.abilities.isEmpty());
+    EXPECT_TRUE(unvoted.abilities[0].reasons.contains(QStringLiteral("param:RepeatEach.AmountFromVotes")))
+        << unvoted.abilities[0].reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, MissingRepeatPlayersStaysManual)
@@ -178,12 +206,15 @@ TEST(RepeatEachOwnParams, LoopChangingHeaderParamsStayManual)
 {
     for (const char *header :
          {"RepeatPlayers$ Player | RepeatTypesFrom$ Card", "RepeatPlayers$ Player | RepeatTargeted$ True",
-          "RepeatPlayers$ Player | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True",
-          "RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?",
+          "RepeatCards$ Creature | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True",
           "RepeatPlayers$ Player | LoseLifeMap$ True", "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }
+    // One question to the caster before the first pass is read since #3168.
+    const RepeatEachPlan may =
+        planFor(QStringLiteral("RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?"));
+    EXPECT_TRUE(may.isSupported()) << may.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
@@ -204,7 +235,12 @@ TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
     const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
     EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
     EXPECT_TRUE(chosen.fromChosen);
-    for (const char *defined : {"RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
+    // Remembered cards as they last were, and those of a type, are read since #3223.
+    for (const char *defined : {"RememberedLKI", "Remembered.Plains"}) {
+        const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
+        EXPECT_TRUE(plan.isSupported()) << defined << ": " << plan.reasons.join(",").toStdString();
+    }
+    for (const char *defined : {"RememberedCard", "DirectRemembered.Land"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
         EXPECT_FALSE(plan.isSupported()) << defined;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.DefinedCards:")))

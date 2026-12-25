@@ -68,7 +68,7 @@ TEST(ContAddTriggerStatic, GrantedStaticWithAManualInnerLineNamesIt)
 {
     // The granted Panharmonicon line is not one its reader parses: the inner reasons are named.
     const CardFace face = card("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ In\n"
-                               "SVar:In:Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidZone$ Command | "
+                               "SVar:In:Mode$ Panharmonicon | ValidMode$ NoSuchMode | ValidZone$ Command | "
                                "ValidCard$ Dungeon.YouOwn\n");
     const QStringList reasons = reasonsOf(face);
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.AddStaticAbility")))

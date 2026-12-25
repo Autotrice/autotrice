@@ -4,6 +4,7 @@
 
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -61,15 +62,29 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
 /// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$` selector, `AnyNumber$ True`,
 /// `ChoiceAmount$` the whole pool or a number). The controller picks none up to all when the link resolves; a `Tapper$`
 /// other than the controller, or any other parameter, stays manual. `RememberTapped$ True` is read like a plain Tap.
+/// `Defined$` is an unless cost's payment link (UnlessSpec::paymentLinks) naming the one player who picks and taps:
+/// here it is a player (`You` or `RepeatEachPlayer:<id>`), not the card a plain Tap names. Any other form stays manual.
 QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> read = {"CardChoices",   "AnyNumber",    "ChoiceAmount",
-                                       "ChoiceExactly", "ChoicePrompt", "RememberTapped"};
+    static const QSet<QString> read = {"CardChoices",  "AnyNumber",      "ChoiceAmount", "ChoiceExactly",
+                                       "ChoicePrompt", "RememberTapped", "Defined",      "Tapper"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &p) { return read.contains(p.first); });
     QStringList reasons = checkLinkParams(rest, {}, playerChosen, svars);
     if (ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Tap.AnyNumber"));
+    }
+    const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (who != QLatin1String("You") && !isRememberedPlayer(who)) {
+        reasons.append(QStringLiteral("param:Tap.Defined"));
+    }
+    // Tapper$ names the same one player who picks and taps (a RepeatEach pass's player), and agrees with Defined$.
+    if (ability.has(QStringLiteral("Tapper"))) {
+        const QString tapper = ability.param(QStringLiteral("Tapper")).trimmed();
+        if ((tapper != QLatin1String("You") && !isRememberedPlayer(tapper)) ||
+            (ability.has(QStringLiteral("Defined")) && tapper != who)) {
+            reasons.append(QStringLiteral("param:Tap.Tapper"));
+        }
     }
     const QString choices = ability.param(QStringLiteral("CardChoices")).trimmed();
     const ValidSelector selector = ValidSelector::parse(choices);

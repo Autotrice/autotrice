@@ -23,10 +23,10 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->setDayTime(after);
-        game->noteDayTimeChanged(before, after, casterId); // Mode$ DayTimeChanges
+        // The Daybound/Nightbound permanents turn with the change, as one step with it.
+        game->setDayTimeAndTransform(after, casterId, ges);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
@@ -87,9 +87,10 @@ public:
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         game->setDayTime(Server_Game::DayTime(step.data.value(QStringLiteral("before")).toInt()));
+        game->showDayNightBoundFaces(ges, false); // the faces come back with the state, without new Transformed events
     }
 };
 

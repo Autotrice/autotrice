@@ -24,7 +24,9 @@
 #include "server_prompt.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_sba.h"
 #include "server_trigger_offers.h"
+#include "undo_entries.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -47,6 +49,8 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -56,18 +60,24 @@ thread_local bool keywordRemovalWalk = false;
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
 /// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
 /// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
-QStringList
+struct RemovedKeyword
+{
+    QStringList keywords;
+    quint64 timestamp = 0;
+};
+
+QList<RemovedKeyword>
 removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, bool &unknown)
 {
-    QStringList removed;
+    QList<RemovedKeyword> removals;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
     if (keywordRemovalWalk || keywordWalkActive()) {
-        return removed;
+        return removals;
     }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword) {
-            return removed;
+            return removals;
         }
     }
     keywordRemovalWalk = true;
@@ -84,11 +94,11 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
         if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
             unknown = true;
         } else if (match == rules::Match::Yes) {
-            removed.append(removal.keywords);
+            removals.append({removal.keywords, line.timestamp});
         }
     });
     keywordRemovalWalk = false;
-    return removed;
+    return removals;
 }
 } // namespace
 
@@ -160,11 +170,42 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     }
     if (game) {
         const int playerId = zone->getPlayer()->getPlayerId();
+        // CR 613.7: the newest timestamp each granted keyword carries; a keyword absent here is printed.
+        QHash<QString, quint64> grantTimestamps;
+        const auto noteGrant = [&grantTimestamps](const QString &keyword, quint64 timestamp) {
+            const auto it = grantTimestamps.find(keyword);
+            if (it == grantTimestamps.end()) {
+                grantTimestamps.insert(keyword, timestamp);
+            } else if (timestamp > it.value()) {
+                it.value() = timestamp;
+            }
+        };
+        // Whether a removal stamped @p removalAt takes @p keyword. A printed keyword goes; a grant newer than the
+        // removal stays; an equal or unknown (0) timestamp can't be ordered, so it goes but the answer is unknown.
+        const auto removalTakes = [&grantTimestamps, &isUnknown](const QString &keyword, quint64 removalAt) {
+            const auto it = grantTimestamps.constFind(keyword);
+            if (it == grantTimestamps.cend()) {
+                return true;
+            }
+            const quint64 grantedAt = it.value();
+            if (grantedAt == 0 || removalAt == 0 || grantedAt == removalAt) {
+                isUnknown = true;
+                return true;
+            }
+            return grantedAt < removalAt;
+        };
         if (loss.kind == AbilityLossKind::None) {
             // Keywords granted until end of turn by Pump and PumpAll.
-            for (const QString &granted : game->eotKeywordsOf(playerId, card->getId())) {
-                if (!keywords.contains(granted)) {
-                    keywords.append(granted);
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
+                    buff.targetCardId != card->getId()) {
+                    continue;
+                }
+                for (const QString &granted : buff.addKeywords) {
+                    if (!keywords.contains(granted)) {
+                        keywords.append(granted);
+                    }
+                    noteGrant(granted, buff.timestamp);
                 }
             }
         } else {
@@ -181,6 +222,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                         if (!keywords.contains(granted)) {
                             keywords.append(granted);
                         }
+                        noteGrant(granted, buff.timestamp);
                     }
                 } else if (survival == GrantedSurvival::Unknown) {
                     isUnknown = true;
@@ -194,13 +236,22 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 if (!keywords.contains(keyword)) {
                     keywords.append(keyword);
                 }
+                // A keyword with no Layer 6 timestamp (a copy's Layer 1 exception) acts like a printed one.
+                if (const auto ts = granted.keywordTimestamps.constFind(keyword);
+                    ts != granted.keywordTimestamps.cend()) {
+                    noteGrant(keyword, ts.value());
+                }
             }
             if (granted.unknown) {
                 isUnknown = true;
             }
-            for (const QString &lost : removedKeywordsOf(game, library, card, isUnknown)) {
-                keywords.removeIf(
-                    [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
+            for (const RemovedKeyword &removal : removedKeywordsOf(game, library, card, isUnknown)) {
+                for (const QString &lost : removal.keywords) {
+                    // CR 613.7: a newer keyword grant survives an older RemoveKeyword$ static.
+                    keywords.removeIf([&](const QString &keyword) {
+                        return rules::keywordRemovalMatches(lost, keyword) && removalTakes(keyword, removal.timestamp);
+                    });
+                }
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
@@ -209,8 +260,17 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &lost : buff.removeKeywords) {
+                    keywords.removeIf([&](const QString &keyword) {
+                        return rules::keywordRemovalMatches(lost, keyword) && removalTakes(keyword, buff.timestamp);
+                    });
+                }
+            }
+            // CantHaveKeyword$: no grant of any age brings the keyword back.
+            if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
+                buff.targetCardId == card->getId()) {
+                for (const QString &barred : buff.cantHaveKeywords) {
                     keywords.removeIf(
-                        [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
+                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
                 }
             }
         }
@@ -394,7 +454,7 @@ bool CombatState::removePlayer(int playerId)
 
 bool CombatState::clear()
 {
-    const bool changed = isActive() || damageStep_ != 0;
+    const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
     blockersConfirmed_ = false;
@@ -407,6 +467,7 @@ bool CombatState::clear()
     blockOffers_.clear();
     effectBlockedOffered_.clear();
     effectBlockPairsOffered_.clear();
+    putBlockingPairs_.clear();
     ninjutsuDefenders_.clear();
     return changed;
 }
@@ -471,6 +532,33 @@ bool hasKeyword(const rules::CardScriptLibrary &library, const Server_Card *card
     return combatKeywordsOf(library, card).contains(keyword);
 }
 
+/// ATTACK-VIGILANCE: whether a `Mode$ AttackVigilance` static covering @p card says attacking doesn't tap it this
+/// combat ("if EFFECTSOURCE is untapped"). It does not grant vigilance: only the tap on attack is skipped.
+bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game->getAutomateCardEffects() || card->getFaceDown()) {
+        return false;
+    }
+    bool noTap = false;
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (noTap || line.ability->api != QLatin1String("AttackVigilance")) {
+            return;
+        }
+        const rules::ValidSelector affected =
+            rules::ValidSelector::parse(line.ability->param(QStringLiteral("ValidCard")));
+        if (walk.affects(line, affected) != rules::Match::Yes) {
+            return;
+        }
+        const rules::StaticCondition condition = rules::StaticCondition::parseParams(*line.ability);
+        if (condition.conditional && walk.gate(line, condition) != rules::Match::Yes) {
+            return;
+        }
+        noTap = true;
+    });
+    return noTap;
+}
+
 QString nameOf(const Server_Card *card)
 {
     return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
@@ -504,7 +592,7 @@ void sendChanged(Server_Game *game, GameEventStorage &ges)
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     int capacity = 1;
-    if (!game->getAutomateCardEffects() || card->getFaceDown()) {
+    if (!game->getAutomateCardEffects()) {
         return capacity;
     }
     const Server_CardZone *zone = card->getZone();
@@ -512,10 +600,20 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     // COMBAT-REQS: `CanBlockAny$ True` from a resolved Pump is an until-end-of-turn buff on this creature, read
     // like the static's grant above.
     const int controllerId = controller ? controller->getPlayerId() : -1;
+    int buffExtra = 0;
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.canBlockAny && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+        if (buff.targetPlayerId != controllerId || buff.targetCardId != card->getId()) {
+            continue;
+        }
+        if (buff.canBlockAny) {
             return std::numeric_limits<int>::max();
         }
+        buffExtra += buff.canBlockExtra;
+    }
+    capacity += buffExtra;
+    if (card->getFaceDown()) {
+        return capacity; // a resolved effect reaches a face-down creature; its hidden lines and the statics are not
+                         // read
     }
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
@@ -694,6 +792,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
     state.setAttacks(after);
     state.setIssues(issues);
     clearDroppedAttackers(game, ges, before, -1, -1);
+    // A static that reads "attacking" no longer applies to the dropped attacker.
+    game->recomputeStatics(ges);
     lockBlocksIfAllConfirmed(game, ges);
     sendChanged(game, ges);
     return true;
@@ -702,7 +802,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    const bool active = state.isActive();
+    // A must-attack advisory can stand with no attacker declared; it goes with the combat steps too.
+    const bool active = state.isActive() || !state.getIssues().isEmpty();
     if (active) {
         state.clear();
     }
@@ -721,6 +822,8 @@ void reset(Server_Game *game, GameEventStorage &ges)
             }
         }
     }
+    // CR 506.4 / 511.3: statics that read "attacking" stop applying once combat ends.
+    game->recomputeStatics(ges);
     if (active) {
         sendChanged(game, ges);
     }
@@ -780,6 +883,7 @@ QString declareAttacker(Server_Game *game,
             setAttr(ges, owner, card->getId(), AttrAttacking, "0");
         }
         if (declared) {
+            game->recomputeStatics(ges);
             refreshIssues(game, library);
             sendChanged(game, ges);
         }
@@ -804,7 +908,8 @@ QString declareAttacker(Server_Game *game,
             return QStringLiteral("%1 is not a creature").arg(name);
         }
         if (hasKeyword(library, card, QStringLiteral("Defender")) &&
-            !combatIgnoresDefender(game, library, card, playerId)) {
+            !combatIgnoresDefender(game, library, card, playerId,
+                                   cmd.defender_card_id() < 0 ? cmd.defender_player_id() : -1)) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
@@ -849,10 +954,13 @@ QString declareAttacker(Server_Game *game,
     attack.defenderCardId = cmd.defender_card_id();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
+    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+                             attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
+    // A static that reads who the creature attacks (`Creature.attacking ChosenPlayer`) follows the declaration.
+    game->recomputeStatics(ges);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
@@ -894,7 +1002,9 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
         // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
         // stays playable.
-        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste")) &&
+            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                        attack.defenderCardId)) {
             issues.append({attack.attackerPlayerId, attack.attackerCardId,
                            QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
         }
@@ -939,17 +1049,31 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             }
         }
     }
-    if (!state.getAttacks().isEmpty()) {
+    if (!state.getAttacks().isEmpty() || game->getActivePhase() == DECLARE_ATTACKERS_PHASE) {
+        // (With no attackers declared in the declare attackers step, a must-attack static can still be unmet.)
         // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
     state.setIssues(issues);
 }
 
+void attackStepBegan(Server_Game *game, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!game->getAutomateCardEffects() || !library) {
+        return;
+    }
+    refreshIssues(game, *library);
+    if (!game->getCombat().getIssues().isEmpty()) {
+        sendChanged(game, ges);
+    }
+}
+
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes);
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered);
 static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges);
 
 static QString confirmBlockers(Server_Game *game,
@@ -1095,7 +1219,7 @@ QString declareBlocker(Server_Game *game,
         if (!serverrules::exists(card)) {
             return QStringLiteral("%1 is phased out").arg(name);
         }
-        if (card->getTapped()) {
+        if (card->getTapped() && !combatBlocksAsThoughUntapped(game, library, card, playerId)) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
         QStringList types;
@@ -1118,7 +1242,8 @@ QString declareBlocker(Server_Game *game,
         }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) &&
-            !hasKeyword(library, card, QStringLiteral("Reach"))) {
+            !hasKeyword(library, card, QStringLiteral("Reach")) &&
+            !combatBlocksAsThoughReach(game, library, attacker, attack->attackerPlayerId, card, playerId)) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
         }
         // ILLEGAL-BLOCKS: a static can't block / can't be blocked by, shadow, landwalk: refused only when certain.
@@ -1257,8 +1382,10 @@ static void offerAttackTriggers(Server_Game *game,
             declaredAttackers += other.enteredAttacking ? 0 : 1;
         }
         event.attackAlone = declaredAttackers == 1;
-        events.append(event);
+        // The whole declaration: the batch triggers read it, and so does a Mode$ Attacks trigger's
+        // TriggeredPlayersDefenders$Amount (the players attacked themselves).
         event.declared = declared;
+        events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
         events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
@@ -1298,7 +1425,8 @@ static void offerAttackTriggers(Server_Game *game,
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes)
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered)
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
@@ -1370,6 +1498,9 @@ void offerBlockTriggers(Server_Game *game,
             event.blockerFacts = record.facts;
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
+            if (state.putOntoBattlefieldBlocking(attackerKey, blockerKey)) {
+                return; // it never blocked as a declaration does: the attacker's events only
+            }
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
             TriggerEvent blocks;
             blocks.kind = rules::TriggerSpec::Event::Blocks;
@@ -1447,6 +1578,9 @@ void offerBlockTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
+    if (offered) {
+        offered->append(created);
+    }
     if (changes.isEmpty()) {
         state.setBlockOffers(created);
     } else if (!early) {
@@ -1511,7 +1645,7 @@ QString confirmCombat(Server_Game *game,
         // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
         // declared, so it doesn't.
         if (!card || attack.enteredAttacking || card->getTapped() ||
-            hasKeyword(library, card, QStringLiteral("Vigilance"))) {
+            hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);
@@ -1558,6 +1692,9 @@ bool combatDamageOf(Server_Game *game,
     }
     bool ok = false;
     amount = m.captured(combatAssignsToughness(game, library, card, playerId) ? 2 : 1).toInt(&ok);
+    if (ok && amount < 0 && combatAssignsNegativePowerAsPositive(game, library, card, playerId)) {
+        amount = -amount; // CombatDamageNegatePower
+    }
     return ok;
 }
 
@@ -1884,8 +2021,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         return a;
     };
     // Describes one creature's damage to another creature, marking it lethal when it is.
+    // t8-542: Infect/Wither damage to a creature is dealt as -1/-1 counters (CR 120.3d), so the counters, not
+    // marked damage, decide lethality: the displayed toughness already counts the counters on it.
     auto describeCreatureDamage = [&](int sourcePid, const Server_Card *source, int targetPid,
-                                      const Server_Card *target, int amount, bool deathtouch, bool lifelink) {
+                                      const Server_Card *target, int amount, bool deathtouch, bool lifelink,
+                                      bool asCounters) {
         CombatAssignment *a = out.add_assignment();
         a->set_source_player_id(sourcePid);
         a->set_source_card_id(source->getId());
@@ -1895,25 +2035,28 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         a->set_deathtouch(deathtouch);
         a->set_lifelink(lifelink);
         int toughness = 0;
-        a->set_lethal((deathtouch && amount > 0) || (creaturedamage::toughnessOf(library, target, toughness) &&
-                                                     amount > 0 && target->getDamage() + amount >= toughness));
+        const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
+        a->set_lethal((deathtouch && amount > 0) ||
+                      (toughnessKnown && amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
     auto creatureDamageOk = [&](int sourcePid, const Server_Card *source, const QStringList &sourceKeywords,
                                 int targetPid, const Server_Card *target) {
-        for (const QString &banned : {QStringLiteral("Infect"), QStringLiteral("Wither")}) {
-            if (sourceKeywords.contains(banned)) {
-                refuse(QStringLiteral("%1 has %2, which puts -1/-1 counters on creatures; send its damage by hand")
-                           .arg(nameOf(source), banned.toLower()),
-                       sourcePid, source->getId());
+        // t8-542: Infect and Wither damage to a creature lands as -1/-1 counters; a counter replacement the
+        // server can't apply is refused before anything changes, as a fight does.
+        if (sourceKeywords.contains(QStringLiteral("Infect")) || sourceKeywords.contains(QStringLiteral("Wither"))) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
+                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
+                       targetPid, target->getId());
                 return false;
             }
         }
         // KW-PROTECTION: damage from a source the creature has protection from is prevented when it is applied; a
         // protection quality the server can't decide is left to the players.
         if (protectedFrom(library, target, source) == rules::Match::Unknown &&
-            !effectsupport::damageCantBePrevented(game, library, source, sourcePid, true)) {
+            !effectsupport::damageCantBePrevented(game, library, source, sourcePid, true, target)) {
             refuse(QStringLiteral("%1 has protection that isn't checked; send the damage to it by hand")
                        .arg(nameOf(target)),
                    targetPid, target->getId());
@@ -1961,10 +2104,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                            cid);
                     continue;
                 }
-                const bool deathtouch =
-                    given.deathtouch() || combatKeywordsOf(library, card).contains(QStringLiteral("Deathtouch"));
-                CombatAssignment *a =
-                    describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch, given.lifelink());
+                const QStringList sourceKeywords = combatKeywordsOf(library, card);
+                const bool deathtouch = given.deathtouch() || sourceKeywords.contains(QStringLiteral("Deathtouch"));
+                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
+                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                CombatAssignment *a = describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch,
+                                                             given.lifelink(), asCounters);
                 a->set_trample_over(false);
                 continue;
             }
@@ -2038,7 +2183,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             describeCreatureDamage(blocker.first, blockerCard, pid, card, blockerPower,
                                    blockerKeywords.contains(QStringLiteral("Deathtouch")),
-                                   blockerKeywords.contains(QStringLiteral("Lifelink")));
+                                   blockerKeywords.contains(QStringLiteral("Lifelink")),
+                                   blockerKeywords.contains(QStringLiteral("Infect")) ||
+                                       blockerKeywords.contains(QStringLiteral("Wither")));
         }
 
         if (!dealsInStep(keywords, info.step, damageStepBefore, state.getDealtFirstStrike(), {pid, cid})) {
@@ -2054,6 +2201,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const bool trample = keywords.contains(QStringLiteral("Trample"));
         const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
         const bool lifelink = keywords.contains(QStringLiteral("Lifelink"));
+        const bool asCounters =
+            keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
 
         // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
         // each in the order they blocked and the rest to the last one, or with trample to the player.
@@ -2149,7 +2298,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 for (int i = 0; i < blockers.size(); ++i) {
                     if (amounts.at(i) > 0) {
                         describeCreatureDamage(pid, card, blockers.at(i).first, blockers.at(i).second, amounts.at(i),
-                                               deathtouch, lifelink);
+                                               deathtouch, lifelink, asCounters);
                     }
                 }
             }
@@ -2214,6 +2363,15 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         if (toDefender <= 0) {
             continue;
         }
+        // #2992: a counter line the server can't apply to the poison counters keeps the damage by hand.
+        if (infect || toxic > 0) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
+                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
+                       pid, cid);
+                continue;
+            }
+        }
         CombatAssignment *a = describeDamage(card, victim, toDefender, infect, lifelink);
         a->set_source_player_id(pid);
         a->set_trample_over(attack.blocked && !asUnblocked);
@@ -2259,6 +2417,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+            const bool asCounters =
+                keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
             QList<QPair<int, const Server_Card *>> blocked; // (player id, attacker) still on the battlefield
             bool ok = true;
             for (const CombatAttack &attack : state.getAttacks()) {
@@ -2306,7 +2466,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             for (int i = 0; i < blocked.size(); ++i) {
                 if (amounts.at(i) > 0) {
                     describeCreatureDamage(key.first, blocker, blocked.at(i).first, blocked.at(i).second, amounts.at(i),
-                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")));
+                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")), asCounters);
                 }
             }
         }
@@ -2396,7 +2556,7 @@ bool stoppedOutright(Server_Game *game,
     const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
     const bool fogged =
         std::any_of(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &buff) { return buff.combatFog; });
-    if (fogged && !effectsupport::damageCantBePrevented(game, library, source, sourceControllerId, true)) {
+    if (fogged && !effectsupport::damageCantBePrevented(game, library, source, sourceControllerId, true, victimCard)) {
         return true;
     }
     QString byEffect;
@@ -2440,10 +2600,32 @@ QString planRemovals(Server_Game *game,
             if (key.first != victim->getPlayerId()) {
                 continue;
             }
+            const QList<damagecounters::Hit> dealtTo = hits.value(key);
+            // Each shield with the hits it can stop: one tied to a source stops only that source's damage.
+            QList<damagecounters::Shield> spentShields;
+            QList<damagecounters::Shield> shields;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.preventAmount <= 0 ||
+                    (!buff.preventAnyVictim && (buff.targetPlayerId != key.first || buff.targetCardId != key.second))) {
+                    continue;
+                }
+                damagecounters::Shield shield;
+                shield.left = buff.preventAmount;
+                shield.wholeEvent = buff.preventOnce && buff.preventAnyVictim;
+                shield.once = buff.preventOnce;
+                for (int i = 0; i < dealtTo.size(); ++i) {
+                    if (Server_Game::preventShieldFrom(buff, dealtTo.at(i).source)) {
+                        shield.covers.insert(i);
+                    }
+                }
+                if (!shield.covers.isEmpty()) {
+                    (buff.preventSpent ? spentShields : shields).append(shield);
+                }
+            }
             const damagecounters::Outcome outcome = damagecounters::decide(
-                game, library, victim, tableCard(game, key.first, key.second), hits.value(key), true,
-                game->preventShieldOf(key.first, key.second), 0,
-                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); });
+                game, library, victim, tableCard(game, key.first, key.second), dealtTo, true, 0, 0,
+                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); },
+                spentShields + shields);
             if (!outcome.refusal.isEmpty()) {
                 return outcome.refusal;
             }
@@ -2683,6 +2865,24 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     return {};
 }
 
+namespace
+{
+/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
+/// precedes the deal is re-checked).
+struct CombatStepGuard
+{
+    Server_Game *g;
+    explicit CombatStepGuard(Server_Game *_g) : g(_g)
+    {
+        g->setCombatDamageStep(true);
+    }
+    ~CombatStepGuard()
+    {
+        g->setCombatDamageStep(false);
+    }
+};
+} // namespace
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2694,6 +2894,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         return QStringLiteral("the combat damage waits for %1's choice")
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
+    CombatStepGuard combatStepGuard(game);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
@@ -2788,7 +2989,69 @@ QString CombatResolver::deal(Server_Player *dealer,
             return redirect.refusal;
         }
         if (redirect.applies()) {
+            // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
+            // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
+            // players'.
+            if (cmd.assignments_size() == 0) {
+                const QStringList keywords = combatKeywordsOf(library, source);
+                bool putsCounters = false;
+                if (redirect.holder) {
+                    bool kindKnown = false;
+                    const bool loses = !damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
+                    putsCounters = !loses && (keywords.contains(QStringLiteral("Infect")) ||
+                                              keywords.contains(QStringLiteral("Wither")));
+                } else {
+                    const bool infect = a.poison() || keywords.contains(QStringLiteral("Infect"));
+                    if (infect && redirect.player->getPoisonCounterId() == -1) {
+                        return QStringLiteral("%1 has no poison counter").arg(redirect.player->getPlayerName());
+                    }
+                    int toxic = 0;
+                    putsCounters = infect || !toxicOf(keywords, toxic) || toxic > 0;
+                }
+                const Server_Card *replacer =
+                    putsCounters
+                        ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
+                                                          rules::ReplacementSpec::AddCounterEvent, redirect.holder)
+                        : nullptr;
+                if (replacer) {
+                    return QStringLiteral("%1 changes how counters are put; send the damage by hand")
+                        .arg(nameOf(replacer));
+                }
+            }
             redirects.insert(i, redirect);
+        }
+    }
+
+    // #2837: "put counters instead" lines whose result depends on the order a player picks: refused before anything
+    // changes. Read on the card that takes the damage, as the deal below does.
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        const auto redirect = redirects.constFind(i);
+        const bool redirected = redirect != redirects.cend();
+        Server_Player *victim = redirected ? redirect->holderController : findLivePlayer(game, a.target_player_id());
+        Server_Card *victimCard = redirected                 ? redirect->holder
+                                  : a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id())
+                                                             : nullptr;
+        Server_Player *controller = findLivePlayer(game, a.source_player_id());
+        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        if (a.amount() <= 0 || !victim || !victimCard || !controller || !source ||
+            removals.contains({victim->getPlayerId(), victimCard->getId()}) ||
+            stoppedOutright(game, library, source, controller->getPlayerId(), victim, victimCard, a.amount())) {
+            continue;
+        }
+        int counters = 0;
+        QString reason;
+        effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim, victimCard,
+                                            a.amount(), true, nullptr, nullptr, &counters, nullptr, 0, nullptr, false,
+                                            &reason);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if (const Server_Card *replacer =
+                counters > 0 ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
+                                                               rules::ReplacementSpec::AddCounterEvent, victimCard)
+                             : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
         }
     }
 
@@ -2849,6 +3112,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<int, BodyPlan> bodies;
     {
         QMap<int, int> milledSoFar;
+        QSet<const Server_Card *> chainHolders; // permanents with counters whose chain body is already planned
         bool fogged = false;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             fogged = fogged || buff.combatFog;
@@ -2859,11 +3123,13 @@ QString CombatResolver::deal(Server_Player *dealer,
             Server_Player *victim = findLivePlayer(game, a.target_player_id());
             Server_Player *controller = findLivePlayer(game, a.source_player_id());
             const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-            if (a.amount() <= 0 || !victim || !controller || !source || a.target_card_id() != -1) {
+            Server_Card *victimCard =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard)) {
                 continue;
             }
             effectsupport::DamageBodyHit hit = effectsupport::damageBody(
-                game, library, source, controller->getPlayerId(), victim, nullptr, a.amount(), true);
+                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true);
             if (!hit.refusal.isEmpty()) {
                 return hit.refusal;
             }
@@ -2878,6 +3144,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             using Body = rules::ReplacementSpec::DamageBody;
             if (hit.body.api == Body::Redirect || hit.body.api == Body::Chain) {
                 const bool chain = hit.body.api == Body::Chain;
+                // Each body is planned on the board as it stands, so a second one would count the counters the first
+                // takes off again (Underdark Beholder).
+                if (chain && !hit.holder->getCounters().isEmpty()) {
+                    if (chainHolders.contains(hit.holder)) {
+                        return refuse(QStringLiteral("%1 replaces damage from several sources and its counters change "
+                                                     "in between; send the damage by hand")
+                                          .arg(hit.holder->getName()));
+                    }
+                    chainHolders.insert(hit.holder);
+                }
                 // S5b: a redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
                 // redirect also deals the rest here, which this path doesn't plan.
                 if (!chain && hit.body.split > 0) {
@@ -2894,9 +3170,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 outer.library = &library;
                 outer.players = players;
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-                effecthandlers::DamageRedirectBodyPlan planned =
-                    effecthandlers::planDamageRedirectBody(game, library, players, outer, hit.holder,
-                                                           controller->getPlayerId(), victim, a.amount(), true, source);
+                effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
+                    game, library, players, outer, hit.holder, controller->getPlayerId(), victim, victimCard,
+                    a.amount(), true, source);
                 if (!planned.refusal.isEmpty()) {
                     return planned.refusal;
                 }
@@ -2950,7 +3226,12 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             for (Server_Player *p : body.targets) {
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
-                    continue; // the holder gets the counters; checked when they land
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            library, players, rules::ReplacementSpec::AddCounterEvent, hit.holder)) {
+                        return refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand")
+                                          .arg(nameOf(replacer)));
+                    }
+                    continue; // the holder gets the counters
                 }
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
                     if (!p->hasLifeCounter()) {
@@ -2997,6 +3278,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
 
+    // #3563: an effect that ends with a creature this damage kills or moves comes back with it.
+    const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
     // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
     QList<TriggerEvent> damageEvents; // Mode$ DamageDone triggers: facts are captured before anything dies
     auto noteDamage = [&](const Server_Card *source, Server_Player *controller, Server_Player *victim,
@@ -3013,6 +3296,22 @@ QString CombatResolver::deal(Server_Player *dealer,
     int preventedTotal = 0;
     // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
     QMap<QPair<int, QString>, int> tokensOwed;
+    // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
+    QSet<int> tokenEffectsUsed;
+    // The bodies of preventing lines whose damage can't be prevented: run after all the damage, before the deaths.
+    QList<std::shared_ptr<PlannedEffect>> unpreventedBodies;
+    // CR 510.2: all combat damage is dealt at once. A replacement body of one assignment can move a creature that
+    // another assignment deals damage from (or to), so every assignment's source and victim card is looked up
+    // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
+    QHash<int, Server_Card *> sourceCards;
+    QHash<int, Server_Card *> victimCards;
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        sourceCards.insert(i, tableCard(game, a.source_player_id(), a.source_card_id()));
+        if (a.target_card_id() != -1) {
+            victimCards.insert(i, tableCard(game, a.target_player_id(), a.target_card_id()));
+        }
+    }
     for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
         const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
@@ -3028,7 +3327,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                  : redirect != redirects.cend() ? -1
                                                                 : a.target_card_id();
         if (redirect != redirects.cend() && redirect->effectId >= 0 && findLivePlayer(game, targetPlayerId) &&
-            tableCard(game, a.source_player_id(), a.source_card_id())) {
+            sourceCards.value(assignmentIndex)) {
             // RX3: the once-only Effect line is used up by the damage it redirected.
             ResolveUndoStep retired;
             if (effectsupport::retireEffectStatic(game, redirect->effectId, retired)) {
@@ -3037,7 +3336,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         Server_Player *victim = findLivePlayer(game, targetPlayerId);
         Server_Player *controller = findLivePlayer(game, a.source_player_id());
-        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        // The source may have been moved by a body of an earlier assignment; it still deals this damage.
+        const Server_Card *source = sourceCards.value(assignmentIndex);
         if (!victim || !controller || !source) {
             continue;
         }
@@ -3045,8 +3345,11 @@ QString CombatResolver::deal(Server_Player *dealer,
         int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
-            Server_Card *victimCard = targetCardId != -1 ? tableCard(game, targetPlayerId, targetCardId) : nullptr;
-            if (targetCardId != -1 && !victimCard) {
+            Server_Card *victimCard = toCard               ? redirect->holder
+                                      : targetCardId != -1 ? victimCards.value(assignmentIndex)
+                                                           : nullptr;
+            if (targetCardId != -1 && (!victimCard || !victimCard->getZone() ||
+                                       victimCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
                 continue;
             }
             // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1: the damaged side
@@ -3058,6 +3361,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                                                      tokens.effectName);
                 preventedTotal += a.amount();
                 tokensOwed[{tokens.controller->getPlayerId(), tokens.tokenScript}] += a.amount();
+                if (tokens.effectId >= 0) {
+                    tokenEffectsUsed.insert(tokens.effectId);
+                }
                 continue;
             }
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
@@ -3071,8 +3377,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
             }
             // CANT-PREVENT: Fog does nothing to damage that can't be prevented (CR 615.12).
-            if (fogged &&
-                !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true)) {
+            if (fogged && !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true,
+                                                                victimCard)) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), fogBy);
                 preventedTotal += a.amount();
                 continue;
@@ -3086,14 +3392,14 @@ QString CombatResolver::deal(Server_Player *dealer,
                     if (effectsupport::retireEffectStatic(game, once.effectId, retired)) {
                         record.steps.append(retired);
                     }
-                    // RX2: "you gain life equal to the damage prevented this way".
-                    if (once.gainLifePlayerId >= 0) {
-                        if (auto *gainer =
-                                qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
-                            ResolveUndoStep lifeStep;
-                            mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
-                            record.steps.append(lifeStep);
-                        }
+                }
+                // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no
+                // Effect to retire but still gains the life.
+                if (once.gainLifePlayerId >= 0) {
+                    if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
+                        ResolveUndoStep lifeStep;
+                        mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
+                        record.steps.append(lifeStep);
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
@@ -3114,11 +3420,19 @@ QString CombatResolver::deal(Server_Player *dealer,
                 removal.applies && !removal.useShield
                     ? 0
                     : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
-            amount = effectsupport::replacedDamageAmount(
-                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true, &stoppedByLines,
-                &linesBy, removal.applies ? nullptr : &countersOwed, &counterKind, shield, &shieldUsed);
+            // t8-588: a fresh list per assignment, so every assignment of the one damage event is changed; the Effects
+            // it names are used up once, after the event.
+            QList<int> amountEffectsUsed;
+            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim,
+                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy,
+                                                         removal.applies ? nullptr : &countersOwed, &counterKind,
+                                                         shield, &shieldUsed, false, nullptr, &amountEffectsUsed);
+            for (int effectId : amountEffectsUsed) {
+                tokenEffectsUsed.insert(effectId);
+            }
             if (removal.applies && amount > 0 &&
-                !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true)) {
+                !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true,
+                                                      victimCard)) {
                 // F2-7: prevented; the counters come off once, after all the damage of the step.
                 stoppedByLines += amount;
                 linesBy = nameOf(victimCard);
@@ -3164,8 +3478,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (body->redirect || body->chain) {
                 // S5b: the redirect body's effects send the damage to the remembered card or player.
                 // t5b: a run-chain body's effects run in its place.
-                for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
-                    effect->execute(ges, record.steps);
+                if (body->hit.dealsToo) {
+                    // CR 615.12: the damage below is dealt; the body follows it, once all the damage is.
+                    unpreventedBodies.append(body->effects);
+                } else {
+                    for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
+                        effect->execute(ges, record.steps);
+                    }
+                }
+                if (body->hit.retiresEffect && body->hit.effectId >= 0) {
+                    tokenEffectsUsed.insert(body->hit.effectId); // used up after the event, like a token line's
                 }
                 summary += body->chain ? QStringLiteral("; %1 replaces %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
@@ -3173,76 +3495,82 @@ QString CombatResolver::deal(Server_Player *dealer,
                                        : QStringLiteral("; %1 redirects %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
                                              .arg(a.amount());
+                if (!body->hit.dealsToo && !(body->chain && body->hit.body.updated)) {
+                    continue;
+                }
+                // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
+                // had, then takes this damage). Fall through to the damage below.
+            } else {
+                QStringList told;
+                for (Server_Player *p : body->targets) {
+                    if (body->hit.body.api == Body::PutCounter) {
+                        // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
+                        Server_Card *holder = body->hit.holder;
+                        Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
+                        const QString kind = Server_Card::normalizeCounterType(body->hit.body.counterType);
+                        QList<Server_Player *> livePlayers;
+                        for (Server_AbstractPlayer *each : game->getPlayers()) {
+                            if (auto *live = qobject_cast<Server_Player *>(each)) {
+                                livePlayers.append(live);
+                            }
+                        }
+                        const int landing =
+                            effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body->amount, p);
+                        const int before = holder->getCounter(holder->counterIdForType(kind));
+                        ResolveUndoStep counterStep;
+                        counterStep.kind = ResolveUndoStep::CardCounter;
+                        counterStep.playerId = p->getPlayerId();
+                        if (holderTable && landing > 0 &&
+                            mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind,
+                                                           before + landing, &counterStep)) {
+                            record.steps.append(counterStep);
+                            told.append(
+                                QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
+                        }
+                        continue;
+                    }
+                    if (body->hit.body.api == Body::GainLife) {
+                        ResolveUndoStep gain;
+                        mutators::changeLife(p, ges, body->amount, &gain);
+                        record.steps.append(gain);
+                        told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
+                        continue;
+                    }
+                    Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                    if (!deck || !grave) {
+                        continue;
+                    }
+                    const int n = qMin(body->amount, int(deck->getCards().size()));
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Mill;
+                    undoStep.playerId = p->getPlayerId();
+                    for (int c = 0; c < n; ++c) {
+                        Server_Card *milled = deck->getCards().at(0);
+                        CardToMove top;
+                        top.set_card_id(0); // the library is addressed by position, not card id
+                        const int milledId = milled->getId();
+                        if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                            break;
+                        }
+                        undoStep.milledCardIds.append(milledId);
+                    }
+                    if (!undoStep.milledCardIds.isEmpty()) {
+                        record.steps.append(undoStep);
+                    }
+                    told.append(QStringLiteral("%1 mills %2 card(s)")
+                                    .arg(p->getPlayerName())
+                                    .arg(undoStep.milledCardIds.size()));
+                }
+                summary += QStringLiteral("; %1 replaces %2's %3 damage: %4")
+                               .arg(body->hit.holder->getName(), victim->getPlayerName())
+                               .arg(a.amount())
+                               .arg(told.join(QStringLiteral(", ")));
                 continue;
             }
-            QStringList told;
-            for (Server_Player *p : body->targets) {
-                if (body->hit.body.api == Body::PutCounter) {
-                    // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
-                    Server_Card *holder = body->hit.holder;
-                    Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
-                    const QString kind = Server_Card::normalizeCounterType(body->hit.body.counterType);
-                    QList<Server_Player *> livePlayers;
-                    for (Server_AbstractPlayer *each : game->getPlayers()) {
-                        if (auto *live = qobject_cast<Server_Player *>(each)) {
-                            livePlayers.append(live);
-                        }
-                    }
-                    const int landing =
-                        effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body->amount, p);
-                    const int before = holder->getCounter(holder->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = p->getPlayerId();
-                    if (holderTable && landing > 0 &&
-                        mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind,
-                                                       before + landing, &counterStep)) {
-                        record.steps.append(counterStep);
-                        told.append(
-                            QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
-                    }
-                    continue;
-                }
-                if (body->hit.body.api == Body::GainLife) {
-                    ResolveUndoStep gain;
-                    mutators::changeLife(p, ges, body->amount, &gain);
-                    record.steps.append(gain);
-                    told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
-                    continue;
-                }
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-                if (!deck || !grave) {
-                    continue;
-                }
-                const int n = qMin(body->amount, int(deck->getCards().size()));
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::Mill;
-                undoStep.playerId = p->getPlayerId();
-                for (int c = 0; c < n; ++c) {
-                    Server_Card *milled = deck->getCards().at(0);
-                    CardToMove top;
-                    top.set_card_id(0); // the library is addressed by position, not card id
-                    const int milledId = milled->getId();
-                    if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-                        break;
-                    }
-                    undoStep.milledCardIds.append(milledId);
-                }
-                if (!undoStep.milledCardIds.isEmpty()) {
-                    record.steps.append(undoStep);
-                }
-                told.append(
-                    QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
-            }
-            summary += QStringLiteral("; %1 replaces %2's %3 damage: %4")
-                           .arg(body->hit.holder->getName(), victim->getPlayerName())
-                           .arg(a.amount())
-                           .arg(told.join(QStringLiteral(", ")));
-            continue;
         }
         if (targetCardId != -1) {
-            Server_Card *target = tableCard(game, targetPlayerId, targetCardId);
+            Server_Card *target = toCard ? redirect->holder : victimCards.value(assignmentIndex);
             if (!target) {
                 continue;
             }
@@ -3275,12 +3603,47 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 noteDamage(source, controller, victim, target, amount);
             } else {
-                const int before = target->getDamage();
-                mutators::setCardDamage(victim, ges, target->getId(), before + amount);
-                damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
-                damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
-                if (target->getDamage() > before) {
-                    noteDamage(source, controller, victim, target, target->getDamage() - before);
+                // t8-542: Infect and Wither damage to a creature is dealt as -1/-1 counters (CR 120.3d), put
+                // through the counter replacements as a fight's damage is; deathtouch still makes it lethal.
+                const QStringList sourceKeywords = combatKeywordsOf(library, source);
+                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
+                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                if (asCounters) {
+                    QList<Server_Player *> livePlayers;
+                    for (Server_AbstractPlayer *each : game->getPlayers()) {
+                        if (auto *p = qobject_cast<Server_Player *>(each)) {
+                            livePlayers.append(p);
+                        }
+                    }
+                    const QString kind = QStringLiteral("M1M1");
+                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, target, victim, kind,
+                                                                            amount, controller);
+                    const int before = target->getCounter(target->counterIdForType(kind));
+                    Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
+                    ResolveUndoStep counterStep;
+                    counterStep.kind = ResolveUndoStep::CardCounter;
+                    counterStep.playerId = victim->getPlayerId();
+                    if (victimTable && landing > 0 &&
+                        mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, target, kind,
+                                                       before + landing, &counterStep)) {
+                        record.steps.append(counterStep);
+                        summary += QStringLiteral("; %1 gets %2 -1/-1 counter(s)").arg(nameOf(target)).arg(landing);
+                    }
+                    if (a.deathtouch()) {
+                        // No damage is marked, but deathtouch damage is lethal all the same (CR 702.2b).
+                        damaged.append({target, victim, 0, true});
+                        damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+                    }
+                    // Still damage dealt (CR 120.3d): Mode$ DamageDone triggers see the amount, not the counters.
+                    noteDamage(source, controller, victim, target, amount);
+                } else {
+                    const int before = target->getDamage();
+                    mutators::setCardDamage(victim, ges, target->getId(), before + amount);
+                    damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
+                    damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+                    if (target->getDamage() > before) {
+                        noteDamage(source, controller, victim, target, target->getDamage() - before);
+                    }
                 }
             }
         } else {
@@ -3288,17 +3651,28 @@ QString CombatResolver::deal(Server_Player *dealer,
             dealtAmount = amount;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
-            if (a.poison() && a.commander()) {
-                // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
-                ResolveUndoStep poisonStep;
-                poisonStep.playerId = victim->getPlayerId();
-                poisonStep.kind = ResolveUndoStep::Counter;
-                poisonStep.counterId = victim->getPoisonCounterId();
-                poisonStep.delta = dealtAmount;
-                if (!victim->changeCounter(poisonStep.counterId, dealtAmount, ges)) {
-                    continue;
+            // #2992: the counter lines the server reads apply to poison counters from combat damage too. It is still
+            // damage dealt when they leave no counters.
+            const auto givePoison = [&](int count) {
+                const int landing = effectsupport::replacedPlayerCounterCount(
+                    library, serverrules::livePlayers(game), victim, QStringLiteral("poison"), count, controller);
+                return effectsupport::putPoisonCounters(ges, victim, landing, record.steps);
+            };
+            // #3019: plan() only decides poison for damage aimed at a player; when a redirect sends damage from a
+            // creature or planeswalker to a player, read Infect from the source. Hand-sent damage keeps its choice.
+            const bool redirectedToPlayer = redirect != redirects.cend() && !toCard;
+            const bool poison = (redirectedToPlayer && cmd.assignments_size() == 0)
+                                    ? combatKeywordsOf(library, source).contains(QStringLiteral("Infect"))
+                                    : a.poison();
+            if (poison) {
+                if (const int landed = givePoison(dealtAmount);
+                    landed != dealtAmount || (redirectedToPlayer && !a.poison())) {
+                    summary +=
+                        QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
                 }
-                record.steps.append(poisonStep);
+            }
+            if (poison && a.commander()) {
+                // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId = victim->getCommanderDamageCounterId(source);
                 undoStep.delta = dealtAmount;
@@ -3306,20 +3680,21 @@ QString CombatResolver::deal(Server_Player *dealer,
                 if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges, false)) {
                     continue;
                 }
-            } else if (a.poison() || a.commander()) {
+                record.steps.append(undoStep);
+            } else if (a.commander()) {
                 // Commander damage goes through the counter only: the counter mirrors it onto life.
                 undoStep.kind = ResolveUndoStep::Counter;
-                undoStep.counterId =
-                    a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
+                undoStep.counterId = victim->getCommanderDamageCounterId(source);
                 undoStep.delta = dealtAmount;
                 if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges)) {
                     continue;
                 }
-            } else {
+                record.steps.append(undoStep);
+            } else if (!poison) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
                 mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
+                record.steps.append(undoStep);
             }
-            record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
             // KW-RENOWN (CR 702.111): combat damage to a player from a creature with Renown that is not renowned
             // yet puts that many +1/+1 counters on it and makes it renowned (the trigger sees the new state).
@@ -3329,21 +3704,46 @@ QString CombatResolver::deal(Server_Player *dealer,
                 Server_CardZone *heroTable = controller->getZones().value(ZoneNames::TABLE);
                 if (renown > 0 && heroTable) {
                     const QString kind = QStringLiteral("P1P1");
-                    const int before = hero->getCounter(hero->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = controller->getPlayerId();
-                    if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                       before + renown, &counterStep)) {
-                        record.steps.append(counterStep);
-                        hero->setRenowned(true);
-                        ResolveUndoStep renownStep;
-                        renownStep.kind = ResolveUndoStep::Renowned;
-                        renownStep.playerId = controller->getPlayerId();
-                        renownStep.cardId = hero->getId();
-                        record.steps.append(renownStep);
-                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
-                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                    // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR
+                    // 614.5).
+                    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+                    // A counter replacement the server can't read: leave the counters and renown to the players.
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            library, livePlayers, rules::ReplacementSpec::AddCounterEvent, hero)) {
+                        const QString why =
+                            QStringLiteral("%1 changes how counters are put; renown is left to the players")
+                                .arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(replacer), {},
+                                          QStringLiteral("Renown"), why, QStringLiteral("combat"));
+                        summary += QStringLiteral("; ") + why;
+                    } else {
+                        const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
+                                                                                kind, renown, controller);
+                        const int before = hero->getCounter(hero->counterIdForType(kind));
+                        ResolveUndoStep counterStep;
+                        counterStep.kind = ResolveUndoStep::CardCounter;
+                        counterStep.playerId = controller->getPlayerId();
+                        // CR 702.112a / CR 609.3: "put N counters and it becomes renowned" is not "if you do", so a
+                        // replacement that cuts the counters to 0 (Solemnity, Vorinclex) still makes it renowned.
+                        bool becomesRenowned = true;
+                        if (landing > 0) {
+                            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
+                                                               before + landing, &counterStep)) {
+                                record.steps.append(counterStep);
+                            } else {
+                                becomesRenowned = false;
+                            }
+                        }
+                        if (becomesRenowned) {
+                            hero->setRenowned(true);
+                            ResolveUndoStep renownStep;
+                            renownStep.kind = ResolveUndoStep::Renowned;
+                            renownStep.playerId = controller->getPlayerId();
+                            renownStep.cardId = hero->getId();
+                            record.steps.append(renownStep);
+                            game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                            summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                        }
                     }
                 }
             }
@@ -3352,16 +3752,10 @@ QString CombatResolver::deal(Server_Player *dealer,
             int toxic = 0;
             if (cmd.assignments_size() == 0 && toxicOf(combatKeywordsOf(library, source), toxic) && toxic > 0 &&
                 victim->getPoisonCounterId() != -1) {
-                ResolveUndoStep poisonStep;
-                poisonStep.playerId = victim->getPlayerId();
-                poisonStep.kind = ResolveUndoStep::Counter;
-                poisonStep.counterId = victim->getPoisonCounterId();
-                poisonStep.delta = toxic;
-                if (victim->changeCounter(poisonStep.counterId, toxic, ges)) {
-                    record.steps.append(poisonStep);
+                if (const int landed = givePoison(toxic); landed > 0) {
                     summary += QStringLiteral("; %1 gets %2 poison counter(s) from toxic")
                                    .arg(victim->getPlayerName())
-                                   .arg(toxic);
+                                   .arg(landed);
                 }
             }
             if (game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&
@@ -3383,24 +3777,30 @@ QString CombatResolver::deal(Server_Player *dealer,
     for (auto it = removals.cbegin(); it != removals.cend(); ++it) {
         Server_Player *holder = findLivePlayer(game, it.key().first);
         Server_Card *card = tableCard(game, it.key().first, it.key().second);
-        if (!holder || !card || it.value().removed <= 0) {
+        if (!holder || !card) {
             continue;
         }
-        ResolveUndoStep off;
-        off.kind = ResolveUndoStep::CardCounter;
-        off.playerId = holder->getPlayerId();
-        const int before = card->getCounter(card->counterIdForType(it.value().counterType));
-        if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE), card,
-                                           it.value().counterType, before - it.value().removed, &off)) {
-            record.steps.append(off);
-            countersWent = true;
-            summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
-                           .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
-            if (card->getDamage() > 0 && !damagedNames.contains(it.key())) {
-                // Damage it already has may be lethal without the counter.
-                damaged.append({card, holder, 0, false});
-                damagedNames.insert(it.key(), nameOf(card));
+        if (it.value().removed > 0) {
+            ResolveUndoStep off;
+            off.kind = ResolveUndoStep::CardCounter;
+            off.playerId = holder->getPlayerId();
+            const int before = card->getCounter(card->counterIdForType(it.value().counterType));
+            if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE),
+                                               card, it.value().counterType, before - it.value().removed, &off)) {
+                record.steps.append(off);
+                countersWent = true;
+                summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
+                               .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
+                if (card->getDamage() > 0 && !damagedNames.contains(it.key())) {
+                    // Damage it already has may be lethal without the counter.
+                    damaged.append({card, holder, 0, false});
+                    damagedNames.insert(it.key(), nameOf(card));
+                }
             }
+        }
+        // t8-484: the rest of the removal line's body runs after the counters come off.
+        for (const std::shared_ptr<PlannedEffect> &effect : it.value().followUp) {
+            effect->execute(ges, record.steps);
         }
     }
     if (preventedTotal > 0) {
@@ -3410,6 +3810,15 @@ QString CombatResolver::deal(Server_Player *dealer,
         makeOwedTokens(game, library, findLivePlayer(game, it.key().first), it.key().second, it.value(), record, ges,
                        summary);
     }
+    // t8-487: the token line's Effect is used up after the event, once however many victims it covered.
+    for (int effectId : tokenEffectsUsed) {
+        ResolveUndoStep retired;
+        if (effectsupport::retireEffectStatic(game, effectId, retired)) {
+            record.steps.append(retired);
+        }
+    }
+    // A once-only chosen-source shield covered every victim of this one event; it is used up now.
+    effectsupport::retireSpentPreventShields(game, record);
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     QList<int> stealers = hitInitiativeHolder.values();
@@ -3429,6 +3838,19 @@ QString CombatResolver::deal(Server_Player *dealer,
                 record.offeredTokens.append({attackerId, offer->getId()});
             }
         }
+    }
+    // The unpreventable-damage bodies (Weeping Angel's shuffle) run after the DamageDone offers, so a watcher of the
+    // damaged creature still sees it on the battlefield.
+    if (!unpreventedBodies.isEmpty()) {
+        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
+            effect->execute(ges, record.steps);
+        }
+        // A damaged card that such a body moved is no longer there to die.
+        const auto leftTable = [](const Server_Card *card) {
+            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        };
+        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
+        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
     }
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters
@@ -3455,6 +3877,13 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    const bool someLeft = std::any_of(record.steps.cbegin(), record.steps.cend(), [](const ResolveUndoStep &step) {
+        return step.kind == ResolveUndoStep::LeaveBattlefield;
+    });
+    if (someLeft) {
+        record.undoBlockedBy = game->endedForGoodWith(record, effectsBefore->buffs, {});
+    }
+
     QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
     if (info.step == 1) {
         for (const auto &key : info.firstStrikers) {
@@ -3467,6 +3896,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     state.setDamageStep(info.step);
     combat::sendChanged(game, ges);
     game->pushResolveRecord(record);
+    if (someLeft) {
+        game->watchEffectsOfDeal(effectsBefore);
+    }
     if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE + 1);
     }
@@ -3487,6 +3919,7 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     if (!library || !dealer || pending.paused->record.casterPlayerId != game->getActivePlayer()) {
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
+        CombatStepGuard combatStepGuard(game);
         Plan plan;
         CombatResolver resolver(game, *library);
         resolver.plan(*cmd, plan);
@@ -3692,6 +4125,18 @@ QString digestOf(const CombatState &state)
     return parts.join(QLatin1Char('|'));
 }
 
+/// The game as it stands now is what an undo of the deal has to find.
+void noteAfter(Server_Game *game, CombatAdvance &advance)
+{
+    const Print print = printOf(game);
+    advance.coreAfter = print.core;
+    advance.flagsAfter = print.flags;
+    advance.ptAfter = print.pt;
+    advance.effectFlagsAfter = effectFlagsOf(game);
+    advance.combatAfter = digestOf(game->getCombat());
+    advance.historyAfter = game->getTurnHistory();
+}
+
 } // namespace
 
 std::shared_ptr<CombatAdvance> begin(Server_Game *game)
@@ -3703,9 +4148,16 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     const CombatState &state = game->getCombat();
     const int phase = game->getActivePhase();
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
-    if (last.kind != ResolveRecord::CombatDamage || last.combatStepAfter < 2 ||
-        last.turnHistoryEpoch != game->getTurnHistoryEpoch() || state.getDamageStep() != last.combatStepAfter ||
-        (phase != combatDamagePhase && phase != combat::LAST_PHASE)) {
+    const bool isDamage = last.kind == ResolveRecord::CombatDamage && last.combatStepAfter >= 2 &&
+                          last.turnHistoryEpoch == game->getTurnHistoryEpoch() &&
+                          state.getDamageStep() == last.combatStepAfter &&
+                          (phase == combatDamagePhase || phase == combat::LAST_PHASE);
+    // #2967: resolving the last trigger in a combat step (e.g. an attack trigger in declare attackers) can immediately
+    // advance to the next step; attach the same rewind snapshot to the resolve record so one undo restores both.
+    const bool isCombatResolve = last.kind == ResolveRecord::Spell && undoentries::commandMadeResolve(game) &&
+                                 last.turnHistoryEpoch == game->getTurnHistoryEpoch() && state.isActive() &&
+                                 phase >= combat::FIRST_PHASE && phase <= combat::LAST_PHASE;
+    if (!isDamage && !isCombatResolve) {
         return nullptr;
     }
     if (last.advance) {
@@ -3717,7 +4169,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
         }
         return nullptr;
     }
-    if (phase != combatDamagePhase) {
+    if (isDamage && phase != combatDamagePhase) {
         return nullptr; // a player moved the game on by hand first: not only the server's own step change
     }
     auto advance = std::make_shared<CombatAdvance>();
@@ -3739,11 +4191,13 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
             if (card->getAttacking()) {
                 advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
             }
+            if (game->getSbaState().ptUncertain.contains(card)) {
+                advance->keptPt.append({{player->getPlayerId(), card->getId(), card->getZoneChanges()}, card->getPT()});
+            }
         }
     }
     const Print print = printOf(game);
     advance->coreBefore = print.core;
-    advance->ptBefore = print.pt;
     advance->effectFlagsBefore = effectFlagsOf(game);
     advance->historyBefore = game->getTurnHistory();
     game->attachCombatAdvance(advance);
@@ -3753,13 +4207,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 void finish(Server_Game *game, CombatAdvance &advance)
 {
     advance.phaseAfter = game->getActivePhase();
-    const Print print = printOf(game);
-    advance.coreAfter = print.core;
-    advance.flagsAfter = print.flags;
-    advance.ptAfter = print.pt;
-    advance.effectFlagsAfter = effectFlagsOf(game);
-    advance.combatAfter = digestOf(game->getCombat());
-    advance.historyAfter = game->getTurnHistory();
+    noteAfter(game, advance);
     advance.finished = true;
     if (!advance.blockedBy.isEmpty()) {
         return;
@@ -3783,8 +4231,18 @@ void finish(Server_Game *game, CombatAdvance &advance)
         advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
         advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
-    } else if (advance.statics.isEmpty() && advance.buffs.isEmpty() && advance.ptBefore != advance.ptAfter) {
-        advance.blockedBy = QStringLiteral("the step change changed a creature's power or toughness");
+    } else {
+        // Power and toughness may have changed: a bonus for attacking creatures ends with combat (CR 511.3). No player
+        // acts during the step change, so the server worked that out itself, and does again once the attack is back.
+        // Except on a card it could not work out during the combat: that one only kept the number it showed.
+        for (const CombatAdvance::KeptPt &kept : advance.keptPt) {
+            const Server_Card *card = tableCard(game, kept.card.playerId, kept.card.cardId);
+            if (card && card->getZoneChanges() == kept.card.zoneChanges && card->getPT() != kept.pt) {
+                advance.blockedBy =
+                    QStringLiteral("the step change changed a power or toughness the server can't work out again");
+                break;
+            }
+        }
     }
 }
 
@@ -3803,14 +4261,46 @@ void noteExpired(Server_Game *game,
             }
         }
     }
-    QList<EndOfTurnBuff> work = game->getEotBuffs();
-    for (const EndOfTurnBuff &buff : buffs) {
-        const int index = work.indexOf(buff);
-        if (index >= 0) {
-            advance.buffs.append({index, buff});
-            work.removeAt(index);
+    advance.buffs.append(buffs);
+}
+
+bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
+{
+    if (record.kind == ResolveRecord::Snapshot || !record.undoBlockedBy.isEmpty() || !record.advance ||
+        !record.advance->finished || !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() ||
+        !deaths.noSpell || !deaths.members.empty()) {
+        return false;
+    }
+    // Only what the undo of the record takes back the same way as the undo of the state-based actions.
+    const bool isDeal = record.kind == ResolveRecord::CombatDamage;
+    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(), [isDeal](const ResolveUndoStep &step) {
+        // A token, a stolen card or one from a library comes back under a new id, which the earlier steps of a resolve
+        // don't know.
+        return step.kind == ResolveUndoStep::LeaveBattlefield &&
+               (isDeal || std::all_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
+                                      [](const ResolveSnapshotCard &snap) {
+                                          return !snap.wasToken && snap.playerId == snap.ownerId &&
+                                                 snap.destinationZone != QLatin1String(ZoneNames::DECK);
+                                      }));
+    });
+}
+
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths)
+{
+    // As with a creature the damage itself killed: the undo puts it back into the combat once the card is back.
+    advance.combatWithDied = advance.combat;
+    for (const ResolveUndoStep &step : deaths.steps) {
+        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+            advance.combat.removeCard(snap.playerId, snap.cardId);
+            for (int i = int(advance.attacking.size()) - 1; i >= 0; --i) {
+                if (advance.attacking.at(i).playerId == snap.playerId &&
+                    advance.attacking.at(i).cardId == snap.cardId) {
+                    advance.attackingDied.append(advance.attacking.takeAt(i));
+                }
+            }
         }
     }
+    noteAfter(game, advance);
 }
 
 QString check(Server_Game *game, const CombatAdvance &advance)
@@ -3861,8 +4351,12 @@ QString check(Server_Game *game, const CombatAdvance &advance)
 
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges)
 {
+    const bool combatChanged = digestOf(game->getCombat()) != digestOf(advance.combat);
     game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, advance.phaseSkipsBefore, ges);
     game->getCombat() = advance.combat;
+    if (combatChanged) {
+        combat::sendChanged(game, ges);
+    }
     for (const CombatAdvance::Flag &flag : advance.attacking) {
         if (Server_Player *player = findLivePlayer(game, flag.playerId)) {
             setAttr(ges, player, flag.cardId, AttrAttacking, "1");
@@ -3871,9 +4365,42 @@ void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ge
     for (int i = advance.statics.size() - 1; i >= 0; --i) {
         game->insertEffectStaticAt(advance.statics.at(i).index, advance.statics.at(i).entry);
     }
-    for (int i = advance.buffs.size() - 1; i >= 0; --i) {
-        game->insertEotBuffAt(advance.buffs.at(i).index, advance.buffs.at(i).buff);
+    for (const EndOfTurnBuff &buff : advance.buffs) {
+        game->putEotBuffBack(buff);
     }
+}
+
+void putDiedBack(Server_Game *game,
+                 const CombatAdvance &advance,
+                 const QMap<QPair<int, int>, int> &restored,
+                 GameEventStorage &ges)
+{
+    const CombatState &before = advance.combatWithDied;
+    if (!before.isActive()) {
+        return; // nothing died
+    }
+    CombatState &state = game->getCombat();
+    state.setAttacks(mergeRestored(game, before, state, restored));
+    QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
+    for (const auto &key : before.getDealtFirstStrike()) {
+        if (restored.contains(key)) {
+            dealt.insert({key.first, restored.value(key)});
+        }
+    }
+    state.setDealtFirstStrike(dealt);
+    for (const auto &key : before.getTappedByDeclare()) {
+        if (restored.contains(key)) {
+            state.addTappedByDeclare(key.first, restored.value(key));
+        }
+    }
+    for (const CombatAdvance::Flag &flag : advance.attackingDied) {
+        const int cardId = restored.value({flag.playerId, flag.cardId}, flag.cardId);
+        if (Server_Player *player = findLivePlayer(game, flag.playerId);
+            player && tableCard(game, flag.playerId, cardId)) {
+            setAttr(ges, player, cardId, AttrAttacking, "1");
+        }
+    }
+    combat::sendChanged(game, ges);
 }
 
 } // namespace combatadvance
@@ -3903,6 +4430,9 @@ int milledCardRef(const Server_CardZone *holder, int id)
 
 QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
+    if (!record.undoBlockedBy.isEmpty()) {
+        return record.undoBlockedBy;
+    }
     CombatState &state = game->getCombat();
     const CombatAdvance *advance = record.advance.get();
     if (advance) {
@@ -3917,13 +4447,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
     // Phase 1: check everything before changing anything.
-    for (const ResolveUndoStep &step : record.steps) {
+    for (int at = 0; at < int(record.steps.size()); ++at) {
+        const ResolveUndoStep &step = record.steps.at(at);
         if (step.kind == ResolveUndoStep::Counter) {
             if (const QString problem = CardEffectResolver::checkCounterStep(game, step); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::LeaveBattlefield) {
-            if (const QString problem = creaturedamage::checkLeaveStep(game, step); !problem.isEmpty()) {
+            const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(record.steps, at);
+            if (const QString problem = creaturedamage::checkLeaveStep(game, checked); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::Life) {
@@ -3964,6 +4496,33 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             for (int cardId : step.drawnCardIds) {
                 if (!hand->getCard(cardId)) {
                     return QStringLiteral("a card drawn by the replaced damage is no longer in their hand");
+                }
+            }
+        }
+        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Shuffle")) {
+            // A body shuffled a card away: the old order only leads back to it while the library still holds every card
+            // of it, apart from those a later step here took (undone first).
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            const Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            QSet<int> held;
+            for (const Server_Card *card : deck->getCards()) {
+                held.insert(card->getId());
+            }
+            for (int later = at + 1; later < int(record.steps.size()); ++later) {
+                const ResolveUndoStep &laterStep = record.steps.at(later);
+                if (laterStep.playerId == step.playerId) {
+                    for (int cardId : laterStep.drawnCardIds + laterStep.milledCardIds) {
+                        held.insert(cardId);
+                    }
+                }
+            }
+            for (const QVariant &cardId : step.data.value(QStringLiteral("order")).toList()) {
+                if (!held.contains(cardId.toInt())) {
+                    return QStringLiteral("%1's library has changed since the damage was dealt")
+                        .arg(p->getPlayerName());
                 }
             }
         }
@@ -4008,9 +4567,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
                 break;
             }
-            case ResolveUndoStep::Damage:
-                creaturedamage::undoDamageStep(game, step, ges);
+            case ResolveUndoStep::Damage: {
+                // A creature that died as the combat ended may have come back under a new id.
+                ResolveUndoStep damage = step;
+                damage.cardId = restored.value({step.playerId, step.cardId}, step.cardId);
+                creaturedamage::undoDamageStep(game, damage, ges);
                 break;
+            }
             case ResolveUndoStep::CardCounter: {
                 // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
                 Server_Player *p = findLivePlayer(game, step.playerId);
@@ -4021,6 +4584,25 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                     (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
                                                    qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
                                                    false);
+                }
+                break;
+            }
+            case ResolveUndoStep::EnterHaste: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *hasty =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    hasty->setEnterHaste(false);
+                }
+                break;
+            }
+            case ResolveUndoStep::TributePaid: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *paid =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    paid->setTributePaid(false);
+                    paid->setTributeDeclined(false);
                 }
                 break;
             }
@@ -4079,7 +4661,11 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
         }
     }
+    game->restoreEndedEffects(record, nullptr);
     // Creatures that died come back into the combat where they were.
+    if (advance) {
+        combatadvance::putDiedBack(game, *advance, restored, ges);
+    }
     QSet<QPair<int, int>> dealtFirstStrike;
     for (const auto &key : record.dealtFirstStrikeBefore) {
         dealtFirstStrike.insert({key.first, restored.value(key, key.second)});

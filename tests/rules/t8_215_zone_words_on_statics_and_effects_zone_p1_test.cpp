@@ -139,10 +139,11 @@ TEST(T8_215ZoneWordsP1, CommandZoneExileStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Command")) << joined(reasons);
 }
 
-TEST(T8_215ZoneWordsP1, ChangeZoneAllExchangeStaysManual)
+TEST(T8_215ZoneWordsP1, ChangeZoneAllExchangeIsAutomated)
 {
-    // Mordenkainen's ultimate: hand to library, library to hand, then shuffle. The plan is safe once the later shuffle
-    // is seen, but the first move reads the library before it. Missing: the exchange chain read by ChangeZoneAll.
+    // Mordenkainen's ultimate: hand to library, library to hand, then shuffle. The library-to-hand move takes the
+    // cards that were already there while planning, and the later shuffle makes the order the first move left
+    // irrelevant (t8-518: shuffleChainSafe reads that exchange).
     const QMap<QString, QString> svars{
         {QStringLiteral("DBChangeZoneAll"),
          QStringLiteral("DB$ ChangeZoneAll | ChangeType$ Card.YouCtrl+!IsRemembered | Origin$ Library | "
@@ -152,5 +153,6 @@ TEST(T8_215ZoneWordsP1, ChangeZoneAllExchangeStaysManual)
         reasonsOf("AB$ ChangeZoneAll | ChangeType$ Card.YouCtrl | Origin$ Hand | Destination$ Library | "
                   "RememberChanged$ True | SubAbility$ DBChangeZoneAll",
                   &svars);
-    EXPECT_TRUE(has(reasons, "zone:ChangeZoneAll.Destination.Library")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZoneAll.Destination.Library")) << joined(reasons);
+    EXPECT_TRUE(reasons.isEmpty()) << joined(reasons);
 }

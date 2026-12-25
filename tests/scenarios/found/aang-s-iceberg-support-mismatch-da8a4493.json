@@ -1,0 +1,145 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Island",
+        "Mountain",
+        "Aang's Iceberg",
+        "Forest"
+    ],
+    "name": "aang-s-iceberg-support-mismatch-da8a4493",
+    "origin": "found by sim_runner --probe-card \"Aang's Iceberg\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Aang's Iceberg code 11: Lightning Bolt is not on the battlefield)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Aang's Iceberg"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Aang's Iceberg",
+            "do": "move",
+            "from": "stack",
+            "to": "graveyard"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Aang's Iceberg",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            }
+        }
+    ],
+    "xfail": "da8a4493 support_mismatch (Aang's Iceberg): RESOLVE_REFUSED: Aang's Iceberg code : Lightning Bolt is not on the battlefield"
+}

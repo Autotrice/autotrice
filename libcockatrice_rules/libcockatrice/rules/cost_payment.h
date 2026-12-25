@@ -132,6 +132,10 @@ struct PaymentPlan
     QStringList notes;
 };
 
+/// The most generic mana any way of paying @p effectiveCost's hybrid and Phyrexian symbols owes: what Delve and
+/// Improvise can pay at most.
+int mostGenericOwed(const Cost &effectiveCost);
+
 /**
  * Plans paying @p cost from @p pool. @p commanderTax is added as generic mana, then @p modifiers are
  * applied (applyCostModifiers; the caller picks which apply). v1 pays generic, WUBRG, C, two-colour hybrid,
@@ -198,6 +202,10 @@ Cost addModeCosts(const Cost &baseCost,
                   const ScriptAbility &charm,
                   const QStringList &chosenModes,
                   QStringList *reasons = nullptr);
+
+/// 20: @p baseCost with @p extra added @p times (Entwine, Escalate, Strive). A part paid more than once is folded into
+/// one part of the whole count (`Discard<1/Card>` twice is `Discard<2/Card>`), so the payer is asked for it once.
+Cost addExtraUseCost(const Cost &baseCost, const Cost &extra, int times);
 
 } // namespace rules
 

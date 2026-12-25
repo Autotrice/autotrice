@@ -8,6 +8,7 @@
 #include "server_rules_support.h"
 
 #include <QList>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/control_static.h>
@@ -36,6 +37,14 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     if (!rules::controlStaticRuns(spec)) {
                         continue;
                     }
+                    // `GainControl$ Player.isMonarch`: the monarch holds it; with no monarch nobody takes it.
+                    int controllerId = player->getPlayerId();
+                    if (spec.newController == QLatin1String("Player.isMonarch")) {
+                        controllerId = game->getDesignationHolder(Command_SetDesignation::MONARCH);
+                        if (controllerId < 0 || !game->getPlayers().value(controllerId, nullptr)) {
+                            continue;
+                        }
+                    }
                     Server_Card *target = source->getParentCard();
                     if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
                         target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
@@ -59,7 +68,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     aura.subject = target;
                     aura.subjectZoneChanges = target->getZoneChanges();
                     aura.timestamp = timestamp;
-                    aura.controllerId = player->getPlayerId();
+                    aura.controllerId = controllerId;
                     aura.kind = ControlEffect::Kind::StaticAura;
                     aura.duration = serverrules::Duration::permanent();
                     aura.staticSourceKey = reinterpret_cast<quintptr>(source);

@@ -54,9 +54,9 @@ TEST(ChoicesPickParamsT6, RemoveCounterPickShapesThatStayManual)
     EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Card.YouOwn | ChoiceZone$ Exile | CounterType$ P1P1 | "
                            "CounterNum$ 1")
                     .contains(QStringLiteral("param:RemoveCounter.ChoiceZone")));
-    // One fixed kind per pick: a kind the player would choose is not read.
-    EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Creature.YouCtrl | CounterType$ Any | CounterNum$ 2")
-                    .contains(QStringLiteral("param:RemoveCounter.Choices")));
+    // Any kind is read (the kind is picked from what the permanent holds); a kind list is not one kind.
+    EXPECT_FALSE(reasonsFor("RemoveCounter | Choices$ Creature.YouCtrl | CounterType$ Any | CounterNum$ 2")
+                     .contains(QStringLiteral("param:RemoveCounter.Choices")));
     EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Permanent.YouCtrl | CounterType$ P1P1,CHARGE | "
                            "CounterNum$ 2")
                     .contains(QStringLiteral("param:RemoveCounter.Choices")));

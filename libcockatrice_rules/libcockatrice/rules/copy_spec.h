@@ -16,6 +16,9 @@
 namespace rules
 {
 
+/// The parameter RepeatEachPlan adds to a pass's CopyPermanent whose tokens a link after the loop reads.
+inline constexpr const char *kTokensReadAfterLoop = "__TokensReadAfterLoop";
+
 /**
  * What a Forge copy effect asks for (COPY-S1a). Parsing only: nothing here makes a token or changes a
  * card. It reads the `CopyPermanent` (create tokens that are copies), `Clone` (a card becomes a copy)
@@ -42,6 +45,9 @@ struct CopySpec
         /// Clone `UntilYourNextTurn`: the copy ends as its controller's next turn begins (restored at the turn-start
         /// sweep through the card's temp-copy record).
         UntilYourNextTurn,
+        /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
+        /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
+        UntilFaceDown,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
@@ -65,6 +71,11 @@ struct CopySpec
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
+    /// CopyPermanent `ValidSupportedCopy$ <selector>` + `RandomCopied$ True`: the token copies a card picked at random
+    /// from the card scripts whose front face passes the selector (`Creature.cmcEQX`; a mana value test reads its
+    /// SVar).
+    QString validSupportedCopy;
+    bool randomCopied = false;
     QString definedName; ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
@@ -81,6 +92,20 @@ struct CopySpec
     /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
     /// Assault), read from the event record instead of asking or using the source's own attack.
     bool attackingTriggeredTarget = false;
+    /// `TokenBlocking$ <card set>`: the new tokens enter blocking that card (Mirror Match's
+    /// `TokenBlocking$ Imprinted`, the pass's attacker). The value is the card reference as written; the handler
+    /// resolves it like a `Defined$` word.
+    bool blocking = false;
+    QString blockingDefined;
+    /// `TokenAttacking$ Remembered`: the tokens attack the player the RepeatEach pass is on (Myriad). The pass
+    /// rewrites the value to `RepeatEachPlayer` and instantiate() writes the player's id, read here; -1 when the id
+    /// isn't known (the support check) or the link isn't inside a pass.
+    int attackingRememberedPlayerId = -1;
+    /// `MustAttackPlayer$ Remembered` (Encore): each new token attacks the player the RepeatEach pass is on this turn
+    /// if able. Same pass rewrite as @ref attackingRememberedPlayerId; the id is -1 when it isn't known (the support
+    /// check) or the link isn't inside a pass.
+    bool mustAttackPlayer = false;
+    int mustAttackPlayerId = -1;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
@@ -93,6 +118,7 @@ struct CopySpec
     /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
+    bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
     bool nonLegendary = false; ///< CopyPermanent / CopySpellAbility `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `WithCountersType$ P1P1` / `WithCountersAmount$ 2`: the new tokens enter with that many counters
@@ -101,6 +127,8 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTCondition$`: the end-step action is done only while this holds (see TokenEffect).
+    TokenEffect::EndStepCondition atEotCondition = TokenEffect::EndStepCondition::None;
     /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
     /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
     /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
@@ -121,6 +149,11 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
+    /// `CopyForEachCanTarget$ <selector>`: one copy of the spell per battlefield object the selector names that the
+    /// spell could target, each copy aimed at that one object. Empty when absent.
+    QString copyForEachCanTarget;
+    ValidSelector copyForEachSelector;
+    bool definedTargetSelf = false;  ///< `DefinedTarget$ Self` (CopySpellAbility): every copy is aimed at the source
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader

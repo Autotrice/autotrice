@@ -7,17 +7,25 @@
 // "whenever you cast" trigger is about) or by one target (`ValidTgts$` with `TargetType$ Spell`, `Activated` or
 // `Triggered`, optionally `.YouCtrl`). `Amount$` may be an integer or an amount the server computes. The copies are
 // put on the caster's stack with the original's targets as arrows; with `MayChooseTarget$` the player redraws them by
-// hand (the existing target path). Copies are not cast. `Controller$ You` (the default) and, with
-// `Defined$ TriggeredSpellAbility`, `Controller$ TriggeredCardController` (the copy goes on the stack of whoever
-// controls the copied spell) are read here: CopySpec refuses every Controller$ on this API, so the check drops that one
-// reason for those two values. `NonLegendary$ True` is read too: the copy of a legendary permanent spell isn't
-// legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$ values,
-// RememberNewCard$, CopyForEachCanTarget$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type filters,
-// several targets, ...) stays manual.
+// hand (the existing target path). Copies are not cast. `Controller$` names who makes the copy: the caster (`You`, the
+// default), a player the shared PlayerSpec reader resolves (the target's controller or the targeted player, the
+// trigger's activator or spell controller, the seat to your left, the players beside the trigger's controller), read
+// here while CopySpec refuses every Controller$ on this API. `NonLegendary$ True` is read too: the copy of a legendary
+// permanent spell isn't legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$
+// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, numTargets type
+// filters, several targets, ...) stays manual.
+//
+// `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
+//
+// COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
+// copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one
+// object. Read for a plain card selector (`Creature`, `Creature.YouCtrl`); a selector that reads a remembered set,
+// a trigger reference or a player stays manual.
 
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../script_support.h"
 
 namespace rules
@@ -26,7 +34,7 @@ namespace rules
 namespace
 {
 
-QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
+QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
     CopySpec spec;
@@ -40,10 +48,17 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
     const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
                               definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
+    // PLAYER-SUBJECTS: the copy's controller is a player the shared reader names - the caster (`You`, or nothing
+    // written), the target's controller or the targeted player (a link with its own target, or `Defined$ Parent`
+    // for the earlier one), the trigger's activator or spell controller, the seat to your left, or the players
+    // beside the trigger's controller. The server resolves it with definedresolver::resolvePlayers; a form the
+    // reader does not know, or one that needs a player an earlier choice picked, stays manual.
+    const PlayerSpec who = PlayerSpec::parse(controller);
     const bool controllerReadable =
-        controller == QLatin1String("You") ||
-        (controller == QLatin1String("TriggeredCardController") && spec.validTgts.isEmpty() &&
-         (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerStack));
+        controller.isEmpty() || who.kind == PlayerSpec::Kind::You ||
+        (who.kind != PlayerSpec::Kind::Unsupported && !who.hasPlayerCompare() &&
+         (who.namesOnePlayer() || who.kind == PlayerSpec::Kind::NonTriggeredCardController) &&
+         (who.kind != PlayerSpec::Kind::ChosenPlayer || playerChosen));
     if (controllerReadable) {
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
@@ -75,6 +90,24 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
     }
     if (!spec.numCopiesIsExpr && spec.numCopies > 20) {
         reasons.append(QStringLiteral("expr:CopySpellAbility.Amount"));
+    }
+    if (!spec.copyForEachCanTarget.isEmpty()) {
+        const QString &each = spec.copyForEachCanTarget;
+        const bool plainSelector = !each.contains(QLatin1Char(' ')) && !each.contains(QLatin1String("IsRemembered")) &&
+                                   !each.contains(QLatin1String("Player")) &&
+                                   !each.contains(QLatin1String("inRealZone")) &&
+                                   spec.copyForEachSelector.unsupported.isEmpty();
+        if (!plainSelector || targeted || spec.defined != QLatin1String("TriggeredSpellAbility") ||
+            spec.numCopiesIsExpr || spec.numCopies != 1 || spec.mayChooseTarget || spec.rememberNewCard ||
+            spec.rememberCopies) {
+            reasons.append(QStringLiteral("param:CopySpellAbility.CopyForEachCanTarget"));
+        }
+    }
+    if (spec.definedTargetSelf &&
+        (targeted || spec.defined != QLatin1String("TriggeredSpellAbility") || !spec.copyForEachCanTarget.isEmpty() ||
+         spec.mayChooseTarget || spec.numCopiesIsExpr || spec.numCopies != 1)) {
+        // The copy is aimed at the source of the trigger: only one plain copy of the triggering spell is read.
+        reasons.append(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
     }
     reasons.removeDuplicates();
     return reasons;

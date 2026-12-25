@@ -66,11 +66,13 @@ TEST(T6GrantsAnimate, CantRegenerateOnCombatRelationStaysManual)
                   "SVar:St:Mode$ CantRegenerate | ValidCard$ Creature.blockingSource");
 }
 
-// A granted CantSacrifice has no reader for an animation buff's static.
-TEST(T6GrantsAnimate, CantSacrificeStaysManual)
+// A granted CantSacrifice protects the permanent itself; one about other permanents is not read.
+TEST(T6GrantsAnimate, CantSacrificeOnlyForThePermanentItself)
 {
+    expectSupported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                    "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
     expectRefused("grants:staticAbilities.CantSacrifice", "Animate | ValidTgts$ Creature | staticAbilities$ St",
-                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
+                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl");
 }
 
 // Abilities$ whose cost the payer can read: an X mana cost (Lavaclaw Reaches). The X is announced by the
@@ -95,13 +97,15 @@ TEST(T6GrantsAnimate, ReduceCostStatic)
                     "SVar:St:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1");
 }
 
-// A trigger that lives in exile while the animated card is exiled (Tawnos Endures; Cosima) is offered from
-// the battlefield permanent, so it stays manual.
-TEST(T6GrantsAnimate, TriggerZonesExileStaysManual)
+// A trigger that lives in exile while the animated card is exiled (Tawnos Endures; Cosima) is offered from there since
+// #2964. One that lives in the graveyard stays manual.
+TEST(T6GrantsAnimate, TriggerZonesExileIsReadAndGraveyardStaysManual)
 {
-    expectRefused("grants:Triggers.zone:Exile", "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T",
-                  "SVar:T:Mode$ Phase | Phase$ Upkeep | TriggerZones$ Exile | Execute$ D | ValidPlayer$ You\n"
-                  "SVar:D:DB$ ChangeZone | Defined$ Self | Origin$ Exile | Destination$ Battlefield");
+    const QString line = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | TriggerZones$ %1 | Execute$ D | ValidPlayer$ You\n"
+                            "SVar:D:DB$ ChangeZone | Defined$ Self | Origin$ %1 | Destination$ Battlefield";
+    expectSupported(line, trigger.arg(QStringLiteral("Exile")));
+    expectRefused("grants:Triggers.zone:Graveyard", line, trigger.arg(QStringLiteral("Graveyard")));
 }
 
 // Replacements$ from an animation buff: "if it would die, exile it instead" (Can't Stay Away, Geth) is carried by the

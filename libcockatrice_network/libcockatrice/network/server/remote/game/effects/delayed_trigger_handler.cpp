@@ -339,6 +339,16 @@ public:
                 return refuse(QStringLiteral("this RememberObjects$ form is not read; do it by hand"));
             }
         }
+        // DELAYED-CHAIN-REMEMBERED: with no RememberObjects$ of its own, the delayed trigger still carries what the
+        // setting-up resolve remembered when its Execute$ chain reads it as `Remembered` (Illusionist's Gambit's
+        // Effect). Without this the chain would be offered nothing to act on.
+        bool carriedFromChain = false;
+        if (spec.rememberParts.isEmpty() && ctx.remembered && ctx.remembered->produced) {
+            for (Server_Card *card : ctx.remembered->cards) {
+                addCard(card);
+            }
+            carriedFromChain = true;
+        }
         // The condition reads the cards the chain remembered when the trigger carries none of its own: "if a land was
         // put onto the battlefield this way". Without them the trigger is not registered.
         QList<Server_Card *> judged = cards;
@@ -452,6 +462,9 @@ public:
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        if (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
+        }
         entry.triggers = {spec.svar};
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
@@ -465,7 +478,7 @@ public:
         }
         // A player carried by a player part of `RememberObjects$` (or a defined targeted player) is kept apart from
         // the remembered cards: a link may carry both.
-        entry.remembers = spec.remembersCards();
+        entry.remembers = spec.remembersCards() || carriedFromChain;
         if (!rememberedPlayerIds.isEmpty()) {
             entry.remembersPlayer = true;
             entry.rememberedPlayers = rememberedPlayerIds;

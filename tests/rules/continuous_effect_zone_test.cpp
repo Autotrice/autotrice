@@ -150,7 +150,7 @@ TEST(ContinuousEffectZone, TypeCyclingHandGrantIsRead)
 
 TEST(ContinuousEffectZone, HandGrantsWithoutAReaderStayManual)
 {
-    for (const char *keyword : {"Foretell", "Madness:ManaCost", "TypeCycling:Basic"}) {
+    for (const char *keyword : {"Embalm:3 W", "Madness:ManaCost", "TypeCycling:Basic"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
             QString::fromLatin1(keyword);

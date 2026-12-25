@@ -10,6 +10,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 /**
  * Restricted mana (`RestrictValid$` on a Mana effect): the parsed restriction, and a pure ledger of floating lots.
@@ -18,6 +19,22 @@
  */
 namespace rules
 {
+
+/// `Mode$ ManaRestriction | ValidSource$ <sel> [| InvertValidSource$ True] | EffectZone$ All`: a spell's own rule on
+/// what produced the mana that pays for it ("Spend only mana produced by basic lands to cast this spell"; Hogaak's
+/// inverted `Card,Emblem` allows no source at all). Read from the spell's own statics when the cast is priced.
+struct SpendSourceRule
+{
+    bool present = false;
+    bool invert = false;
+    ValidSelector source;
+    QStringList reasons; ///< why the line can't be run (empty: it can)
+
+    /// An unreadable selector or a zone other than `All` leaves `reasons` filled.
+    static SpendSourceRule parse(const QString &validSource, bool invert, const QString &effectZone);
+    /// Whether mana from @p sourceFacts may pay for the spell: Yes / No, Unknown when the selector can't tell.
+    [[nodiscard]] Match allows(const CardFacts &sourceFacts) const;
+};
 
 /// What a payment is for.
 struct SpendPurpose
@@ -28,11 +45,15 @@ struct SpendPurpose
         Ability,
         TurnFaceUp,
         Foretell,
+        Plot,  ///< plotting a card (CR 702.170a): a special action
         Other, ///< not said: every restriction answers Unknown
     };
     Kind kind = Other;
     CardFacts facts;            ///< the spell, or the ability's source
     bool onBattlefield = false; ///< Ability: the source is a permanent
+    /// Set by a caller that found this spell among the cards the hosting Effect remembers: a ManaConvert line about
+    /// `IsRemembered` / `Spell.MayPlaySource` covers it only then.
+    bool rememberedChecked = false;
     /// F4-S7 TurnFaceUp: which keyword the face-down card is turned up with ("Morph" or "Disguise"; empty = not said).
     /// `Static.MorphUp` is Yes only for Morph. Never the card's name or any other part of its hidden face.
     QString turnUpKeyword;
@@ -43,6 +64,12 @@ struct SpendPurpose
     bool costHasX = false;
     bool costColorlessKnown = false;
     bool costHasColorless = false; ///< a {C} symbol in the cost
+    /// A Spell's own `ManaRestriction` statics (SpendSourceRule): auto-payment taps only sources every rule allows.
+    QList<SpendSourceRule> sourceRules;
+    /// An activated ability's own `ManaRestriction$ ChosenColor` ("spend only mana of the chosen color"): when
+    /// `limitMana` is set, only mana whose letter is in `onlyMana` may pay (empty = no colour is readable: none may).
+    bool limitMana = false;
+    QString onlyMana;
 };
 
 /// One parsed `RestrictValid$`: comma-separated terms, `Spell[.props]` or `Activated[.props]`.
@@ -167,11 +194,13 @@ public:
     void removeProvenance(const QList<ProvenanceLot> &lots);
     /// Spends @p spend: first the mana tapped for this payment (@p tapped, counted exactly), then unknown-origin mana,
     /// then the oldest lots. Fills @p out and returns the lots taken (to put back on undo). @p counters is the pool
-    /// before the spend, with the tapped mana in it.
+    /// before the spend, with the tapped mana in it. With @p allowed set (a spell's ManaRestriction), only lots it
+    /// accepts are spent, and no unknown-origin mana.
     QList<ProvenanceLot> takeProvenance(const ManaPool &spend,
                                         const ManaPool &counters,
                                         const QList<ProvenanceLot> &tapped,
-                                        SpentProvenance &out);
+                                        SpentProvenance &out,
+                                        const std::function<bool(const ProvenanceLot &)> &allowed = {});
     [[nodiscard]] const QList<ProvenanceLot> &provenance() const
     {
         return origins;

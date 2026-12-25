@@ -109,16 +109,16 @@ TEST(T8_193BlockingAndBlockedByTheSource, BlockingSourceEffectsAndTriggersAreSup
     }
 }
 
-// Tinder Wall / Urborg Panther / Wall of Corpses: the cost sacrifices the source, so at resolve there is no
-// combat entry to read and the last-known-information forms stay manual.
-TEST(T8_193BlockingAndBlockedByTheSource, SacrificingTheSourceKeepsTheLkiFormsManual)
+// Tinder Wall / Urborg Panther / Wall of Corpses: the cost sacrifices the source, but the ability token carries its
+// block relations, copied before the payment, so the last-known-information forms are read (COMBAT-SAC-SOURCE).
+TEST(T8_193BlockingAndBlockedByTheSource, SacrificingTheSourceReadsTheCopiedCombatRelations)
 {
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         linkReasons(
             QStringLiteral(
                 "AB$ DealDamage | Cost$ R Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 2"))
             .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         linkReasons(QStringLiteral("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource"))
             .isEmpty());
 }

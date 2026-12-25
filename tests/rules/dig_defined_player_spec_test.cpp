@@ -167,8 +167,7 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
 
 TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
 {
-    for (const char *bad :
-         {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft", "BogusPlayer"}) {
+    for (const char *bad : {"TriggeredController", "NonTriggeredCardController", "BogusPlayer"}) {
         const AbilitySupport untilSup =
             abilityOf(QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(bad).toUtf8().constData());
         EXPECT_FALSE(untilSup.supported) << bad;

@@ -8,6 +8,7 @@
 #include "mana_ability.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -44,9 +45,9 @@ bool parseAmount(const ScriptAbility &ability,
         // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
         // for counts about that card (its counters, colours, mana value, mana symbols, attacks, keyword values, its
         // own types) or the permanents the static's controller sees (`Count$Valid`, with "You" meaning the static's
-        // controller and "Other" excluding the affected card). `Attached` would need the selector to say attached to
-        // *that* card, which it does not.
-        const QString body = svars.value(text);
+        // controller and "Other" excluding the affected card). In a `Count$Valid`, `Attached` is attached to *that*
+        // card: it is read as `AttachedHere`, which the server marks on the board built for each affected card.
+        QString body = svars.value(text);
         static const QStringList heads = {"Count$CardCounters.", "Count$CardNumAttacksThisTurn",
                                           "Count$CardNumColors", "Count$CardManaCost",
                                           "Count$ChromaSource.", "Count$TotalValue ",
@@ -55,7 +56,11 @@ bool parseAmount(const ScriptAbility &ability,
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);
         }
-        bool attached = body.contains(QLatin1String("Attached"));
+        if (body.startsWith(QLatin1String("Count$Valid "))) {
+            static const QRegularExpression attachedWord{QStringLiteral("(?<=[.+])Attached(?![A-Za-z])")};
+            body.replace(attachedWord, QStringLiteral("AttachedHere"));
+        }
+        bool attached = QString(body).remove(QLatin1String("AttachedHere")).contains(QLatin1String("Attached"));
         for (auto it = svars.cbegin(); it != svars.cend() && !attached; ++it) {
             if (it.key() != text && body.contains(it.key()) && it.value().contains(QLatin1String("Attached"))) {
                 attached = true;
@@ -68,15 +73,23 @@ bool parseAmount(const ScriptAbility &ability,
         perAffected = true;
     }
     // A named SVar, or inline Count$ text (which Forge also allows where an amount is expected).
-    const CountExpr expr = CountExpr::parseAmount(text, svars);
+    QMap<QString, QString> read = svars;
+    if (perAffected) {
+        QString &body = read[text];
+        if (body.startsWith(QLatin1String("Count$Valid "))) {
+            static const QRegularExpression attachedWord{QStringLiteral("(?<=[.+])Attached(?![A-Za-z])")};
+            body.replace(attachedWord, QStringLiteral("AttachedHere"));
+        }
+    }
+    const CountExpr expr = CountExpr::parseAmount(text, read);
     if (!expr.isSupported()) {
         reasons.append(expr.unsupported);
         return false;
     }
-    if (expr.usesLibraryCards()) {
-        reasons.append(QStringLiteral("count:ValidLibrary"));
-        return false;
-    }
+    // A count over the cards of the controller's own library (`Count$ValidLibrary Creature.YouOwn`) is read by the
+    // server, which lists that library for the static (server_pt_statics populateSourceBoard); only the number leaves.
+    // A selector that looks at another player's library never parses (count_expr), and a board without the listing
+    // reads the count as unknown, so the cards stay manual.
     amount.negate = negate;
     amount.expr = expr;
     amount.perAffected = perAffected;
@@ -199,7 +212,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ValidSelector::parse(result.defining                           ? QStringLiteral("Card.Self")
                              : hasDefined                              ? definedSelector
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
-                                                                       : QStringLiteral("Card"));
+                                                                       : QStringLiteral("Card"),
+                             false, false, false, false, false, false,
+                             // `Creature.attacking ChosenPlayer`: the attack's defender is read from the combat state,
+                             // the chosen player from the static's source card.
+                             true);
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
         "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
@@ -229,7 +246,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // AG1: `Secondary$ True` is a text marker on any P/T static.
         const bool marker = key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True");
         // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
-        const bool gate = StaticCondition::isGateKey(key);
+        const bool gate = StaticCondition::isGateKey(key, ability);
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
@@ -399,7 +416,17 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (hostZone != QLatin1String("Battlefield")) {
             const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
-            if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
+            // T8-761: `EffectZone$ All` on a line that changes only its own card (CR 113.6b: it works in all zones,
+            // Fallaji Wayfarer). The server reads it on the battlefield through the colour walk and from every other
+            // zone, and the stack, as the card's own colour (selfAllZones), like a defining one.
+            const bool selfAllZones =
+                hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
+                !ability.has(QStringLiteral("AffectedDefined")) &&
+                ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
+            result.selfAllZones = selfAllZones;
+            if (selfAllZones) {
+                // hosted by the server from every zone
+            } else if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
                 result.hostZoneReason = reason;
             } else {
                 result.unsupported.append(reason);

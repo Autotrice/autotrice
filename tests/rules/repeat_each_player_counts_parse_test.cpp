@@ -124,15 +124,18 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
 {
     const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
     const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ ";
-    EXPECT_EQ(countOf(creatures + "/HalfUp", sacrifice + "Creature"), "repeat:Sacrifice.Amount.after-iteration")
-        << "the resolver can't plan a second sacrifice after the first";
+    // #2801: each pass sacrifices only its own player's creatures, so the next player's count still holds.
+    EXPECT_EQ(countOf(creatures + "/HalfUp", sacrifice + "Creature"), "Count$Valid Creature.TargetedPlayerCtrl/HalfUp");
+    EXPECT_EQ(countOf(creatures, "DB$ Sacrifice | Defined$ You | Amount$ X | SacValid$ Creature"),
+              "repeat:Sacrifice.Amount.after-iteration")
+        << "the caster's creatures may be counted by a later pass";
     EXPECT_EQ(countOf("Count$ValidGraveyard Card.RememberedPlayerCtrl", sacrifice + "Card"),
               "repeat:Sacrifice.Amount.after-iteration")
         << "a sacrificed card may go to the next player's graveyard";
-    // The loss comes first in its own iteration, but the next player's count comes after this one's sacrifice.
-    EXPECT_FALSE(planFor(kLose + " | SubAbility$ DBB", creatures,
-                         {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}})
-                     .isSupported());
+    // The loss comes first in its own iteration, and the sacrifice after it takes only that player's creatures.
+    EXPECT_TRUE(planFor(kLose + " | SubAbility$ DBB", creatures,
+                        {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}})
+                    .isSupported());
     // A sacrifice, then a count in the same iteration.
     EXPECT_FALSE(planFor("DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature | SubAbility$ DBB",
                          creatures, {{"DBB", kLose}})
@@ -143,6 +146,37 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     const QString flyers = "Count$Valid Creature.withFlying+RememberedPlayerCtrl";
     EXPECT_FALSE(planFor(burn, flyers).isSupported());
     EXPECT_TRUE(planFor(burn, flyers, {}, kRepeat + " | DamageMap$ True").isSupported());
+}
+
+// #2916: the amount's own link is checked too, since every pass is counted before the first one runs.
+TEST(RepeatEachPlayerCounts, TheCountsOwnLinkMayNotChangeALaterPassesCount)
+{
+    const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
+    const QString graves = "Count$ValidGraveyard Card.RememberedPlayerCtrl";
+    const QString token = "DB$ Token | TokenAmount$ X | TokenScript$ c_1_1_g_cat | TokenOwner$ ";
+    EXPECT_EQ(countOf(creatures, token + "You"), "repeat:Token.TokenAmount.after-iteration")
+        << "the caster's own pass may come later";
+    EXPECT_EQ(countOf(creatures, token + "Remembered"), "Count$Valid Creature.TargetedPlayerCtrl");
+    EXPECT_EQ(countOf(graves, "DB$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
+              "repeat:Discard.NumCards.after-iteration");
+    // Over cards, several iteration cards may have the same controller.
+    const auto cards = planFor("DB$ Sacrifice | Defined$ RememberedController | SacValid$ Creature | Amount$ X",
+                               creatures, {}, "DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA");
+    EXPECT_TRUE(cards.reasons.contains(QStringLiteral("repeat:Sacrifice.Amount.after-iteration")))
+        << cards.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachPlayerCounts, AChosenNumbersBoundIsNotChangedByTheChoice)
+{
+    const QString choose = "DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ X";
+    const QString graves = "Count$ValidGraveyard Card.RememberedPlayerCtrl";
+    EXPECT_EQ(countOf(graves, choose), "TargetedPlayer$ValidGraveyard Card.YouOwn");
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl", choose), "Count$Valid Creature.TargetedPlayerCtrl");
+    // Another link of the pass may still fill the next player's graveyard.
+    const auto plan = planFor(choose + " | SubAbility$ DBB", graves,
+                              {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}});
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:ChooseNumber.Max.after-iteration")))
+        << plan.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachPlayerCounts, AnEarlierLinkMayNotChangeTheCount)
@@ -252,13 +286,12 @@ TEST(RepeatEachPlayerCounts, RealScripts)
                       << "\n";
         }
     }
-    for (const char *name :
-         {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline", "acidic_soil",
-          "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm", "within_range"}) {
+    for (const char *name : {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline",
+                             "acidic_soil", "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm",
+                             "within_range", "vonas_hunger", "zodiark_umbral_god"}) {
         EXPECT_TRUE(clean.value(name)) << name;
     }
-    for (const char *name :
-         {"deadly_tempest", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god", "mjolnir_storm_hammer"}) {
+    for (const char *name : {"deadly_tempest", "omen_of_fire", "mjolnir_storm_hammer"}) {
         EXPECT_FALSE(clean.value(name)) << name;
     }
 }

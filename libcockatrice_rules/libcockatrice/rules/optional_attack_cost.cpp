@@ -40,7 +40,10 @@ OptionalAttackCost OptionalAttackCost::parse(const ScriptAbility &ability)
     if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         result.reasons.append(QStringLiteral("valid:OptionalAttackCost.ValidCard"));
     }
-    if (ability.param(QStringLiteral("Cost")).trimmed() != QLatin1String("Exert<1/CARDNAME>")) {
+    const QString costText = ability.param(QStringLiteral("Cost")).trimmed();
+    if (costText == QLatin1String("Enlist")) {
+        result.enlist = true;
+    } else if (costText != QLatin1String("Exert<1/CARDNAME>")) {
         result.reasons.append(QStringLiteral("cost:OptionalAttackCost"));
     }
     result.triggerSvar = ability.param(QStringLiteral("Trigger")).trimmed();
@@ -49,7 +52,7 @@ OptionalAttackCost OptionalAttackCost::parse(const ScriptAbility &ability)
 
 ScriptAbility OptionalAttackCost::resolveLink() const
 {
-    QString text = QStringLiteral("DB$ AttackExert");
+    QString text = enlist ? QStringLiteral("DB$ AttackEnlist") : QStringLiteral("DB$ AttackExert");
     if (!triggerSvar.isEmpty()) {
         text += QStringLiteral(" | SubAbility$ ") + triggerSvar;
     }

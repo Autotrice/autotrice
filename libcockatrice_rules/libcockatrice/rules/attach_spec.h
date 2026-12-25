@@ -54,6 +54,7 @@ struct AttachSpec
         QString extras;             ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
         QStringList trailing;       ///< fields after the extras (reminder text, flavour name)
         int activationLimit = 0;    ///< from `ActivationLimit$ N` in extras, 0 = none
+        bool fortify = false;       ///< a `K:Fortify` line: the same ability aimed at a land you control
         bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
 
         [[nodiscard]] bool isSupported() const
@@ -148,6 +149,19 @@ struct AttachSpec
     /// How many activated-ability numbers the face has: its `A:` lines plus its Equip keywords.
     static int activatedAbilityCount(const CardFace &face);
 };
+
+/// ATTACH-CHOICES: one alternative of `Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,
+/// Land.sharesCardTypeWith AttachedBy Targeted.Land` (Enchantment Alteration): a permanent matching `selector`, but
+/// only while the card the moved Aura is attached to has card type `hostType`.
+struct SharesTypeWithHostChoice
+{
+    QString selector;
+    QString hostType;
+};
+
+/// Reads every comma alternative of @p choices as `<selector>.sharesCardTypeWith AttachedBy Targeted.<Type>`. Empty
+/// when @p choices is not wholly of that form (the plain selector reader then judges it).
+QList<SharesTypeWithHostChoice> parseSharesTypeWithHostChoices(const QString &choices);
 
 } // namespace rules
 

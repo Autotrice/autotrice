@@ -143,13 +143,15 @@ const char *kScripts[][2] = {
                 "TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"latecomer", "Name:Test Latecomer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main2 | ValidPlayer$ You | "
                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"raider", "Name:Test Raider\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\nT:Mode$ Attacks | ValidCard$ Card.Self | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight",
-                             "Test Charge", "Test Rally", "Test Phoenix", "Test Latecomer"}) {
+                             "Test Charge", "Test Rally", "Test Phoenix", "Test Latecomer", "Test Raider"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -689,6 +691,89 @@ TEST_F(CombatUndoSpells, HandMoveInBetweenRefusesAndChangesNothing)
     EXPECT_EQ(phase(), kMain2);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_FALSE(game->getCombat().isActive());
+}
+
+TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRestoresDeclareAttackers)
+{
+    startGame();
+    QStringList seen;
+    uis[2]->log = &seen;
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(put(players[0], "Test Raider"));
+    ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareAttackers);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    Server_Card *trigger = zone(players[0], ZoneNames::STACK)->getCards().first();
+
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(trigger->getId());
+    ASSERT_EQ(run(players[0], resolveCmd), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareBlockers);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+
+    seen.clear();
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kDeclareAttackers);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_TRUE(game->getCombat().isActive());
+    EXPECT_TRUE(game->getCombat().getAttackersConfirmed());
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+    EXPECT_EQ(attackCount(), 1);
+    EXPECT_TRUE(seen.contains(QStringLiteral("Event_SetActivePhase:%1").arg(kDeclareAttackers)) ||
+                seen.contains(QStringLiteral("SetActivePhase:%1").arg(kDeclareAttackers)))
+        << seen.join(',').toStdString();
+
+    // Resolving the trigger again advances to declare blockers a second time.
+    Server_Card *triggerAgain = zone(players[0], ZoneNames::STACK)->getCards().first();
+    GameCommand resolveAgain;
+    resolveAgain.MutableExtension(Command_ResolveCard::ext)->set_card_id(triggerAgain->getId());
+    ASSERT_EQ(run(players[0], resolveAgain), Response::RespOk);
+    EXPECT_EQ(phase(), kDeclareBlockers);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    uis[2]->log = nullptr;
+}
+
+TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRefusedAfterLaterBoardChange)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(put(players[0], "Test Raider"));
+    ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    Server_Card *trigger = zone(players[0], ZoneNames::STACK)->getCards().first();
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(trigger->getId());
+    ASSERT_EQ(run(players[0], resolveCmd), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareBlockers);
+
+    ASSERT_NE(put(players[0], "Test Insight", ZoneNames::TABLE), nullptr);
+    EXPECT_NE(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kDeclareBlockers);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+}
+
+TEST_F(CombatUndoSpells, ConfirmAfterEarlierSpellDoesNotAttachAdvanceToSpell)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(run(players[0], resolveCmd), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareAttackers);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+
+    declareOk(bear);
+    ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareBlockers);
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kDeclareAttackers);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
 }
 
 } // namespace

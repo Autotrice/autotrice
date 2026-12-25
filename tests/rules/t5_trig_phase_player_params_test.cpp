@@ -138,9 +138,11 @@ TEST(TrigPhasePlayerParams, PhaseStepsCoverEveryForm)
     const TriggerSpec mains = specOf("Mode$ Phase | Phase$ Main | Execute$ X");
     EXPECT_EQ(mains.phase, 3);
     EXPECT_EQ(mains.secondPhase, 9);
-    // A step no one has priority in is only read for a line the server runs there.
-    EXPECT_TRUE(specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X")
-                    .unsupported.contains(QStringLiteral("trigger-param:Phase.Phase")));
+    // A step no one has priority in: Untap is only read for a line the server runs there, Cleanup now runs its
+    // triggers, so an ordinary line is read there too (t8-500).
+    const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X");
+    EXPECT_EQ(cleanup.phase, 11);
+    EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Phase | Phase$ Untap | Execute$ X")
                     .unsupported.contains(QStringLiteral("trigger-param:Phase.Phase")));
     EXPECT_TRUE(specOf("Mode$ Phase | Phase$ Cleanup | Static$ True | Execute$ X").eventPhases.contains(11));

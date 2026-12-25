@@ -188,7 +188,10 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
     // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
     // through appendSelectorReasons, which adds nothing for any other readable selector (#2426).
-    spec.validCard = ValidSelector::parse(valid, false, false, true);
+    // HOST-STAT-X: `Creature.powerGTX` with `SVar:X:Count$CardPower` compares the moved card with the watcher's own
+    // power or toughness. X is read here; checkTrigger accepts it only when the face SVar names a host stat, and the
+    // server binds it to the watcher's stat when it judges the event (server_trigger_offers.cpp).
+    spec.validCard = ValidSelector::parse(valid, true, true, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).

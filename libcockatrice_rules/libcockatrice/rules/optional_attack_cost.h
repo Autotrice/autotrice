@@ -23,10 +23,15 @@ constexpr int kAttackCostOffer = 93000;
  * exert cost is read; another selector or another cost keeps the line unsupported. A `StaticCondition` gate
  * (`IsPresent$`, `Condition$`, `CheckSVar$`) is accepted: the server judges it on the board before offering the cost
  * (Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`).
+ *
+ * `Cost$ Enlist` (CR 702.154) is the same offer with the Enlist cost: "as this creature attacks, you may tap a
+ * nonattacking creature you control without summoning sickness. When you do, add its power to this creature's until end
+ * of turn." CardScript::parse expands a printed `K:Enlist` into this line; the resolve link is `DB$ AttackEnlist`.
  */
 struct OptionalAttackCost
 {
     bool present = false;  ///< a Mode$ OptionalAttackCost line
+    bool enlist = false;   ///< the cost is Enlist (else the exert form)
     QString triggerSvar;   ///< the SVar run when the cost is paid (empty: paying has no further effect)
     StaticCondition condition; ///< the gate the offer holds under; not conditional when none
     QStringList reasons;   ///< stable reasons (`param:...`, `cost:...`, `valid:...`)
@@ -36,7 +41,8 @@ struct OptionalAttackCost
         return present && reasons.isEmpty();
     }
 
-    /// The link the resolver runs for the offer: `DB$ AttackExert [| SubAbility$ <triggerSvar>]`.
+    /// The link the resolver runs for the offer: `DB$ AttackExert [| SubAbility$ <triggerSvar>]`, or
+    /// `DB$ AttackEnlist [| SubAbility$ <triggerSvar>]` for the Enlist cost.
     [[nodiscard]] ScriptAbility resolveLink() const;
 
     static OptionalAttackCost parse(const ScriptAbility &ability);

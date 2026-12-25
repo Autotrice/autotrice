@@ -75,13 +75,13 @@ TEST(RepeatEachOwnParamsT6, ChosenCardLoopReadingTheIterationCardIsSupported)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
-TEST(RepeatEachOwnParamsT6, ChosenCardWithChooseOrderStaysManual)
+TEST(RepeatEachOwnParamsT6, ChosenCardWithChooseOrderIsOrdered)
 {
-    // Ordering the chosen cards would need a second prompt over a list the resolver reads as one set.
+    // The resolver asks for the order when it expands the loop over the chosen cards (#3002, Sylvan Library).
     const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ ChosenCard | ChooseOrder$ True"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.ChooseOrder:targeted")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.chooseOrder);
+    EXPECT_TRUE(plan.fromChosen);
 }
 
 TEST(RepeatEachOwnParamsT6, ChosenCardWithACardAmountStaysManual)
@@ -100,26 +100,15 @@ TEST(RepeatEachOwnParamsT6, ChosenCardWithACardAmountStaysManual)
 TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
 {
     // Each names a different loop set or asks the RepeatEach itself to target: the resolver has no pass list for it.
-    for (const char *header : {"RepeatPlayers$ You",
-                               "RepeatPlayers$ NonOpponent",
-                               "RepeatPlayers$ Player.YourTeam",
-                               "RepeatPlayers$ Targeted",
-                               "RepeatPlayers$ TargetedAndYou",
-                               "RepeatPlayers$ TargetedController",
-                               "RepeatPlayers$ ImprintedOwner",
-                               "RepeatPlayers$ RememberedController",
-                               "RepeatPlayers$ .Chosen",
-                               "RepeatPlayers$ Opponent.LostLifeThisTurn",
-                               "RepeatPlayers$ OppNonRememberedController",
-                               "RepeatPlayers$ Player.Allies",
-                               "RepeatPlayers$ Player.HasCardsInHand_Card_LTX",
-                               "RepeatPlayers$ TriggeredAttackedTarget",
-                               "RepeatTypesFrom$ Card",
-                               "RepeatCards$ Creature | Zone$ Ante",
-                               "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl",
-                               "RepeatPlayers$ Player | RepeatTargeted$ True",
-                               "RepeatPlayers$ Player | AmountFromVotes$ True",
-                               "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
+    for (const char *header :
+         {"RepeatPlayers$ NonOpponent", "RepeatPlayers$ Player.YourTeam", "RepeatPlayers$ Targeted",
+          "RepeatPlayers$ TargetedAndYou", "RepeatPlayers$ TargetedController", "RepeatPlayers$ ImprintedOwner",
+          "RepeatPlayers$ RememberedController", "RepeatPlayers$ .Chosen", "RepeatPlayers$ Opponent.LostLifeThisTurn",
+          "RepeatPlayers$ OppNonRememberedController", "RepeatPlayers$ Player.Allies",
+          "RepeatPlayers$ Player.HasCardsInHand_Card_LTX", "RepeatPlayers$ TriggeredAttackedTarget",
+          "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
+          "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl", "RepeatPlayers$ Player | RepeatTargeted$ True",
+          "RepeatCards$ Creature | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }

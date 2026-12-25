@@ -1,0 +1,99 @@
+{
+  "name": "issue-2915-infect-trample-damaged-blocker",
+  "origin": "#2915: Putrefax (5/3 trample infect) blocked by a 4/4 with 2 damage already marked: 2 is lethal (CR 510.1c), so 3 poison counters go to the player",
+  "cards": [
+    "Putrefax",
+    "Air Elemental"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Putrefax",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Air Elemental",
+          "damage": 2,
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Putrefax",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "declare_blocker",
+      "card": "Air Elemental",
+      "attacker": "Putrefax",
+      "attacker_owner": "A"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "preview": true,
+      "expect": {
+        "plan": {
+          "can_deal": true,
+          "poison_delta": {
+            "B": 3
+          }
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "poison": {
+          "B": 3
+        },
+        "life": {
+          "B": 40
+        },
+        "zones": {
+          "B.graveyard": [
+            "Air Elemental"
+          ]
+        }
+      }
+    }
+  ]
+}

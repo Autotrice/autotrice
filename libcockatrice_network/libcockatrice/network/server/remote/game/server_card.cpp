@@ -140,7 +140,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNames.clear();
+        chosenNumber.reset();
+        chosenNumberSecret = false;
         chosenMode.clear();
+        chosenPlayerId = -1;
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
@@ -161,6 +165,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
+    controlStamp = 0;
     hasteReported = false;
     doesntUntapOnce = false;
     damage = 0;
@@ -178,7 +183,12 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     exerted = false;
     renowned = false;
+    enterHaste = false;
+    tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
+    tributeDeclined = false;
     saddledEpoch = -1;
+    saddlerEpoch = -1;
+    saddledMountIds.clear();
     crewedEpoch = -1;
     pendingCrewCount = 0;
     suspected = false;
@@ -201,6 +211,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        exiledByPlayerId = -1; // EXILED-BY-YOU: a new object was exiled by nobody yet
+        surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
     }
@@ -211,6 +223,11 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
+        foretoldGrantedCost.clear();
+    }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
     }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
@@ -219,6 +236,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
+        escapeCast = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
@@ -230,49 +248,89 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
+        costCountersRemoved = -1;
         castInOwnMainPhase = -1;
         manaSpent.clear();
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        surged = false;
+        blitzed = false;
+        dashed = false;
+        impended = false;
+        bestowed = false;
+        warped = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
+        splicedCardIds.clear();
+        splicedCardNames.clear();
+        spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
+        splicedCardIds.clear();
+        splicedCardNames.clear();
+        spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
     }
     if (!toTable && !toStack) {
+        costCountersRemoved = -1;
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        surged = false;
+        blitzed = false;
+        dashed = false;
+        impended = false;
+        bestowed = false;
+        warped = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -281,10 +339,16 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
-        renowned = false;      // KW-RENOWN: nor renowned
+        exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;    // KW-RENOWN: nor renowned
+        enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
+        tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        saddlerEpoch = -1;     // KW-SADDLE: a new object saddled nothing
+        saddledMountIds.clear();
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
@@ -303,6 +367,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
+    }
+    if (fromZone == ZoneNames::STACK && !toStack) {
+        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
     }
 }
 
@@ -327,6 +394,9 @@ QString CardRulesState::chosenSummary() const
         if (!part.isEmpty()) {
             parts.append(part);
         }
+    }
+    if (chosenNumber && !chosenNumberSecret) {
+        parts.append(QString::number(*chosenNumber));
     }
     return parts.join(QStringLiteral(", "));
 }
@@ -818,6 +888,9 @@ void Server_Card::setZone(Server_CardZone *_zone)
     zone = _zone;
     if (!zone) {
         return;
+    }
+    if (zone->getName() == ZoneNames::STACK && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.stackStamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
     if (zone->getName() == ZoneNames::TABLE) {
         const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;

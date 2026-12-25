@@ -5,10 +5,12 @@
 
 #include "repeat_each.h"
 
+#include "copy_spec.h"
 #include "count_expr.h"
 #include "effect_registry.h"
 #include "flow_spec.h"
 #include "link_facts.h"
+#include "paused_pick.h"
 #include "player_spec.h"
 #include "script_support.h"
 #include "target_spec.h"
@@ -155,9 +157,11 @@ QStringList rememberedWords(const QString &value)
 /// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
 bool playerPassWords(const QString &value)
 {
+    // RememberedCard only appears as a shares-with reference (`sharesCardTypeWith RememberedCard`): the pass keeps the
+    // chain's remembered cards, so the reference reads them; the selector reader refuses any other use.
     static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
                                         "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
-                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn", "RememberedCard"};
     const QStringList found = rememberedWords(value);
     return !found.isEmpty() &&
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
@@ -193,6 +197,13 @@ bool iterationCardWords(const QString &value)
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
 }
 
+/// The `Remembered` words a pass frames for a branch line named by a link (a FlipCoin side, an Effect static): the
+/// pass's player over players, the iteration card over cards.
+bool branchWordsFramed(const QString &text, bool overPlayers)
+{
+    return overPlayers ? playerPassWords(text) : iterationCardWords(text);
+}
+
 /// Selector words that read the chain's remembered set as it is (`IsRemembered` / `!IsRemembered`), without asking
 /// for the iteration card. With `UseImprinted$` the pass leaves that set alone, so the read is the same in every pass.
 bool readsRealRememberedSet(const QString &value)
@@ -211,6 +222,30 @@ bool namesIterationPlayer(const QString &key)
                                        "Controller",   "Tapper",       "Placer",  "AlternativeDecider",
                                        "ValidPlayers", "DefinedPlayer"};
     return keys.contains(key);
+}
+
+/// A key whose value names another ability of the same link: a FlipCoin's heads/win branch, an ImmediateTrigger's
+/// Execute, a Branch side, a Vote's VoteSubAbility.
+bool namesSubAbility(const QString &key)
+{
+    return key == QLatin1String("Execute") ||
+           (key.endsWith(QLatin1String("SubAbility")) && key != QLatin1String("SubAbility"));
+}
+
+/// A TwoPiles' pile branch (`ChosenPile$` / `UnchosenPile$`): the handler runs it with the pile's own cards as the
+/// remembered set, so `Remembered` / `IsRemembered` in the branch name the pile, not the pass's player or card.
+bool namesPileBranch(const QString &api, const QString &key)
+{
+    return api == QLatin1String("TwoPiles") &&
+           (key == QLatin1String("ChosenPile") || key == QLatin1String("UnchosenPile"));
+}
+
+/// The `Remembered` words a pile branch may read: the pile itself (no player or controller word).
+bool pileBranchWords(const QString &text)
+{
+    static const QSet<QString> words = {"Remembered", "IsRemembered", "!IsRemembered"};
+    const QStringList found = rememberedWords(text);
+    return std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
 }
 
 /// A `ChoosePlayer | Choices$` player list the pass can offer: an `OpponentOf` form whose inner player is the
@@ -232,10 +267,11 @@ bool choosesFromIteration(const QString &value)
 /// Inner keys whose value is a card set the iteration supplies (the iteration card is the remembered one).
 bool namesIterationCard(const QString &key)
 {
-    // CloneTarget$ is not here (#2465): the server copies onto a CloneTarget$ only beside a ValidTgts$ (or `Self`
-    // beside a Defined$ card), so a remembered iteration card there is refused at resolve.
-    static const QSet<QString> keys = {"AttachedTo",  "Object",         "ConditionDefined", "ValidCard",
-                                       "CardChoices", "TokenAttacking", "TokenBlocking",    "DefinedName"};
+    // CloneTarget$ (Clone): the server turns the one remembered / imprinted card into a copy of the `Defined$` card
+    // (copy_permanent_handler.cpp planFramedBecomer), so the framed iteration card is that card.
+    static const QSet<QString> keys = {"AttachedTo",    "Object",      "ConditionDefined",
+                                       "ValidCard",     "CardChoices", "TokenAttacking",
+                                       "TokenBlocking", "DefinedName", "CloneTarget"};
     return keys.contains(key);
 }
 
@@ -429,8 +465,8 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         }
         if (library) {
             // A library is all its owner's, so its size is read as that player's own cards (the CountExpr's
-            // TargetedPlayer library form).
-            if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
+            // TargetedPlayer library form). `Card.TargetedPlayerOwn` is the same read already written that way.
+            if (part != QLatin1String("Card.TargetedPlayerCtrl") && part != QLatin1String("Card.TargetedPlayerOwn")) {
                 return false;
             }
             counted << QStringLiteral("Card.TargetedPlayerOwn");
@@ -463,6 +499,49 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
     return CountExpr::parse(out.stat, iterationSvars(svars, depth)).isSupported();
 }
 
+/// The per-iteration amount a link's value names: a whole count expression first (the iteration player standing in
+/// for the remembered one), then a plain player stat (`PlayerCountRemembered$LifeTotal/ThirdUp`). A failed count read
+/// leaves nothing behind in @p out.
+bool parseIterationAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out)
+{
+    {
+        RepeatEachPlan::Amount counted;
+        if (parseCountAmount(text, svars, counted)) {
+            out = counted;
+            return true;
+        }
+    }
+    RepeatEachPlan::Amount stat;
+    if (parseAmount(text, stat)) {
+        out = stat;
+        return true;
+    }
+    return false;
+}
+
+/// Whether a link after @p loop (its `SubAbility$` chain) reads `Remembered`, which holds what the passes remembered.
+bool readsRememberedAfter(const ScriptAbility &loop, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    QString next = loop.param(QStringLiteral("SubAbility")).trimmed();
+    while (!next.isEmpty() && !seen.contains(next)) {
+        seen.insert(next);
+        const ScriptAbility after = ScriptAbility::parse(svars.value(next));
+        if (!after.isValid()) {
+            return false; // the chain stays unsupported there
+        }
+        if (after.api != QLatin1String("Cleanup")) {
+            for (const auto &param : after.params) {
+                if (param.second.contains(QLatin1String("Remembered"))) {
+                    return true;
+                }
+            }
+        }
+        next = after.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
 bool takesCountAmount(const QString &api, const QString &key)
 {
     return (api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
@@ -482,8 +561,75 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
            (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum")) ||
+           // T8-264: a ChooseNumber bound is the pass player's count, read when the pass is planned.
+           (api == QLatin1String("ChooseNumber") && key == QLatin1String("Max")) ||
            // T8-355: the tap-any-number pool size, read per pass like the other counts.
            (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
+}
+
+/// T8-599 SELF-COUNT-CAP: `ChangeNum$ X` where X counts exactly the cards the link itself picks from: the count's
+/// zone is the link's `Origin$`, every type word is one of its `ChangeType$` alternatives, and the counted player is
+/// the link's `DefinedPlayer$ Remembered` (the pass player). The number is only a cap ("any number" is the rule
+/// text), and the chooser sees their own hand or graveyard, so the link is planned with no cap (`ChangeNum$ All`)
+/// instead of baking a count that would need a hidden zone.
+bool countsOwnCandidates(const ScriptAbility &sub,
+                         const QString &key,
+                         const QString &value,
+                         const QMap<QString, QString> &svars)
+{
+    if (sub.api != QLatin1String("ChangeZone") || key != QLatin1String("ChangeNum") ||
+        !isRememberedPlayerForm(sub.param(QStringLiteral("DefinedPlayer")))) {
+        return false;
+    }
+    const QString origin = sub.param(QStringLiteral("Origin")).trimmed();
+    const QString text = svars.value(value.trimmed(), value).trimmed();
+    const qsizetype space = text.indexOf(QLatin1Char(' '));
+    if (space <= 0 || origin.isEmpty() || origin.contains(QLatin1Char(','))) {
+        return false;
+    }
+    static const QMap<QString, QString> zoneOf = {{QStringLiteral("Count$ValidHand"), QStringLiteral("Hand")},
+                                                  {QStringLiteral("Count$ValidGraveyard"), QStringLiteral("Graveyard")},
+                                                  {QStringLiteral("Count$Valid"), QStringLiteral("Battlefield")},
+                                                  {QStringLiteral("Count$ValidLibrary"), QStringLiteral("Library")},
+                                                  {QStringLiteral("Count$ValidExile"), QStringLiteral("Exile")}};
+    const QString zone = zoneOf.value(text.left(space));
+    const QString selector = text.mid(space + 1).trimmed();
+    if (zone.isEmpty() || zone != origin || selector.isEmpty() || selector.contains(QLatin1Char('$')) ||
+        selector.contains(QLatin1Char('/'))) {
+        return false;
+    }
+    // The type words of one alternative, without the player word: `Card.RememberedPlayerCtrl+ChosenType` is
+    // `Card+ChosenType`.
+    const auto words = [](const QString &alternative) {
+        QString all = alternative;
+        all.replace(QLatin1Char('+'), QLatin1Char('.'));
+        QStringList parts = all.split(QLatin1Char('.'), Qt::SkipEmptyParts);
+        parts.removeAll(QStringLiteral("RememberedPlayerCtrl"));
+        parts.removeAll(QStringLiteral("RememberedPlayerOwn"));
+        parts.sort();
+        return parts.join(QLatin1Char('.'));
+    };
+    QStringList counted;
+    for (const QString &alternative : selector.split(QLatin1Char(','))) {
+        const QString trimmed = alternative.trimmed();
+        if (trimmed.contains(QLatin1Char('!')) || (!trimmed.contains(QLatin1String("RememberedPlayerCtrl")) &&
+                                                   !trimmed.contains(QLatin1String("RememberedPlayerOwn")))) {
+            return false;
+        }
+        counted << words(trimmed);
+    }
+    QStringList picked;
+    for (const QString &alternative : sub.param(QStringLiteral("ChangeType")).split(QLatin1Char(','))) {
+        if (!alternative.trimmed().isEmpty()) {
+            picked << words(alternative);
+        }
+    }
+    if (picked.isEmpty()) {
+        picked << QStringLiteral("Card");
+    }
+    counted.sort();
+    picked.sort();
+    return counted == picked;
 }
 
 /// REPEAT-REMEMBERED-AMOUNT: an amount that the resolver works out from the remembered set while it plans the link
@@ -506,6 +652,7 @@ bool takesDeferredAmount(const QString &api, const QString &key)
         {"Draw", {"NumCards"}},       {"Mill", {"NumCards"}},     {"LoseLife", {"LifeAmount"}},
         {"GainLife", {"LifeAmount"}}, {"DealDamage", {"NumDmg"}}, {"Discard", {"NumCards"}},
         {"Sacrifice", {"Amount"}},    {"Token", {"TokenAmount"}}, {"Repeat", {"MaxRepeat"}},
+        {"Mana", {"Amount"}},
     };
     return keys.value(api).contains(key);
 }
@@ -540,10 +687,12 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
     return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
 }
 
-/// A token enters the battlefield only: a count of graveyard cards doesn't read anything it writes.
+/// A token enters the battlefield only, and a ChooseCard pick only remembers the cards it picked (it moves none): a
+/// count of graveyard cards doesn't read anything either writes.
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
-    return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
+    return (sub.api == QLatin1String("Token") || sub.api == QLatin1String("ChooseCard")) &&
+           amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
@@ -571,6 +720,41 @@ bool actsOnIterationPlayer(const ScriptAbility &sub)
         }
     }
     return false;
+}
+
+/// #2451: the link that keeps the server from asking the Discard or Sacrifice at @p index of a pass over players, by
+/// its API name in lower case; empty when the pick can be asked. A pass is planned before any of its links run and a
+/// loop never pauses, so the server refuses a Discard once that player's hand has changed and a Sacrifice once their
+/// board has (`prompt:after-*`, server_card_effects.cpp; keep the two in step). It keeps the changes per player for a
+/// Discard or Sacrifice only: every other link counts for all players, so it also stops the pick of the next pass.
+/// A link with a condition of its own may do nothing and then stops no pick, so it is passed over (Natural Balance:
+/// a player searches only when they control too few lands).
+QString pickBlockedBy(const QList<ScriptAbility> &chain, int index)
+{
+    const ScriptAbility &pick = chain.at(index);
+    const bool discard = pick.api == QLatin1String("Discard");
+    if ((!discard && pick.api != QLatin1String("Sacrifice")) || unpromptedPick(LinkGate::without(pick))) {
+        return {};
+    }
+    static const QSet<QString> boardChangers = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
+                                                "DealDamage", "DamageAll", "Sacrifice"};
+    for (int i = 0; i < chain.size(); ++i) {
+        const ScriptAbility &other = chain.at(i);
+        if (LinkGate::parse(other).present || other.has(QStringLiteral("ConditionCheckSVar"))) {
+            continue;
+        }
+        const EffectCheck *registered = EffectRegistry::instance().find(other.api);
+        const bool changes = discard
+                                 ? other.api == QLatin1String("ChangeZone") || other.api == QLatin1String("Discard") ||
+                                       (registered && registered->changesHand)
+                                 : boardChangers.contains(other.api) || (registered && registered->changesBoard);
+        const bool passPlayerOnly = other.api == pick.api && other.param(QStringLiteral("Defined")).trimmed() ==
+                                                                 QLatin1String(kRememberedPlayer);
+        if (changes && i != index && (i < index || !passPlayerOnly)) {
+            return other.api.toLower();
+        }
+    }
+    return {};
 }
 
 /// The turn-history facts a count reads: a LoseLife changes the life lost, a Draw the cards drawn.
@@ -616,14 +800,40 @@ linkfacts::Facts playerStatFacts(const QString &stat)
     return facts;
 }
 
+/// +1 when the link runs only if its spell was kicked (`Condition$ Kicked`), -1 when only if it was not (a
+/// `ConditionCheckSVar$` on `Count$TimesKicked` compared `EQ0`), 0 otherwise. Opposite gates exclude each other.
+int kickGate(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    if (link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked") &&
+        !link.has(QStringLiteral("ConditionCheckSVar"))) {
+        return 1;
+    }
+    const QString check = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    if (!check.isEmpty() && !link.has(QStringLiteral("Condition")) &&
+        svars.value(check).trimmed() == QLatin1String("Count$TimesKicked") &&
+        link.param(QStringLiteral("ConditionSVarCompare")).trimmed() == QLatin1String("EQ0")) {
+        return -1;
+    }
+    return 0;
+}
+
 /// True when a link before @p index of the pass writes what the player-stat amount at @p index reads (Pox: the
 /// discard after the life loss is fine, the life loss writes only life).
-bool earlierLinkDisturbsStat(int index, const QString &stat, const QList<ScriptAbility> &chain)
+bool earlierLinkDisturbsStat(int index,
+                             const QString &stat,
+                             const QList<ScriptAbility> &chain,
+                             const ScriptAbility &self,
+                             const QMap<QString, QString> &svars)
 {
     linkfacts::Reads reads;
     reads.facts = playerStatFacts(stat);
     linkfacts::Writes before;
     for (int i = 0; i < index && i < chain.size(); ++i) {
+        // AFTER-EFFECT: a link gated on "not kicked" never runs when this one (gated on "kicked") does, so its
+        // writes cannot make a stat read for the kicked case stale (Maddening Cacophony's two mills).
+        if (kickGate(chain.at(i), svars) * kickGate(self, svars) < 0) {
+            continue;
+        }
         before.add(chain.at(i));
     }
     return linkfacts::conflicts(reads, before);
@@ -634,6 +844,13 @@ bool earlierLinkDisturbsStat(int index, const QString &stat, const QList<ScriptA
 linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
 {
     linkfacts::Reads reads = countReads(amount);
+    // A remembered LKI list holds last-known values: a link that changes the cards (counters, pump, a move) does
+    // not change what the list records, so only a write to the remembered set itself disturbs it.
+    if (amount.stat.startsWith(QLatin1String("RememberedLKI$"))) {
+        reads.facts = linkfacts::Facts();
+        reads.facts.bits = linkfacts::Other;
+        return reads;
+    }
     const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
     if (head == QLatin1String("Count$ValidHand")) {
         reads.facts.bits |= linkfacts::Hand;
@@ -743,6 +960,11 @@ bool remembersOnlyBy(const QList<ScriptAbility> &earlier, const QSet<QString> &p
             if ((!key.startsWith(QLatin1String("Remember")) && !key.startsWith(QLatin1String("Forget")) &&
                  !key.startsWith(QLatin1String("ClearRemembered"))) ||
                 value.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
+                continue;
+            }
+            // Forgetting the imprinted cards only narrows the set (Creeping Dread drops its controller's discard).
+            if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
+                value.trimmed() == QLatin1String("Imprinted")) {
                 continue;
             }
             if (!producers.contains(link.api + QLatin1Char('.') + key)) {
@@ -880,9 +1102,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     static const QSet<QString> allowed = {
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
-        "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer",
+        "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
+        // `ClearRememberedBeforeLoop$ True`: read only over named players (checked below).
+        "ClearRememberedBeforeLoop",
+        // `NextTurnForEachPlayer$ True`: each pass's Effect starts on that player's next turn (checked below).
+        "NextTurnForEachPlayer",
+        // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
+        "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
-        "IsCurse", "PrecostDesc"};
+        "IsCurse", "PrecostDesc",
+        // When the spell may be cast (Mirror Match), enforced where it is cast, not by the loop.
+        "ActivationPhases",
+        // Encore: where and how fast the keyword's ability is activated, read by the activation command.
+        "ActivationZone", "SorcerySpeed"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -901,9 +1133,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
         }
     }
+    if (link.has(QStringLiteral("Optional")) &&
+        (link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+         link.has(QStringLiteral("RepeatOptionalForEachPlayer")))) {
+        r << QStringLiteral("param:RepeatEach.Optional");
+    }
     const QString players = link.param(QStringLiteral("RepeatPlayers")).trimmed();
     const QString cards = link.param(QStringLiteral("RepeatCards")).trimmed();
-    const QString defined = link.param(QStringLiteral("DefinedCards")).trimmed();
+    QString defined = link.param(QStringLiteral("DefinedCards")).trimmed();
     const QString typesFrom = link.param(QStringLiteral("RepeatTypesFrom")).trimmed();
     if (int(!players.isEmpty()) + int(!cards.isEmpty()) + int(!defined.isEmpty()) + int(!typesFrom.isEmpty()) > 1) {
         r << QStringLiteral("param:RepeatEach.what:ambiguous");
@@ -912,10 +1149,23 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.over = Over::Types;
         plan.typesFrom = typesFrom;
         parseTypesFrom(typesFrom, plan, r);
+    } else if (cards == QLatin1String("Card.ChosenCard")) {
+        // Sylvan Library: a pool of exactly the chosen cards is the `DefinedCards$ ChosenCard` loop written as a
+        // selector. Zone$ only says where they are (for the order prompt), as on that form.
+        plan.over = Over::DefinedCards;
+        plan.deferred = true;
+        plan.fromChosen = true;
+        const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
+        if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
+            r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        }
     } else if (!cards.isEmpty()) {
         plan.over = Over::Cards;
         plan.cardsValid = cards;
-        const ValidSelector selector = ValidSelector::parse(cards);
+        // COMBAT-REFS: the pool is the battlefield, where the resolver fills the combat facts of every card (its
+        // attack's recorded defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted
+        // here (Holga, Mirror Match, `attacking <player>`).
+        const ValidSelector selector = ValidSelector::parse(cards, false, false, true);
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
         }
@@ -944,6 +1194,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
             }
         }
+        // `Remembered.<selector>`: the remembered cards the selector matches (Desolation: `Remembered.Plains`).
+        // `RememberedLKI`: the remembered cards as they were before the earlier link moved them; the planner reads
+        // them before that link runs, so the board it sees is the last-known one.
+        if (defined.startsWith(QLatin1String("Remembered."))) {
+            const QString valid = QStringLiteral("Card.") + defined.mid(int(QLatin1String("Remembered.").size()));
+            const ValidSelector selector = ValidSelector::parse(valid);
+            if (selector.unsupported.isEmpty()) {
+                plan.definedValid = valid;
+                defined = QStringLiteral("Remembered");
+            }
+        } else if (defined == QLatin1String("RememberedLKI")) {
+            defined = QStringLiteral("Remembered");
+        }
         if (defined == QLatin1String("Targeted") || defined == QLatin1String("DirectRemembered") ||
             defined == QLatin1String("Remembered")) {
             // The legal targets of the earlier targeted link, or the cards earlier links remembered: read once the
@@ -964,9 +1227,25 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
+    } else if (players == QLatin1String("You")) {
+        plan.who = Who::You;
+    } else if (players == QLatin1String("OppNonDefendingPlayer")) {
+        // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
+        // trigger event (server_card_effects.cpp); the support check only has to know the form.
+        plan.who = Who::OpponentsExceptDefender;
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
+    }
+    if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
+        (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
+         plan.over != Over::Players || link.kind == QLatin1String("DB") ||
+         (players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
+          players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
+        // A pass over players frames its own player as the remembered one, so clearing the set first changes
+        // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
+        // clear the set, so only the head of a chain (SP/AB: nothing remembered yet) may carry it.
+        r << QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop");
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {
         const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
@@ -1003,6 +1282,20 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      .arg(use == QLatin1String("True") ? QString() : ":" + use);
         }
     }
+    if (link.has(QStringLiteral("AmountFromVotes"))) {
+        // VOTE-COUNTS: the count a card got is only kept for the cards a card vote remembered, which the loop reads
+        // as `DefinedCards$ Remembered` with each pass's card imprinted.
+        if (link.param(QStringLiteral("AmountFromVotes")).trimmed() == QLatin1String("True") &&
+            plan.over == Over::DefinedCards && plan.fromRemembered && !plan.directRemembered && plan.useImprinted) {
+            plan.amountFromVotes = true;
+        } else if (link.param(QStringLiteral("AmountFromVotes")).trimmed() == QLatin1String("True") &&
+                   plan.over == Over::Players) {
+            // VOTE-PLAYER: a loop over players reads how many votes each player got from an earlier vote over players.
+            plan.amountFromVotes = true;
+        } else {
+            r << QStringLiteral("param:RepeatEach.AmountFromVotes");
+        }
+    }
     if (link.has(QStringLiteral("ChooseOrder"))) {
         const QString order = link.param(QStringLiteral("ChooseOrder")).trimmed();
         if (plan.over == Over::Players || plan.over == Over::Types) {
@@ -1010,10 +1303,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (order == QLatin1String("True")) {
             if (plan.zones.size() > 1) {
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
-            } else if (plan.deferred && defined != QLatin1String("Targeted") &&
+            } else if (plan.deferred && !plan.fromChosen && defined != QLatin1String("Targeted") &&
                        defined != QLatin1String("DirectRemembered")) {
-                // The targeted and direct-remembered splices order once the cards are read; the remembered /
-                // chosen-card loops are expanded later in the planning loop, where no order prompt is asked.
+                // The targeted, direct-remembered and chosen-card splices order once the cards are read (the
+                // chosen loop's marker is expanded in the planning loop, which asks the OrderCards prompt); the
+                // plain remembered loop is not ordered.
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted");
             } else {
                 plan.chooseOrder = true;
@@ -1069,6 +1363,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         amount.key = key;
         amount.stat = text.trimmed();
         amount.count = true;
+        amount.lastKnownList = amount.stat.startsWith(QLatin1String("RememberedLKI$"));
         deferredCounts.append(amount);
     };
     QSet<QString> seen;
@@ -1112,6 +1407,20 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
                 // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
                 // without being a value of the iteration.
+            } else if (namesPileBranch(sub.api, key) && svars.contains(value.trimmed()) &&
+                       pileBranchWords(svars.value(value.trimmed()))) {
+                // T8-266: the pile's branch reads the pile as its remembered set (the server writes it the same
+                // way), which is not the pass's subject, so the parameter stays as written and is not an amount.
+            } else if ((namesSubAbility(key) || key == QLatin1String("StaticAbilities")) &&
+                       svars.value(value.trimmed()).contains(QLatin1String("Remembered")) &&
+                       (key == QLatin1String("Execute") ||
+                        branchWordsFramed(svars.value(value.trimmed()), plan.over == Over::Players))) {
+                // T8-265: a key naming another ability line (a FlipCoin's heads/win side, an ImmediateTrigger's
+                // Execute, an Effect's StaticAbilities) is not an amount. The named line is read while the pass runs
+                // (a static through the Effect's own memory), so a Remembered word the pass frames is the pass's
+                // subject and the parameter stays as written. A trigger's Execute runs later with its own memory:
+                // the trigger family check reads the objects it carries. Any other remembered word keeps the old
+                // refusal below.
             } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
@@ -1293,11 +1602,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
-            } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
+            } else if ((sub.api == QLatin1String("Token") || sub.api == QLatin1String("CopyPermanent")) &&
+                       (key == QLatin1String("TokenAttacking") || key == QLatin1String("MustAttackPlayer")) &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
-                // Tokens that enter attacking the player this iteration is on (and, when written so, their
-                // planeswalkers).
+                // Tokens (or token copies, Myriad) that enter attacking the player this iteration is on (and, when
+                // written so, their planeswalkers).
                 value = QString::fromLatin1(kRememberedPlayer) +
                         (value.contains(QLatin1String("Planeswalker")) ? QStringLiteral("&PW") : QString());
             } else if (rememberedReads && value.trimmed() == QLatin1String("True") &&
@@ -1319,26 +1629,39 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // planned: on its own it feeds the links after the RepeatEach, and a read of it inside the iteration
                 // is guarded by the Cleanup the chain writes (checked below). When a remembered amount is read, only
                 // a producer whose cards that amount can count stays allowed.
-                if (value.trimmed() != QLatin1String("False") &&
+                // T8-265: a reflexive trigger carries its own memory into the trigger it makes, separate from the
+                // loop's set, so RememberObjects$ naming the pass subject is a planned carry the trigger family
+                // check reads (it judges the Execute chain against the carried objects).
+                const bool carried =
+                    (sub.api == QLatin1String("ImmediateTrigger") || sub.api == QLatin1String("DelayedTrigger")) &&
+                    key == QLatin1String("RememberObjects") && branchWordsFramed(value, plan.over == Over::Players);
+                if (!carried && value.trimmed() != QLatin1String("False") &&
                     (rememberedReads || value.contains(QLatin1String("Remembered")) ||
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
-            } else if (sub.api == QLatin1String("TwoPiles") && key == QLatin1String("ValidCards")) {
-                // #2527: the handler separates the remembered cards or `DefinedCards$` and never reads ValidCards$
-                // (Make an Example, Stand or Fall), so the resolver refuses this link.
-                r << QStringLiteral("repeat:TwoPiles.ValidCards");
             } else if (namesRememberedPlayerCounters(value, svars)) {
                 // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
                 r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
-            } else if (Amount amount; takesCountAmount(sub.api, key) && parseCountAmount(value, svars, amount)) {
+            } else if (countsOwnCandidates(sub, key, value, svars)) {
+                // T8-599 SELF-COUNT-CAP: the count is the size of this link's own candidate pool, so it only caps
+                // the pick. The chooser sees their own zone: plan the link with no cap instead of baking a count of
+                // a hidden hand or graveyard.
+                value = QStringLiteral("All");
+            } else if (Amount amount; takesCountAmount(sub.api, key) && parseIterationAmount(value, svars, amount)) {
                 // A count written out on the link itself (not an SVar name), measured per pass: the iteration player
                 // stands in for the remembered one and the number is baked like every other amount
-                // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl).
-                amount.link = linkIndex;
-                amount.key = key;
-                plan.amounts.append(amount);
+                // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl). A plain player
+                // stat (`PlayerCountRemembered$LifeTotal/HalfUp`) is baked the same way, and is stale if a link
+                // before it in the pass writes what it reads.
+                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
+                    r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
+                } else {
+                    amount.link = linkIndex;
+                    amount.key = key;
+                    plan.amounts.append(amount);
+                }
             } else if ((key == QLatin1String("DefinedCards") ||
                         (readsIterationPlayerSelector(key) &&
                          ValidSelector::parse(iterationPlayerSelector(value)).isSupported())) &&
@@ -1361,19 +1684,25 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 const QString amountText = svars.value(value.trimmed());
                 if (!parseAmount(amountText, amount) &&
                     !((takesCountAmount(sub.api, key) || condition) && parseCountAmount(amountText, svars, amount))) {
-                    // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount reader
-                    // can work it out while the pass runs (the pass frame supplies the remembered player or card):
-                    // RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A plain
-                    // Remembered$Amount stays with the remembered-set machinery above.
-                    const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
-                                          CountExpr::parseAmount(value, svars).isSupported();
-                    if (!deferred) {
-                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    if (condition && CountExpr::parseAmount(value, svars).isSupported()) {
+                        // The gate is measured when the link runs, with the pass frame in place (the iteration
+                        // player is the remembered one and the chain's cards are its memory), and the link's own
+                        // check reads the expression (Kroxa's discarded nonland cards).
                     } else {
-                        deferCount(linkIndex, key, amountText);
+                        // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount
+                        // reader can work it out while the pass runs (the pass frame supplies the remembered player
+                        // or card): RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A
+                        // plain Remembered$Amount stays with the remembered-set machinery above.
+                        const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
+                                              CountExpr::parseAmount(value, svars).isSupported();
+                        if (!deferred) {
+                            r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                        } else {
+                            deferCount(linkIndex, key, amountText);
+                        }
                     }
                 } else if (linkIndex != 0 && !amount.count &&
-                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
                     // on any link; a player stat (life, hand size) is read when the pass is planned, so an earlier
                     // link that writes it makes it stale (Pox's discard after the life loss is fine).
@@ -1393,6 +1722,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             params.append({key, value});
         }
         sub.params = params;
+        if (sub.api == QLatin1String("CopyPermanent") &&
+            sub.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True") &&
+            readsRememberedAfter(link, svars)) {
+            sub.params.append({QString::fromLatin1(kTokensReadAfterLoop), QStringLiteral("True")});
+        }
         plan.chain.append(sub);
     }
     if (overCards && cardPassWritesSet) {
@@ -1446,7 +1780,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"); // reads the card itself: separate
     }
     // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
-    // (A Sacrifice writes the board, so its own Amount$ is always refused here: the resolver plans no second one.)
+    // (A Sacrifice writes the board, so its own Amount$ is refused here unless it counts the iteration player's cards
+    // and acts on that player: the resolver scopes changes per player.)
     const bool damageTogether = link.param(QStringLiteral("DamageMap")).trimmed() == QLatin1String("True");
     // T8-439: a count left to the resolver is read when its pass is planned, before any pass runs. The planner places
     // the cards earlier links move (#1909) but not their counters, taps, pumps or control, and plans no Sacrifice
@@ -1475,16 +1810,26 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             deferredRead ? plan.over == Over::Players && deferredScopedCount(amount) : iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
             const ScriptAbility &sub = plan.chain.at(i);
+            // #2916: every pass is counted before the first one runs, so the amount's own link can make the next
+            // pass's count stale and is checked like the others. A ChooseNumber bound is the exception: picking a
+            // number changes no card. (A count left to the resolver may read the chosen number, so it stays checked.)
+            if (i == amount.link && !deferredRead && sub.api == QLatin1String("ChooseNumber")) {
+                continue;
+            }
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
             if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
                 iteration.add(sub);
                 if (scopedWrites) {
                     linkfacts::Writes one;
                     one.add(sub);
-                    // #2451: a Sacrifice is never exempt. The resolver plans no Sacrifice after another link changed
-                    // the board (prompt:after-*), and the next pass's Sacrifice always follows this pass's links.
+                    // #2451, T8-513: a Sacrifice is exempt only when the amount counts the iteration player's own
+                    // cards and the resolver can ask it: it scopes prompt changes per player, so another pass's
+                    // sacrifice doesn't block this one, but an earlier change of the same player's board does.
+                    const bool sacrificeNeverScoped =
+                        sub.api == QLatin1String("Sacrifice") &&
+                        (!iterationScopedCount(amount) || !pickBlockedBy(plan.chain, i).isEmpty());
                     if (linkfacts::conflicts(reads, one) &&
-                        (i < amount.link || !actsOnIterationPlayer(sub) || sub.api == QLatin1String("Sacrifice"))) {
+                        (i < amount.link || !actsOnIterationPlayer(sub) || sacrificeNeverScoped)) {
                         scopedWrites = false;
                     }
                 }
@@ -1494,7 +1839,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
-        if (linkfacts::conflicts(reads, iteration) && !scopedWrites) {
+        // A remembered last-known list is materialized when the pass is planned: a link that changes the cards does
+        // not change what it records, so only the turn-history check below applies to it.
+        if (!amount.lastKnownList && linkfacts::conflicts(reads, iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
@@ -1511,8 +1858,31 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             r << where + QStringLiteral(".after-effect");
         }
     }
+    if (link.has(QStringLiteral("NextTurnForEachPlayer"))) {
+        // "During that player's next turn": each pass's Effect waits for its player's next turn and ends with it. Only
+        // a loop over players whose body is Effect links with no duration of their own can say that.
+        bool effectsOnly = !plan.chain.isEmpty();
+        for (const ScriptAbility &sub : std::as_const(plan.chain)) {
+            effectsOnly = effectsOnly && sub.api == QLatin1String("Effect") && !sub.has(QStringLiteral("Duration")) &&
+                          sub.has(QStringLiteral("EffectOwner")) &&
+                          sub.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String(kRememberedPlayer);
+        }
+        if (link.param(QStringLiteral("NextTurnForEachPlayer")).trimmed() != QLatin1String("True") ||
+            plan.over != Over::Players || !effectsOnly) {
+            r << QStringLiteral("param:RepeatEach.NextTurnForEachPlayer");
+        } else {
+            plan.nextTurnForEachPlayer = true;
+        }
+    }
     r.removeDuplicates();
     return plan;
+}
+
+bool RepeatEachPlan::asksForPick(const QString &api) const
+{
+    return over == Over::Players && std::any_of(chain.cbegin(), chain.cend(), [&api](const ScriptAbility &sub) {
+               return sub.api == api && !unpromptedPick(LinkGate::without(sub));
+           });
 }
 
 bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) const
@@ -1563,16 +1933,23 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
 QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::function<int(const QString &)> &stat) const
 {
     QList<ScriptAbility> out = chain;
+    if (playerId >= 0 && nextTurnForEachPlayer) {
+        for (ScriptAbility &sub : out) {
+            sub.params.append({QString::fromLatin1(kStartsOnTurnOf), QString::number(playerId)});
+        }
+    }
     if (playerId >= 0) {
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
                      pair.first == QLatin1String("ChoiceOwner") || pair.first == QLatin1String("TokenOwner") ||
                      pair.first == QLatin1String("DefinedPlayer") || pair.first == QLatin1String("Chooser") ||
-                     pair.first == QLatin1String("UnlessPayer") || namesIterationPlayer(pair.first)) &&
+                     pair.first == QLatin1String("UnlessPayer") || pair.first == QLatin1String("Separator") ||
+                     namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
-                } else if (pair.first == QLatin1String("TokenAttacking") &&
+                } else if ((pair.first == QLatin1String("TokenAttacking") ||
+                            pair.first == QLatin1String("MustAttackPlayer")) &&
                            pair.second.startsWith(QLatin1String(kRememberedPlayer)) &&
                            !pair.second.contains(QLatin1Char(':'))) {
                     // "RepeatEachPlayer" or "RepeatEachPlayer&PW" -> "RepeatEachPlayer:<id>[&PW]"
@@ -1608,6 +1985,13 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
     }
     const RepeatEachPlan plan = RepeatEachPlan::parse(ability, *svars);
     QStringList reasons = plan.reasons;
+    // AmountFromVotes$: the body's `Votes` is a number once the resolver has inlined the pass card's count.
+    QMap<QString, QString> votesSvars;
+    if (plan.amountFromVotes) {
+        votesSvars = *svars;
+        votesSvars.insert(QStringLiteral("Votes"), QStringLiteral("Number$0"));
+        svars = &votesSvars;
+    }
     // The loop's own gate and target keys are judged by the shared pass after this check, which may clear them: the
     // body still has to be read then, or a gated loop with an unreadable body would count as supported.
     const auto judgedLater = [](const QString &reason) {
@@ -1635,6 +2019,38 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
         reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget));
+        if (sub.api == QLatin1String("TwoPiles")) {
+            // The pile branches are not read by the link check above (the plan leaves them as written), so each
+            // branch and the SubAbility$ chain under it is judged link by link here.
+            for (const QString &key : {QStringLiteral("ChosenPile"), QStringLiteral("UnchosenPile")}) {
+                QString branch = sub.param(key).trimmed();
+                QSet<QString> walked;
+                while (!branch.isEmpty() && !walked.contains(branch)) {
+                    walked.insert(branch);
+                    if (!svars->contains(branch)) {
+                        reasons << QStringLiteral("svar-missing:") + branch;
+                        break;
+                    }
+                    const ScriptAbility link = ScriptAbility::parse(svars->value(branch));
+                    if (!link.isValid()) {
+                        reasons << QStringLiteral("unparsed");
+                        break;
+                    }
+                    if (link.has(QStringLiteral("ValidTgts"))) {
+                        reasons << QStringLiteral("param:TwoPiles.targetedSub");
+                    }
+                    reasons.append(checkAbilityLink(link, playerChosen, svars, TriggerScope(), false));
+                    branch = link.param(QStringLiteral("SubAbility")).trimmed();
+                }
+            }
+        }
+    }
+    if (plan.over == RepeatEachPlan::Over::Players) {
+        for (int i = 0; i < chain.size(); ++i) {
+            if (const QString blocker = pickBlockedBy(chain, i); !blocker.isEmpty()) {
+                reasons << QStringLiteral("prompt:after-") + blocker;
+            }
+        }
     }
     if (plan.over == RepeatEachPlan::Over::Types) {
         // #2523: the plan reads the pool and the body, but the resolver has no per-type pass list yet and refuses

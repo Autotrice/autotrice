@@ -1,0 +1,96 @@
+# name: KIDNEY STONE
+# commander: Yurlok of Scorch Thrash
+# tier: seed
+1 Yurlok of Scorch Thrash
+1 Arcane Signet
+1 Banefire
+1 Beast Within
+1 Belbe, Corrupted Observer
+1 Birds of Paradise
+1 Blood Crypt
+1 Bloodletter of Aclazotz
+1 Bloodstained Mire
+1 Bojuka Bog
+1 Boseiju, Who Endures
+1 Citadel of Pain
+1 City on Fire
+1 Comet Storm
+1 Command Tower
+1 Cultivate
+1 Deadly Rollick
+1 Deathcap Glade
+1 Deflecting Swat
+1 Demonic Tutor
+1 Dictate of Karametra
+1 Dragonskull Summit
+1 Eladamri's Vineyard
+1 Exquisite Blood
+1 Exsanguinate
+1 Farseek
+4 Forest
+1 Fraying Omnipotence
+1 Haunted Ridge
+1 Havoc Festival
+1 Heartbeat of Spring
+1 Heartless Hidetsugu
+1 Helix Pinnacle
+1 Heroic Intervention
+1 Krosan Grip
+1 Lair of the Hydra
+1 Legolas's Quick Reflexes
+1 Leyline of Abundance
+1 Lightning Greaves
+1 Luxury Suite
+1 Magus of the Candelabra
+1 Magus of the Vineyard
+1 Mana Flare
+1 Mana Reflection
+1 Manabarbs
+4 Mountain
+1 Nyxbloom Ancient
+1 Ojer Axonil, Deepest Might
+1 Overabundance
+1 Overgrown Tomb
+1 Power Surge
+1 Price of Glory
+1 Primordial Hydra
+1 Protection Racket
+1 Rampaging Ferocidon
+1 Rampaging Yao Guai
+1 Revitalizing Repast
+1 Rockfall Vale
+1 Rootbound Crag
+1 Ruric Thar, the Unbowed
+1 Saryth, the Viper's Fang
+1 Savage Lands
+1 Scrawling Crawler
+1 Seedborn Muse
+1 Sign in Blood
+1 Solphim, Mayhem Dominus
+1 Spire Garden
+1 Staff of Domination
+1 Stomping Ground
+1 Stoneshaker Shaman
+2 Swamp
+1 Sword of the Paruns
+1 Sylvan Library
+1 Tamiyo's Safekeeping
+1 Tectonic Instability
+1 Torment of Hailfire
+1 Tyvar's Stand
+1 Umbral Mantle
+1 Undergrowth Stadium
+1 Urborg, Tomb of Yawgmoth
+1 Valgavoth, Harrower of Souls
+1 Vampiric Tutor
+1 Verdant Catacombs
+1 Victory Chimes
+1 Walking Ballista
+1 War's Toll
+1 Wooded Foothills
+1 Woodland Cemetery
+1 Wound Reflection
+1 Xantcha, Sleeper Agent
+1 Yavimaya, Cradle of Growth
+1 Zhur-Taa Ancient
+1 Ziatora's Proving Ground

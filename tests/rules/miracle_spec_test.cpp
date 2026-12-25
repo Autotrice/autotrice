@@ -78,7 +78,8 @@ TEST(MiracleSpecTest, HandGrantOfMiracleIsSupported)
 
 TEST(MiracleSpecTest, OtherHandGrantsStayManual)
 {
-    for (const char *keyword : {"Foretell"}) {
+    // Foretell in hand is read since #2791 (zone_keyword_grant_test).
+    for (const char *keyword : {"Madness:ManaCost"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
             QString::fromLatin1(keyword);

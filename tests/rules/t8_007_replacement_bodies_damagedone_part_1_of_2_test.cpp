@@ -50,10 +50,10 @@ TEST(T8_007ReplacementBodiesDamageDone, TheFirstFailingApiIsTheOneNamed)
 
 TEST(T8_007ReplacementBodiesDamageDone, AFailureInsideAnAllowedLinkKeepsTheSVarLabel)
 {
-    // PutCounter is a link the chain reader takes; the line is refused by its target filter, not by the body API.
+    // PutCounter is a link the chain reader takes; the line is refused by its counter amount, not by the body API.
     const ReplacementSpec spec = parseLine(
         QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Body"),
-        QStringLiteral("SVar:Body:DB$ PutCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 1"));
+        QStringLiteral("SVar:Body:DB$ PutCounter | Defined$ Self | CounterType$ OIL | CounterNum$ UnknownAmount"));
     EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(spec.reason(), QStringLiteral("replacement:DamageDone.Body"));
 }

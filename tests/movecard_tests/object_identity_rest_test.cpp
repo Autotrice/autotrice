@@ -579,6 +579,7 @@ TEST_F(ObjectIdentityRestTest, UndoOfAControlChangeTakesBackTheCreatureAndNotOne
     GameCommand command;
     command.MutableExtension(Command_UndoResolve::ext);
     EXPECT_NE(send(command), Response::RespOk) << "a new object is not the one that was taken";
-    EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
-    EXPECT_FALSE(cards(players[1], ZoneNames::TABLE).contains(bear));
+    // CR 400.3: the stolen bear died into its owner's graveyard, so it came back on its owner's side as a new object.
+    EXPECT_TRUE(cards(players[1], ZoneNames::TABLE).contains(bear));
+    EXPECT_FALSE(cards(players[0], ZoneNames::TABLE).contains(bear));
 }

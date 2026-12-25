@@ -108,17 +108,15 @@ TEST(T6CostTrigger, SubCounterAmountMayBeAnSVar)
     EXPECT_FALSE(specOf("SubCounter<X/LOYALTY>", kXPaid).isSupported());
 }
 
-TEST(T6CostTrigger, PluralTriggeredSourcesAreSacrificed)
+TEST(T6CostTrigger, PluralTriggeredSourcesStayManualAsASacrifice)
 {
-    // Descendants' Fury: `Sac<1/Card.TriggeredSources>`: sacrifice one of the sources the event names.
-    const UnlessSpec sac = specOf("Sac<1/Card.TriggeredSources>");
-    EXPECT_TRUE(sac.isSupported()) << sac.unsupported.join(",").toStdString();
-    ASSERT_TRUE(sac.hasPart);
-    const ScriptAbility pay = sac.paymentLink();
-    EXPECT_EQ(pay.api, QStringLiteral("Sacrifice"));
-    EXPECT_EQ(pay.param(QStringLiteral("Defined")), QStringLiteral("TriggeredSources"));
-    EXPECT_EQ(pay.param(QStringLiteral("SacValid")), QStringLiteral("Permanent"));
-    EXPECT_TRUE(costSupported(kDamage, QStringLiteral("Sac<1/Card.TriggeredSources>")));
-    // More than one is not one sacrifice.
+    // Descendants' Fury: `Sac<1/Card.TriggeredSources>`: sacrifice one of the sources the event names. The Sacrifice
+    // link reads one object, not a pick among several, so the cost is not offered (#2783).
+    EXPECT_FALSE(specOf("Sac<1/Card.TriggeredSources>").isSupported());
+    EXPECT_FALSE(costSupported(kDamage, QStringLiteral("Sac<1/Card.TriggeredSources>")));
     EXPECT_FALSE(specOf("Sac<2/Card.TriggeredSources>").isSupported());
+    // The singular form names the one object.
+    EXPECT_TRUE(specOf("Sac<1/Card.TriggeredSource>").isSupported());
+    // Returning them returns every one, so nothing is picked.
+    EXPECT_TRUE(costSupported(kDamage, QStringLiteral("Return<1/Card.TriggeredSources>")));
 }

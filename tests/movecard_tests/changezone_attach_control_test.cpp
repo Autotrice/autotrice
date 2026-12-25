@@ -99,6 +99,18 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Aura | "
      "AttachedTo$ Self\n"},
+    // Magnetic Snuffler returning Blackblade Reforged (a limited equip cost and a plain one).
+    {"snuffler",
+     "Name:Test Snuffler\nManaCost:5\nTypes:Artifact Creature Construct\nPT:4/4\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Equipment.YouOwn | "
+     "AttachedTo$ Self\n"},
+    {"blackblade", "Name:Test Blackblade\nManaCost:2\nTypes:Legendary Artifact Equipment\n"
+                   "K:Equip:3:Creature.YouCtrl+Legendary:legendary creature\nK:Equip:7\n"},
+    // Konda's Banner: a real limit on what it can be attached to.
+    {"banner", "Name:Test Banner\nManaCost:2\nTypes:Legendary Artifact Equipment\nK:Equip:2\n"
+               "S:Mode$ CantAttach | ValidCard$ Card.Self | Target$ Creature.nonLegendary | Description$ CARDNAME can "
+               "be attached only to a legendary creature.\n"},
     // Search the targeted player's library and take the card under the caster's control (Acquire).
     {"stealLibrary", "Name:Test Steal Library\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ValidTgts$ Opponent | "
@@ -133,7 +145,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Aura", "Test Host", "Test Relic", "Test Steal Library", "Test Steal Hand",
-                             "Test Exile Self", "Test Exile Grave", "Test Exile Hand", "Test Suspend Like"}) {
+                             "Test Exile Self", "Test Exile Grave", "Test Exile Hand", "Test Suspend Like",
+                             "Test Snuffler", "Test Blackblade", "Test Banner"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -397,6 +410,47 @@ TEST_F(ChangezoneAttachControlTest, ATargetedReturnAttachesTheAuraToTheSource)
     EXPECT_EQ(returned->getParentCard(), host);
 }
 
+// "Equip legendary creature" only limits that equip ability (CR 702.6), not a return attached to the source.
+TEST_F(ChangezoneAttachControlTest, AReturnAttachesALimitedEquipmentToANonlegendarySource)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Blackblade"), ZoneNames::GRAVE);
+    Server_Card *offer = enter(players[0], QStringLiteral("Test Snuffler"));
+    ASSERT_NE(offer, nullptr);
+    Server_Card *blade = findIn(players[0], ZoneNames::GRAVE, QStringLiteral("Test Blackblade"));
+    ASSERT_NE(blade, nullptr);
+    ASSERT_EQ(arrowToCard(players[0], offer, blade), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << noticeText(ges).toStdString();
+    Server_Card *snuffler = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Snuffler"));
+    Server_Card *returned = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Blackblade"));
+    ASSERT_NE(snuffler, nullptr);
+    ASSERT_NE(returned, nullptr) << noticeText(ges).toStdString();
+    EXPECT_EQ(returned->getParentCard(), snuffler);
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Blackblade")), nullptr);
+    EXPECT_NE(findIn(players[0], ZoneNames::GRAVE, QStringLiteral("Test Blackblade")), nullptr);
+    EXPECT_TRUE(snuffler->getAttachedCards().isEmpty());
+}
+
+// "Can be attached only to a legendary creature" is a limit for every effect: the return stays manual.
+TEST_F(ChangezoneAttachControlTest, AnAttachLimitOfTheReturnedCardStaysManual)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Banner"), ZoneNames::GRAVE);
+    Server_Card *offer = enter(players[0], QStringLiteral("Test Snuffler"));
+    ASSERT_NE(offer, nullptr);
+    Server_Card *banner = findIn(players[0], ZoneNames::GRAVE, QStringLiteral("Test Banner"));
+    ASSERT_NE(banner, nullptr);
+    ASSERT_EQ(arrowToCard(players[0], offer, banner), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], offer, ges);
+    EXPECT_NE(findIn(players[0], ZoneNames::GRAVE, QStringLiteral("Test Banner")), nullptr);
+    EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Banner")), nullptr);
+}
+
 TEST_F(ChangezoneAttachControlTest, ASearchTakesTheFoundCardFromTheTargetedLibrary)
 {
     startGame();
@@ -406,8 +460,9 @@ TEST_F(ChangezoneAttachControlTest, ASearchTakesTheFoundCardFromTheTargetedLibra
     GameEventStorage asked;
     ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk) << noticeText(asked).toStdString();
     const Event_PromptRequest request = requestOf(asked);
-    ASSERT_FALSE(request.prompt().options().empty());
-    ASSERT_EQ(answer(players[0], request, 0), Response::RespOk);
+    const int relic = optionFor(request, QStringLiteral("Test Relic"));
+    ASSERT_GE(relic, 0);
+    ASSERT_EQ(answer(players[0], request, relic), Response::RespOk);
     EXPECT_NE(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Relic")), nullptr);
     EXPECT_EQ(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Test Relic")), nullptr);
 }

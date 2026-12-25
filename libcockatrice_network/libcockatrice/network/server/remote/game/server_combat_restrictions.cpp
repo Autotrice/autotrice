@@ -217,6 +217,19 @@ QString describeCost(const rules::Cost &cost)
     return parts.join(QLatin1Char(' '));
 }
 
+/// CanBlockIfReach: a static lets @p blocker block @p attacker as though it had reach.
+bool blocksAsThoughReach(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const Server_Card *attacker,
+                         const Server_Card *blocker)
+{
+    const auto playerOf = [](const Server_Card *card) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+    };
+    return combatBlocksAsThoughReach(game, library, attacker, playerOf(attacker), blocker, playerOf(blocker));
+}
+
 /// COMBAT-REQS: why @p blocker may not block @p attacker as far as evasion goes (empty when it may): flying (needs
 /// flying or reach), shadow (both or neither), protection from the blocker, and landwalk when the blocker's controller
 /// has the land type. Shadow and landwalk are only judged when the keywords of both are fully known and no
@@ -234,7 +247,7 @@ QString evasionReason(Server_Game *game,
     const QStringList keywords = combatKeywordsOf(library, blocker, &blockerUnknown);
     const bool unknown = attackerUnknown || blockerUnknown;
     if (attackerKeywords.contains(QStringLiteral("Flying")) && !keywords.contains(QStringLiteral("Flying")) &&
-        !keywords.contains(QStringLiteral("Reach"))) {
+        !keywords.contains(QStringLiteral("Reach")) && !blocksAsThoughReach(game, library, attacker, blocker)) {
         return QStringLiteral("%1 has flying; %2 needs flying or reach to block it")
             .arg(nameOf(attacker), nameOf(blocker));
     }
@@ -369,8 +382,9 @@ bool menaceHasPartner(Server_Game *game,
         return false;
     }
     for (const Server_Card *other : serverrules::permanentsOf(defenderPlayer)) {
-        if (other == blocker || other->getTapped() || other->getFaceDown() ||
-            blocking.contains({defenderPlayerId, other->getId()})) {
+        if (other == blocker ||
+            (other->getTapped() && !combatBlocksAsThoughUntapped(game, library, other, defenderPlayerId)) ||
+            other->getFaceDown() || blocking.contains({defenderPlayerId, other->getId()})) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, other, true, false);
@@ -395,7 +409,8 @@ bool ableToBlock(Server_Game *game,
                  int defenderPlayerId,
                  const QSet<QPair<int, int>> &blocking)
 {
-    if (blocker->getTapped() || blocker->getFaceDown() || blocker->isSuspected()) {
+    if ((blocker->getTapped() && !combatBlocksAsThoughUntapped(game, library, blocker, defenderPlayerId)) ||
+        blocker->getFaceDown() || blocker->isSuspected()) {
         return false;
     }
     const rules::CardFacts facts = serverrules::factsOf(library, blocker, true, false);
@@ -564,6 +579,35 @@ bool passesCardTests(Context &ctx,
                 holds = facts.cmcKnown && facts.cmc % 2 == 0;
                 break;
             }
+            case T::IsGoaded:
+                if (cardPlayer) {
+                    for (const auto &goaded : goadedCreatures(ctx, cardPlayer->getPlayerId())) {
+                        if (goaded.first == card->getId()) {
+                            holds = true;
+                            break;
+                        }
+                    }
+                }
+                break;
+            case T::ControllerCastSpell: {
+                // An unrecorded cast (a truncated history) is never taken as "none": the creature may still go.
+                const auto history = ctx.game->getTurnHistory();
+                if (!cardPlayer || !history ||
+                    (test.value == QLatin1String("Opponent") && cardPlayer->getPlayerId() == controllerId) ||
+                    (test.value == QLatin1String("You") && cardPlayer->getPlayerId() != controllerId)) {
+                    return false;
+                }
+                for (const rules::TurnCast &cast : history->casts) {
+                    if (cast.casterId == cardPlayer->getPlayerId()) {
+                        holds = true;
+                        break;
+                    }
+                }
+                if (!holds && history->castsTruncated) {
+                    return false;
+                }
+                break;
+            }
             case T::NoName:
                 holds = card->getFaceDown() || card->getName().isEmpty();
                 break;
@@ -665,6 +709,12 @@ bool defenderMatches(Context &ctx,
     if (attack.defenderCardId < 0) {
         if (attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0) {
             return true;
+        }
+        if ((restriction.defenderMask & R::CardOwner) != 0 && source) {
+            const int ownerId = source->getOwnerPlayerId() >= 0 ? source->getOwnerPlayerId() : controllerId;
+            if (attack.defenderPlayerId == ownerId) {
+                return true;
+            }
         }
         if (!effect) {
             return false;
@@ -843,26 +893,41 @@ bool unlessDefenderAllows(Context &ctx,
 
 static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared);
 
+/// Whether @p card, controlled by @p playerId, is detained (CR 701.35): it can't attack or block.
+static bool isDetained(Server_Game *game, int playerId, const Server_Card *card)
+{
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.detainedBy >= 0 && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// CR 508.1d: whether @p attacker has no legal, free attack left: against every defender (each opponent, and their
 /// planeswalkers and battles) except @p skipDefender, a readable CantAttack bars it or it could attack only by paying a
 /// cost (a controller is never required to pay one). Each defender is judged by the same pass that judges a declared
 /// attack. False when there is no such defender, and when a restriction can't be read: it bars nothing here.
+/// @p noBattles leaves battles out of the defenders (a "you or planeswalkers you control" requirement).
 static bool attackBarredEverywhere(Server_Game *game,
                                    const rules::CardScriptLibrary &library,
                                    const Server_Card *attacker,
-                                   int skipDefender = -1)
+                                   int skipDefender = -1,
+                                   int onlyDefender = -1,
+                                   bool noBattles = false)
 {
     const int activePlayer = game->getActivePlayer();
     bool any = false;
     for (Server_Player *defender : serverrules::livePlayers(game)) {
-        if (defender->getPlayerId() == activePlayer || defender->getPlayerId() == skipDefender) {
+        if (defender->getPlayerId() == activePlayer || defender->getPlayerId() == skipDefender ||
+            (onlyDefender >= 0 && defender->getPlayerId() != onlyDefender)) {
             continue;
         }
         QList<int> targets{-1};
         for (const Server_Card *permanent : serverrules::permanentsOf(defender)) {
             const rules::CardFacts facts = serverrules::factsOf(library, permanent, true, true);
             if (facts.typesKnown && (facts.types.contains(QStringLiteral("Planeswalker")) ||
-                                     facts.types.contains(QStringLiteral("Battle")))) {
+                                     (!noBattles && facts.types.contains(QStringLiteral("Battle"))))) {
                 targets.append(permanent->getId());
             }
         }
@@ -884,6 +949,49 @@ static bool attackBarredEverywhere(Server_Game *game,
     return any;
 }
 
+/// CR 508.1d (Encore): whether @p token could attack player @p playerId (the player, not a planeswalker or battle) in
+/// this declaration without paying a cost: a creature, not detained, not barred by "can't attack", Defender (unless
+/// ignored), summoning sickness, or a static (CantAttack, OnlyAttackAlone against the other declared attackers, an
+/// AttackCost, which a controller is never required to pay). The static checks run the same pass that judges a
+/// declared attack, with the token's attack on the player in place of its own.
+static bool ableToAttackPlayer(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *token,
+                               int playerId,
+                               const QList<CombatAttack> &attacks)
+{
+    const int activePlayer = game->getActivePlayer();
+    const rules::CardFacts facts = serverrules::factsOf(library, token, true, true);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature")) ||
+        isDetained(game, activePlayer, token)) {
+        return false;
+    }
+    const QStringList keywords = combatKeywordsOf(library, token);
+    if (keywords.contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+        (keywords.contains(QStringLiteral("Defender")) &&
+         !combatIgnoresDefender(game, library, token, activePlayer, playerId)) ||
+        (token->getSummoningSick() && !keywords.contains(QStringLiteral("Haste")) &&
+         !combatAttacksAsThoughHaste(game, library, token, activePlayer, playerId))) {
+        return false;
+    }
+    CombatAttack probe;
+    probe.attackerPlayerId = activePlayer;
+    probe.attackerCardId = token->getId();
+    probe.defenderPlayerId = playerId;
+    probe.defenderCardId = -1;
+    QList<CombatAttack> probed;
+    for (const CombatAttack &attack : attacks) {
+        if (!(attack.attackerPlayerId == activePlayer && attack.attackerCardId == token->getId())) {
+            probed.append(attack);
+        }
+    }
+    probed.append(probe);
+    Context probeCtx{game, library, {}, 0};
+    probeCtx.judge = true; // statics only: no must-attack or goad advice, so no recursion
+    restrictionPass(probeCtx, probed, false);
+    return !probeCtx.attackBarred.contains({activePlayer, token->getId()});
+}
+
 /// The restriction loop behind combatRestrictionIssues (judge off) and blockVerdict (ctx.judge on: only the statics
 /// that bar a block, no must-block / goad / detain advice).
 static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared)
@@ -897,6 +1005,15 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // Attackers a static gives "must be blocked if able" / "all creatures able to block it do so" (player, card).
     QSet<QPair<int, int>> staticMustBeBlocked;
     QSet<QPair<int, int>> staticAllMustBlock;
+    // `MustBeBlockedByAll:<valid>`: only the creatures the filter selects must block that attacker.
+    struct BlockFilter
+    {
+        rules::ValidSelector selector;
+        const Server_Card *source;
+        int controllerId;
+        const serverrules::EffectStaticSource *effect;
+    };
+    QHash<QPair<int, int>, QList<BlockFilter>> filteredAllMustBlock;
 
     // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
     // combat abilities may be incomplete, so say so once per creature.
@@ -1185,7 +1302,94 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 }
                 // CombatDamageToughness restricts no declaration: the damage plan reads it. Declares only changes who
                 // declares (declarationController), never what is legal.
+                if (restriction.kind == rules::CombatRestriction::PlayerMustAttack) {
+                    // "Each opponent must attack with at least one creature each combat if able" (and, with
+                    // `MustAttack$ You,Planeswalker.YouCtrl`, at least one of them attacks the controller or their
+                    // planeswalkers). Advisory: reported when nobody qualifying attacked though one creature could.
+                    if (ctx.judge || activePlayer == controllerId ||
+                        (attacks.isEmpty() && game->getActivePhase() != 5 /* declare attackers */)) {
+                        continue;
+                    }
+                    bool satisfied = false;
+                    QSet<QPair<int, int>> declaredNow;
+                    for (const CombatAttack &attack : attacks) {
+                        if (attack.attackerPlayerId != activePlayer) {
+                            continue;
+                        }
+                        declaredNow.insert({activePlayer, attack.attackerCardId});
+                        bool hitsRequired = restriction.defenderMask == rules::CombatRestriction::AnyDefender;
+                        if (!hitsRequired && attack.defenderPlayerId == controllerId) {
+                            // The controller or a planeswalker they control, not a battle.
+                            const Server_Player *defendingPlayer = qobject_cast<Server_Player *>(
+                                game->getPlayers().value(attack.defenderPlayerId, nullptr));
+                            Server_CardZone *defendingTable =
+                                defendingPlayer ? defendingPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+                            const Server_Card *target = attack.defenderCardId >= 0 && defendingTable
+                                                            ? defendingTable->getCard(attack.defenderCardId)
+                                                            : nullptr;
+                            hitsRequired = attack.defenderCardId < 0 ||
+                                           (target && serverrules::factsOf(library, target, true, true)
+                                                          .types.contains(QStringLiteral("Planeswalker")));
+                        }
+                        satisfied = satisfied || hitsRequired;
+                    }
+                    if (satisfied) {
+                        continue;
+                    }
+                    const Server_Player *activeOwner =
+                        qobject_cast<Server_Player *>(game->getPlayers().value(activePlayer, nullptr));
+                    const Server_CardZone *activeTable =
+                        activeOwner ? activeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+                    for (const Server_Card *candidate :
+                         activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+                        const rules::CardFacts facts = serverrules::factsOf(library, candidate, true, true);
+                        // A creature declared against someone else is tapped now, but could have attacked the
+                        // controller.
+                        const bool declared = declaredNow.contains({activePlayer, candidate->getId()});
+                        const int mustDefender =
+                            restriction.defenderMask == rules::CombatRestriction::AnyDefender ? -1 : controllerId;
+                        // With no required defender any opponent will do: a static that helps against one counts.
+                        const auto againstSomeDefender = [&](const auto &helps) {
+                            if (mustDefender >= 0) {
+                                return helps(mustDefender);
+                            }
+                            for (const Server_Player *opponent : serverrules::livePlayers(game)) {
+                                if (opponent->getPlayerId() != activePlayer && helps(opponent->getPlayerId())) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+                        const auto candidateKeywords = combatKeywordsOf(library, candidate);
+                        if ((!declared && candidate->getTapped()) || candidate->getFaceDown() || !facts.typesKnown ||
+                            !facts.types.contains(QStringLiteral("Creature")) ||
+                            candidateKeywords.contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+                            isDetained(game, activePlayer, candidate) ||
+                            (candidateKeywords.contains(QStringLiteral("Defender")) &&
+                             !againstSomeDefender([&](int defenderId) {
+                                 return combatIgnoresDefender(game, library, candidate, activePlayer, defenderId);
+                             })) ||
+                            (candidate->getSummoningSick() && !candidateKeywords.contains(QStringLiteral("Haste")) &&
+                             !againstSomeDefender([&](int defenderId) {
+                                 return combatAttacksAsThoughHaste(game, library, candidate, activePlayer, defenderId);
+                             })) ||
+                            attackBarredEverywhere(game, library, candidate, -1, mustDefender, mustDefender >= 0)) {
+                            continue;
+                        }
+                        ctx.add(activePlayer, candidate->getId(),
+                                QStringLiteral("%1 must attack if able because of %2 (at least one creature must)")
+                                    .arg(nameOf(candidate), nameOf(source)));
+                        break;
+                    }
+                    continue;
+                }
+                if (restriction.kind == rules::CombatRestriction::HasteAttack ||
+                    restriction.kind == rules::CombatRestriction::BlockTapped ||
+                    restriction.kind == rules::CombatRestriction::ReachBlock) {
+                    continue; // read where the attack or block is judged (combatAttacksAsThoughHaste ...)
+                }
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
+                    restriction.kind == rules::CombatRestriction::NegativePowerDamage ||
                     restriction.kind == rules::CombatRestriction::NoCombatDamage ||
                     restriction.kind == rules::CombatRestriction::AssignUnblocked ||
                     restriction.kind == rules::CombatRestriction::Declares) {
@@ -1295,6 +1499,36 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     declaredAttackers.insert({attack.attackerPlayerId, attack.attackerCardId});
                 }
                 const int attackerCount = int(declaredAttackers.size());
+                QSet<QPair<int, int>> declaredBlockers; // distinct creatures blocking, for "can't block alone"
+                for (const CombatAttack &attack : attacks) {
+                    for (const auto &blocker : attack.blockers) {
+                        declaredBlockers.insert(blocker);
+                    }
+                }
+                QSet<QPair<int, int>> companionReported;
+                // Whether the creatures declared with @p self (attacking or blocking) satisfy a NeedsCompanions
+                // restriction: enough others matching its selector, one of them with greater power if it says so.
+                const auto companionsMet = [&](const Server_Card *self, int selfPlayerId,
+                                               const QSet<QPair<int, int>> &declared) {
+                    int others = 0;
+                    bool greater = !restriction.greaterPower;
+                    const rules::CardFacts selfFacts = serverrules::factsOf(library, self, true, true);
+                    for (const auto &[otherPlayerId, otherCardId] : declared) {
+                        // Only creatures declared by the same player count (CR 509.1a / 802.4a).
+                        const Server_Card *other =
+                            otherPlayerId == selfPlayerId ? cardOf(game, otherPlayerId, otherCardId) : nullptr;
+                        if (!other || other == self ||
+                            !matches(ctx, restriction.companionSelector, other, source, otherPlayerId, controllerId,
+                                     holder.effect)) {
+                            continue;
+                        }
+                        ++others;
+                        const rules::CardFacts otherFacts = serverrules::factsOf(library, other, true, false);
+                        greater = greater || !selfFacts.powerKnown || !otherFacts.powerKnown ||
+                                  otherFacts.power > selfFacts.power;
+                    }
+                    return others >= restriction.companionCount && greater;
+                };
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches = attacker && restriction.kind != R::CantBlock &&
@@ -1353,10 +1587,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                             amount = own.counters.value(kind, 0);
                                         }
                                     }
-                                    if (amount <= 0) {
+                                    if (own.countersKnown && amount <= 0) {
                                         break; // zero asks for nothing
                                     }
-                                    text = QStringLiteral("{%1}").arg(amount);
+                                    if (own.countersKnown) {
+                                        text = QStringLiteral("{%1}").arg(amount);
+                                    } // a counter the server doesn't know by name: the cost stays as written
                                 }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
@@ -1389,9 +1625,42 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                             .arg(nameOf(attacker), nameOf(source)));
                             }
                             break;
+                        case R::NeedsCompanions:
+                            // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless
+                            // a creature with greater power also attacks": the others declared in the same declaration.
+                            if (restriction.needsAttackCompanions && attackerMatches &&
+                                !companionsMet(attacker, attack.attackerPlayerId, declaredAttackers)) {
+                                ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("%1 can't attack without enough other attackers because of %2")
+                                            .arg(nameOf(attacker), nameOf(source)));
+                            }
+                            if (restriction.needsBlockCompanions) {
+                                for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    if (blocker && !companionReported.contains({blockerPlayerId, blockerCardId}) &&
+                                        matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                controllerId, holder.effect) &&
+                                        !companionsMet(blocker, blockerPlayerId, declaredBlockers)) {
+                                        companionReported.insert({blockerPlayerId, blockerCardId});
+                                        // Advisory only: judging one block (judgeBlock) sees a lone blocker, so
+                                        // this must not make the block illegal (declareBlocker validates one at a
+                                        // time).
+                                        ctx.add(blockerPlayerId, blockerCardId,
+                                                QStringLiteral("%1 can't block without enough other blockers "
+                                                               "because of %2")
+                                                    .arg(nameOf(blocker), nameOf(source)));
+                                    }
+                                }
+                            }
+                            break;
                         case R::MustBeBlocked:
                         case R::AllMustBlock:
-                            if (attackerMatches) {
+                            if (attackerMatches && restriction.kind == R::AllMustBlock &&
+                                restriction.hasBlockerFilter) {
+                                filteredAllMustBlock[{attack.attackerPlayerId, attack.attackerCardId}].append(
+                                    {restriction.blocker, source, controllerId, holder.effect});
+                            } else if (attackerMatches) {
                                 (restriction.kind == R::AllMustBlock ? staticAllMustBlock : staticMustBeBlocked)
                                     .insert({attack.attackerPlayerId, attack.attackerCardId});
                             }
@@ -1501,8 +1770,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             continue;
                         }
                         for (const Server_Card *candidate : candidateTable->getCards()) {
-                            if (candidate->getTapped() || candidate->getFaceDown() ||
-                                blocking.contains({candidateId, candidate->getId()}) ||
+                            if ((candidate->getTapped() &&
+                                 !combatBlocksAsThoughUntapped(game, library, candidate, candidateId)) ||
+                                candidate->getFaceDown() || blocking.contains({candidateId, candidate->getId()}) ||
                                 !matches(ctx, restriction.blocker, candidate, source, candidateId, controllerId,
                                          holder.effect)) {
                                 continue;
@@ -1664,6 +1934,40 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
+    // Encore (CR 702.141): a token made for one opponent attacks that player this turn if able. Advisory like goad: the
+    // creature's attack is reported when it goes at anyone else, or when it stays home and could attack the player.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.mustAttackPlayerId < 0 || buff.targetPlayerId != activePlayer || attacks.isEmpty()) {
+            continue;
+        }
+        const Server_Card *token = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        bool playerLeft = true;
+        for (const Server_Player *live : serverrules::livePlayers(game)) {
+            playerLeft = playerLeft && live->getPlayerId() != buff.mustAttackPlayerId;
+        }
+        if (!token || token->getFaceDown() || playerLeft) {
+            continue; // a player who left has no one to attack
+        }
+        const CombatAttack *declared = nullptr;
+        for (const CombatAttack &candidate : attacks) {
+            if (candidate.attackerPlayerId == buff.targetPlayerId && candidate.attackerCardId == buff.targetCardId) {
+                declared = &candidate;
+                break;
+            }
+        }
+        // Only an attack on the player satisfies it (not a planeswalker or battle they control), and only a creature
+        // that could attack the player (CR 508.1d, no cost paid) is held to it, staying home or going elsewhere.
+        const bool satisfied =
+            declared && declared->defenderPlayerId == buff.mustAttackPlayerId && declared->defenderCardId < 0;
+        if (satisfied || (!declared && token->getTapped())) {
+            continue;
+        }
+        if (ableToAttackPlayer(game, library, token, buff.mustAttackPlayerId, attacks)) {
+            ctx.add(buff.targetPlayerId, buff.targetCardId,
+                    QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
+        }
+    }
+
     // API-SMALL-4: Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
     // Advisory like the statics above; the detain is an EndOfTurnBuff::detainedBy that lapses when that turn begins.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -1712,7 +2016,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 continue;
             }
             const Server_Card *blocker = cardOf(game, buff.targetPlayerId, buff.targetCardId);
-            if (!blocker || blocker->getTapped() || blocker->getFaceDown()) {
+            if (!blocker ||
+                (blocker->getTapped() && !combatBlocksAsThoughUntapped(game, library, blocker, buff.targetPlayerId)) ||
+                blocker->getFaceDown()) {
                 continue;
             }
             for (const CombatAttack &attack : attacks) {
@@ -1742,6 +2048,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         QSet<QPair<int, int>> blocking;
         QSet<QPair<int, int>> required;
         QSet<QPair<int, int>> wantsAll;
+        QHash<QPair<int, int>, QList<rules::ValidSelector>> mustBeBlockedBy;
         for (const CombatAttack &a : attacks) {
             for (const auto &b : a.blockers) {
                 blocking.insert(b);
@@ -1760,6 +2067,17 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 required.insert(key);
                 wantsAll.insert(key);
             }
+            // `MustBeBlockedBy <valid>` (printed or granted): at least one able creature it selects must block it.
+            for (const QString &keyword : keywords) {
+                if (!keyword.startsWith(QLatin1String("MustBeBlockedBy ")) &&
+                    !keyword.startsWith(QLatin1String("MustBeBlockedBy:"))) {
+                    continue;
+                }
+                const rules::ValidSelector selector = rules::ValidSelector::parse(keyword.mid(16).trimmed());
+                if (selector.isSupported()) {
+                    mustBeBlockedBy[key].append(selector);
+                }
+            }
         }
         for (const CombatAttack &attack : attacks) {
             const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
@@ -1774,9 +2092,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
                 bool excused = false;
                 for (const CombatAttack &other : attacks) {
-                    excused = excused ||
-                              (&other != &attack && required.contains({other.attackerPlayerId, other.attackerCardId}) &&
-                               other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                    excused =
+                        excused || (&other != &attack &&
+                                    (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                     mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                     filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                    other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                 }
                 if (excused || !hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) ||
                     !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
@@ -1792,6 +2113,94 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             if (anyAble && attack.blockers.isEmpty() && !wantsAll.contains(key)) {
                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                         QStringLiteral("%1 must be blocked if able").arg(nameOf(attacker)));
+            }
+        }
+        // `MustBeBlockedBy <valid>`: if a creature the selector picks is able to block the attacker, one of them does.
+        for (const CombatAttack &attack : attacks) {
+            const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
+            const auto selectors = mustBeBlockedBy.constFind(key);
+            const Server_Card *attacker =
+                selectors != mustBeBlockedBy.constEnd() ? cardOf(game, key.first, key.second) : nullptr;
+            auto *defender =
+                attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
+                         : nullptr;
+            if (!defender) {
+                continue;
+            }
+            // CR 509.1c: each `MustBeBlockedBy` requirement is obeyed independently, if able.
+            bool violated = false;
+            for (const rules::ValidSelector &selector : *selectors) {
+                bool anyAble = false;
+                bool satisfied = false;
+                for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                    if (!matches(ctx, selector, blocker, attacker, attack.defenderPlayerId, attack.attackerPlayerId)) {
+                        continue;
+                    }
+                    if (attack.blockers.contains({attack.defenderPlayerId, blocker->getId()})) {
+                        satisfied = true;
+                        break;
+                    }
+                    // A creature blocking another attacker with a blocking requirement is excused.
+                    bool excused = false;
+                    for (const CombatAttack &other : attacks) {
+                        excused = excused ||
+                                  (&other != &attack &&
+                                   (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                    mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                    filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                   other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                    }
+                    anyAble =
+                        anyAble ||
+                        (!excused && hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) &&
+                         ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking));
+                }
+                violated = violated || (anyAble && !satisfied);
+            }
+            if (violated) {
+                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                        QStringLiteral("%1 must be blocked by a creature it names if able").arg(nameOf(attacker)));
+            }
+        }
+        // `MustBeBlockedByAll:<valid>`: each creature that matches the filter and is able to block the attacker does.
+        for (const CombatAttack &attack : attacks) {
+            const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
+            const auto filters = filteredAllMustBlock.constFind(key);
+            const Server_Card *attacker = filters != filteredAllMustBlock.constEnd() && !wantsAll.contains(key)
+                                              ? cardOf(game, key.first, key.second)
+                                              : nullptr;
+            auto *defender =
+                attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
+                         : nullptr;
+            if (!defender) {
+                continue;
+            }
+            for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                // CR 509.1c: a creature already blocking another attacker with a blocking requirement is excused.
+                bool excused = false;
+                for (const CombatAttack &other : attacks) {
+                    const QPair<int, int> otherKey{other.attackerPlayerId, other.attackerCardId};
+                    excused = excused || (&other != &attack &&
+                                          (required.contains(otherKey) || filteredAllMustBlock.contains(otherKey) ||
+                                           mustBeBlockedBy.contains(otherKey)) &&
+                                          other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                }
+                if (excused) {
+                    continue;
+                }
+                bool selected = false;
+                for (const BlockFilter &filter : *filters) {
+                    selected = selected || matches(ctx, filter.selector, blocker, filter.source,
+                                                   attack.defenderPlayerId, filter.controllerId, filter.effect);
+                }
+                if (!selected || attack.blockers.contains({attack.defenderPlayerId, blocker->getId()}) ||
+                    !hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) ||
+                    !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
+                    continue;
+                }
+                ctx.add(attack.defenderPlayerId, blocker->getId(),
+                        QStringLiteral("%1 must block %2 if able (every such creature able to block it does)")
+                            .arg(nameOf(blocker), nameOf(attacker)));
             }
         }
     }
@@ -1888,7 +2297,10 @@ bool staticAppliesTo(Server_Game *game,
                      rules::CombatRestriction::Kind kind,
                      const Server_Card *card,
                      int cardPlayerId,
-                     bool *optionalOut = nullptr)
+                     bool *optionalOut = nullptr,
+                     const Server_Card *other = nullptr,
+                     int otherPlayerId = -1,
+                     int defenderPlayerId = -1)
 {
     if (!game->getAutomateCardEffects()) {
         return false;
@@ -1915,12 +2327,29 @@ bool staticAppliesTo(Server_Game *game,
     Context ctx{game, library, {}, 0};
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
+    // What a kind reads beside the subject card: the blocker of a reach grant, the attacked player of a haste or
+    // defender grant.
+    const auto extraHolds = [&](const rules::CombatRestriction &restriction, const Server_Card *source,
+                                int controllerId, const serverrules::EffectStaticSource *effect) {
+        if (restriction.kind == rules::CombatRestriction::ReachBlock) {
+            return other && matches(ctx, restriction.blocker, other, source, otherPlayerId, controllerId, effect);
+        }
+        if (restriction.kind == rules::CombatRestriction::HasteAttack && restriction.hasteOpponentsOnly) {
+            return defenderPlayerId >= 0 && defenderPlayerId != controllerId;
+        }
+        if (restriction.kind == rules::CombatRestriction::IgnoreDefender && restriction.defenderAttackedYouLastTurn) {
+            const auto history = game->getTurnHistory();
+            return defenderPlayerId >= 0 && history && history->attackedYouLastTurn(defenderPlayerId, controllerId);
+        }
+        return true;
+    };
     // Granted by an Effect.
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
         const rules::CombatRestriction restriction = rules::CombatRestriction::parse(effect.ability);
         if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
             matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
                     &effect) &&
+            extraHolds(restriction, effect.card, effect.controller->getPlayerId(), &effect) &&
             passesCardTests(ctx, restriction.cardTests, card, effect.controller->getPlayerId()) && take(restriction)) {
             return true;
         }
@@ -1971,6 +2400,7 @@ bool staticAppliesTo(Server_Game *game,
                     }
                 }
                 if (matches(ctx, restriction.attacker, card, source, cardPlayerId, controller->getPlayerId()) &&
+                    extraHolds(restriction, source, controller->getPlayerId(), nullptr) &&
                     passesCardTests(ctx, restriction.cardTests, card, controller->getPlayerId()) && take(restriction)) {
                     return true;
                 }
@@ -1985,9 +2415,52 @@ bool staticAppliesTo(Server_Game *game,
 bool combatIgnoresDefender(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *attacker,
-                           int attackerPlayerId)
+                           int attackerPlayerId,
+                           int defenderPlayerId)
 {
-    return staticAppliesTo(game, library, rules::CombatRestriction::IgnoreDefender, attacker, attackerPlayerId);
+    return staticAppliesTo(game, library, rules::CombatRestriction::IgnoreDefender, attacker, attackerPlayerId, nullptr,
+                           nullptr, -1, defenderPlayerId);
+}
+
+bool combatAttacksAsThoughHaste(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *attacker,
+                                int attackerPlayerId,
+                                int defenderPlayerId,
+                                int defenderCardId)
+{
+    if (defenderCardId >= 0) {
+        // ValidTarget$ Opponent,Planeswalker.OppCtrl names no battle (CR 310): among permanents only a planeswalker
+        // passes. A static with no target filter reads no defender.
+        const auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderPlayerId, nullptr));
+        Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *target = table ? table->getCard(defenderCardId) : nullptr;
+        if (!target ||
+            !serverrules::factsOf(library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
+            defenderPlayerId = -1;
+        }
+    }
+    return staticAppliesTo(game, library, rules::CombatRestriction::HasteAttack, attacker, attackerPlayerId, nullptr,
+                           nullptr, -1, defenderPlayerId);
+}
+
+bool combatBlocksAsThoughUntapped(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *blocker,
+                                  int blockerPlayerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::BlockTapped, blocker, blockerPlayerId);
+}
+
+bool combatBlocksAsThoughReach(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *attacker,
+                               int attackerPlayerId,
+                               const Server_Card *blocker,
+                               int blockerPlayerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::ReachBlock, attacker, attackerPlayerId, nullptr,
+                           blocker, blockerPlayerId);
 }
 
 bool combatAssignsToughness(Server_Game *game,
@@ -1996,6 +2469,14 @@ bool combatAssignsToughness(Server_Game *game,
                             int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
+}
+
+bool combatAssignsNegativePowerAsPositive(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::NegativePowerDamage, card, playerId);
 }
 
 bool combatAssignsNone(Server_Game *game,

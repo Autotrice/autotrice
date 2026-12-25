@@ -189,8 +189,8 @@ private:
         }
     }
 
-    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes back to its owner's
-    /// battlefield first, and the undo is the core LeaveBattlefield undo.
+    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes straight to its
+    /// owner's zone (see effectsupport::leaveBattlefield), and the undo is the core LeaveBattlefield undo.
     void leaveBattlefield(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         QList<Move> live;
@@ -232,8 +232,8 @@ private:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        step.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        step.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
+                                                         permanent->getId(), attached->isBestowed()});
                     }
                 }
             }
@@ -244,11 +244,8 @@ private:
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
-            if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
-                                         owner->getZones().value(ZoneNames::TABLE), 0);
-            }
-            moveOneCard(ges, owner, owner->getZones().value(ZoneNames::TABLE), permanent,
+            const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+            moveOneCard(ges, owner, battlefield->getZones().value(ZoneNames::TABLE), permanent,
                         owner->getZones().value(destination),
                         destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1),
                         destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);
@@ -551,8 +548,7 @@ public:
         // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
         // one move per origin, each with its own undo step (the support check pairs every origin with the
         // destination).
-        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("UseAllOriginZones")) &&
+        if (link.api == QLatin1String("ChangeZoneAll") && !link.has(QStringLiteral("UseAllOriginZones")) &&
             link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
             const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
@@ -681,12 +677,14 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         QString valid;
-        bool onlyCasterControlled = false;
+        bool restrictControllers = false;
+        QList<Server_Player *> sacrificeControllers;
         bool useDefined = false;
         QList<QPair<Server_Player *, Server_Card *>> definedCards;
         bool fromBattlefield = true;
         bool fromExile = false;
         bool fromHand = false;
+        bool fromCommand = false;
         bool fromLibrary = false;
         bool shuffle = false;
         bool bottomRandom = false;
@@ -701,8 +699,22 @@ public:
         rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
-            // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
-            onlyCasterControlled = link.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            // Controller$: whose permanents are sacrificed, resolved by the shared player reader (the caster for
+            // You, the trigger's player, the player an earlier choice picked, ...). Only those players' cards go.
+            const QString controllerText = link.param(QStringLiteral("Controller")).trimmed();
+            if (!controllerText.isEmpty()) {
+                restrictControllers = true;
+                const rules::PlayerSpec who = rules::PlayerSpec::parse(controllerText);
+                if (const QString reason = definedresolver::resolvePlayers(who, ctx, sacrificeControllers);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (sacrificeControllers.isEmpty()) {
+                    return QStringLiteral("SacrificeAll can't tell whose permanents to sacrifice (%1); resolve it by "
+                                          "hand")
+                        .arg(controllerText);
+                }
+            }
             if (link.has(QStringLiteral("Defined"))) {
                 const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
                 if (!defined.isSupported() || link.has(QStringLiteral("ValidCards"))) {
@@ -727,6 +739,16 @@ public:
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+            // T8-512: RememberChanged$ may be a selector; the memory write below reads it itself.
+            if (link.has(QStringLiteral("RememberChanged"))) {
+                unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
+            }
+            // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
+            // Box); the support check refuses any other.
+            if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+                                                           link.param(QStringLiteral("Defined")).trimmed()) {
+                unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
+            }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
             shuffle = shuffleVal == QLatin1String("True");
@@ -739,10 +761,11 @@ public:
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
             fromExile = spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
             fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
+            fromCommand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Command;
             fromLibrary = spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
-            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary &&
+            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary && !fromCommand &&
                  spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
-                (playerTargeted && fromExile) ||
+                (playerTargeted && (fromExile || fromCommand)) || (fromCommand && destination != ZoneNames::TABLE) ||
                 (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
@@ -834,6 +857,7 @@ public:
         const QString originZone = fromBattlefield ? QString(ZoneNames::TABLE)
                                    : fromExile     ? QString(ZoneNames::EXILE)
                                    : fromHand      ? QString(ZoneNames::HAND)
+                                   : fromCommand   ? QString(ZoneNames::COMMAND)
                                    : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
@@ -928,7 +952,26 @@ public:
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
+            // `OwnedBy Player.NotedFor<name>`: the players the game noted under each name, plus those an earlier link
+            // of this plan noted that has not run yet.
+            if (ctx.game) {
+                QHash<QString, QSet<int>> notes = ctx.game->allNotedPlayers();
+                if (ctx.remembered) {
+                    for (auto it = ctx.remembered->notedPlanned.cbegin(); it != ctx.remembered->notedPlanned.cend();
+                         ++it) {
+                        notes[it.key()].unite(it.value());
+                    }
+                }
+                facts.notedPlayersKnown = true;
+                for (auto it = notes.cbegin(); it != notes.cend(); ++it) {
+                    facts.notedPlayers.insert(it.key(), it.value().values());
+                }
+            }
             facts.offBattlefield = !fromBattlefield;
+            // `TargetedPlayerCtrl`: the holder is the controller of a card in a hand or graveyard, as it is on the
+            // battlefield; known whenever the resolve has a targeted player.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer && ctx.targetPlayer == holder;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
@@ -945,6 +988,12 @@ public:
                 facts.ownedBy.triggered = event.player;
                 facts.ownedBy.triggeredTarget = event.damagedPlayer;
                 facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                // `DefenderCtrl` (Bone Dancer): controlled by the player the triggering attack is aimed at. A card
+                // off the battlefield is controlled by its owner.
+                if (event.defendingPlayer >= 0 && cardOwner) {
+                    facts.defenderKnown = true;
+                    facts.defenderCtrl = cardOwner->getPlayerId() == event.defendingPlayer;
+                }
             }
             facts.xValue = selectorX;
             facts.exiledWithSourceKnown = readsExiledWithSource;
@@ -952,6 +1001,14 @@ public:
             // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (DigUntil ImprintFound$).
+            // An ImprintFound$ link does not set `produced` (only Remember* does), and the source permanent keeps the
+            // cards earlier resolves imprinted, so both are read; the answer is known whenever the resolve has a
+            // memory.
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {
@@ -975,7 +1032,7 @@ public:
             Server_Player *p = entry.first;
             Server_Card *card = entry.second;
             {
-                if (onlyCasterControlled && p != ctx.caster) {
+                if (restrictControllers && !sacrificeControllers.contains(p)) {
                     continue;
                 }
                 if (!serverrules::exists(card)) {
@@ -1101,6 +1158,27 @@ public:
             // ones left behind), even if none.
             for (const Move &m : moves) {
                 if (!ctx.remembered->cards.contains(m.card)) {
+                    ctx.remembered->cards.append(m.card);
+                }
+            }
+            ctx.remembered->produced = true;
+        } else if (ctx.remembered && changeAll && link.has(QStringLiteral("RememberChanged"))) {
+            // T8-512: a RememberChanged$ selector (Collision of Realms: `Card.!token`) remembers only the moved cards
+            // it matches. Facts are read now, before the move runs: a token is gone once it leaves the battlefield.
+            const QString remember = link.param(QStringLiteral("RememberChanged")).trimmed();
+            const rules::ValidSelector filter = rules::ValidSelector::parseWithSVars(remember, ctx.svars);
+            if (!filter.isSupported()) {
+                return QStringLiteral("this RememberChanged$ filter is not resolved by the server yet");
+            }
+            for (const Move &m : moves) {
+                Server_Player *cardOwner = nullptr;
+                const rules::CardFacts facts = fillCardFacts(m.holder, m.card, cardOwner);
+                const rules::Match match = filter.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(m.card), remember);
+                }
+                if (match == rules::Match::Yes && !ctx.remembered->cards.contains(m.card)) {
                     ctx.remembered->cards.append(m.card);
                 }
             }

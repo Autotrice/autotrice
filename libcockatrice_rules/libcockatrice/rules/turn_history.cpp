@@ -2,11 +2,26 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "turn_history.h"
 
+#include <QSet>
+#include <algorithm>
+
 namespace rules
 {
 
 namespace
 {
+/// Whether @p keyword (`Cycling`, `Cycling:1`) is one of the words an activation records (TurnActivation::kinds).
+bool isActivationKind(const QString &keyword)
+{
+    static const QStringList kinds = {
+        QStringLiteral("Boast"),          QStringLiteral("CountersRemovedToPayGE2"),
+        QStringLiteral("Cycling"),        QStringLiteral("Exhaust"),
+        QStringLiteral("Loyalty"),        QStringLiteral("ManaAbility"),
+        QStringLiteral("PowerUp"),        QStringLiteral("SacrificedToPay"),
+        QStringLiteral("TapCost"),        QStringLiteral("XCost")};
+    return kinds.contains(keyword.section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0).trimmed());
+}
+
 /// Overlays the trigger objects a resolve is about onto one stored move snapshot, so `TriggeredCard` and kin answer
 /// there as they do on live facts. An unknown card identity leaves the property unanswerable rather than guessing.
 void overlayTriggeredObjects(CardFacts &facts, quintptr card, const TriggeredObjectIds &objects)
@@ -46,9 +61,93 @@ void TurnHistory::addCast(const TurnCast &cast)
 {
     if (casts.size() >= kMaxEntries) {
         castsTruncated = true;
+    } else {
+        casts.append(cast);
+    }
+    // Every player's "since their own last turn began" window includes this cast, whoever cast it.
+    for (auto it = castsSinceLastTurn.begin(); it != castsSinceLastTurn.end(); ++it) {
+        if (it->casts.size() >= kMaxEntries) {
+            it->truncated = true;
+        } else {
+            it->casts.append(cast);
+        }
+    }
+}
+
+void TurnHistory::carryDamageDealers(const TurnHistory &previous)
+{
+    damageDoneEarlierBy = previous.damageDoneEarlierBy;
+    combatDamageDoneEarlierBy = previous.combatDamageDoneEarlierBy;
+    damageEarlierTruncated = previous.damageEarlierTruncated || previous.damageTruncated;
+    for (auto it = previous.damageDoneBy.cbegin(); it != previous.damageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            damageDoneEarlierBy.insert(it.key());
+        }
+    }
+    for (auto it = previous.combatDamageDoneBy.cbegin(); it != previous.combatDamageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            combatDamageDoneEarlierBy.insert(it.key());
+        }
+    }
+}
+
+void TurnHistory::setCastKicks(int playerId, quintptr card, int timesKicked)
+{
+    for (auto it = casts.rbegin(); it != casts.rend(); ++it) {
+        if (it->casterId == playerId && it->card == card) {
+            it->spell.card.kickedKnown = timesKicked >= 0;
+            it->spell.card.kicked = timesKicked > 0;
+            it->spell.card.timesKicked = std::max(0, timesKicked);
+            return;
+        }
+    }
+}
+
+void TurnHistory::forgetLastCast(int playerId)
+{
+    if (casts.isEmpty() || casts.last().casterId != playerId) {
         return;
     }
-    casts.append(cast);
+    const TurnCast taken = casts.takeLast();
+    // The same cast is the newest entry of every window that kept it (a truncated window dropped it).
+    for (auto it = castsSinceLastTurn.begin(); it != castsSinceLastTurn.end(); ++it) {
+        if (it->truncated || it->casts.isEmpty()) {
+            continue;
+        }
+        const TurnCast &last = it->casts.last();
+        if (last.casterId == taken.casterId && last.card == taken.card &&
+            last.cardZoneChanges == taken.cardZoneChanges) {
+            it->casts.removeLast();
+        }
+    }
+}
+
+void TurnHistory::addActivation(const TurnActivation &activation)
+{
+    if (activations.size() >= kMaxEntries) {
+        activationsTruncated = true;
+        return;
+    }
+    activations.append(activation);
+}
+
+void TurnHistory::addLandPlay(const TurnLandPlay &play)
+{
+    if (landPlayList.size() >= kMaxEntries) {
+        landPlaysTruncated = true;
+        return;
+    }
+    landPlayList.append(play);
+}
+
+void TurnHistory::forgetLandPlay(int playerId)
+{
+    for (qsizetype i = landPlayList.size() - 1; i >= 0; --i) {
+        if (landPlayList.at(i).playerId == playerId) {
+            landPlayList.removeAt(i);
+            return;
+        }
+    }
 }
 
 void TurnHistory::addSacrifice(const TurnSacrifice &sac)
@@ -179,7 +278,8 @@ TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector
 std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
                                            int viewerId,
                                            std::optional<quintptr> sourceCard,
-                                           const QStringList &distinctTypes) const
+                                           const QStringList &distinctTypes,
+                                           bool greatestManaValue) const
 {
     // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
@@ -195,6 +295,7 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
         }
     }
     int total = 0;
+    int greatest = 0;
     QSet<QString> typesSeen;
     for (const TurnCast &cast : casts) {
         SpellFacts spell = cast.spell;
@@ -217,6 +318,13 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
             continue;
         }
         ++total;
+        if (greatestManaValue) {
+            // `$GreatestCardManaCost`: the largest mana value among the matching casts (0 when none match).
+            if (!spell.card.cmcKnown) {
+                return std::nullopt;
+            }
+            greatest = qMax(greatest, spell.card.cmc);
+        }
         if (!distinctTypes.isEmpty()) {
             if (!spell.card.typesKnown || spell.card.typesMutable) {
                 return std::nullopt; // the type line can't be trusted, so the distinct count would be a guess
@@ -231,7 +339,95 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
     if (castsTruncated) {
         return std::nullopt;
     }
+    if (greatestManaValue) {
+        return greatest;
+    }
     return distinctTypes.isEmpty() ? std::optional<int>(total) : std::optional<int>(typesSeen.size());
+}
+
+std::optional<int> TurnHistory::countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const
+{
+    const auto window = castsSinceLastTurn.constFind(viewerId);
+    if (window == castsSinceLastTurn.constEnd()) {
+        return 0; // no turn began yet for this player: nothing recorded for them
+    }
+    int total = 0;
+    for (const TurnCast &cast : window->casts) {
+        SpellFacts spell = cast.spell;
+        spell.card.youControl = cast.casterId == viewerId;
+        const Match m = filter.matches(spell);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    if (window->truncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, int viewerId) const
+{
+    const QStringList words = selector.keywordsRead();
+    const bool kindsOnly = std::all_of(words.cbegin(), words.cend(), isActivationKind);
+    int total = 0;
+    for (const TurnActivation &activation : activations) {
+        CardFacts facts = activation.facts;
+        facts.youControl = activation.playerId == viewerId;
+        facts.zoneName = activation.fromZone;
+        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. #2846: they say
+        // what was activated, so the card's own words of that sort go (a card that only has cycling was not cycled by
+        // its other abilities); its other keywords stay.
+        facts.keywords.removeIf(isActivationKind);
+        facts.keywords += activation.kinds;
+        if (kindsOnly) {
+            facts.keywordsKnown = true;
+            facts.keywordsIncomplete = false;
+        }
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    if (activationsTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector,
+                                              int viewerId,
+                                              SacrificeScope scope) const
+{
+    int total = 0;
+    for (const TurnLandPlay &play : landPlayList) {
+        if ((scope == SacrificeScope::You && play.playerId != viewerId) ||
+            (scope == SacrificeScope::Opponents && play.playerId == viewerId)) {
+            continue;
+        }
+        CardFacts facts = play.facts;
+        facts.youControl = play.playerId == viewerId;
+        facts.ownerKnown = play.ownerId >= 0;
+        facts.youOwn = play.ownerId == viewerId;
+        facts.zoneName = play.fromZone;
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    if (landPlaysTruncated) {
+        return std::nullopt;
+    }
+    return total;
 }
 
 bool TurnHistory::noWarpCast() const
@@ -278,6 +474,30 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, i
     return total;
 }
 
+std::optional<int> TurnHistory::countSacrificedTypes(int viewerId) const
+{
+    static const QStringList coreTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                          "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+    QSet<QString> seen;
+    for (const TurnSacrifice &sac : sacrifices) {
+        if (sac.playerId != viewerId) {
+            continue;
+        }
+        if (!sac.facts.typesKnown) {
+            return std::nullopt;
+        }
+        for (const QString &word : sac.facts.types) {
+            if (coreTypes.contains(word)) {
+                seen.insert(word);
+            }
+        }
+    }
+    if (sacrificesTruncated) {
+        return std::nullopt;
+    }
+    return static_cast<int>(seen.size());
+}
+
 void TurnHistory::addNonCombatDamage(const TurnDamage &damage)
 {
     if (nonCombatDamage.size() >= kMaxEntries) {
@@ -287,6 +507,15 @@ void TurnHistory::addNonCombatDamage(const TurnDamage &damage)
     nonCombatDamage.append(damage);
 }
 
+void TurnHistory::addDamageEvent(const TurnDamageEvent &event)
+{
+    if (damageEvents.size() >= kMaxEntries) {
+        damageTruncated = true;
+        return;
+    }
+    damageEvents.append(event);
+}
+
 void TurnHistory::addCounters(const TurnCounters &counters)
 {
     if (countersAdded.size() >= kMaxEntries) {
@@ -294,6 +523,39 @@ void TurnHistory::addCounters(const TurnCounters &counters)
         return;
     }
     countersAdded.append(counters);
+}
+
+void TurnHistory::noteCountersRemoved(int playerId, const QString &kind, int change)
+{
+    if (playerId < 0 || change == 0 || kind.isEmpty()) {
+        return;
+    }
+    QHash<QString, int> &byKind = countersRemoved[playerId];
+    const QString key = kind.toUpper();
+    const int held = qMax(0, byKind.value(key, 0) + change);
+    if (held == 0) {
+        byKind.remove(key);
+        if (byKind.isEmpty()) {
+            countersRemoved.remove(playerId);
+        }
+    } else {
+        byKind.insert(key, held);
+    }
+}
+
+int TurnHistory::countersRemovedOf(int playerId, const QString &kind) const
+{
+    return countersRemoved.value(playerId).value(kind.toUpper(), 0);
+}
+
+int TurnHistory::countersRemovedOfAll(const QString &kind) const
+{
+    const QString key = kind.toUpper();
+    int total = 0;
+    for (auto it = countersRemoved.cbegin(); it != countersRemoved.cend(); ++it) {
+        total += it.value().value(key, 0);
+    }
+    return total;
 }
 
 std::optional<int> TurnHistory::countCounters(const QString &kind,

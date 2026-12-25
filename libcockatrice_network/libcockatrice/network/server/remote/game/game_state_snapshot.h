@@ -145,6 +145,8 @@ struct ManaState
     int actionsRecorded = 0;
     rules::RestrictedMana restricted;
     rules::ManaPool persistent;
+    /// The CombatMana$ True part of @p persistent, which ends with the combat phase.
+    rules::ManaPool combat;
     /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
     bool operator==(const ManaState &other) const;
 };
@@ -182,7 +184,9 @@ struct GameScalars
     int serverUntapTurn = -1;
     QSet<int> serverUntapKeptTapped;
     int turnNumber = 0;
-    int dayTime = 0; ///< Server_Game::DayTime
+    int dayTime = 0;                   ///< Server_Game::DayTime
+    QSet<int> enduringStory;           ///< Storied latch
+    bool enduringStoryTracked = false; ///< whether the game tracks the latch
     int startingPlayerId = -1;
     QHash<int, int> turnsTaken;
     int rolledFirstPlayer = -1;

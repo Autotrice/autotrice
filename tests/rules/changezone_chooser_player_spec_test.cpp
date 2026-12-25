@@ -89,12 +89,21 @@ TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchPutsThePickOntoTheOwners
     }
 }
 
-TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchShapesStayManual)
+TEST(ChangezoneChooserPlayerSpecTest, TheCasterTakesTheCardTheyFindInAnotherLibrary)
 {
-    // The card would enter under the chooser's control: not read.
+    // #2956: the card enters under the caster's control.
     EXPECT_TRUE(
         reasons(
             search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You | GainControl$ True").toLatin1().constData())
+            .isEmpty());
+}
+
+TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchShapesStayManual)
+{
+    // An opponent picks a card from the caster's library that the caster takes: not read.
+    EXPECT_TRUE(
+        reasons(
+            search("Battlefield", "DefinedPlayer$ You | Chooser$ Opponent | GainControl$ True").toLatin1().constData())
             .contains(kChooser));
     // A chooser the server can't name stays manual.
     EXPECT_TRUE(reasons(search("Exile", "DefinedPlayer$ Opponent | Chooser$ Targeted").toLatin1().constData())

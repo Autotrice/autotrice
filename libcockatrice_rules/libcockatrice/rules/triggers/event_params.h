@@ -29,6 +29,7 @@ struct PlayerFacts
     bool controlsEnchanted = false;      ///< `Player.EnchantedController`
     bool isRemembered = false;           ///< `Player.IsRemembered`
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+    bool isChosen = false;               ///< `Player.Chosen`: the player the watcher chose
     bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
 };
 
@@ -74,6 +75,9 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Opponent.Active")) {
         base = QStringLiteral("Opponent");
         activeValue = 1;
+    } else if (base == QLatin1String("Opponent.!Active")) {
+        base = QStringLiteral("Opponent");
+        activeValue = -1;
     }
     for (const QString &raw : parts) {
         const QString qualifier = raw.trimmed();
@@ -111,6 +115,11 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Player.CardOwner") && words == PlayerWords::Phase) {
         // Only the phase's matcher fills the card-owner fact (a delayed trigger's carried card).
         out = TriggerSpec::PlayerFilter::CardOwner;
+    } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
+               words != PlayerWords::Base && words != PlayerWords::Phase) {
+        // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
+        // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
+        return false;
     } else if (words == PlayerWords::Base ||
                (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
@@ -122,6 +131,8 @@ inline bool playerFilter(const QString &text,
         out = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (base == QLatin1String("Player.EnchantedController")) {
         out = TriggerSpec::PlayerFilter::EnchantedController;
+    } else if (base == QLatin1String("Player.Chosen") && words == PlayerWords::Phase) {
+        out = TriggerSpec::PlayerFilter::Chosen;
     } else if (base == QLatin1String("Player.IsRemembered") || base == QLatin1String("Player.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::Remembered;
     } else if (base == QLatin1String("Player.controlsCard.IsRemembered") ||
@@ -164,6 +175,8 @@ playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &f
             return facts.isRemembered;
         case TriggerSpec::PlayerFilter::ControlsRememberedCard:
             return facts.controlsRememberedCard;
+        case TriggerSpec::PlayerFilter::Chosen:
+            return facts.isChosen;
         case TriggerSpec::PlayerFilter::CardOwner:
             return facts.isCardOwner;
     }
@@ -202,7 +215,10 @@ playerFilterAccepts(const TriggerSpec &spec, const PlayerFacts &facts, const QLi
 /// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative, the
 /// player with the most life), read beside the gate by serverrules::phaseGateHolds. False for any other condition
 /// (a type count, a remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
-inline bool designationCondition(const QString &text, TriggerSpec::DesignationCondition &out, QString *type = nullptr)
+inline bool designationCondition(const QString &text,
+                                 TriggerSpec::DesignationCondition &out,
+                                 QString *type = nullptr,
+                                 const QString &mode = QString())
 {
     static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
         {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
@@ -215,6 +231,15 @@ inline bool designationCondition(const QString &text, TriggerSpec::DesignationCo
     const auto found = designations.constFind(trimmed);
     if (found != designations.constEnd()) {
         out = *found;
+        return true;
+    }
+    // The attacking player's opponents that the declaration leaves alone: only the AttackersDeclared event knows
+    // the attacker and the players it attacked.
+    if (trimmed == QLatin1String("Player.OpponentOf TriggeredAttackingPlayer+!Defending")) {
+        if (mode != QLatin1String("AttackersDeclared")) {
+            return false;
+        }
+        out = TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent;
         return true;
     }
     // `Player.withMostType<Type>Only`: one player controls strictly more of that type than each other player. The
@@ -246,7 +271,7 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".CheckDefinedPlayer");
     TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
     QString type;
-    if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type)) {
+    if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type, spec.mode)) {
         spec.designation = designation;
         spec.designationType = type;
         spec.unsupported.removeAll(reason);
@@ -285,8 +310,18 @@ inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
         return true;
     }
     TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
-    if (!triggerPlayer(trigger.param(QStringLiteral("OptionalDecider")), decider) ||
-        decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {
+    // Combat words: the attacking player of an attack event, and the controller of the enchanted attacker an Aura
+    // watches (AttackerUnblocked's subject). Both are the controller of the card the event is about.
+    const QString word = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
+    const bool attackWord =
+        word == QLatin1String("TriggeredAttackingPlayer") &&
+        (spec.mode == QLatin1String("AttackersDeclared") || spec.mode == QLatin1String("AttackersDeclaredOneTarget") ||
+         spec.mode == QLatin1String("Attacks"));
+    const bool enchantedWord =
+        word == QLatin1String("EnchantedController") && spec.mode == QLatin1String("AttackerUnblocked");
+    if (attackWord || enchantedWord) {
+        decider = TriggerSpec::TriggerPlayer::TriggeredCardController;
+    } else if (!triggerPlayer(word, decider) || decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {
         // The original controller of a permanent is no decider of a may.
         return false;
     }
@@ -326,9 +361,10 @@ inline bool readTriggerController(const ScriptAbility &trigger,
 
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in
 /// turn order), as Forge writes them. "Main" names both main phases. An open range (`Upkeep->`) runs to the end
-/// step. Untap (0) and Cleanup (11) have no priority, so @p priorityOnly refuses them: only a line the server runs
-/// there (a static, a delayed trigger) has a number. False when a name is unknown or a range runs backwards.
-inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out)
+/// step. Untap (0) has no priority, so @p priorityOnly refuses it: only a line the server runs there (a static) has
+/// a number. Cleanup (11) is refused too unless @p cleanupRuns: the server then waits there for the step's triggers.
+/// False when a name is unknown or a range runs backwards.
+inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out, bool cleanupRuns = false)
 {
     // Forge's own step names, plus the joined spellings its scripts also use ("BeginCombat").
     static const QHash<QString, int> numbers = {{"Untap", 0},
@@ -370,7 +406,7 @@ inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &
             return false;
         }
         for (int phase = first; phase <= last; ++phase) {
-            if ((phase == 0 || phase == 11) && priorityOnly) {
+            if ((phase == 0 || (phase == 11 && !cleanupRuns)) && priorityOnly) {
                 return false; // no priority in these steps: only a line the server runs has a number
             }
             if (!out.contains(phase)) {
@@ -426,7 +462,9 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
 /// it keeps a reason until the facts are filled (#2426).
-inline QStringList unfilledCombatProps(const ValidSelector &selector)
+/// @p goadFilled: the caller judges facts that carry `IsGoaded` from the server's goad fill: battlefield attackers
+/// (Attacks, AttackersDeclared), and damage sources (DamageDone), whose goad buffs and statics are read the same way.
+inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
 {
     static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
                                            QStringLiteral("enlistedThisCombat"),
@@ -437,6 +475,11 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
         QString token = raw.trimmed();
         if (token.startsWith(QLatin1Char('!'))) {
             token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        // `goadFilled`: the caller's facts carry `IsGoaded` (a damage source's facts do, from the goad buffs and
+        // statics).
+        if (goadFilled && token == QLatin1String("IsGoaded")) {
+            continue;
         }
         if (unfilled.contains(token) && !out.contains(token)) {
             out.append(token);
@@ -449,14 +492,14 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
 /// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
 /// is named too, after the unreadable ones.
-inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
+inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out, bool goadFilled = false)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
     QStringList parts = selector.unsupported;
-    parts.append(unfilledCombatProps(selector));
+    parts.append(unfilledCombatProps(selector, goadFilled));
     for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {
@@ -517,6 +560,27 @@ inline void parseTurnFilter(const ScriptAbility &trigger, TriggerSpec &spec, con
     } else if (theirTurn) {
         spec.turn = TriggerSpec::TurnFilter::OpponentTurn;
     }
+}
+
+/// `ValidCause$ SpellAbility[.YouCtrl|.OppCtrl]`: the spell or ability that caused the event, judged by its
+/// controller (read into spec.validCauseSpellAbility / validCausePlayer). Any other cause is left unread and recorded
+/// as `trigger-param:<mode>.ValidCause`, keeping the trigger manual. Nothing happens when the key is absent.
+inline void readValidCause(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode)
+{
+    if (!trigger.has(QStringLiteral("ValidCause"))) {
+        return;
+    }
+    const QStringList parts = trigger.param(QStringLiteral("ValidCause")).trimmed().split(QLatin1Char('.'));
+    const QString who = parts.size() == 2 ? parts[1] : QString();
+    if (parts.size() > 2 || parts.first() != QLatin1String("SpellAbility") ||
+        (!who.isEmpty() && who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidCause"));
+        return;
+    }
+    spec.validCauseSpellAbility = true;
+    spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
+                            : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
+                                                              : TriggerSpec::PlayerFilter::Any;
 }
 
 } // namespace eventparams

@@ -39,11 +39,18 @@ TEST(T5GrantsAnimateSpec, GrantedManaAbilityIsReadByTheManaPath)
     EXPECT_EQ(spec.abilities, QStringList{"M"});
 }
 
-TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderStaysManual)
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderIsRead)
 {
-    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
-                        "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1")
-                    .contains("grants:Abilities.mana"));
+    // The server resolves the rider from the granting card's text (#3592).
+    const AnimateSpec spec =
+        parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                     "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.abilities, QStringList{"M"});
+}
+
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithAnActivationLimitStaysManual)
+{
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
                         "SVar:M:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1")
                     .contains("grants:Abilities.mana"));
@@ -111,13 +118,28 @@ TEST(T5GrantsAnimateSpec, ReplacementGrantStaysManual)
                     .contains("grants:Replacements"));
 }
 
-TEST(T5GrantsAnimateSpec, TriggerFromExileStaysManual)
+TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
 {
-    // The buff's trigger is offered from the battlefield permanent, so a trigger that fires in exile is not run.
-    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Triggers$ T",
-                        "SVar:T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ D\n"
-                        "SVar:D:DB$ GainLife | LifeAmount$ 1")
-                    .contains("grants:Triggers.zone:Exile"));
+    // A granted trigger is offered from the battlefield, and since #2964 from exile, but from no other zone.
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ %1 | Execute$ D\n"
+                            "SVar:D:DB$ GainLife | LifeAmount$ 1";
+    for (const char *zones : {"Battlefield", "Exile", "Battlefield,Exile"}) {
+        EXPECT_TRUE(supported(grant, trigger.arg(zones))) << zones;
+    }
+    for (const char *zones : {"Graveyard", "Hand", "Exile,Graveyard"}) {
+        EXPECT_TRUE(reasons(grant, trigger.arg(zones)).contains(QStringLiteral("grants:Triggers.zone:") + zones))
+            << zones;
+    }
+}
+
+TEST(T5GrantsAnimateSpec, TriggerEffectZoneIsReadAsTheZoneWithoutTriggerZones)
+{
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | EffectZone$ %1 | Execute$ D\n"
+                            "SVar:D:DB$ GainLife | LifeAmount$ 1";
+    EXPECT_TRUE(supported(grant, trigger.arg("Battlefield")));
+    EXPECT_TRUE(reasons(grant, trigger.arg("Command")).contains("grants:Triggers.zone:Command"));
 }
 
 TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
@@ -126,9 +148,12 @@ TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
                           "SVar:St:Mode$ MustAttack | ValidCreature$ Card.Self"));
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
                           "SVar:St:Mode$ CantRegenerate | ValidCard$ Card.Self"));
-    // CantSacrifice and ReduceCost from an animation buff have no reader: the mode is named.
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                          "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self"));
+    // Only the receiver reads a granted CantSacrifice, so one about other permanents names the mode. ReduceCost from an
+    // animation buff has no reader.
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
-                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self")
+                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl")
                     .contains("grants:staticAbilities.CantSacrifice"));
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
                         "SVar:St:Mode$ Continuous | Affected$ Card.Self | ReduceCost$ 1")

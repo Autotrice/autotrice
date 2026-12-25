@@ -49,6 +49,7 @@ struct Wanted
 {
     bool reveal = false;
     bool look = false;
+    bool hand = false; ///< a shared MayLookAt$ Player static shows this player's hand
 };
 
 /// Where a static's host may sit for it to apply, as the zone name the server keeps (`EffectZone$` may name a list).
@@ -112,35 +113,6 @@ void markFaceDownPermanents(const rules::CardScriptLibrary &library,
 
 /// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), for `Card.ExiledWithSource`.
 /// Nothing is recorded: the set is empty, and no hidden card is taken for the host's.
-QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
-{
-    QSet<const Server_Card *> out;
-    const QList<EffectStatic> entries = game->getEffectStatics();
-    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
-    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
-    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
-    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
-        if (entries[i].exiledWith && entries[i].sourceCard == host) {
-            hostId = entries[i].sourceCardId;
-            hostChanges = entries[i].sourceZoneChanges;
-        }
-    }
-    for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
-            continue;
-        }
-        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                    ? entry.sourceZoneChanges == hostChanges
-                                    : entry.sourceCardId == hostId;
-        if (!sameObject || !serverrules::rememberedObjectPresent(game, entry.remembered.first())) {
-            continue;
-        }
-        if (const Server_Card *card = serverrules::findCardByObject(game, entry.remembered.first().card)) {
-            out.insert(card);
-        }
-    }
-    return out;
-}
 
 /// Shows the hidden exiled cards a selector names to the lookers (`AffectedZone$ Exile`). The permission is kept on
 /// the card and cleared when it changes zone, as a play grant's look is.
@@ -155,7 +127,7 @@ void markExiledCards(Server_Game *game,
     const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
     // ExiledWithSource is judged from the host's own exile records, never assumed: card.ExiledWithSource must not
     // show an opponent's foretold or hideaway card (exile is a public zone once a card is face up).
-    const QSet<const Server_Card *> recorded = exiledWithHost(game, host);
+    const QSet<const Server_Card *> recorded = serverrules::exiledWithHost(game, host);
     for (Server_Player *owner : players) {
         const Server_CardZone *exile = owner->getZones().value(ZoneNames::EXILE, nullptr);
         for (Server_Card *card : exile ? exile->getCards() : QList<Server_Card *>()) {
@@ -210,6 +182,34 @@ void showTopCard(Server_CardZone *zone, int ownerId, GameEventStorage &ges)
         ges.enqueueGameEvent(reveal, ownerId, GameEventStorageItem::SendToPrivate, ownerId);
     }
 }
+
+/// Shows the hand cards a shared MayLookAt$ static covers to everyone, once each (the cards already shown are kept in
+/// the zone). A card that left the hand is forgotten, so it is shown again if it comes back; with no static the set
+/// empties and nothing is sent.
+void showHand(Server_CardZone *hand, int ownerId, bool wanted, GameEventStorage &ges)
+{
+    QSet<int> &shown = hand->staticRevealedCardIds();
+    if (!wanted) {
+        shown.clear();
+        return;
+    }
+    QSet<int> present;
+    Event_RevealCards reveal;
+    for (Server_Card *card : hand->getCards()) {
+        present.insert(card->getId());
+        if (shown.contains(card->getId())) {
+            continue;
+        }
+        reveal.add_card_id(card->getId());
+        card->getInfo(reveal.add_cards());
+    }
+    shown = present;
+    if (reveal.card_id_size() == 0) {
+        return;
+    }
+    reveal.set_zone_name(hand->getName().toStdString());
+    ges.enqueueGameEvent(reveal, ownerId);
+}
 } // namespace
 
 void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
@@ -241,6 +241,16 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                     }
                     Wanted &w = wanted[owner->getPlayerId()];
                     (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                }
+            }
+            if (spec.coversZone(QStringLiteral("Hand")) && spec.handScope != rules::LookTopStatic::HandScope::None) {
+                for (Server_Player *owner : players) {
+                    const bool own = owner == controller;
+                    const bool covered = spec.handScope == rules::LookTopStatic::HandScope::All ||
+                                         (spec.handScope == rules::LookTopStatic::HandScope::Own ? own : !own);
+                    if (covered) {
+                        wanted[owner->getPlayerId()].hand = true;
+                    }
                 }
             }
             if (spec.coversZone(QStringLiteral("Battlefield"))) {
@@ -313,11 +323,14 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
         if (!owner) {
             continue;
         }
+        const Wanted w = wanted.value(owner->getPlayerId());
+        if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND, nullptr)) {
+            showHand(hand, owner->getPlayerId(), w.hand, ges);
+        }
         Server_CardZone *deck = owner->getZones().value(ZoneNames::DECK, nullptr);
         if (!deck) {
             continue;
         }
-        const Wanted w = wanted.value(owner->getPlayerId());
         const bool revealBefore = deck->getAlwaysRevealTopCard();
         const bool lookBefore = deck->getAlwaysLookAtTopCard();
         deck->setStaticTopCard(w.reveal, w.look);

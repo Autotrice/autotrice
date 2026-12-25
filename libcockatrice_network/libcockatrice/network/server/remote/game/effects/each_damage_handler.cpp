@@ -4,7 +4,8 @@
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
 // damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
-// Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
+// Lifelink or Deathtouch, damage replacement and prevention all send the link back to the player; Infect and
+// Wither are applied (T8-543): -1/-1 counters on a creature and, for Infect, poison counters on a player.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -50,6 +51,14 @@ struct Hit
     int countersRemoved = 0;
     QString counterTypeRemoved;
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
+    /// T8-543: Infect or Wither turns this damage into -1/-1 counters on a creature (or, for Infect, poison counters
+    /// on a player): the counters after the replacement lines, and the damage they stand for.
+    bool asMinusCounters = false;
+    int minusCounters = 0;
+    bool poison = false;
+    int poisonCounters = 0;
+    /// t8-484: the rest of the removal line's body, run after the counters come off.
+    QList<std::shared_ptr<PlannedEffect>> followUp;
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -78,9 +87,22 @@ public:
                         }
                     }
                 }
+                for (const std::shared_ptr<PlannedEffect> &effect : hit.followUp) {
+                    effect->execute(ges, undoSteps);
+                }
                 if (!hit.unpreventable) {
                     continue; // what was left of the damage was prevented
                 }
+            }
+            if (hit.asMinusCounters) {
+                // T8-543: Infect or Wither damage to a creature is -1/-1 counters (CR 120.3d, 120.3h).
+                effectsupport::putMinusOneCounters(ges, hit.controller, hit.card, hit.minusCounters, undoSteps);
+                continue;
+            }
+            if (hit.poison) {
+                // T8-543: Infect damage to a player is poison counters (CR 120.3a).
+                effectsupport::putPoisonCounters(ges, hit.player, hit.poisonCounters, undoSteps);
+                continue;
             }
             if (hit.asCounter) {
                 // CR 120.3c, 120.3h: damage to a planeswalker takes loyalty counters off, to a battle defense
@@ -314,12 +336,13 @@ public:
             }
             for (const QString &keyword : facts.keywords) {
                 const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                for (const char *banned : {"Lifelink", "Infect", "Wither", "Deathtouch"}) {
+                for (const char *banned : {"Lifelink", "Deathtouch"}) {
                     if (name == QLatin1String(banned)) {
                         return QStringLiteral("%1 has %2; do it by hand").arg(nameOf(damager.card), name);
                     }
                 }
             }
+            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(facts.keywords);
             int amount = 0;
             bool isInteger = false;
             amount = amountText.toInt(&isInteger);
@@ -365,7 +388,8 @@ public:
                     }
                     return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));
                 }
-                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
+                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId(),
+                                              damager.card) > 0) {
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
@@ -381,8 +405,9 @@ public:
                 hit.damage = amount;
                 hit.source = damager.card;
                 hit.sourceControllerId = damager.controller->getPlayerId();
-                hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
-                                                                         damager.controller->getPlayerId(), false);
+                hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
+                hit.unpreventable = effectsupport::damageCantBePrevented(
+                    ctx.game, *ctx.library, damager.card, damager.controller->getPlayerId(), false, recipient.card);
                 if (counterRecipient) {
                     // CR 120.3c, 120.3h: a planeswalker loses loyalty counters, a battle defense counters.
                     hit.asCounter = true;
@@ -396,7 +421,11 @@ public:
                     return refuse(QStringLiteral("%1 has no life counter; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }
-                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1) > 0) {
+                if (keywordDamage.poison && victim->getPoisonCounterId() < 0) {
+                    return refuse(QStringLiteral("%1 has no poison counter; do it by hand")
+                                      .arg(QString::fromStdString(victim->getUserInfo()->name())));
+                }
+                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1, damager.card) > 0) {
                     return refuse(QStringLiteral("%1 has a damage prevention shield; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }
@@ -409,6 +438,9 @@ public:
                 Hit hit;
                 hit.damage = amount;
                 hit.player = victim;
+                hit.source = damager.card;
+                hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.poison = keywordDamage.poison;
                 hits.append(hit);
             }
         }
@@ -462,9 +494,40 @@ public:
             hits[event.first()].removesCounters = true;
             hits[event.first()].countersRemoved = outcome.removed;
             hits[event.first()].counterTypeRemoved = outcome.counterType;
+            hits[event.first()].followUp = outcome.followUp;
+        }
+        // T8-543: the counters the Infect or Wither damage puts, after the replacement lines (and after a PHANTOM
+        // line may have prevented the damage).
+        for (Hit &hit : hits) {
+            if (hit.damage <= 0) {
+                continue;
+            }
+            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
+                // #2992: a counter line the server can't apply keeps all of the damage by hand.
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, hit.card)) {
+                    return refuse(
+                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
+                }
+            }
+            const Server_Player *sourceController = nullptr;
+            for (const Server_Player *p : ctx.players) {
+                if (p->getPlayerId() == hit.sourceControllerId) {
+                    sourceController = p;
+                }
+            }
+            if (hit.asMinusCounters && hit.card && hit.controller) {
+                hit.minusCounters =
+                    effectsupport::replacedCounterCount(*ctx.library, ctx.players, hit.card, hit.controller,
+                                                        QStringLiteral("M1M1"), hit.damage, sourceController);
+            }
+            if (hit.poison && hit.player) {
+                hit.poisonCounters = effectsupport::replacedPlayerCounterCount(
+                    *ctx.library, ctx.players, hit.player, QStringLiteral("poison"), hit.damage, sourceController);
+            }
         }
         for (const Hit &hit : hits) {
-            if (!hit.card || hit.asCounter) {
+            if (!hit.card || hit.asCounter || hit.asMinusCounters) {
                 continue; // a planeswalker or battle takes counter loss, not marked damage
             }
             ctx.markDamaged(hit.card, hit.damage);

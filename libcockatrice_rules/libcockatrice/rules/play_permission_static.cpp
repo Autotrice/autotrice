@@ -4,6 +4,7 @@
 
 #include "cost.h"
 #include "script_support.h"
+#include "spell_ability_selector.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -165,6 +166,12 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             if (ability.param(key).trimmed() != QLatin1String("True")) {
                 result.reasons.append(QStringLiteral("mayplay:param.CharacteristicDefining"));
             }
+        } else if (key == QLatin1String("MayPlayLaterTurn")) {
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.laterTurn = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.MayPlayLaterTurn"));
+            }
         } else if (key == QLatin1String("MayPlayWithFlash")) {
             if (ability.param(key).trimmed() == QLatin1String("True")) {
                 result.withFlash = true;
@@ -267,12 +274,16 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         }
         for (const QString &word : zoneWords) {
             if (word != QLatin1String("Graveyard") && word != QLatin1String("Exile") &&
-                word != QLatin1String("Library")) {
+                word != QLatin1String("Library") && word != QLatin1String("Sideboard")) {
                 result.reasons.append(QStringLiteral("mayplay:zone.") + word);
             }
         }
     }
-    if (result.withFlash && (result.costOnly || zoneWords == QStringList{QStringLiteral("Hand")})) {
+    // A flash grant on a price-only line has no listed permission to carry it. The server reads it straight from the
+    // line instead (castFlashThroughPriceOnlyStatic, beside the CastWithFlash providers). Only a hand-only line over
+    // cards that may be another player's (no MayPlayDontGrantZonePermissions$, so not price-only) still has nothing
+    // to carry it.
+    if (result.withFlash && !result.costOnly && zoneWords == QStringList{QStringLiteral("Hand")}) {
         result.reasons.append(QStringLiteral("mayplay:flash-cost-only"));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -391,12 +402,17 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
     // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.
     // ValidSA$: the plain `Spell` form says the permission is for casting the card, so a land alternative is
-    // dropped and the rest must be a nonland card. A named cast mode (`Spell.Mutate`, `Spell.Blitz`, ...) is cast
-    // through an ability the server does not run yet: it stays manual.
+    // dropped and the rest must be a nonland card. `Spell.<mode>` names one cast mode: read only for a mode the
+    // server runs (`castModeIsRun`), and the permission keeps it so the cast is priced by that mode. A mode the
+    // server does not run yet stays manual.
     if (!validSA.isEmpty()) {
-        if (validSA != QLatin1String("Spell")) {
+        if (validSA != QLatin1String("Spell") &&
+            !(validSA.startsWith(QLatin1String("Spell.")) && castModeIsRun(validSA.mid(6).trimmed()))) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else {
+            if (validSA != QLatin1String("Spell")) {
+                result.castMode = validSA.mid(6).trimmed();
+            }
             QStringList spells;
             for (const QString &alt : alternatives) {
                 if (alt.section(QLatin1Char('.'), 0, 0) != QLatin1String("Land")) {
@@ -507,7 +523,7 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
                                           "MayLookAt", "Secondary",    "MayPlay"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key) ||
+        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key, ability) ||
             key.startsWith(QLatin1String("MayPlay")) || key == QLatin1String("RaiseCost") ||
             key == QLatin1String("ValidSA")) {
             continue;
@@ -551,6 +567,22 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
             result.battlefieldSelector = ValidSelector::parse(otherAlternatives.join(QLatin1Char(',')));
             for (const QString &part : result.battlefieldSelector.unsupported) {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+            }
+            continue;
+        }
+
+        if (zone == QLatin1String("Hand")) {
+            // A shared reveal of hands (Revelation, Telepathy). A private look at a hand has no event to stand on.
+            if (result.show != Show::Reveal) {
+                result.reasons.append(QStringLiteral("maylookat:zone.Hand"));
+            } else if (selector.isEmpty()) {
+                result.handScope = LookTopStatic::HandScope::All;
+            } else if (selector == QLatin1String("Card.OppOwn")) {
+                result.handScope = LookTopStatic::HandScope::Opponents;
+            } else if (selector == QLatin1String("Card.YouOwn")) {
+                result.handScope = LookTopStatic::HandScope::Own;
+            } else {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
             }
             continue;
         }

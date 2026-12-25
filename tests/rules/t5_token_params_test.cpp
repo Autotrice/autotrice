@@ -56,11 +56,12 @@ TEST(T5TokenParams, RememberingStaysManualWhenALaterLinkCantBePlannedOnTheTokens
                     .contains(QStringLiteral("token-param:Token.RememberTokens")));
 }
 
-TEST(T5TokenParams, RememberSourceStaysManual)
+TEST(T5TokenParams, RememberSourceIsReadAndAnUnknownValueStaysManual)
 {
-    // The token would have to remember the source permanent so its own static could read the source's counters;
-    // the server's static evaluation doesn't read token memory yet (see the PR's Unfinished section).
-    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ g_x_x_saproling | RememberSource$ True")
+    // #2942: the token remembers the permanent that made it, so the token's own static can read its counters.
+    EXPECT_TRUE(supported("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True"))
+        << reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True").toStdString();
+    EXPECT_TRUE(reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ Maybe")
                     .contains(QStringLiteral("token-param:Token.RememberSource")));
 }
 

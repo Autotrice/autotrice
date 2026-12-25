@@ -20,6 +20,14 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+/// The server rolls before any later link runs, so a count that reads the cards an earlier link remembered (Danse
+/// Macabre's `RememberedLKI$...`) has nothing to read yet: those stay manual.
+bool readsRemembered(const QString &text, const QMap<QString, QString> &svars)
+{
+    const QString body = svars.contains(text) ? svars.value(text) : text;
+    return body.contains(QLatin1String("Remembered"));
+}
+
 } // namespace
 
 DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
@@ -34,10 +42,10 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
         static const QSet<QString> dice = {
-            "Sides",       "ResultSubAbilities", "Defined",          "Amount",         "Modifier",
-            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",     "ChosenSVar",
-            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",    "MaxRollsResults",
-            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam()};
+            "Sides",       "ResultSubAbilities", "Defined",          "Amount",          "Modifier",
+            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",      "ChosenSVar",
+            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",     "MaxRollsResults",
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam(), rolledHighestParam()};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
@@ -56,7 +64,9 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (spec.isCoin && ability.has(QStringLiteral("ValidTgts"))) {
         // L6a: the flip's own target, read by the win/lose sub-abilities (Defined$ Targeted). A target the server
         // can't evaluate stays manual.
-        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // COMBAT-REFS: the arrow is checked with the same legality test as any target, which fills the combat
+        // relations ("creature blocking equipped creature").
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true);
         if (!target.isSupported()) {
             veto(QStringLiteral("ValidTgts"));
         }
@@ -72,7 +82,29 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             return false;
         }
         const CountExpr expr = CountExpr::parseAmount(text, *svars);
-        return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget();
+        return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !readsRemembered(text, *svars);
+    };
+    // A Modifier$ may also be spelled with Forge's `/Negative` suffix ("subtract the cards in your hand"). Returns the
+    // count as inline text the server evaluates when it rolls, or empty when it can't be read. A count of the chain's
+    // target stays manual: the roll happens before the spell's targets are checked (CR 608.2b).
+    const auto modifierCount = [&](const QString &text) -> QString {
+        if (!svars || !svars->contains(text)) {
+            return {};
+        }
+        QString body = svars->value(text).trimmed();
+        if (!body.endsWith(QLatin1String("/Negative"))) {
+            return {};
+        }
+        body.chop(9);
+        if (body.isEmpty() || body.contains(QLatin1Char('/'))) {
+            return {}; // the order of chained operations isn't modelled
+        }
+        const QString inlineText = QStringLiteral("-") + body;
+        const CountExpr expr = CountExpr::parseAmount(inlineText, *svars);
+        if (!expr.isSupported() || expr.usesTarget() || expr.usesParentTarget() || readsRemembered(body, *svars)) {
+            return {};
+        }
+        return inlineText;
     };
     if (ability.has(QStringLiteral("Amount"))) {
         // A literal count (1..20) of dice or coin flips is automated; so is a dice count the server can work out.
@@ -139,6 +171,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             }
         } else if (computable(text)) {
             spec.modifierText = text;
+        } else if (const QString inlineText = modifierCount(text); !inlineText.isEmpty()) {
+            spec.modifierText = inlineText;
         } else {
             veto(QStringLiteral("Modifier"));
             spec.modifier = 0;

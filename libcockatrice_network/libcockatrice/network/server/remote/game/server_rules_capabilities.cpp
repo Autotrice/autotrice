@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -116,12 +117,6 @@ QString abilityText(const rules::ScriptAbility &ability, const QString &name)
     return text;
 }
 
-/// A mana ability: it stays on Command_TapForMana, never in the ability list.
-bool isManaAbilityLine(const rules::ScriptAbility &line)
-{
-    return line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
-}
-
 void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
 {
     for (int i = 0; i < rules::AttachSpec::activatedAbilityCount(face); ++i) {
@@ -134,7 +129,11 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
-        entry->set_zone(ZoneNames::TABLE);
+        // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
+        const QString from = refusal.mana ? ability.param(QStringLiteral("ActivationZone")).trimmed() : QString();
+        entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
+                        : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                                             : ZoneNames::TABLE);
         entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);
@@ -454,8 +453,10 @@ void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Car
     }
     serverrules::BoardEvalScope evalScope(game, *library);
     QSet<QString> listed;
-    const auto append = [&](const QString &key, const rules::ScriptAbility &line, const QString &reason) {
-        if (key.isEmpty() || listed.contains(key) || isManaAbilityLine(line)) {
+    const auto append = [&](const QString &key, const rules::CardFace &face, const rules::ScriptAbility &line,
+                            const QString &reason) {
+        // A mana ability stays on Command_TapForMana, never in the ability list.
+        if (key.isEmpty() || listed.contains(key) || rules::isManaAbility(face, line)) {
             return;
         }
         listed.insert(key);
@@ -473,11 +474,13 @@ void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Car
     };
     // What the activation path would run by key, judged by the same checks.
     for (const GrantedActivatedAbility &granted : grantedAbilitiesOf(game, *library, card)) {
-        append(granted.key, granted.line, grantedAbilityRefusal(game, *library, activatorId, card, granted));
+        append(granted.key, *granted.face, granted.line,
+               grantedAbilityRefusal(game, *library, activatorId, card, granted));
     }
     // A gained ability the grant path does not offer right now: listed, but activating its key would be refused.
     for (const GainedAbility &gained : gainedAbilitiesOf(game, *library, card)) {
-        append(gained.key, gained.line, QStringLiteral("%1 does not have that ability right now").arg(card->getName()));
+        append(gained.key, *gained.face, gained.line,
+               QStringLiteral("%1 does not have that ability right now").arg(card->getName()));
     }
 }
 

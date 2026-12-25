@@ -37,8 +37,12 @@ QStringList checkConnive(const ScriptAbility &ability, bool playerChosen, const 
     if (ability.has(QStringLiteral("ConniveNum")) && !isComputedNum(ability, svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("ConniveNum")).trimmed().toInt(&ok);
-        if (!ok || amount < 1) {
+        if (ok && amount < 1) {
             reasons.append(QStringLiteral("param:Connive.ConniveNum"));
+        } else if (!ok) {
+            // The support pass re-judges this with the face's SVars and the trigger's scope (a damage amount the
+            // trigger carries is readable; the server's amountOf reads it when the connive resolves).
+            reasons.append(QStringLiteral("expr:Connive.ConniveNum"));
         }
     }
     if (ability.has(QStringLiteral("ValidTgts")) &&

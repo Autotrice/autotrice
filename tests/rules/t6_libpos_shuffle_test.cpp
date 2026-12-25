@@ -59,11 +59,17 @@ TEST(T6LibposShuffle, SearchShuffleFalseThenRememberedFollowUpsAreSupported)
 
 TEST(T6LibposShuffle, NoShuffleIsReadEvenWhenAnotherParameterStaysManual)
 {
-    // Tezzeret's Reckoning / Junkyard Scrapper: the random exile pick is still manual, but the shuffle parameter is
-    // not what blocks it.
-    const QStringList r =
+    // Tezzeret's Reckoning / Junkyard Scrapper: both the random exile pick (#2763) and the shuffle parameter are read.
+    const QStringList read =
         reasons("ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Hidden$ True | "
                 "AtRandom$ True | NoShuffle$ True | Mandatory$ True | NoLooking$ True | RememberChanged$ True");
+    EXPECT_FALSE(read.contains(QStringLiteral("zone:ChangeZone.NoShuffle"))) << read.join(',').toStdString();
+    EXPECT_FALSE(read.contains(QStringLiteral("param:ChangeZone.AtRandom"))) << read.join(',').toStdString();
+    // A random pick with an opponent as its chooser is still manual, but the shuffle parameter is not what blocks it.
+    const QStringList r =
+        reasons("ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Hidden$ True | "
+                "AtRandom$ True | NoShuffle$ True | Mandatory$ True | NoLooking$ True | RememberChanged$ True | "
+                "Chooser$ Opponent");
     EXPECT_FALSE(r.contains(QStringLiteral("zone:ChangeZone.NoShuffle"))) << r.join(',').toStdString();
     EXPECT_TRUE(r.contains(QStringLiteral("param:ChangeZone.AtRandom"))) << r.join(',').toStdString();
 }

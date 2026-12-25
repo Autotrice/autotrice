@@ -367,18 +367,18 @@ TEST_F(ValidNegatedSharesTest, FirstTurnControlledReadsSummoningSickness)
     ASSERT_TRUE(plain.isSupported());
     ASSERT_TRUE(negated.isSupported());
 
-    // It just arrived: summoning sick, so not controlled since its controller's turn began.
+    // It just arrived: summoning sick, so it came under its controller's control this turn.
     ASSERT_TRUE(bear->getSummoningSick());
     rules::CardFacts facts = serverrules::factsOf(server.library, bear, true);
     EXPECT_TRUE(facts.controlledSinceTurnKnown);
-    EXPECT_EQ(plain.matches(facts), rules::Match::No);
-    EXPECT_EQ(negated.matches(facts), rules::Match::Yes);
+    EXPECT_EQ(plain.matches(facts), rules::Match::Yes);
+    EXPECT_EQ(negated.matches(facts), rules::Match::No);
 
     // Their turn began with it on the battlefield.
     bear->setSummoningSick(false);
     facts = serverrules::factsOf(server.library, bear, true);
-    EXPECT_EQ(plain.matches(facts), rules::Match::Yes);
-    EXPECT_EQ(negated.matches(facts), rules::Match::No);
+    EXPECT_EQ(plain.matches(facts), rules::Match::No);
+    EXPECT_EQ(negated.matches(facts), rules::Match::Yes);
 
     // Off the battlefield the flag is not read: Unknown, never a guess.
     Server_Card *inHand = zone(players[0], ZoneNames::HAND)->getCards().value(0, nullptr);

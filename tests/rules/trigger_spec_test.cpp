@@ -142,7 +142,6 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
 {
     const QList<QPair<QString, QString>> cases = {
         {"Phase$ Untap", "trigger-param:Phase.Phase"},
-        {"Phase$ Cleanup", "trigger-param:Phase.Phase"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
@@ -198,14 +197,17 @@ TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
     }
 }
 
-TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
+TEST(TriggerSpecPhase, UntapIsNotReadyButCleanupIs)
 {
-    for (const QString &name : QStringList{"Untap", "Cleanup"}) {
-        const TriggerSpec s = phaseSpec("Phase$ " + name);
-        EXPECT_EQ(s.phase, -1);
-        EXPECT_FALSE(s.phaseReady);
-        EXPECT_TRUE(s.unsupported.contains("trigger-param:Phase.Phase"));
-    }
+    const TriggerSpec untap = phaseSpec("Phase$ Untap");
+    EXPECT_EQ(untap.phase, -1);
+    EXPECT_FALSE(untap.phaseReady);
+    EXPECT_TRUE(untap.unsupported.contains("trigger-param:Phase.Phase"));
+    // t8-500: the server waits in cleanup for its triggers, so an ordinary line there is read.
+    const TriggerSpec cleanup = phaseSpec("Phase$ Cleanup");
+    EXPECT_EQ(cleanup.phase, 11);
+    EXPECT_TRUE(cleanup.phaseReady);
+    EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(",").toStdString();
 }
 
 TEST(TriggerSpecPhase, OtherParametersAreNotReady)
@@ -331,8 +333,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
-    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife.
+    // #2138 added Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared,
+    // ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -347,6 +350,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "BecomeMonstrous",
                                                 "BecomeRenowned",
                                                 "BecomesCrewed",
+                                                "BecomesPlotted",
                                                 "BecomesSaddled",
                                                 "BecomesTarget",
                                                 "Blocks",
@@ -395,6 +399,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ManaExpend",
                                                 "ManifestDread",
                                                 "Mutates",
+                                                "PayCumulativeUpkeep",
                                                 "PayLife",
                                                 "Phase",
                                                 "PhaseIn",
@@ -423,7 +428,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "TurnFaceUp",
                                                 "Unattached",
                                                 "UnlockDoor",
-                                                "Untaps"}));
+                                                "Untaps",
+                                                "Vote"}));
     EXPECT_EQ(lines(apis), lines(QSet<QString>{"AbilityCast",
                                                "AbilityResolves",
                                                "AbilityTriggered",
@@ -442,6 +448,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "BecomeMonstrous",
                                                "BecomeRenowned",
                                                "BecomesCrewed",
+                                               "BecomesPlotted",
                                                "BecomesSaddled",
                                                "BecomesTarget",
                                                "BecomesTargetOnce",
@@ -501,6 +508,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "MilledAll",
                                                "MilledOnce",
                                                "Mutates",
+                                               "PayCumulativeUpkeep",
                                                "PayLife",
                                                "Phase",
                                                "PhaseIn",
@@ -534,7 +542,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "Unattached",
                                                "UnlockDoor",
                                                "UntapAll",
-                                               "Untaps"}));
+                                               "Untaps",
+                                               "Vote"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
@@ -777,7 +786,8 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
     EXPECT_TRUE(scry.unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
-    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_TRUE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ Bogus | Execute$ X").unsupported.isEmpty());
 
     const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
     EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);
@@ -811,8 +821,9 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
 }
 
-// M1-3: Phase$ Untap and Phase$ Cleanup are read only on `Static$ True` lines (and an Effect's own ending line).
-TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
+// M1-3 / t8-500: Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
+// Cleanup is read for ordinary lines too, since the server waits there for the step's triggers.
+TEST(TriggerSpec, UntapNeedsStaticTrue)
 {
     const TriggerSpec untap = specOf("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ X");
     EXPECT_EQ(untap.phase, 0);
@@ -822,12 +833,14 @@ TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
     const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Static$ True | Execute$ X");
     EXPECT_EQ(cleanup.phase, 11);
     EXPECT_TRUE(cleanup.staticRuns);
-    for (const char *step : {"Untap", "Cleanup"}) {
-        const TriggerSpec plain = specOf(QStringLiteral("Mode$ Phase | Phase$ %1 | Execute$ X").arg(step));
-        EXPECT_FALSE(plain.phaseReady) << step;
-        EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase")) << step;
-        EXPECT_FALSE(plain.staticRuns) << step;
-    }
+    const TriggerSpec plain = specOf("Mode$ Phase | Phase$ Untap | Execute$ X");
+    EXPECT_FALSE(plain.phaseReady);
+    EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase"));
+    EXPECT_FALSE(plain.staticRuns);
+    const TriggerSpec plainCleanup = specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X");
+    EXPECT_TRUE(plainCleanup.phaseReady);
+    EXPECT_EQ(plainCleanup.phase, 11);
+    EXPECT_FALSE(plainCleanup.staticRuns);
 }
 
 TEST(TriggerSpec, EndsEffectLineReadsUntapWithoutStatic)

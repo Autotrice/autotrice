@@ -350,15 +350,20 @@ TEST_F(LimitTest, OnlyAnIntegerLimitIsRead)
     startGame();
     Server_Card *words = put(players[0], QStringLiteral("Test Words"));
     floatMana(1);
-    const char *expected[] = {"ActivationLimit", "PlayerTurn", "ActivationZone", "ActivationLimit"};
-    for (int i = 0; i < 4; ++i) {
+    // MANA-ACTIVATION-GATES: a `PlayerTurn$ True` beside the limit is read now (t8-129), so index 1 is offered
+    // and taps on the active player's turn; the zone gate (index 2) still keeps the card manual.
+    const char *expected[] = {"ActivationLimit", "ActivationZone", "ActivationLimit"};
+    for (int i = 0; i < 3; ++i) {
         GameEventStorage ges;
-        const auto result = tap(players[0], words, ges, i, {QStringLiteral("G")});
+        const auto result = tap(players[0], words, ges, i == 0 ? 0 : (i == 1 ? 2 : 3), {QStringLiteral("G")});
         EXPECT_NE(result.code, Response::RespOk) << i;
         ASSERT_TRUE(result.hasResponse) << i;
         EXPECT_NE(QString::fromStdString(result.response.reason()).indexOf(expected[i]), -1) << i;
     }
-    EXPECT_EQ(totalPool(players[0]), 1);
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], words, ges, 1, {QStringLiteral("G")}).code, Response::RespOk)
+        << "MANA-ACTIVATION-GATES: the limited PlayerTurn line is offered now";
+    EXPECT_EQ(totalPool(players[0]), 1); // pays {1}, adds {G}: no net change
 }
 
 TEST_F(LimitTest, LimitedAndRestrictedSourceIsSupported)

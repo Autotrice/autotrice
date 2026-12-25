@@ -6,6 +6,8 @@
 #include "server_trigger_offers.h"
 
 #include <QList>
+#include <QPointer>
+#include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <optional>
@@ -14,6 +16,7 @@ class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct ResolveUndoStep;
 
 /**
  * S4-2: the questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
@@ -50,6 +53,14 @@ public:
     /// pay-life or reveal question; without one, what the card's script asks as it enters is asked. Does nothing for a
     /// card that did not enter in this command.
     void hold(Server_Game *game, Server_Card *card, const std::optional<PendingResolve> &tapQuestion = std::nullopt);
+    /// T8-511: @p card was just turned face up and its script asks something as it turns up (a morph form, an attach,
+    /// a copy). Holds the question; returns true when one was held, so the caller leaves the TurnFaceUp event to the
+    /// queue (it is offered once the answer is settled). False when the card asks nothing: the caller notes the event
+    /// as usual.
+    bool holdTurnUp(Server_Game *game, Server_Card *card, bool paid);
+    /// T8-511: true while a question asked as @p card turns face up is open or waiting. The state checks wait for the
+    /// answer (a 0/0 that is about to become a copy, an Aura about to attach).
+    bool hasPendingTurnUp(const Server_Card *card) const;
     /// Finishes the entry of every card whose question is settled, then asks the next one if no prompt is open.
     void advance(Server_Game *game, GameEventStorage &ges);
     /// The open prompt @p pending was closed. Unless it was answered, its fixed outcome happens here.
@@ -74,6 +85,7 @@ public:
     {
         entries.clear();
         refusedPlans.clear();
+        turnUps.clear();
     }
 
 private:
@@ -93,15 +105,34 @@ private:
         int recordsAtAnswer = 0;     ///< Server_Game::getResolveDepth right before closed() ran on the last prompt
     };
 
+    /// T8-511: a permanent turned face up whose "as it turns up" question is waiting.
+    struct TurnUpEntry
+    {
+        QPointer<QObject> card;
+        int zoneChanges = 0; ///< the card is still the object that turned up
+        int playerId = 0;
+        int promptId = 0;
+        bool paid = false; ///< turned up by the paid morph/disguise action (the trigger's cause is its controller)
+        bool settled = false;
+        bool answered = false;
+    };
+
     static Server_Card *presentCard(const Server_Game *game, const Entry &entry);
+    static Server_Card *presentTurnUpCard(const Server_Game *game, const TurnUpEntry &entry);
     int indexOfPrompt(int promptId) const;
+    int indexOfTurnUp(int promptId) const;
     int nextToAsk(const Server_Game *game) const;
     bool reEvaluateNextPrompt(Server_Game *game, Entry &entry, GameEventStorage &ges);
     /// Opens the question of @p entry, or settles the entry when there is nothing (left) to ask.
     void ask(Server_Game *game, Entry &entry, GameEventStorage &ges);
     void finishEntry(Server_Game *game, Entry &entry, GameEventStorage &ges);
+    /// T8-511: asks or finishes the waiting turn-up questions, once no enter question is open.
+    void advanceTurnUps(Server_Game *game, GameEventStorage &ges);
+    void askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
+    void finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
 
     QList<Entry> entries;
+    QList<TurnUpEntry> turnUps;
     QList<EnterPlan> refusedPlans;
     int lastBatch = 0;
     int finishingBatch = 0; ///< a question that comes up while a card finishes entering belongs to its batch
@@ -135,6 +166,27 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+/// The graveyard cards an "as this enters, exile a card from your graveyard" line may take; nullopt when the server
+/// can't tell whether one of them qualifies.
+std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScriptLibrary &library,
+                                                         const rules::EtbChooseSpec &spec,
+                                                         Server_Player *controller);
+/// Exiles @p chosen (null: nothing qualified) from the graveyard and makes it what @p card remembers. The undo steps
+/// are appended to @p steps.
+void exileAsEntered(Server_Game *game,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    Server_Card *chosen,
+                    GameEventStorage &ges,
+                    QList<ResolveUndoStep> &steps);
+/// Amplify: the cards in @p controller's hand that share a creature type with the permanent @p entering describes (a
+/// changeling shares every type), except @p excluded: a card entering at the same time can't be revealed (CR 702.38a).
+/// Read through the card facts, never the subtype text.
+QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller,
+                                       const rules::CardFacts &entering,
+                                       const QSet<const Server_Card *> &excluded);
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,

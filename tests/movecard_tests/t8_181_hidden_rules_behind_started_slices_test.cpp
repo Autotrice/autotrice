@@ -73,7 +73,7 @@ const QList<Group> &groups()
 struct RefusedBody
 {
     const char *face;
-    const char *family; ///< "replacement" or "trigger-cost"
+    const char *family; ///< "replacement"
 };
 
 const QList<RefusedBody> &refusedBodies()
@@ -87,23 +87,9 @@ const QList<RefusedBody> &refusedBodies()
         {"River Song's Diary", "replacement"},
         {"Rod of Absorption", "replacement"},
         {"Olag, Ludevic's Hubris", "replacement"},
-        {"Vesuvan Shapeshifter", "replacement"},
         {"Bitter Feud", "replacement"},
-        {"Brace for Impact", "replacement"},
         {"Deflecting Palm", "replacement"},
-        {"Gatta and Luzzu", "replacement"},
         {"New Way Forward", "replacement"},
-        {"Phyrexian Vindicator", "replacement"},
-        {"Soul-Scar Mage", "replacement"},
-        {"Vigor", "replacement"},
-        {"Bloodthirsty Adversary", "trigger-cost"},
-        {"Hawkeye, Master Marksman", "trigger-cost"},
-        {"Intrepid Adversary", "trigger-cost"},
-        {"Lamplight Phoenix", "trigger-cost"},
-        {"Primal Adversary", "trigger-cost"},
-        {"Spectral Adversary", "trigger-cost"},
-        {"Tainted Adversary", "trigger-cost"},
-        {"Tranquil Frillback", "trigger-cost"},
     };
     return all;
 }
@@ -190,6 +176,24 @@ TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
         }
         EXPECT_TRUE(found) << entry.face << " no longer raises a " << entry.family
                            << " reason; its body opened, move it off the Next list";
+    }
+}
+
+// Faces that left the Next list: Phyrexian Vindicator's prevention line is read since #2848 and Vesuvan Shapeshifter's
+// turn-face-up line since #2911. The NumTimes trigger costs are read since #3470 (trigger_cost_test pays one). Nothing
+// else on these cards is refused.
+TEST(T8_181, OpenedBodiesRaiseNoReason)
+{
+    if (!haveCardsfolder()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to run against the Forge scripts";
+    }
+    for (const char *name :
+         {"Phyrexian Vindicator", "Vesuvan Shapeshifter", "Bloodthirsty Adversary", "Hawkeye, Master Marksman",
+          "Intrepid Adversary", "Primal Adversary", "Spectral Adversary", "Tainted Adversary", "Tranquil Frillback"}) {
+        const rules::CardFace *face = faceByName(QString::fromLatin1(name));
+        ASSERT_NE(face, nullptr) << name;
+        const QStringList reasons = reasonsOf(rules::checkSupport(*face));
+        EXPECT_TRUE(reasons.isEmpty()) << name << ": " << reasons.join(",").toStdString();
     }
 }
 

@@ -66,6 +66,7 @@ TEST(T5GateActivationRestrictionsB, ActivatedFamilyParamsDeferToTheActivationGat
                     "ActivationZone$ Graveyard | PlayerTurn$ True");
     expectSupported("A:AB$ Token | Cost$ 1 | TokenScript$ g_1_1_saproling | Activator$ Player");
     expectSupported("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ActivationLimit$ 1");
+    expectSupported("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | Activator$ Player.Owner");
 }
 
 TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
@@ -73,7 +74,7 @@ TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
     // A gate the server cannot parse or measure, an unreadable activator, a limit that counts a target and a bad
     // phase list.
     expectManual("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | PlayerTurn$ Maybe");
-    expectManual("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | Activator$ Player.Owner");
+    expectManual("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | Activator$ Player.Nobody");
     expectManual("A:AB$ Branch | Cost$ 1 | BranchConditionSVar$ X | TrueSubAbility$ DBGain | ActivationLimit$ Y\n"
                  "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Count$TargetPower\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1");
@@ -85,14 +86,16 @@ TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
 
 TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnforce)
 {
-    // Tapping for mana does not read who may activate, the activation zone, phases or sorcery speed
-    // (MANA-ACTIVATION-GATES).
-    expectManual("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ True");
+    // Tapping for mana does not read who may activate or the activation zone (MANA-ACTIVATION-GATES).
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | Activator$ Player");
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationZone$ Hand");
-    expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Upkeep");
-    // A limit beside a turn gate stays manual too: the mana path does not count it there.
-    expectManual("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True | ActivationLimit$ 1");
+    // A timing value it can't read stays manual too.
+    expectManual("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ Maybe");
+    expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Sometime");
+    // Sorcery speed, phases and a limit beside a turn gate are enforced at the tap since #3005.
+    expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ True");
+    expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Upkeep");
+    expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True | ActivationLimit$ 1");
     // The turn gate alone is read as the mana ability's condition.
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True");
 }

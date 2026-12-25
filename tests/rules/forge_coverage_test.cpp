@@ -313,6 +313,7 @@ TEST(ForgeCoverage, Report)
                         hasSupportedR = true;
                         break;
                     case ReplacementSpec::UntapPrevention:
+                    case ReplacementSpec::UntapCounterRemoval:
                     case ReplacementSpec::DamagePrevention:
                         ++rDoesntUntap;
                         hasSupportedR = true;

@@ -24,6 +24,7 @@ void parseAttackerUnblocked(const ScriptAbility &trigger, TriggerSpec &spec)
         trigger, spec, TriggerSpec::Event::AttackerUnblocked,
         once ? QStringLiteral("AttackerUnblockedOnce") : QStringLiteral("AttackerUnblocked"), false,
         {QStringLiteral("ValidDefender"), QStringLiteral("ValidDefenders"), QStringLiteral("ValidAttackingPlayer")});
+    eventparams::readOptionalDecider(trigger, spec);
     blockparams::parseValidDefender(trigger, spec);
     blockparams::parseAttackingPlayer(trigger, spec);
 }

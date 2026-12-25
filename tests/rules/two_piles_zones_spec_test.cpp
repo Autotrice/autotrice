@@ -67,10 +67,15 @@ TEST(TwoPilesZonesSpecTest, ZoneIsReadBesideRememberedCardsInTheUsualZones)
     EXPECT_FALSE(targetedPiles("Defined$ You | Zone$ Command | DefinedCards$ Remembered | Separator$ Opponent"));
 }
 
-TEST(TwoPilesZonesSpecTest, RememberChosenFalseAndFaceDownStayManual)
+TEST(TwoPilesZonesSpecTest, RememberChosenFalseStaysManualAndFaceDownIsRead)
 {
     EXPECT_FALSE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Targeted | Separator$ Opponent | "
                                "RememberChosen$ False"));
+    EXPECT_TRUE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Targeted | Separator$ Opponent | "
+                              "FaceDown$ One"));
+    EXPECT_TRUE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Targeted | Separator$ Opponent | "
+                              "FaceDown$ True"));
+    // A word the server does not read stays manual rather than guessing which pile is hidden.
     EXPECT_FALSE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Targeted | Separator$ Opponent | "
-                               "FaceDown$ One"));
+                               "FaceDown$ Bogus"));
 }

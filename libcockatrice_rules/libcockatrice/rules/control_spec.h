@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CONTROL_SPEC_H
 
 #include "card_script.h"
+#include "target_spec.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -46,6 +47,7 @@ struct ControlSpec
         WhileSource,          ///< ends with the source leaving, losing control, untapping, or its static check failing
         NextTurn,             ///< ControlPlayer: the target player's next turn
         UntilYourNextTurnEnd, ///< `LoseControl$ UntilTheEndOfYourNextTurn`: until the end of the caster's next turn
+        UntilEndOfCombat,     ///< `LoseControl$ EndOfCombat`: until the combat phase ends
     };
 
     Api api = Api::None;
@@ -75,6 +77,7 @@ struct ControlSpec
     bool leavesPlay = false;           ///< `LeavesPlay`: the source leaves the battlefield
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
     bool untilNextTurnEnd = false;     ///< `UntilTheEndOfYourNextTurn`
+    bool endOfCombat = false;          ///< `EndOfCombat`
     bool untapCondition = false;       ///< `Untap`: the source untaps
     bool staticCommandCheck = false;   ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;
@@ -97,6 +100,9 @@ struct ControlSpec
     QString allValid;
     ValidSelector allSelector;
     bool toOwner = false;
+    /// `ChangeController$ Random` (Scrambleverse): each matching permanent goes to a player drawn at random for that
+    /// permanent alone, so one resolve can scatter them over every seat.
+    bool randomPlayer = false;
 
     bool untap = false;      ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords; ///< `AddKWs$ Haste & Flying`, one entry per keyword
@@ -135,6 +141,39 @@ struct ControlSpec
 /// check (effects/gain_control.cpp) both read this one table, so a form is never supported on one side only. A form
 /// naming several players (`Player.Opponent`, a tie for the most life) is not here: one card goes to one player.
 bool isSinglePlayerRef(const QString &value);
+
+/**
+ * `ControlSpell` (T8-494): taking control of a spell on the stack. The target is one stack object (a spell), named
+ * by `ValidTgts$` (with `TargetType$ Spell`) or by `Defined$` (`Targeted`, `TriggeredSpellAbility`, `Remembered`).
+ * `NewController$` names who takes it (`You` when absent), `Mode$ Gain` moves it and `Mode$ Exchange` swaps it with
+ * the source permanent, `Remember$` / `RememberTargets$` keep it for the later links of the resolve. Anything else
+ * is listed in reasons and stays manual.
+ */
+struct ControlSpellSpec
+{
+    QString kind;                                  ///< `SP`, `AB` or `DB`
+    QString validTgts;                             ///< `ValidTgts$` as written, empty when the link reads `Defined$`
+    TargetSpec tgts;                               ///< the target's player and card words
+    QString targetType;                            ///< `TargetType$` as written
+    StackTargetKinds targetKinds;                  ///< which stack objects the target may be
+    QString defined;                               ///< `Defined$` as written
+    QString mode = QStringLiteral("Gain");         ///< `Mode$`: `Gain` or `Exchange`
+    QString newController = QStringLiteral("You"); ///< `NewController$`
+    bool remember = false;                         ///< `Remember$ True`
+    bool rememberTargets = false;                  ///< `RememberTargets$ True`
+    QString targetValidTargeting;                  ///< `TargetValidTargeting$`: what the spell's own target must be
+    int targetMin = -1;                            ///< `TargetMin$`, -1 when absent
+    int targetMax = -1;                            ///< `TargetMax$`, -1 when absent
+    QStringList reasons;                           ///< why the server can't act on this line; empty when it can
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return reasons.isEmpty();
+    }
+
+    /// One `ControlSpell` ability link; false when @p line is not one.
+    static bool parse(const ScriptAbility &line, ControlSpellSpec &out);
+};
 
 } // namespace rules
 

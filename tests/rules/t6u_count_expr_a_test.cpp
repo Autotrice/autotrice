@@ -56,11 +56,11 @@ TEST(T6uCountExprA, PerAffectedCountsFromTheAffectedCardAreSupported)
     }
 }
 
-// An attached count cannot say attached to *that* card, so it stays manual.
+// Only a `Count$Valid` can say attached to *that* card; other attachment words stay manual.
 TEST(T6uCountExprA, PerAffectedAttachedCountStaysManual)
 {
     const CardFace face = faceOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX\n"
-                                 "SVar:AffectedX:Count$Valid Equipment.Attached/Times.2\n");
+                                 "SVar:AffectedX:Count$Valid Card.AttachedBy\n");
     const PtStatic pt = PtStatic::parse(face.statics.value(0), face.svars);
     EXPECT_FALSE(pt.power.perAffected);
     EXPECT_TRUE(pt.reasons.contains(QStringLiteral("count:AffectedX"))) << joined(pt.reasons).toStdString();
@@ -172,13 +172,18 @@ TEST(T6uCountExprA, RememberedPlayersHandSizes)
 // Hand selectors that could match cards the server never lists stay manual.
 TEST(T6uCountExprA, OtherHandSelectorsStayManual)
 {
-    for (const char *text :
-         {"Count$ValidHand Mountain.TargetedPlayerCtrl", "Count$ValidHand Creature.Legendary+IsRemembered"}) {
+    for (const char *text : {"Count$ValidHand Creature.Legendary+IsRemembered", "Count$ValidHand Card.IsRemembered"}) {
         const CountExpr expr = CountExpr::parseAmount(text, {});
         EXPECT_FALSE(expr.isSupported()) << text;
         EXPECT_TRUE(expr.unsupported.contains(QStringLiteral("count:ValidHand")))
             << text << ": " << joined(expr.unsupported).toStdString();
     }
+    // The targeted player's hand is listed only once it was revealed: until then the count has no answer.
+    const CountExpr revealed = CountExpr::parseAmount("Count$ValidHand Mountain.TargetedPlayerCtrl", {});
+    ASSERT_TRUE(revealed.isSupported()) << joined(revealed.unsupported).toStdString();
+    EXPECT_TRUE(revealed.usesTarget());
+    EXPECT_TRUE(revealed.usesRevealedHand());
+    EXPECT_EQ(revealed.evaluate(BoardView()), std::nullopt);
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidHand Card.YouOwn", {}).isSupported());
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidHand Card.ChosenCtrl", {}).isSupported());
 }

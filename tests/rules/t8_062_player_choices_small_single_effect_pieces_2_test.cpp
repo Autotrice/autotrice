@@ -64,11 +64,12 @@ TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
               QString());
 }
 
-TEST(T8PlayerChoicesPieces2, RepeatOptionalStaysManual)
+TEST(T8PlayerChoicesPieces2, RepeatOptionalIsRead)
 {
-    EXPECT_TRUE(faceReasons("A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBX | RepeatOptional$ True\n"
-                            "SVar:DBX:DB$ Draw | NumCards$ 1\n")
-                    .contains("param:Repeat.RepeatOptional"));
+    // T8-514: the resolver asks between passes (the question is planned, not a refusal).
+    EXPECT_EQ(faceReasons("A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBX | RepeatOptional$ True\n"
+                          "SVar:DBX:DB$ Draw | NumCards$ 1\n"),
+              QString());
 }
 
 TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)
@@ -80,16 +81,18 @@ TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)
               QString());
 }
 
-TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientStaysManual)
+TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientIsRead)
 {
     EXPECT_TRUE(linkReasons("SP$ PreventDamage | Amount$ 3 | Random$ True | CardChoices$ Creature | "
                             "PlayerChoices$ Player")
+                    .isEmpty());
+    EXPECT_TRUE(linkReasons("SP$ PreventDamage | Amount$ 3 | Random$ True | CardChoices$ Creature")
                     .contains("param:PreventDamage.Random"));
 }
 
 TEST(T8PlayerChoicesPieces2, ChangeZoneAnyNumberStaysManual)
 {
-    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.YouOwn | "
+    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Card.YouOwn | "
                             "AnyNumber$ True")
                     .contains("param:ChangeZone.AnyNumber"));
 }

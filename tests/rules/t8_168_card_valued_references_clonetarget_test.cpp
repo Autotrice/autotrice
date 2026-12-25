@@ -55,11 +55,13 @@ const char *kNagaFleshcrafter =
 
 // Absorb Identity: the earlier ChangeZone link targets the creature that is copied; this link has no
 // target of its own and reads it through Defined$ Targeted. The Shapeshifters are the ones that may
-// become copies, so the form is optional.
-TEST(T8_168CardValuedReferencesCloneTarget, InheritedTargetWithOptionalValidIsSupported)
+// become copies, so the form is optional. The form is read, but the copy step can't read a creature that is already
+// back in a hand, so the card stays manual.
+TEST(T8_168CardValuedReferencesCloneTarget, InheritedTargetWithOptionalValidIsReadButTheMovedTargetStaysManual)
 {
     const QString script = QString::fromLatin1(kAbsorbIdentity);
-    EXPECT_TRUE(supported(script)) << reasonsOf(script).toStdString();
+    EXPECT_FALSE(supported(script));
+    EXPECT_TRUE(hasReason(script, QStringLiteral("defined:Clone.Targeted-moved"))) << reasonsOf(script).toStdString();
     EXPECT_FALSE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
 }
 

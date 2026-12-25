@@ -273,14 +273,14 @@ protected:
 
 TEST(AnimateSpecKeys, AnimateReasonsNameTheApi)
 {
-    const QStringList reasons = animateReasons(QStringLiteral("AB$ Animate | ValidTgts$ Creature | Name$ Purple"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Animate.Name"))) << reasons.join(',').toStdString();
-    EXPECT_FALSE(reasons.contains(QStringLiteral("param:Name")));
+    const QStringList reasons = animateReasons(QStringLiteral("AB$ Animate | ValidTgts$ Creature | Foo$ Purple"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Animate.Foo"))) << reasons.join(',').toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:Foo")));
     expectNamedParams(reasons, QStringLiteral("Animate"));
 
     // AnimateAll has its own name.
-    const QStringList all = animateReasons(QStringLiteral("SP$ AnimateAll | ValidCards$ Land | Name$ Purple"));
-    EXPECT_TRUE(all.contains(QStringLiteral("param:AnimateAll.Name"))) << all.join(',').toStdString();
+    const QStringList all = animateReasons(QStringLiteral("SP$ AnimateAll | ValidCards$ Land | Foo$ Purple"));
+    EXPECT_TRUE(all.contains(QStringLiteral("param:AnimateAll.Foo"))) << all.join(',').toStdString();
     expectNamedParams(all, QStringLiteral("AnimateAll"));
 }
 

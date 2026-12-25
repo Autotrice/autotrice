@@ -99,13 +99,15 @@ TEST(T5StaticMayLookAtEnds, AZoneListReadsEachPart)
     EXPECT_FALSE(lens.coversZone(QStringLiteral("Exile")));
 }
 
-// A hand reveal has no server mechanism (the hand is a hidden zone sent only to its owner): it stays manual.
-TEST(T5StaticMayLookAtEnds, HandRevealStaysManual)
+// A hand shown to every player is read since #3221; one only you may look at stays manual.
+TEST(T5StaticMayLookAtEnds, OnlyAHandRevealToEveryoneIsRead)
 {
     const LookTopStatic telepathy =
         lookOf("Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.OppOwn | MayLookAt$ Player");
-    EXPECT_FALSE(telepathy.isSupported());
-    EXPECT_TRUE(names(telepathy.reasons, "maylookat:zone.Hand")) << joined(telepathy.reasons).toStdString();
+    EXPECT_TRUE(telepathy.isSupported()) << joined(telepathy.reasons).toStdString();
+    const LookTopStatic mine = lookOf("Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.OppOwn | MayLookAt$ You");
+    EXPECT_FALSE(mine.isSupported());
+    EXPECT_TRUE(names(mine.reasons, "maylookat:zone.Hand")) << joined(mine.reasons).toStdString();
 }
 
 // A private look at exiled cards with nothing to play is read: the owner is shown the faces of the cards.

@@ -53,15 +53,25 @@ TEST(KwCombatText, NumberedFamiliesAreRecognised)
     }
 }
 
-TEST(KwCombatText, XAmountIsReadWhenTheScriptDefinesIt)
+TEST(KwCombatText, BloodthirstXIsReadWithOrWithoutAnSvar)
 {
-    EXPECT_TRUE(parsed("Annihilator:X", "SVar:X:Count$CardCounters.P1P1\n"));
-    EXPECT_TRUE(parsed("Bushido:X", "SVar:X:Count$Valid Creature.attacking\n"));
-    // Without the SVar the amount is not a number the game could ever read.
-    const KeywordSupport k = keywordOf("Bushido:X");
-    EXPECT_TRUE(k.recognised);
-    EXPECT_FALSE(k.parsed);
-    EXPECT_TRUE(k.reasons.contains(QStringLiteral("keyword:Bushido.amount"))) << k.reasons.join(',').toStdString();
+    EXPECT_TRUE(parsed("Bloodthirst:X", "SVar:X:Count$CardCounters.P1P1\n"));
+    // Bloodthirst X is the damage dealt to opponents this turn, so it needs no SVar (#3096).
+    EXPECT_TRUE(parsed("Bloodthirst:X"));
+}
+
+TEST(KwCombatText, XOnAKeywordThatBecomesATriggerIsRefused)
+{
+    // Bushido (#2797) and Annihilator (#2808) with a number are turned into their triggers. X is left out, so nothing
+    // would run it. No card prints either: Fumiko the Lowblood and Ulamog, the Defiler get theirs from a static.
+    for (const char *family : {"Bushido", "Annihilator"}) {
+        const QByteArray line = QByteArray(family) + ":X";
+        const KeywordSupport k = keywordOf(line.constData(), "SVar:X:Count$CardCounters.P1P1\n");
+        EXPECT_TRUE(k.recognised) << family;
+        EXPECT_FALSE(k.parsed) << family;
+        EXPECT_TRUE(k.reasons.contains(QStringLiteral("keyword:%1.amount").arg(QLatin1String(family))))
+            << family << ": " << k.reasons.join(',').toStdString();
+    }
 }
 
 TEST(KwCombatText, MalformedAmountsStayManualWithAReason)
@@ -78,11 +88,8 @@ TEST(KwCombatText, MustBeBlockedByReadsItsSelector)
 {
     EXPECT_TRUE(parsed("MustBeBlockedBy Creature"));
     EXPECT_TRUE(parsed("MustBeBlockedBy Creature.Eldrazi"));
-    // Dalek is not in this tree's subtype table yet, so the selector stays unknown (the card stays manual).
-    const KeywordSupport dalek = keywordOf("MustBeBlockedBy Creature.Dalek");
-    EXPECT_TRUE(dalek.recognised);
-    EXPECT_TRUE(dalek.reasons.contains(QStringLiteral("keyword:MustBeBlockedBy.selector")))
-        << dalek.reasons.join(',').toStdString();
+    // Dalek is a known subtype now; combat enforces the keyword (t8_108_must_be_blocked_by_test).
+    EXPECT_TRUE(parsed("MustBeBlockedBy Creature.Dalek"));
     const KeywordSupport k = keywordOf("MustBeBlockedBy Creature.");
     EXPECT_TRUE(k.recognised);
     EXPECT_FALSE(k.parsed);
@@ -189,4 +196,30 @@ TEST(KwCombatText, ContinuousRemovalTakesAReadableParameterisedKeyword)
     // A keyword the keyword walk cannot carry still names itself.
     const QStringList refused = continuousReasons("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Mobilize:X");
     EXPECT_FALSE(refused.isEmpty());
+}
+
+// ISSUE-3154: "You may choose not to untap CARDNAME during your untap step." is recognised but flagged manual,
+// while the six "Prevent all damage..." sentences remain fully accepted (no reasons).
+TEST(KwCombatText, OptionalUntapSentenceIsManualButPreventAllDamageSentencesAreAccepted)
+{
+    // The optional-untap sentence is recognised but carries a manual reason.
+    const KeywordSupport untap = keywordOf("You may choose not to untap CARDNAME during your untap step.");
+    EXPECT_TRUE(untap.recognised);
+    EXPECT_FALSE(untap.parsed);
+    EXPECT_TRUE(untap.reasons.contains(
+        QStringLiteral("keyword:You may choose not to untap CARDNAME during your untap step..manual")))
+        << untap.reasons.join(',').toStdString();
+
+    // All six "Prevent all damage..." sentences stay fully accepted (no reasons).
+    for (const char *line :
+         {"Prevent all damage that would be dealt to CARDNAME.", "Prevent all damage that would be dealt by CARDNAME.",
+          "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to CARDNAME.",
+          "Prevent all combat damage that would be dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to and dealt by CARDNAME."}) {
+        const KeywordSupport k = keywordOf(line);
+        EXPECT_TRUE(k.recognised) << line;
+        EXPECT_TRUE(k.parsed) << line;
+        EXPECT_TRUE(k.reasons.isEmpty()) << line << ": " << k.reasons.join(',').toStdString();
+    }
 }

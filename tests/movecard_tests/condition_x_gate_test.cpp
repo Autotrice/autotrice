@@ -395,12 +395,17 @@ TEST(PhaseStepList, BothMainsAndAnOpenRange)
     }
 }
 
-TEST(PhaseStepList, UntapAndCleanupStillNeedStaticTrue)
+TEST(PhaseStepList, OnlyUntapStillNeedsStaticTrue)
 {
     using namespace rules;
+    // No player gets priority in the untap step. A cleanup line is read since #2897, because the turn can wait for its
+    // trigger (CR 514.3a).
+    const TriggerSpec untap = phaseSpec(QStringLiteral("Phase$ Untap | Execute$ X"));
+    EXPECT_TRUE(untap.unsupported.contains(QStringLiteral("trigger-param:Phase.Phase")));
+    const TriggerSpec cleanup = phaseSpec(QStringLiteral("Phase$ Cleanup | Execute$ X"));
+    EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(' ').toStdString();
+    EXPECT_EQ(cleanup.eventPhases, QList<int>{11});
     for (const char *step : {"Untap", "Cleanup"}) {
-        const TriggerSpec plain = phaseSpec(QStringLiteral("Phase$ %1 | Execute$ X").arg(QLatin1String(step)));
-        EXPECT_TRUE(plain.unsupported.contains(QStringLiteral("trigger-param:Phase.Phase"))) << step;
         const TriggerSpec held =
             phaseSpec(QStringLiteral("Phase$ %1 | Static$ True | Execute$ X").arg(QLatin1String(step)));
         EXPECT_TRUE(held.unsupported.isEmpty()) << step << held.unsupported.join(' ').toStdString();

@@ -8,8 +8,10 @@
 // narrows the new target by player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a
 // multi-target spell, `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick),
 // and `Chooser$ You` names the link's controller, who chooses anyway. `DefinedMagnet$ Self|Enchanted|...` makes the
-// named permanent the new target when it is legal, with no choice. Everything else (another Chooser$, UnlessCost$,
-// TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
+// named permanent the new target when it is legal, with no choice. `ConditionTargetValidTargeting$` and
+// `ConditionTargetsSingleTarget$` are conditions on the effect (the link does nothing when they fail, but still
+// resolves). Everything else (another Chooser$, UnlessCost$, numTargets / IsTargeting filters, other Defined$ forms)
+// stays manual.
 
 #include "../change_targets.h"
 
@@ -65,10 +67,12 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         if (key == QLatin1String("Defined")) {
             out.defined = value;
             // The stack object: the spell a trigger is about, the source spell ability of the trigger's event,
-            // what an earlier link targeted, or what the resolve remembered. Everything else
+            // what an earlier link targeted, what the resolve remembered, or every other spell and ability on the stack
+            // (`ValidStack SpellAbility`, each with its own optional new target). Everything else
             // (DefinedMagnet$, SourceFirstSpell, ...) stays manual.
             if (value != QLatin1String("TriggeredSpellAbility") && value != QLatin1String("TriggeredSourceSA") &&
-                value != QLatin1String("Targeted") && value != QLatin1String("Remembered")) {
+                value != QLatin1String("Targeted") && value != QLatin1String("Remembered") &&
+                value != QLatin1String("ValidStack SpellAbility")) {
                 refuse(QStringLiteral("defined:ChangeTargets.%1").arg(value));
             }
         } else if (key == QLatin1String("ValidTgts")) {
@@ -128,6 +132,36 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
             }
             if (out.targetingText.isEmpty()) {
                 refuse(QStringLiteral("value:ChangeTargets.TargetValidTargeting"));
+            }
+        } else if (key == QLatin1String("ConditionTargetValidTargeting")) {
+            // The same filter shape as TargetValidTargeting$, but a condition the resolve checks: when the
+            // stack object's target doesn't match, the link does nothing (it still resolves).
+            out.conditionTargetingText = value;
+            QStringList cards;
+            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const auto word = ValidSelector::parsePlayerWord(part.trimmed());
+                if (word != ValidSelector::PlayerWord::None) {
+                    out.conditionTargetingPlayers.append(word);
+                } else {
+                    cards.append(part.trimmed());
+                }
+            }
+            if (!cards.isEmpty()) {
+                out.conditionTargeting = ValidSelector::parse(cards.join(QLatin1Char(',')));
+                for (const QString &part : out.conditionTargeting.unsupported) {
+                    refuse(QStringLiteral("valid:") + part);
+                }
+            }
+            if (out.conditionTargetingText.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeTargets.ConditionTargetValidTargeting"));
+            }
+        } else if (key == QLatin1String("ConditionTargetsSingleTarget")) {
+            if (value == QLatin1String("True")) {
+                out.conditionSingleTarget = true;
+            } else if (value == QLatin1String("False")) {
+                out.conditionSingleTarget = false;
+            } else {
+                refuse(QStringLiteral("value:ChangeTargets.ConditionTargetsSingleTarget"));
             }
         } else if (key == QLatin1String("TargetRestriction") || key == QLatin1String("RandomTargetRestriction")) {
             // Player words and card selectors (Meddle's `Creature.Other`): a player new target must be one of the

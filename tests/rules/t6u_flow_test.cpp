@@ -22,29 +22,29 @@ QString reasonsOf(const rules::RepeatEachPlan &plan)
 
 } // namespace
 
-TEST(T6uFlow, ScopedBattlefieldCountWithThePassesOwnSacrificeStaysManual)
+TEST(T6uFlow, ScopedBattlefieldCountWithThePassesOwnSacrificeIsBaked)
 {
-    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control. #2451: the next pass's
-    // Sacrifice comes after this pass's, which the resolver can't plan (prompt:after-sacrifice), so it stays manual.
+    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control. #2801: a pass changes only
+    // its own player's board, so no other pass's count or pick goes stale.
     const QMap<QString, QString> svars{
         {"DBSacrifice", "DB$ Sacrifice | Amount$ Y | SacValid$ Creature.nonGod | Defined$ Remembered"},
         {"Y", "Count$Valid Creature.nonGod+RememberedPlayerCtrl/HalfDown"}};
     const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSacrifice", svars);
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
-        << reasonsOf(plan).toStdString();
+    ASSERT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
+    ASSERT_EQ(plan.amounts.size(), 1);
+    EXPECT_EQ(plan.amounts.first().stat, QStringLiteral("Count$Valid Creature.nonGod+TargetedPlayerCtrl/HalfDown"));
 }
 
-TEST(T6uFlow, PlayerCountRememberedFormWithThePassesOwnSacrificeStaysManual)
+TEST(T6uFlow, PlayerCountRememberedFormWithThePassesOwnSacrificeIsBaked)
 {
-    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents (#2451).
+    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents (#2801).
     const QMap<QString, QString> svars{
         {"DBSac", "DB$ Sacrifice | SacValid$ Permanent | Amount$ Z | Defined$ Player.IsRemembered"},
         {"Z", "PlayerCountRemembered$Valid Permanent.RememberedPlayerCtrl/HalfDown"}};
     const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac", svars);
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
-        << reasonsOf(plan).toStdString();
+    ASSERT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
+    ASSERT_EQ(plan.amounts.size(), 1);
+    EXPECT_EQ(plan.amounts.first().stat, QStringLiteral("Count$Valid Permanent.TargetedPlayerCtrl/HalfDown"));
 }
 
 TEST(T6uFlow, ACountOtherPlayersBoardStillRefusesAfterThePass)
@@ -133,12 +133,11 @@ TEST(T6uFlow, PoxsCountsBesideASacrificeStayManual)
     EXPECT_TRUE(reasonsOf(both).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
         << reasonsOf(both).toStdString();
 
-    // #2451: the passes resolve as one chain, so a later pass's counted Sacrifice comes after an earlier pass's
-    // sacrifice and the server refuses it (prompt:after-sacrifice). The land count alone, and the creature count
-    // followed by a fixed-size land sacrifice, stay manual for that reason too.
+    // #2801: the land count alone is read, since each pass changes only its own player's board. The creature count
+    // followed by a fixed-size land sacrifice stays manual: the server refuses a second sacrifice by the same player
+    // (prompt:after-sacrifice, #2451).
     const auto landsAlone = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLand", svars);
-    EXPECT_FALSE(landsAlone.isSupported());
-    EXPECT_EQ(reasonsOf(landsAlone), QStringLiteral("repeat:Sacrifice.Amount.after-iteration"));
+    EXPECT_TRUE(landsAlone.isSupported()) << reasonsOf(landsAlone).toStdString();
     svars["DBLand"] = "DB$ Sacrifice | SacValid$ Land | Amount$ 1 | Defined$ Player.IsRemembered";
     const auto creatureFirst = planFor(repeat, svars);
     EXPECT_FALSE(creatureFirst.isSupported());

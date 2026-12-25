@@ -98,9 +98,10 @@ TEST(T8_435_MemoryNumbers, ReflectedManaFromExiledWithIsRead)
     EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(',').toStdString();
 }
 
-TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedStaysManual)
+TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedIsReadFromThePick)
 {
-    // Squandered Resources: the sacrificed land's last-known mana abilities are not kept, so it stays manual.
+    // Squandered Resources: the land the cost sacrifices is read while it is still on the battlefield, so its
+    // colours are known (t8-498).
     const CardFace face =
         CardScript::parse(QStringLiteral("Name:Test\nTypes:Enchantment\n"
                                          "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | "
@@ -108,9 +109,8 @@ TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedStaysManual)
             .faces[0];
     const QList<ManaAbility> abilities = manaAbilities(face);
     ASSERT_EQ(abilities.size(), 1);
-    EXPECT_FALSE(abilities[0].isSupported());
-    EXPECT_TRUE(abilities[0].unsupported.contains(QStringLiteral("reflect-valid:Defined.Sacrificed")))
-        << abilities[0].unsupported.join(',').toStdString();
+    EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(',').toStdString();
+    EXPECT_TRUE(abilities[0].reflectSacrificed);
 }
 
 TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlanned)

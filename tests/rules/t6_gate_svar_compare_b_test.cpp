@@ -145,11 +145,16 @@ TEST(T6GateSvarCompareB, TheCombatCountIsExactOnlyInTheFirstCombat)
 
 TEST(T6GateSvarCompareB, CountsWithNoHistoryStillStayManual)
 {
-    // Left manual by this slice (the count has no board history to read): Izzet Generatorium (energy paid or lost
-    // this turn) and Reset (upkeeps finished this turn).
+    // Izzet Generatorium: the energy paid or lost this turn is counted since #2814.
     const QMap<QString, QString> energy = {
         {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn ENERGY You")}};
-    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), energy),
+    EXPECT_FALSE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), energy),
+                           QStringLiteral("param:Draw.CheckSVar")));
+    // Left manual (the count has no board history to read): counters taken off permanents this turn, and Reset
+    // (upkeeps finished this turn).
+    const QMap<QString, QString> oil = {
+        {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn OIL Card.YouCtrl")}};
+    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), oil),
                           QStringLiteral("param:Draw.CheckSVar")));
     const QMap<QString, QString> upkeeps = {{QStringLiteral("X"), QStringLiteral("Count$FinishedUpkeepsThisTurn")}};
     EXPECT_TRUE(

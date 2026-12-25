@@ -469,6 +469,25 @@ bool hasShuffle(const GameEventStorage &ges)
     return false;
 }
 
+TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+
+    const Event_PromptRequest full = requestOf(ges);
+    const Event_PromptRequest stripped = requestOf(ges, true);
+    ASSERT_GT(full.prompt().options_size(), 0);
+    EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
+    EXPECT_EQ(full.prompt().max(), 1);
+
+    // The other players get the question, but not how many matching cards are hidden in the library (#3131).
+    EXPECT_EQ(stripped.prompt().options_size(), 0);
+    EXPECT_FALSE(stripped.prompt().has_total());
+    EXPECT_FALSE(stripped.prompt().has_max());
+}
+
 TEST_F(LibrarySearchTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -1141,11 +1160,15 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand "
                                               "| ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
             .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
-    // A search of another zone doesn't read DifferentNames or NoShuffle.
+    // #2778: a graveyard pick reads DifferentNames too; a pick from the hand doesn't.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")),
+        QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(
             ScriptAbility::parse(
-                "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True"))
+                "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | DifferentNames$ True"))
             .isEmpty());
     // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `NoShuffle$ True`, so the shuffle no longer has to come
     // from a later link - neither alone nor chained with another NoShuffle$ True link.
@@ -1177,10 +1200,14 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.differentNames);
     EXPECT_TRUE(spec.noShuffle);
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         rules::ZoneMoveSpec::parse(
             ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
             .unsupported.isEmpty());
+    // Only a library search reads NoShuffle.
+    EXPECT_TRUE(rules::ZoneMoveSpec::parse(
+                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | NoShuffle$ True"))
+                    .unsupported.contains(QStringLiteral("zone-param:NoShuffle")));
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)

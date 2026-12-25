@@ -6,7 +6,8 @@
 // The creatures are the ability's own permanent (no Defined$ or `Self`), the link's target (`ValidTgts$`, usually
 // `Creature.attacking,Creature.blocking`) or a card-valued `Defined$` (Targeted, Enchanted, TriggeredAttackerLKICopy,
 // `Valid ...`). `UnblockCreaturesBlockedOnlyBy$` (attackers that only the removed creature blocked become unblocked)
-// reads Self, Targeted or a card-valued form of the same creatures. RememberRemovedFromCombat$ stays manual.
+// reads Self, Targeted or a card-valued form of the same creatures. `RememberRemovedFromCombat$ True` keeps the
+// creatures actually removed for the later links (Illusionist's Gambit untaps them and makes a delayed trigger).
 //
 // ChangeCombatants (rule 508.4-style reselect of what an attacker attacks): the attacker is the ability's own permanent
 // (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
@@ -27,13 +28,18 @@ namespace
 
 QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "UnblockCreaturesBlockedOnlyBy"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "UnblockCreaturesBlockedOnlyBy",
+                                          "RememberRemovedFromCombat"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnblockCreaturesBlockedOnlyBy");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     const QString api = QStringLiteral("RemoveFromCombat");
+    if (ability.has(QStringLiteral("RememberRemovedFromCombat")) &&
+        ability.param(QStringLiteral("RememberRemovedFromCombat")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:RemoveFromCombat.RememberRemovedFromCombat"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
@@ -87,7 +93,17 @@ QStringList checkChangeCombatants(const ScriptAbility &ability, bool playerChose
             reasons.append(QStringLiteral("targets:ChangeCombatants.defined"));
         }
     } else if (defined != QLatin1String("Self")) {
-        reasons.append(QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
+        // A `Valid <selector>` subject names every matching creature on the battlefield; the handler reselects each
+        // attacking one in turn (the shared Defined$ reader, definedresolver::resolveCards).
+        const DefinedSpec named = DefinedSpec::parse(defined);
+        if (named.kind == DefinedSpec::ValidCards) {
+            for (const QString &reason : named.reasons(api, true)) {
+                reasons.append(reason);
+            }
+        } else {
+            reasons.append(
+                QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
+        }
     }
     const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
     if (attacking != QLatin1String("True") && attacking != QLatin1String("Player.OpponentOf CardController")) {

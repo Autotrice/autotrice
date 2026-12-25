@@ -21,9 +21,10 @@ struct PromptOption
     QString label;
     int playerId = -1;
     QString zoneName = QString(); ///< PickCards: the zone the card is in, on playerId's side
-    int cardId = -1;  ///< PickCards: the card
-    int suggested = 0; ///< Divide / PickAmounts: default amount offered for this option
-    int max = 0;       ///< PickAmounts: upper bound for this option's amount
+    int cardId = -1;              ///< PickCards: the card
+    int suggested = 0;            ///< Divide / PickAmounts: default amount offered for this option
+    int max = 0;                  ///< PickAmounts: upper bound for this option's amount
+    int minAmount = 0; ///< PickAmounts: lower bound for this option's amount (1 for a chosen target of a division)
     int weight = 0;    ///< PickMode with a budget: what one pick of this option counts (Charm Pawprint$)
     QString group = QString();
 };
@@ -45,13 +46,13 @@ struct PromptSpec
         PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
-    bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this
+    bool valid = false;   ///< set by PromptCursor when the resolver stopped to ask this
     QString text;
     int min = 1;
     int max = 1;
-    int total = 0; ///< Divide: the amount to divide
-    int step = 0; ///< how many questions were answered before this one
-    bool charmMode = false; ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
+    int total = 0;           ///< Divide: the amount to divide
+    int step = 0;            ///< how many questions were answered before this one
+    bool charmMode = false;  ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
     /// True when the answered @p keys weigh no more than the budget (always true without one).
@@ -144,7 +145,7 @@ public:
             for (int i = 0; ok && i < stored.size(); ++i) {
                 bool numeric = false;
                 const int value = stored[i].toInt(&numeric);
-                ok = numeric && value >= 0 && value <= spec.options[i].max;
+                ok = numeric && value >= spec.options[i].minAmount && value <= spec.options[i].max;
                 if (ok) {
                     sum += value;
                 }
@@ -254,8 +255,13 @@ struct PendingResolve
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
+    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (a morph form, an
+    /// Aura's attach, a copy). The card is face up on the battlefield; the answer applies it and the TurnFaceUp
+    /// event is offered after it (server_enter_copy.cpp).
+    bool turnUpChoice = false;
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
-    /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
+    /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the
+    /// counters.
     bool enterDevour = false;
     /// PAY-BEFORE: with enterCopy, the question is a card's "sacrifice <N> permanents as it enters or it goes to the
     /// graveyard" (PICK_CARDS, min 0); the answer sacrifices them and keeps the card only if it got N.
@@ -273,19 +279,21 @@ struct PendingResolve
     /// `reveal:<hand card id>` option per matching hand card plus `decline`). casterId and cardId as above.
     bool enterTapUnlessReveal = false;
     /// ALT-COST-PICK: set when the question is the card or opponent pick of a spell's alternative cost; the request is
-    /// the Command_PayCost that asked, paid again with the answer. casterId is the payer and cardId the spell on the stack.
+    /// the Command_PayCost that asked, paid again with the answer. casterId is the payer and cardId the spell on the
+    /// stack.
     std::shared_ptr<CostPayRequest> altCostRequest;
-    /// KW-CREW-COST (CR 702.122, 602.2b): non-negative when the question is the crew a Vehicle's Crew ability taps as its
-    /// cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on the
-    /// stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack again.
-    /// KW-MADNESS (CR 702.35): the question is whether to cast a discarded card with madness from exile for its madness
-    /// cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their exile. Declining,
-    /// cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the stack to be paid.
+    /// KW-CREW-COST (CR 702.122, 602.2b): non-negative when the question is the crew a Vehicle's Crew ability taps as
+    /// its cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on
+    /// the stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack
+    /// again. KW-MADNESS (CR 702.35): the question is whether to cast a discarded card with madness from exile for its
+    /// madness cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their
+    /// exile. Declining, cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the
+    /// stack to be paid.
     bool madness = false;
     /// KW-MIRACLE (CR 702.94): the question is whether to reveal the first card drawn this turn and cast it for its
-    /// miracle cost (UNLESS_PAY, options `pay` and `decline`). casterId is the drawer and cardId the card in their
-    /// hand; miracleKeyword is the `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in
-    /// hand.
+    /// miracle cost (UNLESS_PAY, options `pay` and `decline`; a split card lists its halves instead: PICK_MODE, options
+    /// `pay:<face>` and `decline`). casterId is the drawer and cardId the card in their hand; miracleKeyword is the
+    /// `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in hand.
     bool miracle = false;
     QString miracleKeyword;
     int crewNeeded = -1;
@@ -297,6 +305,12 @@ struct PendingResolve
     {
         NoCastChoice = 0,
         CastModes = 1,
+        /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
+        /// index). Asked first; answering it reopens the question for the modes.
+        CastExtraCost = 2,
+        /// ANNOUNCED-NUMBER / ANNOUNCED-COST: a number (`AnnounceType$ ChooseNumber`) or how often an additional cost
+        /// is paid (`K:AnnouncedCost`). One question each, asked before the modes.
+        CastNumber = 3,
     } castChoice = NoCastChoice;
 };
 

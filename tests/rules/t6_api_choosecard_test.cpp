@@ -81,11 +81,11 @@ TEST(ChooseCardZones, AZoneListPoolsEveryZone)
 
 TEST(ChooseCardZones, AnUnknownZoneIsRefusedByName)
 {
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Sideboard")
-                    .contains(QStringLiteral("choosecard:zone.Sideboard")));
-    const ChooseCardSpec mixed = specOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Sideboard");
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Ante")
+                    .contains(QStringLiteral("choosecard:zone.Ante")));
+    const ChooseCardSpec mixed = specOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Ante");
     EXPECT_TRUE(mixed.graveyard) << "the known half is still read";
-    EXPECT_TRUE(mixed.reasons.contains(QStringLiteral("choosecard:zone.Sideboard")));
+    EXPECT_TRUE(mixed.reasons.contains(QStringLiteral("choosecard:zone.Ante")));
 }
 
 TEST(ChooseCardZones, TheLibraryStillNeedsARememberedPool)

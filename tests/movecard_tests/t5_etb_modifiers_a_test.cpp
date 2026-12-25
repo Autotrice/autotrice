@@ -397,9 +397,12 @@ TEST(EtbModifiersSupport, GainControlIsReadOnTheShapesThatTakeControl)
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                             "GainControl$ True")
                      .contains(kGainControl));
-    // Another origin keeps it manual.
+    // #2778: so does a targeted exiled card, but only for the caster.
+    EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                            "GainControl$ True")
+                     .contains(kGainControl));
     EXPECT_TRUE(reasonsFor("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
-                           "GainControl$ True")
+                           "GainControl$ ChosenPlayer")
                     .contains(kGainControl));
 }
 
@@ -473,14 +476,18 @@ TEST(EtbModifiersSupport, TappedIsReadOnlyOntoTheBattlefield)
                     .contains(kTapped));
 }
 
-TEST(EtbModifiersSupport, FaceDownIsReadForTheGraveyardReturn)
+TEST(EtbModifiersSupport, FaceDownIsReadForTheGraveyardReturnAndTheHandPick)
 {
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                             "FaceDown$ True | FaceDownPower$ 2 | FaceDownToughness$ 2 | "
                             "FaceDownSetType$ Artifact & Creature")
                      .contains(kFaceDown));
+    EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                            "FaceDown$ True")
+                     .contains(kFaceDown));
+    // A power without a toughness is not read.
     EXPECT_TRUE(reasonsFor("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
-                           "FaceDown$ True")
+                           "FaceDown$ True | FaceDownPower$ 5")
                     .contains(kFaceDown));
     // The set type must include Creature.
     EXPECT_TRUE(reasonsFor("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "

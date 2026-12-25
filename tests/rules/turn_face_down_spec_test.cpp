@@ -22,6 +22,9 @@ TEST(TurnFaceDownSpec, TheSourceOrATargetIsSupported)
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature.withMorph,Creature.withMegamorph | Mode$ TurnFaceDown"),
               QStringList{});
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp"), QStringList{});
+    // #2775: every targeted permanent is turned over.
+    EXPECT_EQ(check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown"),
+              QStringList{});
 }
 
 TEST(TurnFaceDownSpec, FaceDownOptions)
@@ -47,8 +50,11 @@ TEST(TurnFaceDownSpec, FaceDownOptions)
 TEST(TurnFaceDownSpec, OtherFormsStayManual)
 {
     EXPECT_TRUE(check("DB$ SetState | Defined$ Enchanted | Mode$ TurnFaceDown").contains("defined:Enchanted"));
+    // An impossible pair of bounds, and one the server can't count.
     EXPECT_FALSE(
-        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown").isEmpty());
+        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 3 | TargetMax$ 2 | Mode$ TurnFaceDown").isEmpty());
+    EXPECT_FALSE(
+        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ Nope | Mode$ TurnFaceDown").isEmpty());
     EXPECT_TRUE(check("SP$ SetState | ValidTgts$ Creature | Mode$ Unspecialize").contains("mode:Unspecialize"));
 }
 
@@ -71,8 +77,8 @@ TEST(TurnFaceDownSpec, RealCards)
          {Card{"b/backslide", true, true}, Card{"m/master_of_the_veil", true, true},
           Card{"m/mischievous_quanar", true, true}, Card{"o/obscuring_aether", true},
           Card{"w/wall_of_deceit", true, true}, Card{"v/vesuvan_shapeshifter", true}, Card{"c/cyber_conversion", true},
-          Card{"i/illithid_harvester_plant_tadpoles", false}, Card{"i/ixidron", false},
-          Card{"m/mondassian_colony_ship", true}, Card{"w/weaver_of_lies", false}}) {
+          Card{"i/illithid_harvester_plant_tadpoles", true}, Card{"i/ixidron", false},
+          Card{"m/mondassian_colony_ship", true}, Card{"w/weaver_of_lies", true}}) {
         QFile file(folder + "/" + card.file + ".txt");
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << card.file;
         const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(file.readAll()));

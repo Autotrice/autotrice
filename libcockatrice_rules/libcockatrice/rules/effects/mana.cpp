@@ -4,8 +4,9 @@
 // library. The spell's or trigger's controller adds fixed mana to their pool, or mana of one chosen colour
 // (`Produced$ Any`, picked through a prompt, amount computed as for any other effect). `RestrictValid$` mana is added
 // like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
-// `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
-// the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
+// `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") and
+// `CombatMana$ True` ("until end of combat, you don't lose this mana as steps and phases end") are the server's: it
+// keeps that mana across step/phase transitions (the end-of-turn or end-of-combat bound) instead of emptying it.
 // `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`,
 // `Player`, `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check
 // carries no trigger scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has
@@ -16,6 +17,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -25,24 +27,52 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced",          "RestrictValid",    "PersistentMana", "Defined",
-                                          "ValidTgts",         "TargetMin",        "TargetMax",      "AddsKeywords",
-                                          "AddsKeywordsValid", "AddsKeywordsUntil"};
+    static const QSet<QString> allowed = {"Produced",     "RestrictValid",     "PersistentMana",   "CombatMana",
+                                          "Defined",      "ValidTgts",         "TargetMin",        "TargetMax",
+                                          "AddsKeywords", "AddsKeywordsValid", "AddsKeywordsUntil"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.kind != QLatin1String("AB") &&
-        (ability.has(QStringLiteral("AddsKeywords")) || ability.has(QStringLiteral("AddsKeywordsValid")) ||
-         ability.has(QStringLiteral("AddsKeywordsUntil")))) {
-        // The keyword rider belongs to the mana a permanent's mana ability makes (ManaAbility reads it there).
+    if (!ability.has(QStringLiteral("AddsKeywords")) &&
+        (ability.has(QStringLiteral("AddsKeywordsValid")) || ability.has(QStringLiteral("AddsKeywordsUntil")))) {
         reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+    }
+    if (ability.has(QStringLiteral("AddsKeywords"))) {
+        // MANA-ADDKEYWORDS: the keyword rider travels with the mana (ProvenanceLot) and is granted to matching spells
+        // paid with it (mana_handler.cpp records it for stack-resolved Mana links, matching mana_ability.cpp).
+        const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
+        if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
+            reasons.append(QStringLiteral("param:Mana.AddsKeywordsUntil"));
+        } else {
+            bool anyKeyword = false;
+            for (const QString &word :
+                 ability.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    anyKeyword = true;
+                    break;
+                }
+            }
+            if (!anyKeyword) {
+                reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+            }
+            const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            if (!valid.isEmpty()) {
+                // Judged against a spell on the stack, so the `Spell` base is read.
+                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                for (const QString &part : selector.unsupported) {
+                    reasons.append(QStringLiteral("valid:") + part);
+                }
+            }
+        }
     }
     if (ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
         reasons.append(QStringLiteral("defined:Mana.%1").arg(ability.param(QStringLiteral("Defined")).trimmed()));
     }
-    if (ability.has(QStringLiteral("PersistentMana")) &&
-        ability.param(QStringLiteral("PersistentMana")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:Mana.PersistentMana"));
+    for (const char *key : {"PersistentMana", "CombatMana"}) {
+        if (ability.has(QString::fromLatin1(key)) &&
+            ability.param(QString::fromLatin1(key)).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Mana.%1").arg(QString::fromLatin1(key)));
+        }
     }
     // W23-3 Mana.ValidTgts: "target player adds ...": the one target player gets the mana. Only a player target
     // (no card terms). Defined$ may only be `You` beside it: the target then only feeds the amount

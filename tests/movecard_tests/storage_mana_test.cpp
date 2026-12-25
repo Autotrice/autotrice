@@ -98,6 +98,9 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"vault", "Name:Test Vault\nTypes:Land\nA:AB$ Mana | Cost$ T SubCounter<X/STORAGE> | Produced$ B | Amount$ X\n"
               "SVar:X:Count$xPaid\n"},
+    {"toy", "Name:Test Toy\nTypes:Artifact\n"
+            "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ C | Amount$ Y\n"
+            "SVar:Y:SVar$X/Plus.1\nSVar:X:Count$xPaid\n"},
     {"pools", "Name:Test Pools\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
               "A:AB$ Mana | Cost$ 1 SubCounter<X/STORAGE> | Produced$ Combo W U | Amount$ X\nSVar:X:Count$xPaid\n"},
 };
@@ -105,7 +108,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Vault", "Test Pools"}) {
+    for (const char *name : {"Test Vault", "Test Pools", "Test Toy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -347,6 +350,27 @@ TEST_F(ManaTest, AsksForXThenRemovesThatManyAndUndoRestoresThem)
     EXPECT_EQ(tap(players[0], vault, all, 0, {"B"}).code, Response::RespOk);
     EXPECT_EQ(storage(vault), 0);
     EXPECT_EQ(pool(players[0], "b"), 3);
+}
+
+TEST_F(ManaTest, XPlusOneAddsOneMoreThanTheCountersRemovedAndUndoRestoresThem)
+{
+    startGame();
+    Server_Card *toy = put(players[0], "Test Toy");
+    toy->setCounterByType(QStringLiteral("CHARGE"), 2, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], toy, ges, 0, {"2"}).code, Response::RespOk);
+    EXPECT_EQ(toy->getCounters().value(toy->counterIdForType(QStringLiteral("CHARGE")), 0), 0);
+    EXPECT_EQ(pool(players[0], "x"), 3);
+
+    GameEventStorage undone;
+    EXPECT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(toy->getCounters().value(toy->counterIdForType(QStringLiteral("CHARGE")), 0), 2);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+
+    // Removing none still adds the one.
+    GameEventStorage none;
+    EXPECT_EQ(tap(players[0], toy, none, 0, {"0"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
 TEST_F(ManaTest, ACounterCostIsNotALoyaltyActivation)
