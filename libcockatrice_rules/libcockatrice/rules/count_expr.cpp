@@ -164,6 +164,7 @@ struct CountExpr::Node
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
+        HighestSpeedOthers, ///< PlayerCountDefinedNonTargetedController$HighestSpeed: best speed of the other players
         HighestLifeTotal,   ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
         TiedForHighestLife, ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
         PlayersLostLife,    ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
@@ -2550,6 +2551,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::HighestSpeedOthers:
+            value = board.nonTargetedControllerHighestSpeed;
+            break;
         case Node::HighestLifeTotal:
             value = board.highestLife;
             break;
@@ -4515,6 +4519,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestAnyLifeLost;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountDefinedNonTargetedController$HighestSpeed")) {
+        node->kind = Node::HighestSpeedOthers;
         return node;
     }
     if (head == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) {

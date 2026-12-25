@@ -55,6 +55,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeChangeSpeedHandler());
     add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
