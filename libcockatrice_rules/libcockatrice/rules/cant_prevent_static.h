@@ -61,6 +61,11 @@ const ScriptAbility *preventionStopper(const CardFace &face);
 /// that follow the Effect in the same resolve (Charm modes, sub-abilities).
 bool effectStopsAllPrevention(const ScriptAbility &link, const QMap<QString, QString> &svars);
 
+/// Whether the spell @p face, a `SP$ Charm`, has a mode whose Effect link stops all prevention
+/// (effectStopsAllPrevention): only the modes in @p chosen when given (the modes picked at cast), else any of its
+/// `Choices$`. False for any other first spell ability. Conservative: a mode's own condition is not measured here.
+bool charmModeStopsPrevention(const CardFace &face, const QStringList *chosen = nullptr);
+
 } // namespace rules
 
 #endif

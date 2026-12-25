@@ -2073,6 +2073,18 @@ const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary 
     return face ? rules::preventionStopper(*face) : nullptr;
 }
 
+/// CANT-PREVENT: whether the Charm spell @p card on the stack has a mode (the chosen ones, once picked) whose Effect
+/// stops all prevention before the damage of a mode that follows it.
+bool charmModeStopsOnStack(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card->isOfferedTrigger()) {
+        return false;
+    }
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+    return face && rules::charmModeStopsPrevention(*face, card->getCastModesChosen() ? &card->getCastModes() : nullptr);
+}
+
 /// Whether ownPreventionStopper() applies as the spell resolves now: its condition is measured as the resolver does.
 bool stopsPreventionItself(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -2256,7 +2268,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             for (Server_Player *p : players) {
                 const Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
                 for (const Server_Card *spell : stack ? stack->getCards() : QList<Server_Card *>()) {
-                    preventionOff = *preventionOff || ownPreventionStopper(library, spell);
+                    preventionOff =
+                        *preventionOff || ownPreventionStopper(library, spell) || charmModeStopsOnStack(library, spell);
                 }
             }
         }

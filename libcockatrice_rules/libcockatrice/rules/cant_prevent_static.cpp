@@ -201,4 +201,29 @@ bool effectStopsAllPrevention(const ScriptAbility &link, const QMap<QString, QSt
            });
 }
 
+bool charmModeStopsPrevention(const CardFace &face, const QStringList *chosen)
+{
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        if (ability.api != QLatin1String("Charm")) {
+            return false;
+        }
+        QStringList modes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (chosen) {
+            modes = *chosen;
+        }
+        return std::any_of(modes.begin(), modes.end(), [&](const QString &name) {
+            const QString key = name.trimmed();
+            if (!face.svars.contains(key)) {
+                return false;
+            }
+            const ScriptAbility mode = ScriptAbility::parse(face.svars.value(key));
+            return mode.isValid() && mode.api == QLatin1String("Effect") && effectStopsAllPrevention(mode, face.svars);
+        });
+    }
+    return false;
+}
+
 } // namespace rules

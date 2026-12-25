@@ -138,6 +138,25 @@ TEST(CantPreventStaticTest, PreventionStopper)
     EXPECT_EQ(rules::preventionStopper(face), nullptr);
 }
 
+TEST(CantPreventStaticTest, CharmModeStopsPrevention)
+{
+    rules::CardFace face;
+    face.svars = {{"ST", "Mode$ CantPreventDamage"},
+                  {"Stop", "DB$ Effect | StaticAbilities$ ST | SubAbility$ Dmg"},
+                  {"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"},
+                  {"Other", "DB$ GainLife | LifeAmount$ 2"}};
+    face.abilities = {ScriptAbility::parse("SP$ Charm | Choices$ Stop,Other")};
+    EXPECT_TRUE(rules::charmModeStopsPrevention(face));
+    const QStringList stop{"Stop"};
+    const QStringList dmg{"Other"};
+    EXPECT_TRUE(rules::charmModeStopsPrevention(face, &stop));
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face, &dmg));
+    face.svars["ST"] = "Mode$ CantPreventDamage | IsCombat$ True";
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face));
+    face.abilities = {ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3")};
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face));
+}
+
 // The real scripts, when the cardsfolder is set: none may keep the plain static as a reason, and what else keeps a card
 // manual is printed.
 TEST(CantPreventStaticTest, RealScripts)
