@@ -573,12 +573,14 @@ QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Ca
 /// last-known copiable values once it has left), or the one card an earlier link remembered, imprinted or chose.
 /// @p copied stays null when nothing is named (nothing happens) or when an `Optional$` "you may" was declined or is
 /// waiting on the answer. @p checked: the card is already known to be copyable, no copyBlock is wanted.
+/// @p askMay false leaves an `Optional$` "you may" to the caller (the resolver's generic prompt asks the caster once).
 QString planCloneDefinedSource(const rules::CopySpec &spec,
                                const EffectPlanContext &ctx,
                                Server_Card *source,
                                Server_Card *&copied,
                                bool &lastKnown,
-                               bool &checked)
+                               bool &checked,
+                               bool askMay = true)
 {
     const auto refuse = [&](const QString &why) {
         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
@@ -606,7 +608,8 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         const QString defined =
             spec.defined.startsWith(QLatin1String("Remembered")) ? QStringLiteral("Remembered") : spec.defined;
         QList<EffectTarget> found;
-        for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        // A library too: a card an earlier link revealed and remembered stays there (Deceiver of Form).
+        for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::DECK}) {
             QList<EffectTarget> here;
             if (!definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, zone, here).isEmpty()) {
                 continue; // not in this zone (a card elsewhere is found by another pass)
@@ -634,7 +637,7 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         }
         checked = true;
     }
-    if (spec.optional) {
+    if (spec.optional && askMay) {
         const Server_Player *owner =
             source && source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
         PromptSpec may;
@@ -1231,8 +1234,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         const QString pt = (mods.setsPower || mods.setsToughness) ? QStringLiteral("%1/%2")
                                                                         .arg(mods.setsPower ? mods.power : p)
                                                                         .arg(mods.setsToughness ? mods.toughness : t)
-                           : printedPt                            ? face->pt
-                                                                  : QString();
+                           : printedPt ? face->pt
+                                       : QString();
         const QString note =
             mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
         int numCopies = spec.numCopies;
@@ -1348,7 +1351,10 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     Server_Card *copied = nullptr;
     bool lastKnown = false;
     bool checked = false;
-    if (const QString reason = planCloneDefinedSource(spec, ctx, ctx.sourcePermanent, copied, lastKnown, checked);
+    // The "you may" of an `Optional$` link is the caster's, asked once by the resolver before the link is planned; the
+    // source permanent (often none, for a spell) is not the card that becomes the copy, so no second prompt here.
+    if (const QString reason =
+            planCloneDefinedSource(spec, ctx, ctx.sourcePermanent, copied, lastKnown, checked, false);
         !reason.isEmpty()) {
         return reason;
     }
