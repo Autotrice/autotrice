@@ -389,7 +389,11 @@ public:
     static int counterIdFor(const Server_Player *player, QChar letter);
 
     /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
-    static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
+    static QString undo(Server_Game *game,
+                        Server_Player *player,
+                        const ManaRecord &record,
+                        GameEventStorage &ges,
+                        bool checkOnly = false);
 
 private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling

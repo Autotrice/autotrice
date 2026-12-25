@@ -416,4 +416,33 @@ TEST_F(T8775DrainManaActivateAbilityTest, DrainManaTrueGivesTheCasterTheMana)
     EXPECT_EQ(totalPool(players[0]), 0);
 }
 
+/// Drain Power aimed at its own caster: the mana is lost and added right back, so the pool is unchanged.
+TEST_F(T8775DrainManaActivateAbilityTest, DrainingYourselfKeepsYourPool)
+{
+    startGame();
+    ASSERT_EQ(incCounter(players[0], "u", 2), Response::RespOk);
+    Server_Card *spell = place(players[0], "Test Plain Drain", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], spell, players[0]), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    EXPECT_EQ(pool(players[0], "u"), 2);
+}
+
+/// Mana the standalone ActivateAbility made and the target then spent can't be taken back: undo is refused before
+/// anything changes, so the lands stay tapped and the spell stays resolved.
+TEST_F(T8775DrainManaActivateAbilityTest, UndoIsRefusedWholeWhenTheActivatedManaWasSpent)
+{
+    startGame();
+    Server_Card *forest = place(players[1], "Forest", ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    CAST_AT_P1("Test Tap All", spell);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    ASSERT_EQ(pool(players[1], "g"), 1);
+    ASSERT_EQ(incCounter(players[1], "g", -1), Response::RespOk);
+    undoCmd(players[0]);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
 } // namespace

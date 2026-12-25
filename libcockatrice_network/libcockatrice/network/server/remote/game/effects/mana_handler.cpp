@@ -288,12 +288,15 @@ class DrainManaEffect : public PlannedEffect
 public:
     /// @p _gainer: `DrainMana$ True` -- who adds the mana the player loses (null: nobody does).
     explicit DrainManaEffect(Server_Player *_player, Server_Player *_gainer = nullptr)
-        : player(_player), gainer(_gainer == _player ? nullptr : _gainer)
+        : player(_player), gainer(_gainer)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (gainer == player) {
+            return; // the player loses their mana and adds it right back: the pool is unchanged
+        }
         // Every pool counter goes to zero, one event per counter; undo puts the exact amounts back.
         QVariantList pool;
         QList<QPair<int, int>> lost; ///< pool type index, amount: what `DrainMana$ True` hands to the gainer
@@ -699,16 +702,15 @@ public:
             return QStringLiteral("the player is no longer in the game");
         }
         if (step.data.contains(QStringLiteral("tap"))) {
-            const ManaRecord record = step.data.value(QStringLiteral("tap")).value<ManaRecord>();
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-            Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
-            if (!card || card->getName() != record.cardName) {
-                return QStringLiteral("%1 is no longer on the battlefield").arg(record.cardName);
+            // The same checks undo makes before it changes anything (spent mana, sacrificed sources, costs).
+            ManaRecord record = step.data.value(QStringLiteral("tap")).value<ManaRecord>();
+            if (step.data.value(QStringLiteral("drainedLater"), false).toBool()) {
+                // A later drain's undo gives the mana back before this runs, so the pool is not checked here.
+                record.counterDeltas.clear();
+                record.lotsAdded.clear();
             }
-            if (!record.notTapped && !card->getTapped()) {
-                return QStringLiteral("%1 was untapped since").arg(record.cardName);
-            }
-            return {};
+            GameEventStorage unused;
+            return ManaTapper::undo(game, player, record, unused, true);
         }
         if (step.data.value(QStringLiteral("drain"), false).toBool()) {
             // The drained counters must still be empty: mana added since would make undo give back too much.
@@ -760,6 +762,7 @@ public:
     {
         Server_Player *player = findLivePlayer(game, step.playerId);
         if (step.data.contains(QStringLiteral("tap"))) {
+            // checkUndo ran the same checks, so a failure here is not expected.
             ManaTapper::undo(game, player, step.data.value(QStringLiteral("tap")).value<ManaRecord>(), ges);
             return;
         }

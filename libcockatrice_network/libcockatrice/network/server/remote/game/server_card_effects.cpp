@@ -16327,6 +16327,23 @@ void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep>
     step.data.insert(QStringLiteral("cards"), kept);
 }
 
+/// A forced mana tap (ActivateAbility) whose mana a later DrainMana step of the same resolve took out of the pool: undo
+/// puts that mana back first, so the tap is checked without the pool being in place yet.
+void markTapDrainedLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &steps, int at)
+{
+    if (step.handler != QLatin1String("Mana") || !step.data.contains(QStringLiteral("tap"))) {
+        return;
+    }
+    for (int later = at + 1; later < int(steps.size()); ++later) {
+        const ResolveUndoStep &each = steps.at(later);
+        if (each.handler == step.handler && each.playerId == step.playerId &&
+            each.data.value(QStringLiteral("drain"), false).toBool()) {
+            step.data.insert(QStringLiteral("drainedLater"), true);
+            return;
+        }
+    }
+}
+
 /// #2790: the cards a ChangeZoneAll took out of a hand or graveyard. Undoing it puts them back there first, so an
 /// earlier draw or mill of the same resolve is checked without them.
 void addSweptCards(const ResolveUndoStep &step, QSet<CardIdKey> &restored)
@@ -16651,6 +16668,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         .arg(step.handler);
                 }
                 withoutTakenFromLibrary(step, record.steps, stepIndex);
+                markTapDrainedLater(step, record.steps, stepIndex);
                 if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
                     return reason;
                 }
