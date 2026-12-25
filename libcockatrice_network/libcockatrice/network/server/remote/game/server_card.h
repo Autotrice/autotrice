@@ -475,6 +475,9 @@ struct CardRulesState
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
     /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
+    /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
+    /// (-1: none or paid by hand). Z, R, U as xPaid.
+    int costCountersRemoved = -1;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -1306,6 +1309,14 @@ public:
     void setXPaid(int value)
     {
         rules.xPaid = value;
+    }
+    int getCostCountersRemoved() const
+    {
+        return rules.costCountersRemoved;
+    }
+    void setCostCountersRemoved(int value)
+    {
+        rules.costCountersRemoved = value;
     }
     const QList<int> &getManaSpent() const
     {
