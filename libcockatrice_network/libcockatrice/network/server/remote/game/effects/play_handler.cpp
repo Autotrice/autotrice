@@ -760,6 +760,8 @@ public:
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `OwnedBy Spawner>TriggeredTarget` and the other spawner / attacker forms of a reflexive trigger.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderId);
             }
         };
         for (Server_Card *card : sources) {

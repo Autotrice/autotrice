@@ -1638,6 +1638,7 @@ void fillCombatRelations(rules::CardFacts &facts,
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
+        facts.attackingYourPermanent = attackingYou && attack->defenderCardId >= 0;
     }
     // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
     // A truncated history may have lost events, so it answers only where a hit was already found.
@@ -5355,6 +5356,17 @@ rules::Match gateConditionHolds(Server_Game *game,
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {
         board.attackedPlayerIds = context->attackedPlayerIds;
+    }
+    if (context && context->attackerControllerId >= 0) {
+        board.triggeredAttackerControllerId = context->attackerControllerId;
+        // An `IsPresent$` gate matches the board facts themselves (a `Count$Valid` gate stamps its own copies).
+        // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+        for (qsizetype i = 0; i < board.battlefield.size() && i < board.battlefieldControllers.size(); ++i) {
+            rules::CardFacts &facts = board.battlefield[i];
+            facts.attackingYouIsDirect = true;
+            facts.triggeredAttackerKnown = true;
+            facts.controlledByTriggeredAttacker = board.battlefieldControllers[i] == context->attackerControllerId;
+        }
     }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.

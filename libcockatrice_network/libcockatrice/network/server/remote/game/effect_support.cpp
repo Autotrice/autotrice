@@ -86,6 +86,27 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
 
 void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
 {
+    // `ControlledBy RememberedController`: the one player controlling the remembered cards. A card that left the
+    // battlefield has no controller to read, and cards under two controllers name no single player: both stay unknown.
+    if (remembered && remembered->produced && !remembered->cards.isEmpty()) {
+        const Server_Player *holder = nullptr;
+        bool readable = true;
+        for (const Server_Card *card : remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            const auto *who = zone && zone->getName() == QLatin1String(ZoneNames::TABLE)
+                                  ? qobject_cast<const Server_Player *>(zone->getPlayer())
+                                  : nullptr;
+            if (!who || (holder && holder != who)) {
+                readable = false;
+                break;
+            }
+            holder = who;
+        }
+        if (readable && holder && controller) {
+            facts.rememberedControllerKnown = true;
+            facts.controlledByRememberedController = holder == controller;
+        }
+    }
     if (!remembered || !remembered->playersProduced) {
         return;
     }
@@ -637,6 +658,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -655,6 +677,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.colorsKnown = false;
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -703,6 +726,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 if (rememberedHere) {
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
@@ -4960,9 +4984,17 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         facts.triggeredPlayerKnown = true;
         facts.controlledByTriggeredPlayer = offer->getOfferedEvent().player == controllerId;
     }
+    // `ControlledBy TriggeredAttackingPlayer`: the controller of the attacker the trigger carries.
+    if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().attackerController >= 0) {
+        facts.triggeredAttackerKnown = true;
+        facts.controlledByTriggeredAttacker = offer->getOfferedEvent().attackerController == controllerId;
+    }
     // A reflexive trigger (`ImmediateTrigger`) carries the players of the trigger that spawned it: `Spawner>...`.
     if (offer && offer->isOfferedTrigger() && offer->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const TriggerEventRecord &event = offer->getOfferedEvent();
+        facts.ownedBy.spawnerTarget = event.damagedPlayer;
+        facts.ownedBy.spawnerDefender = event.defendingPlayer;
+        facts.ownedBy.spawnerPlayer = event.player;
         if (event.damagedPlayer >= 0) {
             facts.spawnerTargetKnown = true;
             facts.controlledBySpawnerTarget = event.damagedPlayer == controllerId;
