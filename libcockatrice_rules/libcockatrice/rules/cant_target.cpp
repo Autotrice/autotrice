@@ -361,8 +361,7 @@ LibrarySearchStatic LibrarySearchStatic::parse(const ScriptAbility &ability)
         out.kind = Kind::CantSearch;
     } else if (keyword == QLatin1String("LimitSearchLibrary")) {
         out.kind = Kind::TopFourOnly;
-    } else if (keyword ==
-               QLatin1String("Spells and abilities you control can't cause you to search your library.")) {
+    } else if (keyword == QLatin1String("Spells and abilities you control can't cause you to search your library.")) {
         out.kind = Kind::OwnCauseCantSearch;
     } else {
         return out;

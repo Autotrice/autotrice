@@ -4,6 +4,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_cant_target.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -40,7 +41,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
-#include "game/server_cant_target.h"
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -365,8 +365,8 @@ protected:
 
 TEST(T8657Support, SearchRestrictionScriptsAreRead)
 {
-    for (const char *file : {"m/mindlock_orb.txt", "a/aven_mindcensor.txt", "a/ashiok_dream_render.txt",
-                             "s/stranglehold.txt"}) {
+    for (const char *file :
+         {"m/mindlock_orb.txt", "a/aven_mindcensor.txt", "a/ashiok_dream_render.txt", "s/stranglehold.txt"}) {
         const QString text = realScript(file);
         if (text.isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER unset";

@@ -155,8 +155,7 @@ struct PlayerKeywordStatic
 
     [[nodiscard]] bool supported() const
     {
-        return present && reasons.isEmpty() &&
-               (hexproof || shroud || chosenTypeProtection || !protections.isEmpty());
+        return present && reasons.isEmpty() && (hexproof || shroud || chosenTypeProtection || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
     /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also

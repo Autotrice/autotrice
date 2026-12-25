@@ -673,8 +673,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     serverrules::SearchRestriction restriction;
     if (!spec.atRandom && !valid.contains(QLatin1String("IsRemembered"))) {
         restriction = serverrules::librarySearchRestriction(ctx.game, *ctx.library, otherChooser ? chooser : searcher,
-                                                            searcher,
-                                                            ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                                            searcher, ctx.caster ? ctx.caster->getPlayerId() : -1);
     }
     QList<Server_Card *> pool;
     // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
