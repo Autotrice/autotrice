@@ -1390,7 +1390,7 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
 /// S2a1: the links of a Moved body after the move. `ReplacedCard` is the moved card, which the replacement body
 /// planner names `Remembered`, and its controller is `ReplacedPlayer`. Returns a reason when a link cannot run there.
-QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QString &firstSvar)
+QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, bool retiresEffect, QString &firstSvar)
 {
     // Only APIs with a registered handler can run inside a replacement body (planReplacementBody plans each link).
     static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",   "PutCounter", "Pump",
@@ -1405,6 +1405,10 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QSt
     scope.replacementBody = true;
     QSet<QString> seen;
     QString next = change.param(QStringLiteral("SubAbility")).trimmed();
+    // The self-exile tail of a once-only Effect's body only ends the Effect: there is no link to run.
+    if (retiresEffect && isSelfExileTailValue(svars.value(next))) {
+        next.clear();
+    }
     firstSvar = next;
     while (!next.isEmpty()) {
         if (seen.contains(next) || seen.size() >= 8) {
@@ -1443,9 +1447,9 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
-                                           "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination"};
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
+                                           "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
+                                           "Cycling",     "ExcludeDestination", "RetiresEffect"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -1545,7 +1549,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         }
     }
 
-    const QString followReason = moveBodyFollowUps(face, change, out.followUpSvar);
+    const QString followReason =
+        moveBodyFollowUps(face, change, r.has(QStringLiteral("RetiresEffect")), out.followUpSvar);
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
