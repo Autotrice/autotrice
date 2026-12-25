@@ -100,11 +100,10 @@ const char *kScripts[][2] = {
      "StaticEffect$ Animate\nSVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Artifact & Food | "
      "RemoveCardTypes$ True | RemoveSubTypes$ True | AddAbility$ FoodSac\nSVar:FoodSac:AB$ GainLife | Cost$ 2 T "
      "Sac<1/CARDNAME/this artifact> | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 life.\n"},
-    {"dig",
-     "Name:Test Dig\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | Reveal$ True | Optional$ True | "
-     "ChangeValid$ Artifact,Creature,Land | DestinationZone$ Battlefield | LibraryPosition2$ 0 | WithCounters$ "
-     "MANIFESTATION | StaticEffect$ Ench\nSVar:Ench:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ "
-     "Enchantment\n"},
+    {"dig", "Name:Test Dig\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | Reveal$ True | Optional$ True | "
+            "ChangeValid$ Artifact,Creature,Land | DestinationZone$ Battlefield | LibraryPosition2$ 0 | WithCounters$ "
+            "MANIFESTATION | StaticEffect$ Ench\nSVar:Ench:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ "
+            "Enchantment\n"},
 };
 
 std::string makeDeck()
@@ -281,7 +280,6 @@ answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned>
     ResponseContainer rc(0);
     return player->cmdPromptResponse(cmd, rc, ges);
 }
-
 
 } // namespace
 
