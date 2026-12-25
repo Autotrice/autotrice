@@ -118,6 +118,9 @@ struct PlayerSpec
         HighestLife,
         /// `Player.OpponentOf <player>`: every opponent of the player that form names (the resolver parses it).
         OpponentOf,
+        /// `Player.CardsInHandAtBeginningOfTurn` (negated: `!CardsInHandAtBeginningOfTurn`): the players who had a card
+        /// in hand (none, when negated) as this turn began, read from the turn history.
+        CardsInHandAtTurnStart,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
         /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
