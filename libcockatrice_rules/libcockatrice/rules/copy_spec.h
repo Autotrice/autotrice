@@ -122,6 +122,8 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTCondition$`: the end-step action is done only while this holds (see TokenEffect).
+    TokenEffect::EndStepCondition atEotCondition = TokenEffect::EndStepCondition::None;
     /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
     /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
     /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
@@ -146,6 +148,7 @@ struct CopySpec
     /// spell could target, each copy aimed at that one object. Empty when absent.
     QString copyForEachCanTarget;
     ValidSelector copyForEachSelector;
+    bool definedTargetSelf = false;  ///< `DefinedTarget$ Self` (CopySpellAbility): every copy is aimed at the source
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader

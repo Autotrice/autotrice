@@ -125,6 +125,8 @@ const char *kScripts[][2] = {
      "Name:Test Beacon\nTypes:Land\n"
      "A:AB$ Mana | Cost$ T | Produced$ C\n"
      "A:AB$ Mana | Cost$ 1 T | Produced$ Combo AnyDifferent | Amount$ 2 | RestrictValid$ Spell.Planeswalker\n"},
+    {"twinbloom", "Name:Test Twinbloom\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ Combo G W | Each$ 2\n"},
     {"cube", "Name:Test Cube\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool\n"},
     {"bazaar", "Name:Test Bazaar\nTypes:Land\n"
@@ -139,7 +141,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Walker", "Test Marsh", "Test Battery", "Test Temple", "Test Agent", "Test Miller",
-          "Test Vessel", "Test Beacon", "Test Cube", "Test Ziggurat", "Test Bazaar"}) {
+          "Test Vessel", "Test Twinbloom", "Test Beacon", "Test Cube", "Test Ziggurat", "Test Bazaar"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -487,6 +489,23 @@ TEST_F(ManaRidersTest, RandomColorRerollRiderAddsTheChosenColorThenRedrawsAndUnd
     ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(bazaar->getChosenColor(), QStringLiteral("Green"));
+}
+
+TEST_F(ManaRidersTest, ComboEachIsOneColourForAllTheMana)
+{
+    startGame();
+    Server_Card *bloom = put(players[0], "Test Twinbloom");
+    // The auto-payer would pick each mana's colour freely, so it never spends this source.
+    EXPECT_TRUE(ManaTapper(game, players[0], server.library).sources().isEmpty());
+
+    GameEventStorage mixed;
+    EXPECT_EQ(tap(players[0], bloom, mixed, 0, {"G", "W"}).code, Response::RespContextError);
+    EXPECT_FALSE(bloom->getTapped());
+
+    GameEventStorage good;
+    ASSERT_EQ(tap(players[0], bloom, good, 0, {"W", "W"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 2);
+    EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
 TEST_F(ManaRidersTest, ComboAnyDifferentRequiresDistinctColorsAndTracksRestrictions)

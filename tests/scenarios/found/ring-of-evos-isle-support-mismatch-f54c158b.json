@@ -1,0 +1,164 @@
+{
+    "cards": [
+        "Ring of Evos Isle",
+        "Plains",
+        "Forest",
+        "Island",
+        "Mountain",
+        "Swamp"
+    ],
+    "name": "ring-of-evos-isle-support-mismatch-f54c158b",
+    "origin": "found by sim_runner --probe-card \"Ring of Evos Isle\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Ring of Evos Isle code 11: Ring of Evos Isle is not attached to anything; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Ring of Evos Isle",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Ring of Evos Isle"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Ring of Evos Isle",
+            "do": "move",
+            "from": "stack",
+            "to": "graveyard"
+        },
+        {
+            "card": "Ring of Evos Isle",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Ring of Evos Isle",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 2
+            }
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Ring of Evos Isle",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Ring of Evos Isle"
+        }
+    ],
+    "xfail": "f54c158b support_mismatch (Ring of Evos Isle): RESOLVE_REFUSED: Ring of Evos Isle code : Ring of Evos Isle is not attached to anything; resolve it by hand"
+}

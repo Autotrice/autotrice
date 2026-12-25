@@ -56,6 +56,9 @@ struct EffectStatic
         return duration.kind == serverrules::Duration::Kind::Permanent;
     }
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
+    /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
+    /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
+    QStringList rememberedNames;
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
@@ -128,9 +131,9 @@ struct EffectStatic
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
-    /// #3083: the last known information of a copy of a spell that made this effect (CR 707.10a: the copy stops
-    /// existing once it has resolved). In no zone's card list; effectSourceCard returns it once the copy is gone.
-    /// Null for every other source. Not part of an entry's identity.
+    /// #3083, #3403: the last known information of a copy of a spell, or of a token whose ability made this effect (both
+    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source is
+    /// gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
     std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
@@ -243,6 +246,7 @@ struct EffectStaticSource
     /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
     /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
     QList<const Server_Card *> rememberedLeft = {};
+    QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
@@ -373,6 +377,8 @@ struct EffectReplacementSource
     QList<bool> retiresEffect;
     /// RX2: parallel to @ref lines: the once-only line also gives its controller life equal to the damage prevented.
     QList<bool> gainsLife;
+    /// Parallel to @ref lines: a `GainLife` prevention that applies only to the players in @ref rememberedPlayers.
+    QList<bool> needsRememberedPlayer;
 };
 
 /// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects

@@ -1,0 +1,18 @@
+{
+  "name": "issue-2818-training-bigger-attacker-dies-in-response",
+  "origin": "#2818: Gryff Rider (training) attacks with Hill Giant; Hill Giant dies while the training trigger waits. Training only checks when it triggers, so Gryff Rider still gets its +1/+1 counter (a 3/2)",
+  "cards": ["Gryff Rider", "Hill Giant"],
+  "setup": {
+    "active": "A",
+    "phase": "declare_attackers",
+    "A": {"battlefield": [{"name": "Gryff Rider", "ready": true}, {"name": "Hill Giant", "ready": true}]},
+    "B": {"battlefield": []}
+  },
+  "steps": [
+    {"by": "A", "do": "declare_attacker", "card": "Gryff Rider", "defender": {"player": "B"}},
+    {"by": "A", "do": "declare_attacker", "card": "Hill Giant", "defender": {"player": "B"}},
+    {"by": "A", "do": "confirm_combat", "expect": {"offers": [{"owner": "A", "source": "Gryff Rider"}]}},
+    {"by": "A", "do": "move", "card": "Hill Giant", "from": "battlefield", "to": "graveyard", "ui": "the bigger attacker dies in response"},
+    {"by": "A", "do": "resolve_offer", "source": "Gryff Rider", "expect": {"accepted": true, "cards": [{"name": "Gryff Rider", "zone": "battlefield", "pt": "3/2"}]}}
+  ]
+}

@@ -43,35 +43,35 @@ struct AltCastSpec
 {
     enum Kind
     {
-        None,        ///< not one of these keywords
-        Cycling,     ///< `Cycling:<cost>`: discard this and pay the cost to draw a card
-        TypeCycling, ///< `TypeCycling:<type>:<cost>`: search for a card of `cardType`
-        Flashback,   ///< `Flashback:<cost>`: cast from the graveyard, then exile
-        Unearth,     ///< `Unearth:<cost>`: return from the graveyard until end of turn
-        Escape,      ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
-        Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
-        Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
+        None,         ///< not one of these keywords
+        Cycling,      ///< `Cycling:<cost>`: discard this and pay the cost to draw a card
+        TypeCycling,  ///< `TypeCycling:<type>:<cost>`: search for a card of `cardType`
+        Flashback,    ///< `Flashback:<cost>`: cast from the graveyard, then exile
+        Unearth,      ///< `Unearth:<cost>`: return from the graveyard until end of turn
+        Escape,       ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
+        Kicker,       ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
+        Multikicker,  ///< `Multikicker:<cost>`: optional additional cost, any number of times
         RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
                       ///< additional cost, any number of times, that is not kicker
-        Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
-        Replicate,   ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
-        Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
-                     ///< `Megamorph:<cost>` is this kind with `megamorph` set
-        Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
-        Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
-        Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
-        Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
-                     ///< damage
-        Surge,       ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
-        Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
-        Harmonize,   ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
-                     ///< power, and the spell is exiled instead of going to the graveyard
-        Sneak,       ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
-                     ///< attacker you control to hand; a permanent enters tapped and attacking
-        Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
-        JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
-                     ///< (CR 702.133)
+        Buyback,      ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate,    ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
+        Madness,      ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
+        Morph,        ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+                      ///< `Megamorph:<cost>` is this kind with `megamorph` set
+        Disguise,     ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
+        Foretell,     ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
+        Miracle,      ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
+        Prowl,     ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
+                   ///< damage
+        Surge,     ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
+        Mayhem,    ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
+        Harmonize, ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
+                   ///< power, and the spell is exiled instead of going to the graveyard
+        Sneak,     ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
+                   ///< attacker you control to hand; a permanent enters tapped and attacking
+        Retrace,   ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
+        JumpStart, ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
+                   ///< (CR 702.133)
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
         Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
                    ///< later turn (CR 702.170)
@@ -339,6 +339,15 @@ struct AlternativeCostStatic
     /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
     /// spell impended, which its time counters and loss of creature type read
     bool impending = false;
+    /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell bestowed,
+    /// which makes it an Aura spell with enchant creature
+    bool bestow = false;
+    /// `Warp$ True`: made by CardScript::parse from `K:Warp:<cost>` (CR 702.185); paying it marks the spell warped,
+    /// which its end-step exile rider reads
+    bool warp = false;
+    /// `Prototype$ True`: made by CardScript::parse from `K:Prototype:<cost>:<P>:<T>` (CR 702.160); paying it marks the
+    /// spell prototyped, which makes the server read its mana cost, colour and P/T from the keyword
+    bool prototype = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the

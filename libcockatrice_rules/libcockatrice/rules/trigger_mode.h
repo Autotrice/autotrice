@@ -29,6 +29,7 @@ struct TriggerContext
     bool turnPlayerIsMonarch = false;         ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
+    bool turnPlayerIsChosen = false;          ///< Phase events: the turn player is the one the watcher chose
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
     /// a card a delayed trigger carries.
@@ -136,6 +137,9 @@ struct TriggerContext
     /// the list is the declaration's (empty or not), not merely unread.
     QList<int> attackedPlayerIds;
     bool attackedPlayersKnown = false;
+    /// AttackersDeclared events: the player who declared the attackers (`ControlledBy TriggeredAttackingPlayer`);
+    /// -1 when the event does not say.
+    int attackerControllerId = -1;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
@@ -153,6 +157,9 @@ struct TriggerContext
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
     bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player is one the card that granted the trigger remembered
+    /// (`Player.OriginalHostRemembered`).
+    bool damageTargetIsOriginalHostRemembered = false;
     /// DamageDone events: the damaged player controls more lands than the watcher's controller
     /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
     bool damageTargetMoreLandsThanYou = false;

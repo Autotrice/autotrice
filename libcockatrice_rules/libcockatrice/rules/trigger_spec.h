@@ -138,6 +138,7 @@ struct TriggerSpec
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
+        BecomesPlotted,    ///< a card became plotted (CR 702.170; trigger_mode.cpp; the plotted card is the subject)
     };
     enum class PlayerFilter
     {
@@ -151,6 +152,7 @@ struct TriggerSpec
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
+        Chosen,                 ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
         CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
 
@@ -273,6 +275,25 @@ struct TriggerSpec
     static int resolvedKey(int triggerIndex)
     {
         return kResolvedKeyBase + triggerIndex;
+    }
+    /// Count$ResolvedThisTurn: the trigger whose count @p triggerIndex shares. A `Secondary$ True` line is the other
+    /// half of one printed ability (Sahir's damage and life-loss halves), so it counts under the first earlier line
+    /// that runs the same Execute$ SVar; every other line counts under its own index.
+    static int resolvedCountIndex(const QList<ScriptAbility> &triggers, int triggerIndex)
+    {
+        const auto isSecondary = [](const ScriptAbility &line) {
+            return line.param(QStringLiteral("Secondary")).trimmed() == QLatin1String("True");
+        };
+        if (triggerIndex < 0 || triggerIndex >= triggers.size() || !isSecondary(triggers.at(triggerIndex))) {
+            return triggerIndex;
+        }
+        const QString execute = triggers.at(triggerIndex).param(QStringLiteral("Execute")).trimmed();
+        for (int i = 0; i < triggerIndex; ++i) {
+            if (!isSecondary(triggers.at(i)) && triggers.at(i).param(QStringLiteral("Execute")).trimmed() == execute) {
+                return i;
+            }
+        }
+        return triggerIndex;
     }
     /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
     /// judged by the server from the previous turn's spells.

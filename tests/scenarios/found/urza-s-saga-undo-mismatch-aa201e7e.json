@@ -1,0 +1,172 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Mountain",
+        "Urza's Saga",
+        "Island",
+        "Forest"
+    ],
+    "name": "urza-s-saga-undo-mismatch-aa201e7e",
+    "origin": "found by sim_runner --probe-card \"Urza's Saga\" --policy first --seed 1 --probe-lore 2: undo_mismatch (5 undo probe: redo-resolve of Urza's Saga did not restore the state:\n  + (extra) A.stack#45 goo.gle/debugstr  id: 45 name: \"Urza\\'s Saga\" x: 0 y: 0 tapped: fals)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Urza's Saga"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Urza's Saga",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Urza's Saga",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "card": "Urza's Saga",
+            "counter": "lore",
+            "do": "set_counter",
+            "value": 2
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Urza's Saga",
+            "do": "activate",
+            "key": "A:0:{id:Urza's Saga}:Urza's Saga:ABToken",
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        }
+    ],
+    "tokens": [
+        "c_0_0_a_construct_total_artifacts"
+    ]
+}

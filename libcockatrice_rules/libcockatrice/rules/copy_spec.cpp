@@ -36,8 +36,9 @@ QString apiName(CopySpec::Api api)
 /// of the spec and not by the copy itself.
 bool isAbilityLevel(const QString &key)
 {
+    // ActivationZone$ is read by the activation command (the zone the card is activated from: Embalm, Eternalize).
     static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate",   "Secondary"};
+                                       "Planeswalker", "Ultimate",   "Secondary",    "ActivationZone"};
     return keys.contains(key);
 }
 
@@ -138,7 +139,8 @@ struct Parser
                                                 "Choices",
                                                 "WithCountersType",
                                                 "WithCountersAmount",
-                                                "AtEOTTrig"};
+                                                "AtEOTTrig",
+                                                "AtEOTCondition"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
                                             "AddTypes",         "SetPower",        "SetToughness",
                                             "AddKeywords",      "NonLegendary",    "SetColor",
@@ -148,9 +150,9 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
-            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
-            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
-            "SetColor",       "CopyForEachCanTarget"};
+            "Amount",         "MayChooseTarget",      "TargetType",    "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",      "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget", "DefinedTarget", "CantCopy"};
         if (common.contains(key)) {
             return true;
         }
@@ -697,6 +699,11 @@ struct Parser
             if (spec.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
             }
+        } else if (key == QLatin1String("AtEOTCondition")) {
+            spec.atEotCondition = TokenEffect::endStepConditionFromSVar(value, &svars);
+            if (spec.atEotCondition == TokenEffect::EndStepCondition::Unsupported) {
+                refuse(QStringLiteral("param:%1.AtEOTCondition").arg(api));
+            }
         } else if (key == QLatin1String("AtEOTTrig")) {
             // The token itself gets "At the beginning of the end step, sacrifice/exile this": a repeating trigger
             // that follows its controller, unlike AtEOT$'s one-shot duty bound to the creator. Other values
@@ -708,6 +715,11 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("CantCopy")) {
+            // "This ability can't be copied": a flag on the line itself. The copy handler leaves such a line out of
+            // the stack objects it copies (copy_spell_handler); the line's own resolve is unchanged.
+            bool flag = false;
+            boolFlag(key, value, flag);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
         } else if (key == QLatin1String("RememberNewCard")) {
@@ -871,6 +883,14 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("DefinedTarget")) {
+            // The copy is aimed at the ability's own source. Every other form (a chosen or per-opponent object)
+            // stays manual.
+            if (value == QLatin1String("Self")) {
+                spec.definedTargetSelf = true;
+            } else {
+                refuse(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
+            }
         } else if (key == QLatin1String("CopyForEachCanTarget")) {
             spec.copyForEachCanTarget = value;
             validOf(value, spec.copyForEachSelector);

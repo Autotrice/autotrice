@@ -67,8 +67,11 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             }
             continue;
         }
-        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster") ||
-                       key == QLatin1String("IgnoreEffectCost"))) {
+        if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+            result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+            continue;
+        }
+        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster"))) {
             continue; // the Continuous part's Affected$, or the CastRestriction part's keys
         }
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);

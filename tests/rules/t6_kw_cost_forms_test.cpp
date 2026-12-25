@@ -75,12 +75,15 @@ TEST(T6KwCostForms, AGrantedCrewAndSaddleXNeedADefinedX)
     EXPECT_FALSE(grantRead(QStringLiteral("Saddle:X")));
 }
 
-TEST(T6KwCostForms, AGrantedCumulativeUpkeepStaysManual)
+TEST(T6KwCostForms, AGrantedCumulativeUpkeepIsRead)
 {
-    // #2459: nothing expands a granted Cumulative upkeep into its upkeep trigger, so no shape of it is read (the
-    // printed `K:` line is: KwCostForms.CumulativeUpkeepNonManaIsStillRead).
+    // The script parser turns the grant into a grant of the upkeep trigger, as it does for a printed `K:` line.
     for (const char *kw : {"Cumulative upkeep:1", "Cumulative upkeep:U", "Cumulative upkeep:PayLife<1>:Pay 1 life.",
                            "Cumulative upkeep:PayLife<2>:Pay 2 life."}) {
+        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+    }
+    // A cost it can't turn into the trigger, or an X nothing defines, stays manual.
+    for (const char *kw : {"Cumulative upkeep:Bogus$ 1", "Cumulative upkeep:X"}) {
         EXPECT_FALSE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }
@@ -118,11 +121,16 @@ TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)
         staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
                                      "AddKeyword$ Outlast:2 | Description$ Test\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
-    // Mana Chains itself grants Cumulative upkeep, which nothing runs (#2459): it stays manual.
+    // Mana Chains itself grants Cumulative upkeep.
     const QStringList manaChains =
         staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
                                      "AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"));
-    EXPECT_FALSE(manaChains.isEmpty());
+    EXPECT_TRUE(manaChains.isEmpty()) << manaChains.join(',').toStdString();
+    // A keyword whose amount can't be read stays manual there too.
+    const QStringList unreadable =
+        staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                     "AddKeyword$ Mobilize:X | Description$ Test\n"));
+    EXPECT_FALSE(unreadable.isEmpty());
 }
 
 TEST(T6KwCostForms, MalformedGrantedCostKeywordsStayManual)

@@ -178,6 +178,8 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
                                                   ctx.sourcePermanent && card == ctx.sourcePermanent,
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+    // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
+    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
     // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
     // unknown rather than answering No (the chain may have more than the one target kept here).
     if (ctx.targetCard && card == ctx.targetCard) {
@@ -295,6 +297,16 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (!host) {
                 return QStringLiteral("this effect needs the card that granted it (Defined$ OriginalHost), and it is "
                                       "gone; resolve it by hand");
+            }
+            if (!spec.selector.source.isEmpty()) {
+                const rules::Match m = filterMatch(spec, ctx, host);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(host), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    return {};
+                }
             }
             return add(host);
         }
@@ -928,6 +940,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
+                // effect's one targeted card is an Equipment attached to this card.
+                const Server_Card *namedTarget = ctx.targetCard;
+                if (!namedTarget && ctx.chainTargets.size() == 1) {
+                    namedTarget = ctx.chainTargets.first().card;
+                }
+                if (namedTarget) {
+                    facts.equippedByTargetedKnown = true;
+                    facts.equippedByTargeted =
+                        card->getAttachedCards().contains(const_cast<Server_Card *>(namedTarget));
+                }
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.

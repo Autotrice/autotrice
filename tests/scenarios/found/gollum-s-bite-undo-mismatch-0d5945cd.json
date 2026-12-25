@@ -1,0 +1,147 @@
+{
+    "cards": [
+        "Forest",
+        "Grizzly Bears",
+        "Swamp",
+        "Plains",
+        "Island",
+        "Mountain",
+        "Gollum's Bite"
+    ],
+    "name": "gollum-s-bite-undo-mismatch-0d5945cd",
+    "origin": "found by sim_runner --probe-card \"Gollum's Bite\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Gollum's Bite did not restore the state:\n  + (extra) A.grave#9 goo.gle/debugproto  id: 9 name: \"Gollum\\'s Bite\" x: 0 y: 0 tapped: )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Gollum's Bite"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Gollum's Bite",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Gollum's Bite",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Gollum's Bite",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Gollum's Bite",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Gollum's Bite",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "0d5945cd undo_mismatch (Gollum's Bite): undo probe: undo-resolve of Gollum's Bite did not restore the state: + (extra) A.grave id: name: \"Gollum\\'s Bite\" x: y: tapped: false provider_id: \"\" ..."
+}

@@ -98,6 +98,12 @@ const char *kScripts[][2] = {
      "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SpellDescription$ "
      "Make a snake.\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SpellDescription$ "
      "Sacrifice a creature.\n"},
+    {"manifold",
+     "Name:Test Manifold\nManaCost:B\nTypes:Instant\nA:SP$ Charm | Choices$ DBMake,DBGain | CharmNum$ X | "
+     "CanRepeatModes$ True | SubAbility$ DBPick\nSVar:X:Number$2\n"
+     "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SpellDescription$ "
+     "Make a snake.\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+     "SVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
     {"recoil",
      "Name:Test Recoil\nManaCost:U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | "
      "Destination$ Hand | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ TargetedOwner | NumCards$ 1 | Mode$ "
@@ -158,9 +164,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln",
-                             "Test Witness", "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald",
-                             "Test Raise", "Test Chronicle", "Test Saga", "Test Ahead", "Test Twofold"}) {
+    for (const char *name :
+         {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
+          "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald", "Test Raise", "Test Chronicle",
+          "Test Saga", "Test Ahead", "Test Twofold", "Test Manifold"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -808,8 +815,8 @@ TEST_F(ResolvePauseTest, SacrificeFollowsAGraveyardReplacement)
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Barrow", "Test Bear"}));
 }
 
-/// A redirected discard is left to the players, late or not: no card is put into the wrong zone.
-TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
+/// The late discard is exiled instead, as an immediate one is.
+TEST_F(ResolvePauseTest, DiscardFollowsAGraveyardReplacement)
 {
     startGame();
     put(players[2], "Test Kiln", ZoneNames::TABLE);
@@ -818,12 +825,16 @@ TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     const int rockId = named(players[1], ZoneNames::HAND, "Test Rock")->getId();
     GameEventStorage late;
-    EXPECT_EQ(answer(players[1], rockId, late), Response::RespContextError);
-    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+    ASSERT_EQ(answer(players[1], rockId, late), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList{"Test Rock"});
     EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
-    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
-    EXPECT_EQ(partialNotices(late), 1);
-    EXPECT_TRUE(hasGap("pick:discard-redirected"));
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Recoil"});
+    EXPECT_EQ(partialNotices(late), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(players[1], ZoneNames::EXILE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
 }
 
 /// Undo while the question is open takes the first part back and closes it; the spell can then be resolved again.
@@ -1216,6 +1227,33 @@ TEST_F(ResolvePauseTest, CharmModesPickAfterTheTokenModeHasRun)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(snakesOn(players[0]), 1);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Twofold"}));
+}
+
+/// The same for a pick on the link after a Charm whose number of modes is counted and whose modes may be repeated.
+TEST_F(ResolvePauseTest, ALinkAfterRepeatedCharmModesPicksAfterTheyHaveRun)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Manifold", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *modes = game->getPendingResolve();
+    ASSERT_NE(modes, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(modes->promptId);
+    cmd->add_option(0);
+    cmd->add_option(0);
+    GameEventStorage chosen;
+    ASSERT_EQ(run(players[0], command, chosen), Response::RespOk);
+    const PendingResolve *pick = game->getPendingResolve();
+    ASSERT_NE(pick, nullptr) << "the sacrifice is asked once both tokens are made";
+    EXPECT_EQ(snakesOn(players[0]), 2);
+    EXPECT_EQ(pick->spec.options.size(), 3) << "the Bear and both Snakes";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Manifold"}));
 }
 
 } // namespace

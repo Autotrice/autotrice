@@ -375,12 +375,14 @@ TEST(T8_133PlacerParser, ManyPlayerAndCardOnlyFormsStayManual)
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
-    for (const char *word : {"Player.OpponentOf You", "You & Opponent", "TriggeredTargets", "RememberedController",
-                             "RememberedOwner", "ImprintedController", "ImprintedOwner", "ChosenCardController",
-                             "Player.IsRemembered", "TargetedPlayer", "TargetedAndYou"}) {
+    for (const char *word :
+         {"Player.OpponentOf You", "You & Opponent", "TriggeredTargets", "RememberedController", "RememberedOwner",
+          "ImprintedController", "ImprintedOwner", "ChosenCardController", "TargetedPlayer", "TargetedAndYou"}) {
         EXPECT_FALSE(supported(QString::fromLatin1(word))) << word;
     }
     EXPECT_TRUE(supported(QStringLiteral("TargetedController")));
+    // The player of a RepeatEach pass; the resolve refuses when it is not exactly one.
+    EXPECT_TRUE(supported(QStringLiteral("Player.IsRemembered")));
 }
 
 TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)

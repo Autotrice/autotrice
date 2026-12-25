@@ -75,20 +75,38 @@ QString forgeZoneName(const QString &zoneName)
 /// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
-    const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
-    if (value.isEmpty()) {
-        return zoneName == QLatin1String(ZoneNames::TABLE);
+    const QString declared = ability.param(QStringLiteral("ActivationZone")).trimmed();
+    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from; without
+    // ActivationZone$ the base zone is the battlefield.
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
+    if (declared.isEmpty() && (zoneName == QLatin1String(ZoneNames::TABLE))) {
+        return true;
+    }
+    if (declared.isEmpty() && extra.isEmpty()) {
+        return false;
     }
     const QString here = forgeZoneName(zoneName);
     if (here.isEmpty()) {
         return false;
     }
+    const QString value = declared.isEmpty() ? extra : declared + QLatin1Char(',') + extra;
     for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
     return false;
+}
+
+/// The zones an ability may be activated from, for the refusal notice.
+QString activationZoneText(const rules::ScriptAbility &ability)
+{
+    QString text = ability.param(QStringLiteral("ActivationZone")).trimmed().toLower();
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed().toLower();
+    if (text.isEmpty()) {
+        text = QStringLiteral("the battlefield");
+    }
+    return extra.isEmpty() ? text : text + QLatin1Char(',') + extra;
 }
 
 AbilityActivation refused(AbilityActivation result, const QString &reason, bool unsupported)
@@ -626,11 +644,22 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
         return refused(
             result,
-            QStringLiteral("%1 can only be activated from %2")
-                .arg(source->getName(), ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
-                                            ? QStringLiteral("the battlefield")
-                                            : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            QStringLiteral("%1 can only be activated from %2").arg(source->getName(), activationZoneText(ability)),
             false);
+    }
+    if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
+        ability.param(QStringLiteral("ActivationZone")).contains(QLatin1String("Graveyard"))) {
+        // CR 702.97a (Scavenge), 702.184a (Renew) and the like: "Activate only as a sorcery" from the graveyard. The
+        // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
+        const Server_Game *game = player->getGame();
+        const int phase = game->getActivePhase();
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+            !game->getStackOrder().isEmpty()) {
+            return refused(result,
+                           QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
+                               .arg(source->getName()),
+                           false);
+        }
     }
     if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(),
                                                                  source, &ability, false, &face);
@@ -650,6 +679,19 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
             if (own.countersKnown) {
                 board.sourceCounters = own.counters;
+            }
+            {
+                // "Opponents attacked this combat" (Nemesis Phoenix): the distinct other players the activator's live
+                // attacks aim at, a planeswalker or battle counting for its controller. Read from the combat, not the
+                // turn's history, which spans every combat and misses creatures put onto the battlefield attacking.
+                QSet<int> defenders;
+                for (const CombatAttack &attack : player->getGame()->getCombat().getAttacks()) {
+                    if (attack.attackerPlayerId == player->getPlayerId() &&
+                        attack.defenderPlayerId != player->getPlayerId()) {
+                        defenders.insert(attack.defenderPlayerId);
+                    }
+                }
+                board.triggerOpponentsAttackedCount = int(defenders.size());
             }
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
                 return refused(
@@ -809,7 +851,12 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        const bool equipAbility = abilityIndex >= face.abilities.size(); // an Equip keyword ability
+        // An Equip keyword ability; the Crew, Station, Saddle and Craft keywords are indexed after the Equip ones.
+        rules::ScriptAbility keywordAbility;
+        rules::AttachSpec::Equip equip;
+        const bool equipAbility = abilityIndex >= face.abilities.size() &&
+                                  rules::AttachSpec::activatedAbility(face, abilityIndex, keywordAbility, &equip) &&
+                                  !equip.costText.isEmpty() && !equip.fortify;
         const bool instantSpeed =
             (loyaltyAbility || equipAbility) &&
             serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);

@@ -494,11 +494,15 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiedAsTheBonusEndedRefuses)
     Server_Card *squirrel = put(players[0], "Test Squirrel");
     attackAndBlock(put(players[0], "Test Bear"), put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
+    const QString squirrelPt = squirrel->getPT();
     ASSERT_EQ(edit(players[0], squirrel, "3/3"), Response::RespOk); // any command: the bear is found dead after it
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 2 damage";
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "its death is an undo step of its own";
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(squirrel->getPT(), "3/3");
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "and so are the typed numbers (#3230)";
+    EXPECT_EQ(squirrel->getPT(), squirrelPt);
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("history changed")) << "the death, not the typed numbers: " << reason.toStdString();
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), bear);
