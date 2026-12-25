@@ -344,6 +344,11 @@ struct CardRulesState
     /// them from its options. The last one is also in @ref chosenName. Z: any reset except onto the stack; R: no;
     /// U: yes (the Choose undo step restores the list).
     QStringList chosenNames;
+    /// t8-742: the number chosen for this permanent as it entered (`cmcEQChosen`, `Count$ChosenNumber`). A secret
+    /// one is left out of the summary. Z: any reset except onto the stack; R: chosen (summary, unless secret);
+    /// U: yes (the Choose undo step restores it).
+    std::optional<int> chosenNumber;
+    bool chosenNumberSecret = false;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -730,6 +735,9 @@ struct CardRulesState
     /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
     /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
     int offeredSourceZoneChanges = -1;
+    /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
+    /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
+    std::optional<int> offeredChosenNumber;
     /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
     /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
     /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
@@ -1039,6 +1047,15 @@ public:
     int getOfferedSourceZoneChanges() const
     {
         return rules.offeredSourceZoneChanges;
+    }
+    /// The number the source had chosen when this token was put on the stack (LKI); unset when it had none.
+    std::optional<int> getOfferedChosenNumber() const
+    {
+        return rules.offeredChosenNumber;
+    }
+    void setOfferedChosenNumber(std::optional<int> n)
+    {
+        rules.offeredChosenNumber = n;
     }
     void setOfferedSourceZoneChanges(int n)
     {
@@ -2013,6 +2030,19 @@ public:
     {
         rules.chosenColor = value;
     }
+    std::optional<int> getChosenNumber() const
+    {
+        return rules.chosenNumber;
+    }
+    bool getChosenNumberSecret() const
+    {
+        return rules.chosenNumberSecret;
+    }
+    void setChosenNumber(std::optional<int> value, bool secret)
+    {
+        rules.chosenNumber = value;
+        rules.chosenNumberSecret = secret;
+    }
     const QString &getChosenName() const
     {
         return rules.chosenName;
@@ -2258,6 +2288,7 @@ public:
         offeredTriggerSource = source;
         if (!keepZoneChanges) {
             rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
         }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
@@ -2354,6 +2385,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.offeredSourceZoneChanges = -1;
+        rules.offeredChosenNumber.reset();
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
         offeredChosenPlayerId = next.chosenPlayerId;
@@ -2366,6 +2398,7 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.offeredSourceZoneChanges = -1;
+        rules.offeredChosenNumber.reset();
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
         offeredChosenPlayerId = member.chosenPlayerId;
@@ -2503,6 +2536,7 @@ public:
         offeredTriggerSource = source;
         if (!keepZoneChanges) {
             rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
         }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }

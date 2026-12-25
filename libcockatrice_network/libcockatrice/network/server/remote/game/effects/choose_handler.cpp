@@ -81,6 +81,9 @@ const QString kColor = QStringLiteral("color");
 const QString kName = QStringLiteral("name");
 const QString kNames = QStringLiteral("names");
 const QString kPrefix = QStringLiteral("Chosen: ");
+const QString kNumber = QStringLiteral("number"); // -1: no number was chosen before
+const QString kNumberSecret = QStringLiteral("numberSecret");
+const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -682,6 +685,10 @@ public:
         if (card->chosenSummary() != step.data.value(kAfter).toString()) {
             return QStringLiteral("the choice made for %1 has been changed since").arg(nameOf(card));
         }
+        if (step.data.contains(kNumber) &&
+            card->getChosenNumber().value_or(-1) != step.data.value(kNumberAfter).toInt()) {
+            return QStringLiteral("the number chosen for %1 has been changed since").arg(nameOf(card));
+        }
         return {};
     }
 
@@ -693,6 +700,12 @@ public:
         card->setChosenColor(step.data.value(kColor).toString());
         card->setChosenName(step.data.value(kName).toString());
         card->setChosenNames(step.data.value(kNames).toStringList());
+        if (step.data.contains(kNumber)) {
+            const int number = step.data.value(kNumber).toInt();
+            card->setChosenNumber(number < 0 ? std::nullopt : std::optional<int>(number),
+                                  step.data.value(kNumberSecret).toBool());
+            serverrules::invalidateActiveEvalCache(game);
+        }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }
@@ -2029,6 +2042,67 @@ void effecthandlers::applyCardName(Server_Card *card,
                                    QList<ResolveUndoStep> &undoSteps)
 {
     applyNameChoice(card, controller, value, ges, undoSteps);
+}
+
+void effecthandlers::applyChosenNumber(Server_Card *card,
+                                       Server_Player *controller,
+                                       int value,
+                                       bool secret,
+                                       GameEventStorage &ges,
+                                       QList<ResolveUndoStep> &undoSteps)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, card->getChosenType());
+    step.data.insert(kColor, card->getChosenColor());
+    step.data.insert(kName, card->getChosenName());
+    step.data.insert(kNames, card->getChosenNames());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    step.data.insert(kNumber, card->getChosenNumber().value_or(-1));
+    step.data.insert(kNumberSecret, card->getChosenNumberSecret());
+    step.data.insert(kNumberAfter, value);
+    card->setChosenNumber(value, secret);
+    if (!secret) {
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWith(card->getAnnotation(), card->chosenSummary()));
+    }
+    serverrules::invalidateActiveEvalCache(controller->getGame());
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
+
+PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    const QString title = spec.link.param(QStringLiteral("ListTitle")).trimmed();
+    prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(cardName);
+    if (spec.number.unbounded) {
+        prompt.kind = PromptSpec::PickAmounts;
+        prompt.min = spec.number.min;
+        prompt.max = spec.number.max;
+        PromptOption option;
+        option.key = QStringLiteral("number");
+        option.label = !title.isEmpty() ? title : QStringLiteral("Number");
+        option.suggested = spec.number.min;
+        option.minAmount = spec.number.min;
+        option.max = spec.number.max;
+        prompt.options.append(option);
+        return prompt;
+    }
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    for (int value = spec.number.min; value <= spec.number.max; ++value) {
+        PromptOption option;
+        option.key = QString::number(value);
+        option.label = option.key;
+        prompt.options.append(option);
+    }
+    return prompt;
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()

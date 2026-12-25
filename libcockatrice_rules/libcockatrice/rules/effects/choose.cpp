@@ -744,6 +744,38 @@ QStringList checkChooseLink(const ScriptAbility &link)
     return checkChoose(link, false, nullptr);
 }
 
+/// Another ChooseNumber on @p face than the entry one (@p svar): the kept number would go stale.
+static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
+{
+    const auto picksNumber = [](const ScriptAbility &a) { return a.api == QLatin1String("ChooseNumber"); };
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && picksNumber(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
+    }
+    if (std::any_of(face.abilities.cbegin(), face.abilities.cend(), picksNumber)) {
+        return true;
+    }
+    // The entry SVar run again from another line (a trigger's Execute$, a SubAbility$, ...) would name a second number.
+    const auto reusesSvar = [&svar](const ScriptAbility &a) {
+        return std::any_of(a.params.cbegin(), a.params.cend(), [&svar](const auto &param) {
+            const QStringList names = param.second.split(QLatin1Char(','));
+            return std::any_of(names.cbegin(), names.cend(), [&svar](const QString &n) { return n.trimmed() == svar; });
+        });
+    };
+    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.triggers, &face.statics, &face.replacements}) {
+        if (std::any_of(lines->cbegin(), lines->cend(), reusesSvar)) {
+            return true;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && reusesSvar(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
@@ -753,6 +785,38 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         return out;
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
+        static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
+                                              QStringLiteral("Max"),      QStringLiteral("ListTitle"),
+                                              QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
+                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        const auto flag = [&](const char *name) {
+            return link.param(QLatin1String(name)).trimmed() == QLatin1String("True");
+        };
+        // A secretly chosen number that would be revealed afterwards has no reveal step here.
+        if (parts.size() != 3 || (link.has(QStringLiteral("Secretly")) && !(flag("Secretly") && flag("KeepSecret"))) ||
+            (link.has(QStringLiteral("KeepSecret")) && !flag("KeepSecret")) ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
+        // The kept number is the one named on entry: a face that names another later stays manual.
+        if (!number.reasons.isEmpty() || choosesAnotherNumber(face, parts.value(2).trimmed())) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.numberChoice = true;
+        out.secretNumber = flag("KeepSecret");
+        out.number = number;
+        return out;
+    }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
          link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
