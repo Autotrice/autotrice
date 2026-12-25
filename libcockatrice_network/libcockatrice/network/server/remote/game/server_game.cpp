@@ -3815,6 +3815,37 @@ bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords;
 }
 
+/// Whether an effect that was running when @p left was taken would still run in turn @p turn of @p activePlayer, at
+/// @p phase. Most undos go back in time as well, but one of an older resolve may not.
+bool lastsStill(const serverrules::Duration &duration, const LeftEffects &left, int turn, int activePlayer, int phase)
+{
+    using Kind = serverrules::Duration::Kind;
+    constexpr int upkeep = Server_Game::UPKEEP_PHASE;
+    constexpr int endOfCombat = combat::LAST_PHASE;
+    if (duration.kind == Kind::Permanent || duration.kind == Kind::Perpetual || duration.kind == Kind::WhileSource) {
+        return true;
+    }
+    if (turn == left.turn) {
+        return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat && phase > endOfCombat) &&
+               !(duration.kind == Kind::UntilUpkeep && duration.playerId == activePlayer && turn > duration.sinceTurn &&
+                 left.phase < upkeep && phase >= upkeep);
+    }
+    if (turn != left.turn + 1) {
+        return false; // not known whose turns were in between
+    }
+    const bool turnOver = duration.playerId == left.activePlayer && left.turn > duration.sinceTurn;
+    switch (duration.kind) {
+        case Kind::UntilPlayerTurn:
+            return duration.playerId != activePlayer;
+        case Kind::UntilEndOfPlayerTurn:
+            return !turnOver;
+        case Kind::UntilUpkeep:
+            return !turnOver && !(duration.playerId == activePlayer && phase >= upkeep);
+        default:
+            return false; // ended with the turn
+    }
+}
+
 /// Points @p object at the token undo made again when it names one @p step moved. Whether it did.
 bool nameTokenAgain(Server_Game *game, const ResolveUndoStep &step, RememberedObject &object)
 {
@@ -3888,7 +3919,9 @@ std::shared_ptr<EffectsBeforeDeaths> Server_Game::effectsBeforeDeaths()
 std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_Card *card, int playerId) const
 {
     LeftEffects left;
-    left.turnEpoch = getTurnHistoryEpoch();
+    left.turn = turnNumber;
+    left.activePlayer = activePlayer;
+    left.phase = activePhase;
     const auto key = reinterpret_cast<quintptr>(card);
     const bool token = card->getDestroyOnZoneChange();
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
@@ -3972,9 +4005,7 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
         return;
     }
     const auto stillLasts = [this](const LeftEffects &left, const EndOfTurnBuff &buff) {
-        using Kind = serverrules::Duration::Kind;
-        return left.turnEpoch == getTurnHistoryEpoch() || buff.duration.kind == Kind::Permanent ||
-               buff.duration.kind == Kind::Perpetual || buff.duration.kind == Kind::WhileSource;
+        return lastsStill(buff.duration, left, turnNumber, activePlayer, activePhase);
     };
     followBuffTargets(rules->eotBuffs);
     for (const auto &[snap, card] : cards) {
@@ -4156,7 +4187,9 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
             for (ResolveUndoStep &step : deaths.steps) {
                 for (ResolveSnapshotCard &snap : step.leftBattlefield) {
                     LeftEffects left = snap.leftEffects ? *snap.leftEffects : LeftEffects();
-                    left.turnEpoch = getTurnHistoryEpoch();
+                    left.turn = turnNumber;
+                    left.activePlayer = activePlayer;
+                    left.phase = advance->phaseBefore; // the undo goes back to it
                     const auto onIt = [&snap](const EndOfTurnBuff &buff) {
                         return buff.targetPlayerId == snap.playerId && buff.targetCardId == snap.cardId;
                     };

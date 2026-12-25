@@ -11,7 +11,9 @@
 /// back.
 struct LeftEffects
 {
-    int turnEpoch = -1;            ///< Server_Game::getTurnHistoryEpoch() then
+    int turn = -1; ///< the turn it was then, its number and player, and the phase
+    int activePlayer = -1;
+    int phase = -1;
     QList<EndOfTurnBuff> buffs;    ///< the temporary effects on it
     QList<EndOfTurnBuff> attacker; ///< the must-block effects that name it as the attacker
     QList<EndOfTurnBuff> source;   ///< the temporary effects that last only while it stays

@@ -1225,6 +1225,47 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureASpellKilledComesBack)
     EXPECT_EQ(creature->getPT(), "2/2");
 }
 
+// The combat is over by the time of the undo, without an undo entry of its own: a pump until end of combat stays over.
+TEST_F(CombatUndoAttackBonusTest, PumpThatEndedSinceTheDeathStaysOver)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk);
+    ASSERT_EQ(creature->getPT(), "8/5");
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(creature->getPT(), "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+// The same with a turn in between: what lasts until the player's next turn is still on, what ended with the turn isn't.
+TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnother)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    EndOfTurnBuff pump;
+    pump.targetPlayerId = players[0]->getPlayerId();
+    pump.targetCardId = creature->getId();
+    pump.addPower = 1;
+    pump.duration = serverrules::Duration::untilTurnOf(players[0]->getPlayerId());
+    game->addEotBuffs({pump});
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(creature->getPT(), "3/2");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
 // The same for a sacrifice.
 TEST_F(CombatUndoAttackBonusTest, PumpOfASacrificedCreatureComesBack)
 {
