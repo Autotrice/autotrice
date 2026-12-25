@@ -218,6 +218,7 @@ private:
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = card->getId();
         buff.addTypes = setTypes;
+        buff.whileFaceDown = true;
         buff.duration = serverrules::Duration::permanent();
         buff.sourceName = sourceName;
         const QList<EndOfTurnBuff> buffs{buff};
@@ -264,6 +265,12 @@ public:
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
+        for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+            if (buff.whileFaceDown && buff.targetPlayerId == undoStep.playerId &&
+                buff.targetCardId == undoStep.cardId) {
+                undoStep.endedBuffs.append(buff); // the flip ends it; undo gives it back
+            }
+        }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -1131,6 +1138,14 @@ private:
                                            qMax(0, card->getCounter(id) - amount));
         }
         card->setFaceDown(true);
+        if (!step.endedBuffs.isEmpty()) {
+            QList<EndOfTurnBuff> back = step.endedBuffs; // they keep their timestamps
+            for (EndOfTurnBuff &buff : back) {
+                buff.targetPlayerId = step.playerId;
+                buff.targetCardId = card->getId();
+            }
+            p->getGame()->addEotBuffs(back);
+        }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());

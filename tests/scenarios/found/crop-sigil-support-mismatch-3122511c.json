@@ -1,0 +1,134 @@
+{
+    "cards": [
+        "Mountain",
+        "Forest",
+        "Plains",
+        "Island",
+        "Swamp",
+        "Crop Sigil"
+    ],
+    "name": "crop-sigil-support-mismatch-3122511c",
+    "origin": "found by sim_runner --probe-card \"Crop Sigil\" --policy first --seed 1: support_mismatch (ability 0 \"2 G Sac<1/CARDNAME>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Crop Sigil",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Crop Sigil"
+            ],
+            "library_top": [
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 57,
+        "steps": 12
+    },
+    "steps": [
+        {
+            "card": "Crop Sigil",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Crop Sigil",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1
+            }
+        },
+        {
+            "card": "Forest#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        }
+    ],
+    "xfail": "3122511c support_mismatch (Crop Sigil): ability \" G Sac</CARDNAME>\" refused, code"
+}

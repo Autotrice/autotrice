@@ -134,7 +134,7 @@ TEST(GrantStaticAbilitiesSpecTest, OtherReceiverWithSvarIsRefused)
 
 TEST(GrantStaticAbilitiesSpecTest, UnreadModeNamesTheMode)
 {
-    for (const char *mode : {"MayPlay", "CantSacrifice", "NoCleanupDamage", "CantBlockBy+x"}) {
+    for (const char *mode : {"MayPlay", "CantTransform", "NoCleanupDamage", "CantBlockBy+x"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QStringLiteral("Mode$ %1 | ValidCard$ Card.Self").arg(mode)}});
         EXPECT_TRUE(s.unsupported.contains(QStringLiteral("grants:staticAbilities.") + mode)) << mode;
     }

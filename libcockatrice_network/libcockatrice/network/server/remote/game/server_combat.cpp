@@ -584,7 +584,7 @@ void sendChanged(Server_Game *game, GameEventStorage &ges)
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     int capacity = 1;
-    if (!game->getAutomateCardEffects() || card->getFaceDown()) {
+    if (!game->getAutomateCardEffects()) {
         return capacity;
     }
     const Server_CardZone *zone = card->getZone();
@@ -603,6 +603,10 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
         buffExtra += buff.canBlockExtra;
     }
     capacity += buffExtra;
+    if (card->getFaceDown()) {
+        return capacity; // a resolved effect reaches a face-down creature; its hidden lines and the statics are not
+                         // read
+    }
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -2566,10 +2570,32 @@ QString planRemovals(Server_Game *game,
             if (key.first != victim->getPlayerId()) {
                 continue;
             }
+            const QList<damagecounters::Hit> dealtTo = hits.value(key);
+            // Each shield with the hits it can stop: one tied to a source stops only that source's damage.
+            QList<damagecounters::Shield> spentShields;
+            QList<damagecounters::Shield> shields;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.preventAmount <= 0 ||
+                    (!buff.preventAnyVictim && (buff.targetPlayerId != key.first || buff.targetCardId != key.second))) {
+                    continue;
+                }
+                damagecounters::Shield shield;
+                shield.left = buff.preventAmount;
+                shield.wholeEvent = buff.preventOnce && buff.preventAnyVictim;
+                shield.once = buff.preventOnce;
+                for (int i = 0; i < dealtTo.size(); ++i) {
+                    if (Server_Game::preventShieldFrom(buff, dealtTo.at(i).source)) {
+                        shield.covers.insert(i);
+                    }
+                }
+                if (!shield.covers.isEmpty()) {
+                    (buff.preventSpent ? spentShields : shields).append(shield);
+                }
+            }
             const damagecounters::Outcome outcome = damagecounters::decide(
-                game, library, victim, tableCard(game, key.first, key.second), hits.value(key), true,
-                game->preventShieldOf(key.first, key.second), 0,
-                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); });
+                game, library, victim, tableCard(game, key.first, key.second), dealtTo, true, 0, 0,
+                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); },
+                spentShields + shields);
             if (!outcome.refusal.isEmpty()) {
                 return outcome.refusal;
             }

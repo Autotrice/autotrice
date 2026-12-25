@@ -113,6 +113,7 @@ struct TriggerScope
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
@@ -261,6 +262,11 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// of the chain chose (and `TargetedController` as the controller of the card it chose). The rules check and the
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
+
+/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
+/// hosting zone) is not read; @p reasons (when given) gets why.
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
 
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);

@@ -1,0 +1,55 @@
+{
+  "name": "issue-2919-sasaya-reveal-hand",
+  "origin": "#2919: Sasaya, Orochi Ascendant ('Reveal your hand' cost) with seven lands in hand: the reveal is for the player, the ability goes on the stack and flips Sasaya when it resolves",
+  "cards": [
+    {
+      "name": "Sasaya, Orochi Ascendant",
+      "file": "s/sasaya_orochi_ascendant_sasayas_essence.txt"
+    },
+    "Forest"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Forest",
+        "Forest#2",
+        "Forest#3",
+        "Forest#4",
+        "Forest#5",
+        "Forest#6",
+        "Forest#7"
+      ],
+      "battlefield": [
+        {
+          "name": "Sasaya, Orochi Ascendant",
+          "ready": true
+        }
+      ]
+    },
+    "B": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Sasaya, Orochi Ascendant",
+      "index": 0
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Sasaya, Orochi Ascendant",
+      "expect": {
+        "cards": [
+          {
+            "name": "Sasaya, Orochi Ascendant",
+            "zone": "battlefield",
+            "face": "Sasaya's Essence"
+          }
+        ]
+      }
+    }
+  ]
+}

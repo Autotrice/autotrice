@@ -135,6 +135,8 @@ struct CardFacts
     /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
     /// triggering spell or ability; -1 outside a trigger that supplies them.
     int triggeredCardControllerId = -1;
+    /// SHARES-OWNER: the owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
+    int triggeredCardOwnerId = -1;
     int triggeredTargetControllerId = -1;
     int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
@@ -294,8 +296,9 @@ struct CardFacts
     bool attackingYou = false;
     bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
     bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
-    
-    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even
+    /// if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;
     bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
@@ -388,6 +391,9 @@ struct CardFacts
     /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
     bool impendedKnown = false;
     bool impended = false;
+    /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
+    bool warpedKnown = false;
+    bool warped = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -499,6 +505,9 @@ struct CardFacts
     /// damage events. Known is false where the history is truncated or no resolving player is named.
     bool dealtDamageToYouKnown = false;
     bool dealtDamageToYou = false;
+    /// `dealtDamageToOppThisTurn`: the same record narrowed to damage dealt to a player other than the resolving one.
+    bool dealtDamageToOppKnown = false;
+    bool dealtDamageToOpp = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
@@ -696,6 +705,10 @@ struct CardFacts
     /// permanent; false while the Tribute was left to the player).
     bool tributeDeclinedKnown = false;
     bool tributeDeclined = false;
+    /// `HasDevoured`: the permanent devoured a creature as it entered (the server keeps the devoured list; unset for a
+    /// refused or manual devour, which stays unknown).
+    bool hasDevouredKnown = false;
+    bool hasDevoured = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;

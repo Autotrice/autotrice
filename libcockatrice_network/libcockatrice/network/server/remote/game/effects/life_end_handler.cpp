@@ -527,13 +527,10 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("LosesGame"),
-                QStringLiteral("WinsGame"),
-                QStringLiteral("SetLife"),
-                QStringLiteral("Poison"),
-                QStringLiteral("Draw"),
-                QStringLiteral("ExchangeLife"),
-                QStringLiteral("ExchangeLifeVariant")};
+        return {QStringLiteral("LosesGame"),    QStringLiteral("WinsGame"),
+                QStringLiteral("GameDrawn"),    QStringLiteral("SetLife"),
+                QStringLiteral("Poison"),       QStringLiteral("Draw"),
+                QStringLiteral("ExchangeLife"), QStringLiteral("ExchangeLifeVariant")};
     }
 
     bool multipleTargets() const override
@@ -556,6 +553,18 @@ public:
         }
         if (link.api == QLatin1String("SetLife") && link.has(QStringLiteral("Redistribute"))) {
             return planRedistribute(link, ctx, out);
+        }
+        if (link.api == QLatin1String("GameDrawn")) {
+            // The game is drawn: like WinsGame it never ends the game itself. Every player gets the notice and
+            // nothing changes, so there is nothing to undo.
+            QList<int> everyone;
+            for (const Server_Player *p : ctx.players) {
+                everyone.append(p->getPlayerId());
+            }
+            const Server_Card *sourceCard = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            out.effects.append(std::make_shared<GameEndEffect>(ctx.game, sourceCard ? nameOf(sourceCard) : link.api,
+                                                               QStringLiteral("draws"), everyone, QList<int>()));
+            return {};
         }
         if (ctx.targets.size() > 1) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")

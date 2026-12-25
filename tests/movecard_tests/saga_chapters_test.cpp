@@ -76,7 +76,6 @@ static std::string bindingPath()
     return folder.isEmpty() ? std::string() : (folder + QStringLiteral("/b/binding_the_old_gods.txt")).toStdString();
 }
 
-
 namespace
 {
 
@@ -837,7 +836,7 @@ TEST_F(SagaChaptersTest, ResolvingTheReadAheadOfferStartsOnTheChosenChapterWitho
     const unsigned id = resolveAsking(players[0], offers(players[0])[0], &options);
     ASSERT_NE(id, 0u);
     EXPECT_EQ(options, 2);
-    EXPECT_EQ(lore(saga), 0); // nothing changes until the answer
+    EXPECT_EQ(lore(saga), 0);                               // nothing changes until the answer
     ASSERT_EQ(answer(players[0], id, 1), Response::RespOk); // chapter II
     EXPECT_EQ(lore(saga), 2);
     // Only the chosen chapter is offered; chapter I is skipped.
@@ -1002,8 +1001,8 @@ TEST_F(SagaChaptersTest, AFinalChapterTriggerReadsTheManaValueOfItsSaga)
     CardToMove move;
     move.set_card_id(saga->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
-                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     const int mine = life(0);
     const int theirs = life(1);
@@ -1022,9 +1021,7 @@ TEST_F(SagaChaptersTest, AFinalChapterTriggerReadsTheManaValueOfItsSaga)
 TEST_F(SagaChaptersTest, TwoFinalChaptersEachDrainForTheirOwnSaga)
 {
     startGame();
-    const auto life = [this] {
-        return players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
-    };
+    const auto life = [this] { return players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
     ASSERT_TRUE(enter(players[0], "Test Chapter Drainer"));
     const int before = life();
     ASSERT_TRUE(enter(players[0], "Test Three Drop Saga"));
@@ -1102,7 +1099,17 @@ TEST_F(SagaChaptersTest, WithAutomationOffNothingIsOfferedOrAnnounced)
 // SAGA-DFC: the last chapter of a double-faced Saga exiles it and returns it transformed.
 
 /// Enters @p name, adds two lore counters, and returns the offered token of the last chapter (chapter II).
-#define SAGA_TO_LAST_CHAPTER(name, saga, chapter)     Server_Card *saga = enter(players[0], name);     ASSERT_NE(saga, nullptr);     ASSERT_EQ(setLore(players[0], saga, 2), Response::RespOk);     Server_Card *chapter = nullptr;     for (Server_Card *token : offers(players[0])) {         if (token->getOfferedTrigger() == rules::kChapterOfferBase + 1) {             chapter = token;         }     }     ASSERT_NE(chapter, nullptr)
+#define SAGA_TO_LAST_CHAPTER(name, saga, chapter)                                                                      \
+    Server_Card *saga = enter(players[0], name);                                                                       \
+    ASSERT_NE(saga, nullptr);                                                                                          \
+    ASSERT_EQ(setLore(players[0], saga, 2), Response::RespOk);                                                         \
+    Server_Card *chapter = nullptr;                                                                                    \
+    for (Server_Card * token : offers(players[0])) {                                                                   \
+        if (token->getOfferedTrigger() == rules::kChapterOfferBase + 1) {                                              \
+            chapter = token;                                                                                           \
+        }                                                                                                              \
+    }                                                                                                                  \
+    ASSERT_NE(chapter, nullptr)
 
 TEST_F(SagaChaptersTest, ADoubleFacedSagasLastChapterReturnsItTransformedWithoutASacrificeNotice)
 {
@@ -1403,7 +1410,7 @@ TEST_F(OfferTargetTest, EnteringAddsTheLoreCounterWithoutAStackToken)
     const QList<Server_Card *> pending = offers(players[0]);
     ASSERT_EQ(pending.size(), 1);
     EXPECT_EQ(pending[0]->getOfferedTrigger(), rules::kChapterOfferBase); // chapter I triggers from it
-    EXPECT_TRUE(uis[0]->destroys.isEmpty()); // no lore token came and went
+    EXPECT_TRUE(uis[0]->destroys.isEmpty());                              // no lore token came and went
 }
 
 TEST_F(OfferTargetTest, ATargetedChapterWithNoArrowAsksForTheTargetAndDestroysThePick)

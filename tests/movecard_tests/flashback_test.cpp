@@ -112,13 +112,21 @@ const char *kScripts[][2] = {
     {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"},
+    {"dearer", "Name:Test Dear Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:1 R\n"},
+    {"tools", "Name:Test Tools\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ ReduceCost | ValidCard$ Creature.YouOwn+inZoneGraveyard | Type$ Ability | Amount$ 1 | "
+              "Description$ Activated abilities of creature cards in your graveyard cost {1} less.\n"},
+    {"stone", "Name:Test Stone\nManaCost:3\nTypes:Artifact\n"
+              "S:Mode$ ReduceCost | ValidCard$ Creature | Type$ Ability | Amount$ 1 | "
+              "Description$ Activated abilities of creatures cost {1} less.\n"},
     {"odd", "Name:Test Odd Unearth\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Unearth:Frobnicate<2>\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Flasher", "Test Plain Spell", "Test Escaper", "Test Phoenix", "Test Odd Unearth"}) {
+    for (const char *name : {"Test Flasher", "Test Plain Spell", "Test Escaper", "Test Phoenix", "Test Odd Unearth",
+                             "Test Dear Phoenix", "Test Tools", "Test Stone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -545,6 +553,24 @@ TEST_F(AltCastTest, UnearthPaysReturnsWithHasteAndExilesAtTheEndStep)
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().first()->getName(), "Test Phoenix");
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+// CR 109.2: "creatures" are permanents, so that discount doesn't reach a card in the graveyard; one that names creature
+// cards in the graveyard (Embalmer's Tools) does.
+TEST_F(AltCastTest, OnlyADiscountForGraveyardCardsMakesUnearthCheaper)
+{
+    startGame();
+    Server_Card *card = toGrave(QStringLiteral("Test Dear Phoenix"));
+    ASSERT_NE(card, nullptr);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Stone")), nullptr);
+    addPool("r", 1);
+    GameEventStorage shortPool;
+    EXPECT_EQ(unearth(card, shortPool, true), Response::RespContextError);
+    EXPECT_EQ(totalPool(players[0]), 1);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Tools")), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(unearth(card, ges, true), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 TEST_F(AltCastTest, UnearthedPermanentThatWouldDieIsExiledInstead)

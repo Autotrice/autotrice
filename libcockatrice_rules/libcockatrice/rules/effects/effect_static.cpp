@@ -1136,11 +1136,11 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         }
     }
     // #2462: a DB$ link's trigger line (`link`) has its target keys stripped, but they are the link's own: read them
-    // from the line as written, as before #2346. An A: line's ValidTgts$ belongs to the ability and its SubAbility
-    // chain, so it stays out of this check.
-    const bool chainLink = line.kind == QLatin1String("DB");
-    const ScriptAbility &targetLine = chainLink ? line : link;
-    if (chainLink && !carriesTarget) {
+    // from the line as written, as before #2346. An A: line's ValidTgts$ may also be for its SubAbility chain; without
+    // one, nothing reads the target.
+    const bool ownTarget = line.kind == QLatin1String("DB") || !line.has(QStringLiteral("SubAbility"));
+    const ScriptAbility &targetLine = line;
+    if (ownTarget && !carriesTarget) {
         for (const char *key : {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"}) {
             const QString name = QString::fromLatin1(key);
             if (line.has(name) && !isIgnoredParam(name)) {

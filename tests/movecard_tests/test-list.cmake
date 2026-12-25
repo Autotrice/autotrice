@@ -69,6 +69,7 @@ set(MOVECARD_STANDARD_TESTS
   branch_conditionsvar_test
   branch_phasing_rest_test
   branch_test
+  braids_sacrifice_server_test
   cant_block_by_shapes_test
   cant_change_life_test
   cant_prevent_damage_test
@@ -704,6 +705,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_167_card_valued_references_choosefromdefined_test
   t8_172_key_changecontroller_param_across_1_effects_test
   t8_194_blocking_a_named_creature_attacking_or_blockin_test
+  t8_238_shares_owner_gameplay_test
   t8_249_trigger_parameters_smaller_keys_part_1_of_p4_test
   t8_269_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
@@ -734,6 +736,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_705_static_modifiers_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -864,6 +867,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_572_plot_special_action_from_hand_free_cast_test
   train_t8_570_spectacle_and_web_slinging_surge_is_built_test
   train_t8_576_impending_test
+  train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
   train_t8_574_cast_as_the_back_face_disturb_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_581_optional_untap_and_split_second_test
@@ -928,6 +932,8 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  train_t8_751_exchange_control_forms_test
+  t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   twisted_fates_test
   tap_untap_defined_test

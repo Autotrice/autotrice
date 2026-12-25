@@ -417,6 +417,9 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
                                                      int viewerId,
                                                      SacrificeScope scope = SacrificeScope::AnyPlayer) const;
+    /// `PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn`: how many distinct card types are among the permanents
+    /// @p viewerId sacrificed this turn; nullopt when a sacrifice's types are unknown or entries were dropped.
+    [[nodiscard]] std::optional<int> countSacrificedTypes(int viewerId) const;
 };
 
 } // namespace rules

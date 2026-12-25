@@ -539,6 +539,9 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
+    /// Z, R, U as evoked.
+    bool warped = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -629,9 +632,9 @@ struct CardRulesState
     /// "if tribute wasn't paid" reads. Z: any reset and any move off the battlefield; R: no (server-only); U: yes
     /// (whole-struct snapshot; the tribute undo step clears it).
     bool tributePaid = false;
-    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid" reads
-    /// this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled prompt)
-    /// never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
+    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid"
+    /// reads this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled
+    /// prompt) never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
     bool tributeDeclined = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
@@ -1510,6 +1513,14 @@ public:
     void setImpended(bool value)
     {
         rules.impended = value;
+    }
+    bool isWarped() const
+    {
+        return rules.warped;
+    }
+    void setWarped(bool value)
+    {
+        rules.warped = value;
     }
     void setBlitzed(bool value)
     {
