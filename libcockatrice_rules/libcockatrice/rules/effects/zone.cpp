@@ -1779,7 +1779,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (origin != QLatin1String("Graveyard")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
         }
-        for (const char *key : {"AttachedTo", "StaticEffect", "Transformed", "FaceDown", "Imprint", "Shuffle",
+        for (const char *key : {"AttachedTo", "Transformed", "FaceDown", "Imprint", "Shuffle",
                                 "RememberChanged", "ForgetOtherRemembered", "LibraryPosition", "Attacking"}) {
             // ZONE-MOVE-OPTIONS: a move that ends in a library shuffles (shuffleReasons judged the value and origin).
             if (ability.has(QLatin1String(key)) &&

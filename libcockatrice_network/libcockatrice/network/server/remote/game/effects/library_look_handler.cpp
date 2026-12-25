@@ -1331,6 +1331,21 @@ public:
             } else {
                 planLook();
             }
+            // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
+            // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
+            // was declined or did not reach the battlefield gets nothing.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) && link.has(QStringLiteral("StaticEffect")) &&
+                !chosen.isEmpty()) {
+                rules::ZoneMoveSpec staticSpec;
+                staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                    !reason.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+            }
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }
