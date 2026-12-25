@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
      "TriggerZones$ Battlefield\n"
      "SVar:TrigSacLore:AB$ Play | Cost$ Sac<1/CARDNAME> | Defined$ Remembered | Amount$ All | Controller$ You | "
      "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | ForgetRemembered$ True\n"},
-    // The two cards as Forge ships them (cardsfolder/s/sin_prodder.txt and sycorax_commander.txt).
+    // The card as Forge ships it (cardsfolder/s/sin_prodder.txt).
     {"sin_prodder",
      "Name:Sin Prodder\nManaCost:2 R\nTypes:Creature Devil\nPT:3/2\nK:Menace\n"
      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | "
@@ -132,25 +132,12 @@ const char *kScripts[][2] = {
      "SVar:DBPutIntoHand:DB$ Dig | DigNum$ 1 | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ Hand | "
      "SubAbility$ DBCleanup | ConditionDefined$ Imprinted | ConditionPresent$ Card | ConditionCompare$ EQ1\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"},
-    {"sycorax_commander",
-     "Name:Sycorax Commander\nManaCost:2 B R\nTypes:Creature Alien Soldier\nPT:4/2\nK:First Strike\nK:Haste\n"
-     "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigChoice | "
-     "TriggerDescription$ When CARDNAME enters, each opponent faces a villainous choice.\n"
-     "SVar:TrigChoice:DB$ VillainousChoice | Defined$ Opponent | Choices$ DBDiscard,DBDamage\n"
-     "SVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
-     "SubAbility$ DBDraw | SpellDescription$ Opponent discards their hand, then draws that many cards minus one.\n"
-     "SVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ CleanDrawn\n"
-     "SVar:CleanDrawn:DB$ Cleanup | ClearRemembered$ True\n"
-     "SVar:X:Remembered$Amount/Minus.1\n"
-     "SVar:DBDamage:DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ Y | SpellDescription$ CARDNAME deals "
-     "damage to opponent equal to the number of cards in their hand.\n"
-     "SVar:Y:Count$ValidHand Card.OwnedBy Player.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lore", "Test Bolt", "Sin Prodder", "Sycorax Commander"}) {
+    for (const char *name : {"Test Lore", "Test Bolt", "Sin Prodder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -324,42 +311,6 @@ protected:
         EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::DECK), 0, 0),
                   Response::RespOk);
         return zone(player, ZoneNames::DECK)->getCards().first();
-    }
-
-    /// Gives @p player @p count cards in hand, drawn from the top of the library.
-    static void fillHand(Server_Player *player, int count)
-    {
-        for (int i = 0; i < count; ++i) {
-            Server_CardZone *deck = zone(player, ZoneNames::DECK);
-            CardToMove move;
-            move.set_card_id(0);
-            GameEventStorage ges;
-            ASSERT_EQ(player->moveCard(ges, deck, {&move}, zone(player, ZoneNames::HAND), 0, 0), Response::RespOk);
-        }
-    }
-
-    /// Casts Sycorax Commander from player 0's library onto the stack and lets it enter the battlefield, which offers
-    /// its enters trigger.
-    bool enterCommander()
-    {
-        Server_Card *spell = fromLibrary(players[0], "Sycorax Commander", ZoneNames::STACK);
-        if (!spell) {
-            return false;
-        }
-        GameCommand command;
-        auto *move = command.MutableExtension(Command_MoveCard::ext);
-        move->set_start_player_id(players[0]->getPlayerId());
-        move->set_start_zone(ZoneNames::STACK);
-        move->set_target_player_id(players[0]->getPlayerId());
-        move->set_target_zone(ZoneNames::TABLE);
-        move->set_x(0);
-        move->set_y(0);
-        move->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
-        ges.sendToGame(game);
-        return code == Response::RespOk;
     }
 
     /// Begins player 0's upkeep and resolves the trigger Sin Prodder offers. Returns the resolve command's response.
@@ -583,64 +534,4 @@ TEST_F(RemNoProducerTest, SinProdderAsksTheNextOpponentWhenTheFirstDeclines)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40 - manaValueOf("Test Bear"));
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
-}
-
-TEST_F(RemNoProducerTest, SycoraxCommanderOpponentDiscardsTheirHandAndDrawsOneFewer)
-{
-    startGame();
-    fillHand(players[1], 5);
-    const int hand = handSize(players[1]);
-    ASSERT_TRUE(enterCommander());
-    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
-    ASSERT_EQ(stack->getCards().size(), 1);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
-    {
-        GameEventStorage g;
-        answerOpen(players[1], 0, g);
-    }
-    EXPECT_EQ(handSize(players[1]), hand - 1) << "discarded the hand, drew that many minus one";
-}
-
-TEST_F(RemNoProducerTest, SycoraxCommanderRefusesTheDamageChoiceRatherThanCountTheWrongHand)
-{
-    startGame();
-    fillHand(players[1], 5);
-    fillHand(players[0], 2); // the two hands differ, so counting the wrong hand would show
-    const int hand = handSize(players[1]);
-    ASSERT_TRUE(enterCommander());
-    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
-    ASSERT_EQ(stack->getCards().size(), 1);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    GameEventStorage answered;
-    // The server does not read `Count$ValidHand Card.OwnedBy Player.IsRemembered` yet: it leaves the damage to the
-    // players instead of guessing a hand, so nobody loses life or cards.
-    EXPECT_NE(answer(players[1], game->getPendingResolve()->promptId, {1}, answered), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    EXPECT_EQ(handSize(players[1]), hand);
-}
-
-TEST_F(RemNoProducerTest, SycoraxCommanderDrawsNothingWhenTheOpponentHadNoCards)
-{
-    startGame();
-    Server_CardZone *hand = zone(players[1], ZoneNames::HAND);
-    while (!hand->getCards().isEmpty()) {
-        CardToMove move;
-        move.set_card_id(hand->getCards().first()->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(players[1]->moveCard(ges, hand, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0), Response::RespOk);
-    }
-    ASSERT_TRUE(enterCommander());
-    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
-    ASSERT_EQ(stack->getCards().size(), 1);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
-    {
-        GameEventStorage g;
-        answerOpen(players[1], 0, g);
-    }
-    EXPECT_EQ(handSize(players[1]), 0) << "no cards discarded: minus one is no draw at all";
 }

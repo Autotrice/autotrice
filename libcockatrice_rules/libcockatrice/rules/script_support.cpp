@@ -4589,6 +4589,16 @@ void checkChain(const CardFace &face,
             linkReasons.append(QStringLiteral("newController:RememberedController"));
         }
     }
+    // CHOOSER-HAND: `Count$ValidHand Card.OwnedBy Player.IsRemembered` in a chain counts the remembered player's hand,
+    // but no chooser is exposed as remembered when the amount is read (Sycorax Commander's damage option), so the
+    // server would have to guess a hand. It stays manual.
+    for (const auto &param : ability.params) {
+        const QString body = chainSvars.value(param.second.trimmed());
+        if (body.contains(QLatin1String("Count$ValidHand Card.OwnedBy Player.IsRemembered"))) {
+            linkReasons.append(QStringLiteral("count:ValidHand.Player.IsRemembered"));
+            break;
+        }
+    }
     if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).

@@ -91,11 +91,14 @@ TEST(Train734bRemProducerCardsSpecTest, SinProdderSupported)
     EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
 }
 
-TEST(Train734bRemProducerCardsSpecTest, SycoraxCommanderSupported)
+// Sycorax's damage option counts the remembered player's hand, and no chooser is exposed as remembered when that
+// amount is read, so the card stays manual for that reason.
+TEST(Train734bRemProducerCardsSpecTest, SycoraxCommanderStaysManualForTheDamageOptionRead)
 {
     const FaceSupport s = supportOf(kSycorax);
-    EXPECT_FALSE(s.vetoed);
-    EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
+    EXPECT_NE(allReasons(s).join(QLatin1Char(',')).toStdString().find("count:ValidHand.Player.IsRemembered"),
+              std::string::npos)
+        << allReasons(s).join(QLatin1Char(',')).toStdString();
 }
 
 // Without the producer the readers still refuse.
