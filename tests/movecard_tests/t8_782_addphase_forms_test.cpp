@@ -356,3 +356,41 @@ TEST_F(T8782Test, OnlyTheFirstEndStepAddsAnother)
     game->nextTurn();
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
 }
+
+// A copied Y'shtola Rhul trigger queues two extra end steps: both run before the turn changes.
+TEST_F(T8782Test, TwoQueuedExtraEndStepsBothRun)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 2);
+    game->nextTurn(); // the first extra end step
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(game->getActivePhase(), 10);
+    game->nextTurn(); // the second extra end step
+    EXPECT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(game->getActivePhase(), 10);
+    game->nextTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// The active player conceding during the first end step gets no extra end step.
+TEST_F(T8782Test, NoExtraEndStepForAConcededActivePlayer)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    caster->setConceded(true);
+    game->nextTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_NE(game->getActivePlayer(), active);
+}

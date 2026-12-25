@@ -6939,6 +6939,11 @@ bool Server_Game::beginExtraEndStep()
     if (!gameStarted || activePlayer == -1 || activePhase != END_PHASE) {
         return false;
     }
+    // A player who conceded or left has no end step to repeat: the turn passes on.
+    Server_AbstractPlayer *outgoing = getPlayers().value(activePlayer, nullptr);
+    if (!outgoing || outgoing->getConceded()) {
+        return false;
+    }
     bool owed = false;
     for (const RulesState::ExtraPhaseEntry &entry : rules->extraPhaseQueue) {
         owed = owed || (entry.remaining > 0 && ((!entry.active && entry.afterPhase == END_PHASE) ||
@@ -6958,6 +6963,12 @@ bool Server_Game::beginExtraEndStep()
     }
     ++editTurnHistory().endStepsFinished;
     rules->endStepHandled = false;
+    // CR 500.4: the first end step is over, so its mana empties (the redirect lands back on the same phase number,
+    // which setActivePhase does not count as a change), and what was made during it waits for the extra one.
+    emptyManaPools(this);
+    for (EndStepDuty &duty : rules->endStepDuties) {
+        duty.madeInEndStep = false;
+    }
     // Leaving the end step forward: the queue sends the game back to the start of the extra end step.
     setActivePhase(END_PHASE + 1);
     if (activePhase != END_PHASE) {
@@ -7210,8 +7221,22 @@ int Server_Game::RulesState::takeExtraPhaseRedirect(Server_Game &game,
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;
             redirect.origin = entry.followedByPhase != -1 ? -1 : entry.afterPhase;
+            const int finishedAfter = entry.afterPhase;
+            const int finishedExit = entry.exitPhase;
             extraPhaseQueue.removeAt(i);
             extraPhasesDirty = true;
+            // Another copy queued at the same insertion point (a copied trigger) starts now, resuming where this
+            // one would have gone, instead of being dropped.
+            if (finishedExit == fromPhase) {
+                for (ExtraPhaseEntry &next : extraPhaseQueue) {
+                    if (!next.active && next.afterPhase == finishedAfter && next.remaining > 0) {
+                        next.capturedResumePhase = resumePhase;
+                        --next.remaining;
+                        next.active = true;
+                        return begin(next);
+                    }
+                }
+            }
             return resumePhase;
         }
     }
