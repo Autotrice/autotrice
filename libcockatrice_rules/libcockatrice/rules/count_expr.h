@@ -99,6 +99,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;
@@ -146,6 +149,9 @@ struct BoardView
     /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
     std::optional<int> triggeredSpellReplicated;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).

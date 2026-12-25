@@ -130,6 +130,23 @@ bool readsTokensAfterPause(const ScriptAbility &link)
 
 } // namespace
 
+TokenEffect::EndStepCondition TokenEffect::endStepConditionFromSVar(const QString &name,
+                                                                    const QMap<QString, QString> *svars)
+{
+    if (!svars || !svars->contains(name)) {
+        return EndStepCondition::Unsupported;
+    }
+    const QString text = svars->value(name).trimmed();
+    if (text == QLatin1String("Count$Blessing.0.1")) {
+        return EndStepCondition::NoCitysBlessing;
+    }
+    if (text == QLatin1String("Count$Compare X EQ0.1.0") &&
+        svars->value(QStringLiteral("X")).trimmed() == QLatin1String("Count$Valid Card.Self+IsRingbearer")) {
+        return EndStepCondition::SourceNotRingBearer;
+    }
+    return EndStepCondition::Unsupported;
+}
+
 TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
 {
     const QString v = name.trimmed();
@@ -325,6 +342,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             if (effect.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("AtEOTCondition")) {
+            // A Token link has no source permanent the duty could read, so the Ring-bearer shape stays manual here.
+            effect.endStepCondition = TokenEffect::endStepConditionFromSVar(value, svars);
+            if (effect.endStepCondition != TokenEffect::EndStepCondition::NoCitysBlessing) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
             if (value == QLatin1String("True")) {
                 // RememberOriginalTokens$ remembers the tokens before a replacement swaps them. This server applies
@@ -377,6 +400,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     next = link.param(QStringLiteral("SubAbility")).trimmed();
                 }
             } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("TokenTypes") || key == QLatin1String("TokenColors")) {
+            // Only the host's own choice: a named type or colour list stays manual.
+            const bool types = key == QLatin1String("TokenTypes");
+            if (value == (types ? QLatin1String("ChosenType") : QLatin1String("ChosenColor"))) {
+                (types ? effect.chosenType : effect.chosenColor) = true;
+            } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("RememberSource")) {

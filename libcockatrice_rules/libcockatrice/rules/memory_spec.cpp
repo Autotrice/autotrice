@@ -236,6 +236,11 @@ QList<RememberObjectPart> rememberObjectParts(const QString &value)
         if (part.form.isEmpty()) {
             continue;
         }
+        if (part.form == QLatin1String("Caster")) {
+            // An Effect's `Caster` is the player who cast the spell that made it: the Effect's controller. The word
+            // means something else elsewhere (a cast restriction's `Caster$`), so only this reader folds it to `You`.
+            part.form = QStringLiteral("You");
+        }
         if (DefinedSpec::parse(part.form).isSupported()) {
             part.supported = true; // a card form the shared Defined reader names
         } else if (PlayerSpec::parse(part.form).kind != PlayerSpec::Kind::Unsupported) {

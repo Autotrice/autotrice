@@ -337,7 +337,7 @@ private:
                kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
                kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
                kind == TriggeredSource || kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
-               kind == AttachedTo || kind == Self;
+               kind == AttachedTo || kind == Self || kind == OriginalHost;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

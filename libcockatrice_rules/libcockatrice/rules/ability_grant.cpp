@@ -157,6 +157,24 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
 
     // AddAbility$: each name is an SVar holding an `AB$` / `SP$`-style line; checked with its whole SubAbility$ chain.
     result.abilities = namesOf(ability, QStringLiteral("AddAbility"));
+    // A name that is also the Execute$ of one of this line's AddTrigger$ lines is that granted trigger's body (a Forge
+    // idiom for text-printed grants), judged with the trigger below; it is not an activated ability of its own.
+    {
+        QStringList bodies;
+        for (const QString &triggerName : namesOf(ability, QStringLiteral("AddTrigger"))) {
+            const ScriptAbility triggerLine = grantedAbilityLine(grantorFace, triggerName);
+            if (triggerLine.isValid()) {
+                bodies.append(triggerLine.param(QStringLiteral("Execute")).trimmed());
+            }
+        }
+        QStringList kept;
+        for (const QString &name : result.abilities) {
+            if (!bodies.contains(name)) {
+                kept.append(name);
+            }
+        }
+        result.abilities = kept;
+    }
     QStringList abilityReasons; // the AddAbility$ lines' own reasons, kept apart from the outer line's
     for (const QString &name : result.abilities) {
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);

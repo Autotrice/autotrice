@@ -70,6 +70,9 @@ struct Watcher
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
     // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
     bool granted = false;
+    /// The players the card that granted the trigger remembered (`Player.OriginalHostRemembered`), when it is known.
+    QList<int> grantHostPlayers;
+    bool grantHostPlayersKnown = false;
     QStringList grantSvars; ///< the trigger SVars of the granting face, parallel to effectPrep.specs
     QString grantName;      ///< the granting card, whose face holds the SVars
     QString grantProviderId;
@@ -193,6 +196,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+    }
+    if (event.kind == rules::TriggerSpec::Event::DamageDone && event.combatDamage && event.turnPlayerId >= 0) {
+        // Combat damage: the attacking player is the turn player, even when a blocker was the damage source.
+        // The DamageDone scope never sets hasTriggeredAttackerController, so this must not be nested under it.
+        record.attackerController = event.turnPlayerId;
     }
     if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
@@ -782,6 +790,8 @@ void offerTriggers(Server_Game *game,
                 Watcher watcher{
                     card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), watchers[w].controller};
                 watcher.granted = true;
+                watcher.grantHostPlayers = line.hostPlayers;
+                watcher.grantHostPlayersKnown = line.hostPlayersKnown;
                 watcher.grantSvars = line.svars;
                 // A gained trigger is printed on the card the ability comes from: the offer is named after that card,
                 // whose SVars hold the Execute$ chain. An AddTrigger$ grant is named after its grantor.
@@ -1291,6 +1301,43 @@ void offerTriggers(Server_Game *game,
                           const Server_Card *source, const Server_Player *controller,
                           const EffectStatic *lki = nullptr) {
         spell.card.xValue.reset();
+        // SHARES-VALID-REF: a `SharesColorWith Valid <selector>` test reads the cards that selector matches on the
+        // board now, as the watcher's controller sees them (Invoke Prejudice). Refilled per watcher.
+        spell.card.selectorRefs.clear();
+        // `sharesNameWith Remembered.ExiledWithSource` reads as the `Exiled` slot: the cards the watcher exiled and
+        // still holds in exile (Circle of Confinement). That is its recorded exile set plus the cards it remembers
+        // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
+        spell.card.exiledRef = rules::CardFacts::CardSetRef();
+        if (source && game) {
+            QSet<const Server_Card *> held = serverrules::exiledWithHost(game, source);
+            const bool remembersKnown = source->isRememberedKnown();
+            if (remembersKnown) {
+                for (const Server_Card *remembered : source->getRememberedCards()) {
+                    if (remembered && remembered->getZone() &&
+                        remembered->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                        held.insert(remembered);
+                    }
+                }
+            }
+            rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
+            names.known = remembersKnown || !held.isEmpty();
+            for (const Server_Card *exiled : held) {
+                const rules::CardFacts cf =
+                    serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
+                if (cf.nameKnown) {
+                    if (!names.names.contains(cf.name)) {
+                        names.names.append(cf.name);
+                    }
+                } else if (!cf.nameless) {
+                    names.known = false;
+                }
+            }
+        }
+        if (controller) {
+            for (const rules::ValidSelector &each : spec.spellFilter.selectors()) {
+                serverrules::fillSelectorRefFacts(spell.card, each, game, *library, controller->getPlayerId(), source);
+            }
+        }
         const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
         if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
             return;
@@ -1832,6 +1879,19 @@ void offerTriggers(Server_Game *game,
                     } else if (damagedPlayer && watcher.card && watcher.card->isRememberedKnown()) {
                         context.damageTargetIsRemembered =
                             watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                    }
+                    // `Player.OriginalHostRemembered`: the players the card that granted this trigger remembered
+                    // (a printed trigger's host is the watcher card itself).
+                    context.damageTargetIsOriginalHostRemembered = false;
+                    if (damagedPlayer) {
+                        if (watcher.granted) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.grantHostPlayersKnown &&
+                                watcher.grantHostPlayers.contains(event.damagedPlayerId);
+                        } else if (watcher.card && watcher.card->isRememberedKnown()) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                        }
                     }
                     // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
                     context.damageTargetMoreLandsThanYou = false;
