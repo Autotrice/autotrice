@@ -197,7 +197,7 @@ struct GameScalars
     bool operator==(const GameScalars &other) const;
 };
 
-/// The game-wide rules state (Server_Game::RulesState) in five groups, defined in game_state_rules.h. A snapshot holds
+/// The game-wide rules state (Server_Game::RulesState) in seven groups, defined in game_state_rules.h. A snapshot holds
 /// every group, a delta only the groups that changed. Opaque here so this header stays light.
 struct RulesCapture;
 [[nodiscard]] GameScalars captureGameScalars(const Server_Game *game);
