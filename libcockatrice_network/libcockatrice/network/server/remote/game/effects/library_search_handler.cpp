@@ -442,7 +442,7 @@ namespace
 {
 
 /// The names `SameNameAsEach$ ChosenCard | Valid <selector>` refers to, one per permanent. A face-down permanent has
-/// no name, so nothing shares it.
+/// no name, so nothing shares it. A copy's name isn't read, so a copy among them leaves the names unknown.
 QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStringList &names)
 {
     const QString unknown =
@@ -452,6 +452,9 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
             return unknown;
         }
         for (const Server_Card *card : ctx.remembered->chosen) {
+            if (!card->getCopyOf().isEmpty()) {
+                return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
+            }
             if (!card->getFaceDown()) {
                 names.append(card->getName());
             }
@@ -475,6 +478,9 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
             const rules::Match match = selector.matches(facts);
             if (match == rules::Match::Unknown) {
                 return unknown;
+            }
+            if (match == rules::Match::Yes && !card->getCopyOf().isEmpty()) {
+                return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
             }
             if (match == rules::Match::Yes && !card->getFaceDown()) {
                 names.append(card->getName());

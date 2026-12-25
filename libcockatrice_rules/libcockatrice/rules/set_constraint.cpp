@@ -95,15 +95,17 @@ QString SetConstraint::violation(const QList<CardFacts> &chosen) const
     }
     if (minTotalCardTypes > 0 && !chosen.isEmpty()) {
         static const QSet<QString> cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                                "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+                                                "Kindred",  "Land",   "Planeswalker", "Sorcery"};
         QSet<QString> seen;
         for (const CardFacts &card : chosen) {
             if (!card.typesKnown) {
                 return QStringLiteral("a chosen card's types can't be read");
             }
             for (const QString &type : card.types) {
-                if (cardTypes.contains(type)) {
-                    seen.insert(type);
+                // CR 205.2a: Tribal is the old name of Kindred, the same card type.
+                const QString canonical = type == QLatin1String("Tribal") ? QStringLiteral("Kindred") : type;
+                if (cardTypes.contains(canonical)) {
+                    seen.insert(canonical);
                 }
             }
         }

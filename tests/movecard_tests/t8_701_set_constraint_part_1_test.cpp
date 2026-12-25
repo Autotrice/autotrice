@@ -113,6 +113,20 @@ const char *kScripts[][2] = {
     PERMANENT("azor", "Test Azorius", "W U", "Creature Bird", "PT:2/2\n"),
     PERMANENT("senate", "Test Senator", "W U", "Creature Human", "PT:3/3\n"),
     PERMANENT("gruul", "Test Gruul", "R G", "Creature Beast", "PT:4/4\n"),
+    // Moorland Rescuer's real dies-trigger shape, with a made-up name.
+    PERMANENT("rescuer",
+              "Test Rescuer",
+              "5 W",
+              "Creature Human Knight",
+              "PT:4/4\n"
+              "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+              "Execute$ TrigReturn | TriggerDescription$ When CARDNAME dies, return other creature cards.\n"
+              "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
+              "ChangeType$ Creature.YouOwn+Other | WithTotalPower$ Y | ChangeNum$ X | Hidden$ True | AnyNumber$ True | "
+              "SubAbility$ DBExile\n"
+              "SVar:DBExile:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | "
+              "Destination$ Exile\n"
+              "SVar:X:Count$ValidGraveyard Creature.YouOwn+Other\nSVar:Y:TriggeredCard$CardPower\n"),
     PERMANENT("forest", "Forest", "no cost", "Basic Land Forest", ""),
     PERMANENT("island", "Island", "no cost", "Basic Land Island", ""),
     SPELL("void",
@@ -142,11 +156,6 @@ const char *kScripts[][2] = {
           "Test Chant",
           "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
           "SameNameAsEach$ Valid Creature.YouCtrl\n"),
-    SPELL("rescue",
-          "Test Rescue",
-          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn+Other | "
-          "WithTotalPower$ Y | ChangeNum$ X | Hidden$ True | AnyNumber$ True\n"
-          "SVar:X:Count$ValidGraveyard Creature.YouOwn+Other\nSVar:Y:Number$4\n"),
     SPELL("landscape",
           "Test Landscape",
           "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
@@ -189,7 +198,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Void", "Test Judgment", "Test Clarion", "Test Confrontation", "Test Dichotomancy",
-                             "Test Chant", "Test Rescue", "Test Landscape", "Test Niv", "Test Rip", "Test Seasons",
+                             "Test Chant", "Test Rescuer", "Test Landscape", "Test Niv", "Test Rip", "Test Seasons",
                              "Test Vanguard", "Test Delirium", "Test Threats"}) {
         deck.addCard(name, "main");
     }
@@ -428,6 +437,29 @@ protected:
         return spell;
     }
 
+    /// Moves @p creature to the graveyard and returns the dies trigger it offered on the stack.
+    Server_Card *dieAndOfferTrigger(Server_Player *player, Server_Card *creature)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(creature->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game); // the dies trigger is offered when the move's events reach the game
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no dies trigger offered";
+        return nullptr;
+    }
+
     void undo()
     {
         GameEventStorage ges;
@@ -602,6 +634,19 @@ TEST_F(SetConstraintTest, OneSearchedCreaturePerCreatureControlled)
     EXPECT_EQ(countIn(p, ZoneNames::TABLE, "Test Bear"), 1);
 }
 
+TEST_F(SetConstraintTest, ACopiedPermanentLeavesTheReferencedNamesUnknown)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Bear")->setCopyOf("Test Imp"); // a Clone-style copy: its name is the copied card's
+    put(p, "Test Imp");
+    GameEventStorage ges;
+    cast("Test Chant", ges);
+    EXPECT_NE(refusalOf(ges).indexOf("can't tell which permanents"), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(offered(ges, "Test Imp"), 0);
+    EXPECT_EQ(countIn(p, ZoneNames::TABLE, "Test Imp"), 1);
+}
+
 TEST_F(SetConstraintTest, ReturnsCreaturesWithinTheTotalPower)
 {
     startGame();
@@ -609,20 +654,29 @@ TEST_F(SetConstraintTest, ReturnsCreaturesWithinTheTotalPower)
     Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
     Server_Card *zombie = put(p, "Test Zombie", ZoneNames::GRAVE);
     Server_Card *ogre = put(p, "Test Ogre", ZoneNames::GRAVE);
+    Server_Card *rescuer = put(p, "Test Rescuer");
     GameEventStorage ges;
-    Server_Card *spell = cast("Test Rescue", ges);
+    Server_Card *trigger = dieAndOfferTrigger(p, rescuer);
+    ASSERT_NE(trigger, nullptr);
+    (void)resolve(p, trigger, ges);
+    // The creature that just died is "other" than itself (CR 400.7): it is not offered, nor counted for the limit.
+    EXPECT_GT(offered(ges, "Test Bear"), 0) << refusalOf(ges).toStdString();
+    EXPECT_EQ(offered(ges, "Test Rescuer"), 0);
+    EXPECT_EQ(promptOf(ges).max(), 3u);
     pick(ges, {"Test Bear", "Test Ogre"});
     EXPECT_NE(refusalOf(ges).indexOf("total power 5"), -1) << refusalOf(ges).toStdString();
     EXPECT_EQ(zoneOf(bear), QString(ZoneNames::GRAVE));
     std::destroy_at(&ges); // drop the answered question
     new (&ges) GameEventStorage();
-    (void)resolve(p, spell, ges);
+    (void)resolve(p, trigger, ges);
     pick(ges, {"Test Bear", "Test Zombie"});
     EXPECT_EQ(zoneOf(bear), QString(ZoneNames::TABLE)) << refusalOf(ges).toStdString();
     EXPECT_EQ(zoneOf(zombie), QString(ZoneNames::TABLE));
     EXPECT_EQ(zoneOf(ogre), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(zoneOf(rescuer), QString(ZoneNames::EXILE));
     undo();
     EXPECT_EQ(zoneOf(bear), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(zoneOf(rescuer), QString(ZoneNames::GRAVE));
 }
 
 TEST_F(SetConstraintTest, SearchedLandsShareALandType)
