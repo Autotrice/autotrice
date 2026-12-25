@@ -124,6 +124,8 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
                "Duration$ UntilEndOfCombat\n"},
+    {"shell", "Name:Test Shell\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumDef$ +3 | "
+              "Duration$ UntilEndOfCombat\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"
                "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
     {"riddle", "Name:Test Riddle\nManaCost:2\nTypes:Artifact\n"
@@ -927,6 +929,78 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesWithAPumpOfTheTurnUndoesTogeth
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "the pump";
     EXPECT_ATTACKING_AGAIN(bear, "3/3");
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// A 2/5 until end of combat with 4 damage dies as the pump ends. It is the same as when an attack bonus ends: one undo
+// takes back the damage, the death and its trigger, and the pump is there again.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpEndsUndoesTogetherWithTheDamage)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Martyr");
+    attackAndBlock(attacker, put(players[1], "Test Giant"));
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Shell")), Response::RespOk);
+    ASSERT_EQ(attacker->getPT(), "2/5");
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(onTableCalled(players[0], "Test Martyr"), nullptr) << "a 2/2 with 4 damage";
+        EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "its trigger, once";
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+        const Server_Card *martyr = onTableCalled(players[0], "Test Martyr");
+        ASSERT_NE(martyr, nullptr);
+        EXPECT_ATTACKING_AGAIN(martyr, "2/5");
+        EXPECT_EQ(game->getEotBuffs().size(), 1);
+    }
+}
+
+// The attack bonus and the toughness pump end in the same step change.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpAndTheBonusEndUndoesTogetherWithTheDamage)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Shell")), Response::RespOk);
+    ASSERT_EQ(attacker->getPT(), "3/6");
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 5 damage";
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_ATTACKING_AGAIN(bear, "3/6");
+        EXPECT_EQ(game->getEotBuffs().size(), 1);
+    }
+}
+
+// Undoing only the death keeps the combat damage in the turn's history, and the pump stays over.
+TEST_F(CombatUndoAttackBonusTest, UndoingOnlyTheDeathAfterAToughnessPumpKeepsTheTurnHistory)
+{
+    startGame();
+    put(players[0], "Test Bell");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Giant");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(squirrel), Response::RespOk);
+    ASSERT_EQ(attack(attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Shell")), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getPT(), "2/2");
+    EXPECT_EQ(bear->getDamage(), 4);
+    EXPECT_EQ(life(players[1]), 39) << "the damage stays";
+    EXPECT_EQ(game->getTurnHistory()->combatDamageTaken.value(players[1]->getPlayerId()), 1);
 }
 
 // A pump that ends with combat and the attack bonus end in the same step change.

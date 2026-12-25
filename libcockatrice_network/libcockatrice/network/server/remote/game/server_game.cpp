@@ -3924,6 +3924,29 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
             return reason;
         }
     }
+    // A token comes back as a new object, which an effect that names the old one doesn't know: neither one that still
+    // runs nor one that ended with the combat.
+    const auto namesLostToken = [&](const RememberedObject &object) {
+        return object.zone == QLatin1String(ZoneNames::TABLE) && !serverrules::rememberedCard(this, object) &&
+               std::any_of(deaths.steps.cbegin(), deaths.steps.cend(), [&object](const ResolveUndoStep &step) {
+                   return std::any_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
+                                      [&object](const ResolveSnapshotCard &snap) {
+                                          return snap.wasToken && snap.cardId == object.cardId;
+                                      });
+               });
+    };
+    QList<EffectStatic> naming = effects;
+    if (const int size = int(rules->resolveHistory.size()); size >= 2 && rules->resolveHistory.at(size - 2).advance) {
+        for (const CombatAdvance::ExpiredStatic &expired : rules->resolveHistory.at(size - 2).advance->statics) {
+            naming.append(expired.entry);
+        }
+    }
+    for (const EffectStatic &effect : std::as_const(naming)) {
+        if (std::any_of(effect.remembered.cbegin(), effect.remembered.cend(), namesLostToken) ||
+            std::any_of(effect.imprinted.cbegin(), effect.imprinted.cend(), namesLostToken)) {
+            return reason;
+        }
+    }
     for (const EffectStatic &effect : effects) {
         const bool running =
             std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&effect](const EffectStatic &now) {
@@ -4569,7 +4592,9 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         notice.set_value(count);
         ges.enqueueGameEvent(notice, -1);
         recomputeStatics(ges);
-        applyAdvisorySbas(ges);
+        if (moment.kind != DurationMoment::EndOfCombat || !passingSteps) {
+            applyAdvisorySbas(ges);
+        }
         ges.flushToGame(this);
     };
 
@@ -5659,9 +5684,11 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         Server_Game *game;
         ~AdvanceEnd()
         {
+            game->passingSteps = false;
             game->finishCombatAdvance();
         }
     } advanceEnd{this};
+    passingSteps = true;
     // Remembers the step a hop waits in, so clearing what waits by any command (moving a trigger off the stack
     // included) finishes the hop later.
     const auto hold = [this]() {

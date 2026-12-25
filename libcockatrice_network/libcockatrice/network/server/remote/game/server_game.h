@@ -1073,6 +1073,9 @@ public:
     /// with the step dies now, not with the next command. What dies because the combat ended joins the record of the
     /// combat damage or resolve before it when that can still be undone, so one undo takes back both.
     void applySbasAfterStepChange(GameEventStorage &ges);
+    /// True while autoPassSteps runs. What ends with the combat then leaves its state-based actions to the
+    /// applySbasAfterStepChange that follows, where everything that ended in the step change counts together.
+    bool passingSteps = false;
     SbaState &getSbaState();
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
     /// and a card's buffs are dropped when it leaves the battlefield.
