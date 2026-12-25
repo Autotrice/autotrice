@@ -112,6 +112,7 @@ std::string makeDeck()
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Hunted Nightmare", "main");
+        deck.addCard("Mikey & Mona, Mutant Sitters", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -136,6 +137,7 @@ protected:
         }
         server.library.addScript("bear", kBear);
         server.library.addScript("hunted_nightmare", nightmare);
+        server.library.addScript("mikey_mona_mutant_sitters", realScript("m/mikey_mona_mutant_sitters.txt"));
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -351,6 +353,48 @@ TEST_F(T8_682ChoiceListTest, HuntedNightmareWithNoCreatureToChooseDoesNothing)
     ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(deathtouch(mine), 0);
+}
+
+TEST_F(T8_682ChoiceListTest, MikeyAndMonaTheTargetedPlayerChoosesAndUndoTakesTheCountersBack)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Bear");
+    Server_Card *second = put(players[1], "Test Bear");
+    put(players[0], "Mikey & Mona, Mutant Sitters");
+    GameEventStorage offered;
+    game->offerTriggers(offered);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    Server_Card *trigger = zone(players[0], ZoneNames::STACK)->getCards().first();
+    aim(players[0], trigger, players[1]);
+    ResponseContainer rc(0);
+    const auto answer = [&](Server_Player *who, const Event_PromptRequest &ask, int option, GameEventStorage &ges) {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(ask.prompt().prompt_id());
+        cmd.add_option(option);
+        return who->cmdPromptResponse(cmd, rc, ges);
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
+    const Event_PromptRequest modes = requestOf(ges);
+    ASSERT_EQ(modes.prompt().options_size(), 2);
+    GameEventStorage afterModes;
+    ASSERT_EQ(answer(players[0], modes, 0, afterModes), Response::RespOk); // the counter mode only
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    const Event_PromptRequest pick = requestOf(afterModes);
+    ASSERT_EQ(pick.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pick, 1, done), Response::RespOk);
+    const auto plusCounters = [](const Server_Card *card) {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    };
+    EXPECT_EQ(plusCounters(second), 2);
+    EXPECT_EQ(plusCounters(first), 0);
+
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_EQ(plusCounters(second), 0);
 }
 
 } // namespace
