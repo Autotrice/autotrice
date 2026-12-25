@@ -1,5 +1,5 @@
-// t8-674: Counter RememberSplicedOntoCounteredSpell$ (Minamo's Meddling). The server has no splice onto Arcane, so the
-// remembered set is the empty one; the discard that reads it by name matches nothing.
+// t8-674: Counter RememberSplicedOntoCounteredSpell$ (Minamo's Meddling): the cards spliced onto the countered
+// spell, which the discard reads by name. The resolve is tested in t8_568_splice_run_the_spliced_text_test.cpp.
 // The other reasons of the slice stay manual (see the PR); the near misses below pin that they are still refused.
 
 #include <gtest/gtest.h>
