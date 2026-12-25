@@ -113,6 +113,9 @@ const char *kScripts[][2] = {
               "SVar:DBNoSac:DB$ Animate | Defined$ Targeted | staticAbilities$ StNoSac | "
               "Duration$ UntilTheEndOfYourNextTurn\n"
               "SVar:StNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
+    {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GuardNoSac\n"
+              "SVar:GuardNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Secondary$ True\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
@@ -123,7 +126,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
         for (const char *name : {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac",
-                                 "Test Heist", "Test Shield", "Test Doom"}) {
+                                 "Test Heist", "Test Guard", "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }
@@ -435,7 +438,19 @@ TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeProtectsTheReceiverAndUndoe
     EXPECT_TRUE(serverrules::canSacrifice(bear, false));
 }
 
-TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeFollowsAGainControlInTheSameChain)
+TEST_F(AnimateCombatStaticsTest, ContinuousGrantedCantSacrificeProtectsEachAffectedCreature)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    EXPECT_TRUE(serverrules::canSacrifice(mine, false));
+    Server_Card *guard = put(players[0], "Test Guard");
+    EXPECT_FALSE(serverrules::canSacrifice(mine, false));
+    EXPECT_TRUE(serverrules::canSacrifice(theirs, false)) << "Affected is Creature.YouCtrl";
+    EXPECT_TRUE(serverrules::canSacrifice(guard, false)) << "the enchantment is no creature";
+}
+
+TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeFollowsAGainControlInTheSameChainInTheSameChain)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");

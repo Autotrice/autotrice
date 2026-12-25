@@ -369,12 +369,14 @@ set(MOVECARD_GROUPED_TESTS
     storm_test
     suspend_prereq_test
     suspend_test
+    t8_779_changezone_allowlist_singletons_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    train_t8_712_cost_evidence_forage_test
     train_t8_758_animate_keys_test
     t8_776_changezone_foretold_test
     train_t8_783_bid_life_test

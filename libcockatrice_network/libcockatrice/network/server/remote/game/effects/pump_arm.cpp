@@ -93,6 +93,23 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // PLAYER-PROTECTION-FROM-PLAYER: `Protection:Player.PlayerUID_ChosenPlayerUID` names its player in `DefinedKW$`
+    // (ChosenPlayer, TargetedPlayer); store the resolved player's id so protection reads that player's permanents.
+    for (QString &keyword : proto.addKeywords) {
+        if (!rules::isChosenPlayerProtection(keyword) || !link.has(QStringLiteral("DefinedKW"))) {
+            continue;
+        }
+        QList<Server_Player *> named;
+        if (const QString reason = definedresolver::resolvePlayers(
+                rules::PlayerSpec::parse(link.param(QStringLiteral("DefinedKW"))), handlerContext, named);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (named.size() != 1) {
+            return QStringLiteral("this pump names no single player to protect from; resolve it by hand");
+        }
+        keyword = rules::playerProtectionKeyword(named.first()->getPlayerId());
+    }
     // SHARED-KEYWORDS: `SharedKeywordsZone$ | SharedRestrictions$` ("creatures you control gain flying if a creature
     // you control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
     // same helper reads it as the Continuous grants do.
@@ -337,7 +354,8 @@ QString planPumpArm(PlanArmContext &arm,
         QStringList kept;
         for (const QString &keyword : proto.addKeywords) {
             if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud") ||
-                keyword.startsWith(QLatin1String("Hexproof:"))) {
+                keyword.startsWith(QLatin1String("Hexproof:")) ||
+                keyword.startsWith(QLatin1String("Protection:Player.PlayerUID_"))) {
                 kept.append(keyword);
             }
         }
@@ -566,6 +584,11 @@ QString planPumpArm(PlanArmContext &arm,
         } else if (targeted) {
             acting.append(target.player);
         }
+        // The card an earlier link of the chain targeted (`EquippedByTargeted` reads it).
+        Server_Card *namedTarget = handlerContext.targetCard;
+        if (!namedTarget && handlerContext.chainTargets.size() == 1) {
+            namedTarget = handlerContext.chainTargets.first().card;
+        }
         for (Server_Player *p : players) {
             if (!acting.isEmpty() && !acting.contains(p)) {
                 continue; // "creatures that player controls"
@@ -576,6 +599,11 @@ QString planPumpArm(PlanArmContext &arm,
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (namedTarget) {
+                        // `EquippedByTargeted`: the targeted Equipment is attached to this card.
+                        facts.equippedByTargetedKnown = true;
+                        facts.equippedByTargeted = each->getAttachedCards().contains(namedTarget);
+                    }
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
                     // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).

@@ -556,6 +556,18 @@ ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
     return result;
 }
 
+bool hasOwnCollectEvidenceCost(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (s.api == QLatin1String("OptionalCost") &&
+            s.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            s.param(QStringLiteral("Cost")).trimmed().startsWith(QLatin1String("CollectEvidence<"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool readsOptionalCostPaid(const CardFace &face)
 {
     bool ownCost = false;
@@ -577,8 +589,9 @@ bool readsOptionalCostPaid(const CardFace &face)
             }
         }
     }
+    const bool evidence = hasOwnCollectEvidenceCost(face);
     for (const QString &svar : face.svars) {
-        if (reads(svar)) {
+        if (reads(svar) || (evidence && svar.trimmed() == QLatin1String("Collected$Amount"))) {
             return true;
         }
     }
@@ -593,7 +606,7 @@ bool readsBargainedState(const CardFace &face)
     }
     const auto reads = [](const QString &text) {
         return text.contains(QLatin1String("Condition$ Bargain")) || text.contains(QLatin1String("Bargained")) ||
-               text.contains(QLatin1String("+bargained"));
+               text.contains(QLatin1String("Count$Bargain.")) || text.contains(QLatin1String("+bargained"));
     };
     for (const ScriptAbility &a : face.abilities) {
         for (const auto &pair : a.params) {

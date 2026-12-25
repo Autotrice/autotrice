@@ -2958,6 +2958,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                facts.graveyardDepth = int(zoneCards.indexOf(const_cast<Server_Card *>(card))); // `TopGraveyard<N>`
                 // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
                 // leaves the answer unknown.
                 facts.topCreatureKnown = true;
@@ -3814,8 +3815,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
-        if (source && card->getZone() && source->getZone() == card->getZone() &&
-            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+        // A source that is not in this graveyard (left it, e.g. exiled with its trigger on the stack) has nothing above
+        // it: the facts are known and negative, so an intervening-if recheck lapses instead of reading Unknown.
+        if (source && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
             const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
             int selfIndex = -1;
             int sourceIndex = -1;
@@ -3827,9 +3829,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     sourceIndex = i;
                 }
             }
-            if (selfIndex >= 0 && sourceIndex >= 0) {
+            if (selfIndex >= 0) {
                 facts.aboveSourceKnown = true;
-                facts.aboveSource = selfIndex < sourceIndex;
+                facts.aboveSource = sourceIndex >= 0 && selfIndex < sourceIndex;
+                facts.directlyAboveSource = sourceIndex >= 0 && selfIndex == sourceIndex - 1;
             }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
@@ -4241,6 +4244,28 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     return facts;
 }
 } // namespace
+
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded)
+{
+    rules::CardFacts::NameRef out;
+    bool known = true;
+    for (const Server_Player *p : livePlayers(game)) {
+        for (const Server_Card *perm : permanentsOf(p)) {
+            if (perm == excluded || perm->isOfferedTrigger()) {
+                continue;
+            }
+            bool tokenKnown = false;
+            if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                appendCardName(library, perm, out, known);
+            } else if (!tokenKnown) {
+                known = false;
+            }
+        }
+    }
+    out.known = known;
+    return out;
+}
 
 namespace
 {
@@ -5277,6 +5302,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
+                facts.attachedToSource = source && card->getParentCard() == source;
                 facts.typesMutable = typesMutable;
                 if (typesMutable) {
                     facts.sourceTypeRef.typesMutable = true;

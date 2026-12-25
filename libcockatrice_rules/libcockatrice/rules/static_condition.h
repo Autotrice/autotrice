@@ -27,9 +27,11 @@ struct ConditionCompare
         LT,
         EQ,
         NE,
+        Mod, ///< `M<m><r>` (`M21` odd, `M20` even): the left side leaves remainder r when divided by m
     };
     Op op = GE;
-    int value = 1;       ///< the literal operand (Forge's default is GE1)
+    int value = 1;       ///< the literal operand (Forge's default is GE1); the remainder for Mod
+    int modulus = 0;     ///< the divisor of a Mod compare
     QString operandSVar; ///< non-empty when the operand is an SVar name or a count expression (`GTY`,
                          ///< `Count$OppGreatestLifeTotal`); the caller supplies its value
 
