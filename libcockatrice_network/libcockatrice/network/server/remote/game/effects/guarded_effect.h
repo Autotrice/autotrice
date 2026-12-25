@@ -710,8 +710,11 @@ inline bool countSettled(const QString &text, const QList<rules::ScriptAbility> 
 {
     rules::linkfacts::Writes writes;
     bool monarchMayChange = false;
+    bool costPaid = false;
     for (const rules::ScriptAbility &link : earlier) {
         writes.add(link);
+        // what an `UnlessCost$` makes the player pay (life, a sacrifice) isn't among the link's own writes
+        costPaid = costPaid || link.has(QStringLiteral("UnlessCost"));
         // the links that name a new monarch, or hold chains of their own that may
         monarchMayChange = monarchMayChange || link.api == QLatin1String("BecomeMonarch") ||
                            link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("Repeat") ||
@@ -724,8 +727,18 @@ inline bool countSettled(const QString &text, const QList<rules::ScriptAbility> 
         rules::linkfacts::eventFixedCount(body)) {
         return true;
     }
+    if (costPaid) {
+        return false;
+    }
     if (body.startsWith(QLatin1String("Count$Monarch."))) {
         return !monarchMayChange;
+    }
+    // A player property other than the land ones (lost life this turn, ...) reads more than the battlefield.
+    static const QRegularExpression playerProperty(
+        QStringLiteral("^PlayerCount(Registered)?Opponents\\$HasProperty(.+)$"));
+    if (const QRegularExpressionMatch property = playerProperty.match(body);
+        property.hasMatch() && !property.captured(2).contains(QLatin1String("Land"))) {
+        return false;
     }
     // `Number$` may be the placeholder of a value an earlier link stores when it runs.
     rules::linkfacts::Reads reads;

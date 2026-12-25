@@ -6,6 +6,7 @@
  */
 
 #include "game/effect_support.h"
+#include "game/effects/guarded_effect.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -701,6 +702,21 @@ TEST_F(RegisteredConditionTest, TheFaceIsSupported)
     for (const rules::AbilitySupport &ability : rules::checkSupport(script.faces.first()).abilities) {
         EXPECT_TRUE(ability.supported) << ability.reasons.join(",").toStdString();
     }
+}
+
+TEST(CountSettled, APlayerPropertyBeyondTheLandOnesIsNotSettledByAnEarlierLink)
+{
+    const EffectPlanContext ctx;
+    const QList<rules::ScriptAbility> earlier = {rules::ScriptAbility::parse("DB$ LoseLife | LifeAmount$ 1")};
+    EXPECT_FALSE(guardedeffect::countSettled("PlayerCountOpponents$HasPropertyLostLifeThisTurn", earlier, ctx));
+}
+
+TEST(CountSettled, WhatAnEarlierUnlessCostPaysIsNotSettled)
+{
+    const EffectPlanContext ctx;
+    const QList<rules::ScriptAbility> earlier = {
+        rules::ScriptAbility::parse("DB$ Draw | NumCards$ 1 | UnlessCost$ PayLife<2> | UnlessPayer$ You")};
+    EXPECT_FALSE(guardedeffect::countSettled("Count$YourLifeTotal", earlier, ctx));
 }
 
 } // namespace
