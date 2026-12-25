@@ -496,7 +496,8 @@ public:
                 return reason;
             }
         }
-        if (ctx.targeted) {
+        // A Remembered pair with no ValidTgts$ of its own ignores what an earlier link of the chain targeted.
+        if (ctx.targeted && !spec.validTgts.isEmpty()) {
             subjects.append(ctx.targets);
         }
         if (!ctx.caster) {
