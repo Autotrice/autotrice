@@ -608,6 +608,9 @@ std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
                                                  const QList<Server_Card *> &cards,
                                                  bool skipUnmoved = false,
                                                  RememberMode mode = RememberMode::Append);
+/// `Cleanup | ClearNamedCard$ True`: forgets the card name @p source chose, with its "Chosen:" annotation line, when
+/// the plan runs (undone by the Choose family).
+std::shared_ptr<PlannedEffect> makeClearNameEffect(Server_Card *source);
 /// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
 /// undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);

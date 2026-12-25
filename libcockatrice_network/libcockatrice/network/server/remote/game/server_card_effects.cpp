@@ -10034,6 +10034,14 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.playersProduced = false;
             remembered.damageSkipped = false;
         }
+        if (cleanup.param(QStringLiteral("ClearNamedCard")).trimmed() == QLatin1String("True") && sourcePermanent &&
+            sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
+            Step step{Step::Handler, {}, 0};
+            step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
+            steps.append(step);
+            ++supportedEffects;
+        }
         if (cleanup.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
             // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
             // when the plan runs), so a clear drops those too: a later activation must not offer them again.

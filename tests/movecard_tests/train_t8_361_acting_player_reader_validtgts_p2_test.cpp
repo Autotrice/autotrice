@@ -172,13 +172,16 @@ const char *kScripts[][2] = {
     {"namer", "Name:Test Namer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ NameCard | Cost$ 0 | ValidTgts$ Player | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"sphinx", "Name:Test Sphinx\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ NameCard | Cost$ 0 | ValidTgts$ Player | SubAbility$ DBClear\n"
+               "SVar:DBClear:DB$ Cleanup | ClearNamedCard$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 26 ? "Test Bear" : "Test Namer", "main");
+        deck.addCard(i < 24 ? "Test Bear" : (i < 27 ? "Test Namer" : "Test Sphinx"), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -371,6 +374,26 @@ TEST_F(T8361ServerTest, TheTargetedPlayerNamesTheCard)
     GameEventStorage undone;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
     EXPECT_TRUE(namer->getChosenName().isEmpty());
+}
+
+// Cleanup | ClearNamedCard$ True: the name and its "Chosen:" line are gone once the resolve ends, also on a
+// re-activation.
+TEST_F(T8361ServerTest, ClearNamedCardForgetsTheNameAndItsAnnotation)
+{
+    startGame();
+    Server_Card *sphinx = put(players[0], "Test Sphinx");
+    ASSERT_NE(sphinx, nullptr);
+    for (int round = 0; round < 2; ++round) {
+        Server_Card *token = activate(sphinx);
+        ASSERT_NE(token, nullptr);
+        aim(token, nullptr, players[1]);
+        ASSERT_EQ(resolve(token), Response::RespOk);
+        ASSERT_NE(pendingId(), 0u);
+        ASSERT_EQ(answerText("Test Bear", 1), Response::RespOk);
+        EXPECT_TRUE(sphinx->getChosenName().isEmpty());
+        EXPECT_FALSE(sphinx->getAnnotation().contains(QStringLiteral("Chosen:")))
+            << sphinx->getAnnotation().toStdString();
+    }
 }
 
 } // namespace
