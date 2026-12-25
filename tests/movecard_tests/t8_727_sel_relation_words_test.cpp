@@ -1,5 +1,6 @@
 /** @file t8_727_sel_relation_words_test.cpp
- *  @brief TRAIN-T8-727-SEL-RELATION-WORDS: the `DirectlyAbove` graveyard-order selector word. Made-up scripts plus the real Death Spark and Krovikan Horror scripts.
+ *  @brief TRAIN-T8-727-SEL-RELATION-WORDS: the `DirectlyAbove` graveyard-order selector word. Made-up scripts plus the
+ * real Death Spark and Krovikan Horror scripts.
  *  @ingroup Tests
  */
 
