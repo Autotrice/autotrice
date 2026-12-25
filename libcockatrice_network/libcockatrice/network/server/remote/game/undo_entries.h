@@ -81,6 +81,7 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
+    bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
@@ -168,6 +169,11 @@ void noteRewind(Server_Game *game);
 bool autoAdvanceHeld(Server_Game *game);
 /// A player acted: the server's step advance may run again.
 void releaseAutoAdvanceHold(Server_Game *game);
+
+/// A player's zones went away or were made anew (a concession, its withdrawal, a player who leaves): entries and
+/// keyframes from before name cards and players that are gone, so none of them can be undone any more. The open command
+/// makes no entry either.
+void forgetHistory(Server_Game *game);
 
 /// A keyframe of the game as it is now (game start, turn start).
 void captureKeyframe(Server_Game *game);

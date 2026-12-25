@@ -88,6 +88,8 @@ struct ArrowValue
     int id = -1;
     Server_Card *startCard = nullptr;
     Server_ArrowTarget *targetItem = nullptr;
+    /// targetItem when it is a card. A concession deletes cards that a saved arrow names, so never cast or read either.
+    Server_Card *targetCard = nullptr;
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
