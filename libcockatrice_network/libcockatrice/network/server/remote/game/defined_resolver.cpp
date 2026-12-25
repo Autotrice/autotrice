@@ -767,6 +767,23 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return QStringLiteral("this effect reads a card sacrificed earlier, and this resolve has none; "
                                   "resolve it by hand");
         }
+        case Kind::PaidTapped: {
+            // PAID-TAPPED: the permanents a `tapXType` cost tapped, recorded as objects on the spell or ability token.
+            // They stay on the battlefield, so only the same object is read (CR 400.7).
+            if (!ctx.spell || ctx.spell->getPaidTappedObjects().isEmpty()) {
+                return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
+            }
+            for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
+                Server_Card *card = sameObject(object);
+                if (!card) {
+                    return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
+                }
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.

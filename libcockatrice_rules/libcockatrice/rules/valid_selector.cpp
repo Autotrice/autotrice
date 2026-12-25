@@ -2916,11 +2916,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost",
         "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
         "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
-        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
-        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined",
-        "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "AttachedHere", "!equipped", "!Attached",
+        "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed",
+        "tributeDeclined", "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary",
+        "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn",
+        "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4188,11 +4188,15 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                 host.typesMutable = card.typesMutable;
                 m = hasType(host, word);
             }
-        } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
-            m = !card.attachedKnown                                      ? Match::Unknown
+        } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached") ||
+                   prop == QLatin1String("AttachedHere")) {
+            // `AttachedHere` is written only by a per-affected `AffectedX` count (pt_static): attached to the card
+            // counted for. One branch for all three: MSVC limits how long this chain may get.
+            const bool here = prop == QLatin1String("AttachedHere");
+            m = here                  ? (card.attachedToSource ? Match::Yes : Match::No)
+                : !card.attachedKnown ? Match::Unknown
                 : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
                                                                          : Match::No;
-
         } else if (prop == QLatin1String("FortifiedBy") || prop == QLatin1String("!FortifiedBy")) {
             m = matchFortifiedBy(card);
             if (prop.startsWith(QLatin1Char('!')) && m != Match::Unknown) {
