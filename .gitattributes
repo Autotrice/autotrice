@@ -1,6 +1,5 @@
 scripts/*.sh text eol=lf
 docs/proto-registry.md merge=union
-tests/movecard_tests/test-list.cmake merge=union
 tests/sim/*.cpp text eol=lf
 tests/sim/*.h text eol=lf
 tests/scenarios/*.cpp text eol=lf
@@ -8,5 +7,4 @@ tests/sim/issues.jsonl -text
 # Append-only: one self-contained cockatrice_add_test per line, in any order; a repeated NAME merges its sources.
 tests/rules/CMakeLists.txt merge=union
 # One path per line, sorted; a new file is one new line.
-libcockatrice_rules/CMakeLists.txt merge=union
 libcockatrice_protocol/libcockatrice/protocol/pb/CMakeLists.txt merge=union
