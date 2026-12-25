@@ -10251,6 +10251,11 @@ QString runResolveSegment(SegmentContext &seg,
     // T8-384: a Cleanup that ends a Branch arm is applied once the arms are planned (see armCleanups).
     QList<rules::ScriptAbility> armCleanups;
     const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
+        // T8-675: a spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
+        if (cleanup.param(QStringLiteral("EmptyRemembered")) == QLatin1String("True") && !sourcePermanent &&
+            !remembered.produced) {
+            remembered.cleared = true;
+        }
         if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
@@ -11251,13 +11256,21 @@ QString runResolveSegment(SegmentContext &seg,
             // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
             QList<Server_Card *> forgotten;
             QList<Server_Player *> forgottenPlayers;
-            bool forgetImprinted = false;
             bool forgetChosen = false;
             if (!forget.isEmpty()) {
                 const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
                 if (spec.kind == rules::DefinedSpec::Imprinted) {
-                    forgetImprinted = true;
+                    // T8-675: the imprinted cards are forgotten; they stay imprinted (Forge's removeRemembered), so a
+                    // later `sharesCardTypeWith Imprinted` still reads them.
+                    forgotten = remembered.imprinted;
+                    if (sourcePermanent) {
+                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                            if (!forgotten.contains(each)) {
+                                forgotten.append(each);
+                            }
+                        }
+                    }
                 } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
                     forgetChosen = true;
                 } else if (who.usesTriggered()) {
@@ -11320,14 +11333,6 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
                 steps.append(step);
                 ++supportedEffects;
-            }
-            if (holdsSource && forgetImprinted && !remembered.imprinted.isEmpty()) {
-                Step step{Step::Handler, {}, 0};
-                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, remembered.imprinted, false,
-                                                                effecthandlers::RememberMode::Remove);
-                steps.append(step);
-                ++supportedEffects;
-                remembered.imprinted.clear();
             }
             if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
                 Step step{Step::Handler, {}, 0};

@@ -4444,6 +4444,9 @@ private:
             // `ChangeType$ ...ControlledByTargeted`: the holder is the link's player target.
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
+            // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+            facts.targetedCardKnown = ctx.targetCard != nullptr;
+            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
@@ -5133,6 +5136,9 @@ private:
                 facts.xValue = selectorX;
                 facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
+                // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+                facts.targetedCardKnown = ctx.targetCard != nullptr;
+                facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
