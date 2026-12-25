@@ -57,12 +57,32 @@ bool targetsPlayerForCounters(const ScriptAbility &ability)
 
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",           "Subtract",
-        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
-        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
-        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser", "CounterNumPerDefined"};
+    static const QSet<QString> allowed = {"CounterType",
+                                          "CounterNum",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Subtract",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Adapt",
+                                          "Monstrosity",
+                                          "Choices",
+                                          "Bolster",
+                                          "CounterTypes",
+                                          "EachFromSource",
+                                          "ChoiceTitle",
+                                          "RememberCards",
+                                          "RememberPut",
+                                          "ChoiceAmount",
+                                          "MinChoiceAmount",
+                                          "DividedAsYouChoose",
+                                          "UpTo",
+                                          "MaxFromEffect",
+                                          "ChoiceOptional",
+                                          "RememberAmount",
+                                          "EachExistingCounter",
+                                          "Chooser",
+                                          "CounterNumPerDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -333,8 +353,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("UpTo")) ||
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
-               ability.has(QStringLiteral("EachExistingCounter")) || ability.has(QStringLiteral("CounterNumPerDefined")) ||
-               targetsPlayerForCounters(ability);
+               ability.has(QStringLiteral("EachExistingCounter")) ||
+               ability.has(QStringLiteral("CounterNumPerDefined")) || targetsPlayerForCounters(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }

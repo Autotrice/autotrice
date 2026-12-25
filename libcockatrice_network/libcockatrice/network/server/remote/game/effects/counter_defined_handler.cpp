@@ -397,7 +397,8 @@ public:
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
                link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
-               link.has(QStringLiteral("CounterNumPerDefined")) || link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+               link.has(QStringLiteral("CounterNumPerDefined")) ||
+               link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
     bool multipleTargets() const override
