@@ -195,6 +195,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "e86e02dc"
+    ]
 }

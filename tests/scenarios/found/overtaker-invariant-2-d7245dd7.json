@@ -162,5 +162,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "d7245dd7"
+    "xfail": "d7245dd7 invariant:2 (Overtaker): card conservation: seat A: extra Overtaker in A.table ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains(T), Plains(T), ..."
 }

@@ -199,5 +199,5 @@
             }
         }
     ],
-    "xfail": "fcf107eb"
+    "xfail": "fcf107eb support_mismatch (Omega, Heartless Evolution): RESOLVE_REFUSED: Omega, Heartless Evolution code : this effect has no counter amount the server can read"
 }

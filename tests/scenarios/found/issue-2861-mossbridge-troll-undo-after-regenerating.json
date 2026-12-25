@@ -94,6 +94,5 @@
         "matches_snapshot": "before-resolve"
       }
     }
-  ],
-  "xfail": "#2861 (open): the Troll survives Doom Blade by regenerating itself, but undoing that resolve is refused (code 11); no shield exists for subjectOf() to find"
+  ]
 }

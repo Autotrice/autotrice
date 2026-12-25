@@ -128,5 +128,5 @@
             }
         }
     ],
-    "xfail": "ae524fad"
+    "xfail": "ae524fad support_mismatch (Amped Raptor): RESOLVE_REFUSED: Amped Raptor code : this effect's condition can't be checked; resolve it by hand"
 }

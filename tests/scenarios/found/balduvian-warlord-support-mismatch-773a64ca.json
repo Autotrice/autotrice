@@ -173,5 +173,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "773a64ca"
+    "xfail": "773a64ca support_mismatch (Balduvian Warlord): ability \"T\" refused, code"
 }

@@ -237,5 +237,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "10cfb03f"
+    "xfail": "10cfb03f undo_mismatch (Bespoke Battlewagon): undo probe: undo-resolve of Bespoke Battlewagon did not restore the state: + (extra) A.counter = + (extra) player counter_list count: + (extra) ..."
 }

@@ -131,5 +131,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "34ccf2eb"
+    "xfail": "34ccf2eb support_mismatch (Mandate of Peace): unpaid: PAY_REFUSED: Mandate of Peace code"
 }

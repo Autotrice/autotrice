@@ -173,5 +173,5 @@
     "tokens": [
         "r_5_5_dragon_flying"
     ],
-    "xfail": "5b4e3da6"
+    "xfail": "5b4e3da6 support_mismatch (Dragonkin Berserker): ability \" R\" refused, code"
 }

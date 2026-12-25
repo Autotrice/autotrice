@@ -182,5 +182,5 @@
             }
         }
     ],
-    "xfail": "25a0635b"
+    "xfail": "25a0635b support_mismatch (Legerdemain): RESOLVE_REFUSED: Legerdemain code : these permanents must share a card type; exchange them by hand"
 }

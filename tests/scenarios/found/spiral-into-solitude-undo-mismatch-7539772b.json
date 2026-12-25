@@ -167,5 +167,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "7539772b"
+    "xfail": "7539772b undo_mismatch (Spiral into Solitude): undo probe: undo-resolve of Spiral into Solitude did not restore the state: + (extra) A.rfg id: name: \"Spiral into Solitude\" x: y: tapped: false ..."
 }

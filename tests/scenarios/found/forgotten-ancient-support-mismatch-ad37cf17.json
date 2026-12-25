@@ -172,5 +172,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "ad37cf17"
+    "xfail": "ad37cf17 support_mismatch (Forgotten Ancient): unpaid: PAY_REFUSED: Forgotten Ancient code"
 }

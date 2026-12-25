@@ -210,5 +210,5 @@
             }
         }
     ],
-    "xfail": "023bc5c3"
+    "xfail": "023bc5c3 invariant:2 (Expansive Reapplication): card conservation: seat A: extra Expansive Reapplication in A.table ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
 }

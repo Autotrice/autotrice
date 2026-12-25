@@ -140,5 +140,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "03432548"
+    "xfail": "03432548 support_mismatch (Falkenrath Pit Fighter): ability \" R Discard</Card> Sac</Vampire>\" refused, code"
 }

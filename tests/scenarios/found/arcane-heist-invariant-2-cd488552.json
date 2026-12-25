@@ -193,5 +193,5 @@
             }
         }
     ],
-    "xfail": "cd488552"
+    "xfail": "cd488552 invariant:2 (Arcane Heist): card conservation: seat A: extra Lightning Bolt in A.stack ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
 }

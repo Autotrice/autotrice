@@ -157,5 +157,5 @@
             "x": 1
         }
     ],
-    "xfail": "6dfabbc9"
+    "xfail": "6dfabbc9 support_mismatch (Moxite Refinery): RESOLVE_REFUSED: Moxite Refinery code : this effect has no counter amount the server can read"
 }

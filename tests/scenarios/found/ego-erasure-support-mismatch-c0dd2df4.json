@@ -155,5 +155,5 @@
             }
         }
     ],
-    "xfail": "c0dd2df4"
+    "xfail": "c0dd2df4 support_mismatch (Ego Erasure): RESOLVE_REFUSED: Ego Erasure code : can't tell whether Ego Erasure matches; animate by hand"
 }

@@ -4026,6 +4026,8 @@ QString normalizeDetail(const QString &detail, const QString &card)
     QString d = detail;
     d.remove(QRegularExpression("goo\\.gle/debug\\w*")); // protobuf DebugString markers (debugstr/debugonly) vary between builds
     d.replace(QRegularExpression(":\\s*[^:]*?#\\d+(?= in )"), ": <card>"); // "3 lifecycle hygiene: <any name>#12 in A's rfg"
+    // any card being copied, not only the probed one
+    d.replace(QRegularExpression("(?<=: )[^:]+(?= is leaving the battlefield)"), "<card>");
     d.replace(card, "<card>");
     d.replace("Grizzly Bears", "<card>");
     d.remove(QRegularExpression("#\\d+"));
@@ -4276,7 +4278,8 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     o["origin"] = QString("found by sim_runner --probe-card \"%1\" --policy %2 --seed %3%4: %5 (%6)")
                       .arg(opt.probeCard, policy, QString::number(opt.seed), opt.probeLore ? QString(" --probe-lore %1").arg(opt.probeLore) : QString(),
                            cls, r.outcomeDetail.left(160));
-    o["xfail"] = is.id;
+    o["xfail"] =
+        is.id + " " + cls + " (" + opt.probeCard + "): " + r.outcomeDetail.simplified().left(150);
     o["cards"] = r.probeStart["cards"];
     o["setup"] = r.probeStart["setup"];
     o["steps"] = stepArray;
@@ -4395,6 +4398,7 @@ void emitProbe(const Options &opt, const Result &r, const QString &policy, const
     o["lore"] = opt.probeLore;
     o["outcome"] = r.outcome;
     o["detail"] = r.outcomeDetail;
+    o["rewind_votes"] = r.probeRewindVotes;
     o["commands"] = QJsonArray::fromStringList(r.probeCommands);
     const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact);
     std::cout << line.toStdString() << std::endl;

@@ -169,5 +169,5 @@
             }
         }
     ],
-    "xfail": "31f9a38e"
+    "xfail": "31f9a38e support_mismatch (Aether Spike): RESOLVE_REFUSED: Aether Spike code : can't work out what the payer owes (UnlessCost$ Mandatory PayEnergy<N>); resolve it by hand"
 }

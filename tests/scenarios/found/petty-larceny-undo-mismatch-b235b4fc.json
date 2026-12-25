@@ -190,5 +190,5 @@
     "tokens": [
         "c_a_treasure_sac"
     ],
-    "xfail": "b235b4fc"
+    "xfail": "b235b4fc undo_mismatch (Petty Larceny): undo probe: redo-resolve of Petty Larceny did not restore the state: - (lost) D.rfg id: name: \"\" x: y: face_down: true tapped: false provider_id: \"\" ..."
 }

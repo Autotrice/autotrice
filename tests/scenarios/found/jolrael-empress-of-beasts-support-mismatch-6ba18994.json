@@ -203,5 +203,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "6ba18994"
+    "xfail": "6ba18994 support_mismatch (Jolrael, Empress of Beasts): RESOLVE_REFUSED: Jolrael, Empress of Beasts code : this Animate is applied by hand"
 }

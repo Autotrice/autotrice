@@ -169,5 +169,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "1615d5ac"
+    "xfail": "1615d5ac support_mismatch (Jukai Liberator): ability \" G Return</Creature.attacking+unblocked/an unblocked attacker you control>\" refused, code"
 }

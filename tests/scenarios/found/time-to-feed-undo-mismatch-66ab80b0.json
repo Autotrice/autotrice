@@ -201,5 +201,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "66ab80b0"
+    "xfail": "66ab80b0 undo_mismatch (Time to Feed): undo probe: redo-resolve of Time to Feed did not restore the state: + (extra) A.counter = - (lost) A.counter = + (extra) A.stack id: name: \"Time to ..."
 }

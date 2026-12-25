@@ -117,5 +117,5 @@
             }
         }
     ],
-    "xfail": "de7b088f"
+    "xfail": "de7b088f support_mismatch (Serra's Hymn): RESOLVE_REFUSED: Serra's Hymn code : the divided amount to prevent can't be worked out; prevent the damage by hand"
 }

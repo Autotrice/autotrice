@@ -166,5 +166,5 @@
             "source": "Flowstone Embrace"
         }
     ],
-    "xfail": "81b988cd"
+    "xfail": "81b988cd undo_mismatch (Flowstone Embrace): undo probe: undo-resolve of Flowstone Embrace did not restore the state: - (lost) A.stack id: name: \"Flowstone Embrace\" x: y: tapped: false ..."
 }

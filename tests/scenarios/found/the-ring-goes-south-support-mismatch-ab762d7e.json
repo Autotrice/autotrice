@@ -159,5 +159,5 @@
             }
         }
     ],
-    "xfail": "ab762d7e"
+    "xfail": "ab762d7e support_mismatch (The Ring Goes South): RESOLVE_REFUSED: The Ring Goes South code : this game has no command zone; the Ring tempts by hand"
 }

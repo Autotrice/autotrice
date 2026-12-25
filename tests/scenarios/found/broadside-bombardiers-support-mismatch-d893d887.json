@@ -159,5 +159,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "d893d887"
+    "xfail": "d893d887 support_mismatch (Broadside Bombardiers): ability \"Sac</Artifact.Other;Creature.Other/another creature or artifact>\" refused, code"
 }

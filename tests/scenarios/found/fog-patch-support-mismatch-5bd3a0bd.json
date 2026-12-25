@@ -132,5 +132,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "5bd3a0bd"
+    "xfail": "5bd3a0bd support_mismatch (Fog Patch): unpaid: PAY_REFUSED: Fog Patch code"
 }

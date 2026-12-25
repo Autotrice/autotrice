@@ -224,5 +224,5 @@
             "source": "Nivea, Beloved Battlemage"
         }
     ],
-    "xfail": "9a25bd96"
+    "xfail": "9a25bd96 support_mismatch (Nivea, Beloved Battlemage): RESOLVE_REFUSED: Nivea, Beloved Battlemage code : the server has no script for Akroma, Angel of Wrath; create the token by hand"
 }

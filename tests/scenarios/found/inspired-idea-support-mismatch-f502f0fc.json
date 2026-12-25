@@ -145,5 +145,5 @@
             }
         }
     ],
-    "xfail": "f502f0fc"
+    "xfail": "f502f0fc support_mismatch (Inspired Idea): RESOLVE_REFUSED: Inspired Idea code : this spell has several modes; resolve it by hand"
 }

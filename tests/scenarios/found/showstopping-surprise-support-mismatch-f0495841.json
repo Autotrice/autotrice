@@ -185,5 +185,5 @@
             }
         }
     ],
-    "xfail": "f0495841"
+    "xfail": "f0495841 support_mismatch (Showstopping Surprise): RESOLVE_REFUSED: Showstopping Surprise code : can't tell whether Showstopping Surprise is Creature.NotDefinedTargeted; resolve it by hand"
 }

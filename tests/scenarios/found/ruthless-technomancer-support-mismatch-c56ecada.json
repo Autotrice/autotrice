@@ -186,5 +186,5 @@
     "tokens": [
         "c_a_treasure_sac"
     ],
-    "xfail": "c56ecada"
+    "xfail": "c56ecada support_mismatch (Ruthless Technomancer): RESOLVE_REFUSED: Ruthless Technomancer code : can't tell which targets are legal (Creature.powerLEX+YouOwn); resolve it by hand"
 }

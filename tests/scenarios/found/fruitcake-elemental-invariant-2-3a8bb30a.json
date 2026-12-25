@@ -184,5 +184,5 @@
             ]
         }
     ],
-    "xfail": "3a8bb30a"
+    "xfail": "3a8bb30a invariant:2 (Fruitcake Elemental): card conservation: seat A: missing Fruitcake Elemental (now D.table) ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains(T), ..."
 }

@@ -100,6 +100,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2642: attacking Opponent also matches creatures that are not attacking, so the idle Hill Giant (and the blocker) gets +1/+1"
+  ]
 }

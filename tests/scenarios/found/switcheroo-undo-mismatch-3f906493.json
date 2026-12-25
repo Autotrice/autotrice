@@ -243,5 +243,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "3f906493"
+    "xfail": "3f906493 undo_mismatch (Switcheroo): undo probe: undo-resolve of Switcheroo did not restore the state: + (extra) A.table id: name: \"Switcheroo\" x: y: tapped: false pt: \"/\" annotation: ..."
 }

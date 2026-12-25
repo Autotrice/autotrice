@@ -153,5 +153,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "58573095"
+    "xfail": "58573095 support_mismatch (Codie, Vociferous Codex): unpaid: PAY_REFUSED: Codie, Vociferous Codex code"
 }

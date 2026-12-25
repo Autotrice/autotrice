@@ -227,5 +227,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "90b66b50"
+    "xfail": "90b66b50 support_mismatch (Paladin of Prahv): ability \" W Reveal</CARDNAME>\" refused, code"
 }

@@ -170,5 +170,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "a7b101cb"
+    "xfail": "a7b101cb support_mismatch (Yuriko, the Tiger's Shadow): ability \"U B Return</Creature.attacking+unblocked/an unblocked attacker you control>\" refused, code"
 }

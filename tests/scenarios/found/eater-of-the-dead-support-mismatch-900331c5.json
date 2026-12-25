@@ -187,5 +187,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "900331c5"
+    "xfail": "900331c5 support_mismatch (Eater of the Dead): ability \"\" refused, code"
 }

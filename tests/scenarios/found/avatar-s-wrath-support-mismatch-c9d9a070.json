@@ -170,5 +170,5 @@
             }
         }
     ],
-    "xfail": "c9d9a070"
+    "xfail": "c9d9a070 support_mismatch (Avatar's Wrath): RESOLVE_REFUSED: Avatar's Wrath code : can't tell whether Avatar's Wrath is Valid Creature.NotDefinedTargeted; resolve it by hand"
 }

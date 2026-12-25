@@ -144,5 +144,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "60afef26"
+    "xfail": "60afef26 support_mismatch (Aleatory): unpaid: PAY_REFUSED: Aleatory code"
 }

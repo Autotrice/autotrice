@@ -221,5 +221,5 @@
             }
         }
     ],
-    "xfail": "452512e3"
+    "xfail": "452512e3 support_mismatch (Counterbore): RESOLVE_REFUSED: Counterbore code : of cards in the library can't be checked against TargetedCard.sameName; search by hand"
 }

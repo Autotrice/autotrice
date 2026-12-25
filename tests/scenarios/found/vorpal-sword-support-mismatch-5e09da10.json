@@ -178,5 +178,5 @@
             "source": "Vorpal Sword"
         }
     ],
-    "xfail": "5e09da10"
+    "xfail": "5e09da10 support_mismatch (Vorpal Sword): RESOLVE_REFUSED: Vorpal Sword code : Vorpal Sword is not attached to anything; resolve it by hand"
 }

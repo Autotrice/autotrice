@@ -439,8 +439,7 @@ TEST(StaticCondition, PresentPlayerHandAndSecondPresence)
 {
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Creature | PresentPlayer$ You").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Creature | PresentZone$ Hand").isSupported());
-    // PresentDefined$ Remembered names the source's remembered cards, in whatever zone they are now (T6 #2164).
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentDefined$ Remembered").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Card | PresentDefined$ Remembered").isSupported());
     const StaticCondition hand =
         parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Hand | PresentPlayer$ Opponent | PresentCompare$ GE5 "
               "| IsPresent2$ Card.YouOwn | PresentZone2$ Hand | PresentCompare2$ EQ0");

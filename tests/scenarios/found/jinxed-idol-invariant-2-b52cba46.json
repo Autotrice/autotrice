@@ -127,5 +127,5 @@
             }
         }
     ],
-    "xfail": "b52cba46"
+    "xfail": "b52cba46 invariant:2 (Jinxed Idol): card conservation: seat A: missing Jinxed Idol (now C.table) ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, Island, ..."
 }

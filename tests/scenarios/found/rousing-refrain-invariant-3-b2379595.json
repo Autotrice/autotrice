@@ -181,5 +181,5 @@
             }
         }
     ],
-    "xfail": "b2379595"
+    "xfail": "b2379595 invariant:3 (Rousing Refrain): lifecycle hygiene: Rousing Refrain in A's rfg keeps: counters"
 }

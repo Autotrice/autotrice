@@ -936,12 +936,14 @@ private:
                 const QJsonObject a = av.toObject();
                 const QString srcSeat = a["source_owner"].toString(by);
                 Server_Card *src = find({{"card", a["source"].toString()}, {"owner", srcSeat}}, "card", srcSeat, "battlefield");
-                Server_Player *tp = playerOf(a["target_player"].toString(a["target_owner"].toString()));
+                // The target card is looked up in the targeted seat's zone (its controller, who may not be its owner).
+                const QString tgtSeat = a["target_player"].toString(a["target_owner"].toString());
+                Server_Player *tp = playerOf(tgtSeat);
                 if (!src || !tp) {
                     return "no source or target player for an assignment";
                 }
                 Server_Card *tc = a.contains("target")
-                                      ? find({{"card", a["target"].toString()}, {"owner", a["target_owner"].toString(a["target_player"].toString())}},
+                                      ? find({{"card", a["target"].toString()}, {"owner", tgtSeat}},
                                              "card", by, "battlefield")
                                       : nullptr;
                 if (a.contains("target") && !tc) {

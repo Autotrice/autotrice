@@ -168,5 +168,5 @@
             }
         }
     ],
-    "xfail": "ae07ee9f"
+    "xfail": "ae07ee9f support_mismatch (Devouring Greed): RESOLVE_REFUSED: Devouring Greed code : this spell has no life amount the server can work out; resolve it by hand"
 }

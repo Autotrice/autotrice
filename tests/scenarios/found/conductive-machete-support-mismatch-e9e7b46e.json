@@ -155,5 +155,5 @@
             }
         }
     ],
-    "xfail": "e9e7b46e"
+    "xfail": "e9e7b46e support_mismatch (Conductive Machete): RESOLVE_REFUSED: Conductive Machete code : Conductive Machete can't be attached to Plains; attach it by hand"
 }

@@ -147,5 +147,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "9180a030"
+    "xfail": "9180a030 support_mismatch (Candletrap): ability \" W Sac</CARDNAME>\" refused, code"
 }

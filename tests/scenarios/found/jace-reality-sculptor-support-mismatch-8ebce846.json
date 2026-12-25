@@ -188,5 +188,5 @@
             "source": "Jace, Reality Sculptor"
         }
     ],
-    "xfail": "8ebce846"
+    "xfail": "8ebce846 support_mismatch (Jace, Reality Sculptor): ability \"AddCounter</LOYALTY>\" refused, code"
 }

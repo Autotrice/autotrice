@@ -145,5 +145,5 @@
             }
         }
     ],
-    "xfail": "394ccf92"
+    "xfail": "394ccf92 support_mismatch (Path of Peril): RESOLVE_REFUSED: Path of Peril code : this spell has several modes; resolve it by hand"
 }

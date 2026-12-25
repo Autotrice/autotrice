@@ -160,5 +160,5 @@
             "source": "Ring of Xathrid"
         }
     ],
-    "xfail": "331867df"
+    "xfail": "331867df support_mismatch (Ring of Xathrid): RESOLVE_REFUSED: Ring of Xathrid code : Ring of Xathrid is not attached to anything; resolve it by hand"
 }

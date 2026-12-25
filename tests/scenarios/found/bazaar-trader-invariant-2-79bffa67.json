@@ -152,5 +152,5 @@
             ]
         }
     ],
-    "xfail": "79bffa67"
+    "xfail": "79bffa67 invariant:2 (Bazaar Trader): card conservation: seat A: missing Plains (now B.deck) ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Island, Island, Island, ..."
 }

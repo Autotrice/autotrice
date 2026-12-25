@@ -238,5 +238,5 @@
             "index": 0
         }
     ],
-    "xfail": "128250a0"
+    "xfail": "128250a0 undo_mismatch (Jaya Ballard, Task Mage): undo probe: undo-resolve of Jaya Ballard, Task Mage did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

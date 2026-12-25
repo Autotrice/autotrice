@@ -159,5 +159,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "ccdc68d6"
+    "xfail": "ccdc68d6 support_mismatch (Oriss, Samite Guardian): RESOLVE_REFUSED: Oriss, Samite Guardian code : this effect remembers a player; apply it by hand"
 }

@@ -215,5 +215,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "4cce4f42"
+    "xfail": "4cce4f42 support_mismatch (Govern the Guildless): ability \" U Reveal</CARDNAME>\" refused, code"
 }

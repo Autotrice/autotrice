@@ -170,5 +170,5 @@
             }
         }
     ],
-    "xfail": "0dc412d1"
+    "xfail": "0dc412d1 support_mismatch (Applied Geometry): RESOLVE_REFUSED: Applied Geometry code : Swamp has no printed power and toughness to replace; copy it by hand"
 }

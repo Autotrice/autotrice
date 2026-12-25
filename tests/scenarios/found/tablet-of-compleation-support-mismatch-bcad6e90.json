@@ -149,5 +149,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "bcad6e90"
+    "xfail": "bcad6e90 support_mismatch (Tablet of Compleation): ability \" T\" refused, code"
 }

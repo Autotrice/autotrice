@@ -249,5 +249,5 @@
             "value": 8
         }
     ],
-    "xfail": "a90f8446"
+    "xfail": "a90f8446 invariant:2 (Tezzeret, Master of Metal): card conservation: seat A: extra Tezzeret, Master of Metal in A.table, Tezzeret, Master of Metal in A.table ( non-token cards, started with ) ..."
 }

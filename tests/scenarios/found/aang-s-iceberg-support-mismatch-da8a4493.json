@@ -141,5 +141,5 @@
             }
         }
     ],
-    "xfail": "da8a4493"
+    "xfail": "da8a4493 support_mismatch (Aang's Iceberg): RESOLVE_REFUSED: Aang's Iceberg code : Lightning Bolt is not on the battlefield"
 }

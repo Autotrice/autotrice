@@ -151,5 +151,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "2d335315"
+    "xfail": "2d335315 undo_mismatch (Fierce Invocation): undo probe: undo-resolve of Fierce Invocation did not restore the state: - (lost) A.deck id: name: \"Forest\" tapped: false provider_id: \"\" + (extra) ..."
 }

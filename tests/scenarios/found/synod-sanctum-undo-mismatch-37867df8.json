@@ -147,5 +147,5 @@
             "index": 0
         }
     ],
-    "xfail": "37867df8"
+    "xfail": "37867df8 undo_mismatch (Synod Sanctum): undo probe: redo-resolve of Synod Sanctum did not restore the state: + (extra) A.rfg id: name: \"Island\" x: y: tapped: false provider_id: \"\" + (extra) ..."
 }

@@ -198,5 +198,5 @@
             "index": 0
         }
     ],
-    "xfail": "c5193e7c"
+    "xfail": "c5193e7c support_mismatch (Witch Hunter): RESOLVE_REFUSED: Witch Hunter code : Witch Hunter is not on the battlefield"
 }

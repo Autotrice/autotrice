@@ -241,5 +241,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "6718dcdb"
+    "xfail": "6718dcdb undo_mismatch (Ghost Tactician): undo probe: undo-resolve of Ghost Tactician did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
 }

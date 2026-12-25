@@ -128,5 +128,5 @@
             }
         }
     ],
-    "xfail": "0b8a8c7a"
+    "xfail": "0b8a8c7a support_mismatch (Volatile Stormdrake): RESOLVE_REFUSED: Volatile Stormdrake code : can't work out what the payer owes (UnlessCost$ PayEnergy<N>); resolve it by hand"
 }

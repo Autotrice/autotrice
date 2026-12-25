@@ -146,5 +146,5 @@
             }
         }
     ],
-    "xfail": "7506fa87"
+    "xfail": "7506fa87 support_mismatch (Corpse Explosion): RESOLVE_REFUSED: Corpse Explosion code : this spell has no damage amount the server can read"
 }

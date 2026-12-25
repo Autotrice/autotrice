@@ -265,5 +265,5 @@
             "do": "resolve"
         }
     ],
-    "xfail": "a7431f52"
+    "xfail": "a7431f52 undo_mismatch (Cabaretti Confluence): undo probe: redo-resolve of Cabaretti Confluence did not restore the state: - (lost) A.table id: name: \"Ornithopter\" x: y: tapped: false pt: \"/\" ..."
 }

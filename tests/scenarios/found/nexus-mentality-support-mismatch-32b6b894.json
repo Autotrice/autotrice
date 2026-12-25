@@ -181,5 +181,5 @@
             }
         }
     ],
-    "xfail": "32b6b894"
+    "xfail": "32b6b894 support_mismatch (Nexus Mentality): RESOLVE_REFUSED: Nexus Mentality code : this spell has no draw amount the server can work out; resolve it by hand"
 }

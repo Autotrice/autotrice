@@ -217,5 +217,5 @@
             "what": "mana"
         }
     ],
-    "xfail": "630eb17c"
+    "xfail": "630eb17c support_mismatch (Spinal Embrace): unpaid: PAY_REFUSED: Spinal Embrace code"
 }

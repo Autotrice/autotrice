@@ -81,6 +81,5 @@
         "phase": "declare_attackers"
       }
     }
-  ],
-  "xfail": "#2967 (e748c3b7): resolving the last attack trigger auto-passes the step (declare_attackers -> declare_blockers); undo of that resolve restores the board but leaves the phase advanced"
+  ]
 }

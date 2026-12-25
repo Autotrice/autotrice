@@ -185,5 +185,5 @@
             }
         }
     ],
-    "xfail": "9605067c"
+    "xfail": "9605067c support_mismatch (Forge Armor): RESOLVE_REFUSED: Forge Armor code : this effect has no counter amount the server can read"
 }

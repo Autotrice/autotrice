@@ -170,5 +170,5 @@
             "source": "King Solomon's Frogs"
         }
     ],
-    "xfail": "69110fa8"
+    "xfail": "69110fa8 support_mismatch (King Solomon's Frogs): RESOLVE_REFUSED: King Solomon's Frogs code : Defined$ RememberedController needs the cards an earlier link remembered, and this resolve has none; ..."
 }

@@ -232,5 +232,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "426b7e7d"
+    "xfail": "426b7e7d support_mismatch (Hateflayer): RESOLVE_REFUSED: Hateflayer code : this spell has Wither; resolve it by hand"
 }

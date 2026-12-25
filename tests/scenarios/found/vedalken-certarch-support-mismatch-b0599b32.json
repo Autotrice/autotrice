@@ -130,5 +130,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "b0599b32"
+    "xfail": "b0599b32 support_mismatch (Vedalken Certarch): ability \"T\" refused, code"
 }

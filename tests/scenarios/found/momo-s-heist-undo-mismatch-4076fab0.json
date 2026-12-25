@@ -192,5 +192,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "4076fab0"
+    "xfail": "4076fab0 undo_mismatch (Momo's Heist): undo probe: undo-resolve of Momo's Heist did not restore the state: - (lost) B.table id: name: \"Ornithopter\" x: y: tapped: false pt: \"/\" provider_id: ..."
 }

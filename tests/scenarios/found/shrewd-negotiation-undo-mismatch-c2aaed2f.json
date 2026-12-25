@@ -247,5 +247,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "c2aaed2f"
+    "xfail": "c2aaed2f undo_mismatch (Shrewd Negotiation): undo probe: undo-resolve of Shrewd Negotiation did not restore the state: - (lost) A.table id: name: \"Ornithopter\" x: y: tapped: false pt: \"/\" ..."
 }

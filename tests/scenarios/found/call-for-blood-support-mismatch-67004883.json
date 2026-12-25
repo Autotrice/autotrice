@@ -185,5 +185,5 @@
             }
         }
     ],
-    "xfail": "67004883"
+    "xfail": "67004883 support_mismatch (Call for Blood): RESOLVE_REFUSED: Call for Blood code : this spell has no power or toughness amount the server can work out; resolve it by hand"
 }

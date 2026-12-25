@@ -179,5 +179,5 @@
             }
         }
     ],
-    "xfail": "28c9f53c"
+    "xfail": "28c9f53c support_mismatch (Scent of Brine): RESOLVE_REFUSED: Scent of Brine code : can't work out what the payer owes (UnlessCost$ ScentOfBrineX); resolve it by hand"
 }

@@ -114,5 +114,5 @@
     "tokens": [
         "g_2_2_wolf"
     ],
-    "xfail": "ebe7c5d4"
+    "xfail": "ebe7c5d4 undo_mismatch (Garruk the Slayer): undo probe: undo-resolve of Garruk the Slayer did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

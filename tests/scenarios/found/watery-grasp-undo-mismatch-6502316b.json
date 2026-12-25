@@ -136,5 +136,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "6502316b"
+    "xfail": "6502316b undo_mismatch (Watery Grasp): undo probe: undo-resolve of Watery Grasp did not restore the state: + (extra) A.deck id: name: \"Watery Grasp\" tapped: false provider_id: \"\" - (lost) ..."
 }

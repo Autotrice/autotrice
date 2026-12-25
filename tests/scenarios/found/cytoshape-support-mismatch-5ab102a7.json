@@ -158,5 +158,5 @@
             }
         }
     ],
-    "xfail": "5ab102a7"
+    "xfail": "5ab102a7 support_mismatch (Cytoshape): RESOLVE_REFUSED: Cytoshape code : the permanent that becomes a copy is not on the battlefield; copy it by hand"
 }

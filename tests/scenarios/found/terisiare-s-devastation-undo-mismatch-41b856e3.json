@@ -237,5 +237,5 @@
     "tokens": [
         "c_a_powerstone"
     ],
-    "xfail": "41b856e3"
+    "xfail": "41b856e3 undo_mismatch (Terisiare's Devastation): undo probe: undo-resolve of Terisiare's Devastation did not restore the state: + (extra) A.counter = - (lost) A.counter = + (extra) A.grave id: name: ..."
 }

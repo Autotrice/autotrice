@@ -92,6 +92,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2901: TriggerObjectsAttackers$CardPower reads every attacker, so nine cards are exiled instead of five"
+  ]
 }

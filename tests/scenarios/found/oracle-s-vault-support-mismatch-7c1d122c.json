@@ -182,5 +182,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "7c1d122c"
+    "xfail": "7c1d122c support_mismatch (Oracle's Vault): ability \"T\" refused, code"
 }

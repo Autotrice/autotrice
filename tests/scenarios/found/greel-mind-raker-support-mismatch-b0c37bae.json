@@ -200,5 +200,5 @@
             "x": 1
         }
     ],
-    "xfail": "b0c37bae"
+    "xfail": "b0c37bae support_mismatch (Greel, Mind Raker): RESOLVE_REFUSED: Greel, Mind Raker code : this spell has no amount the server can read"
 }

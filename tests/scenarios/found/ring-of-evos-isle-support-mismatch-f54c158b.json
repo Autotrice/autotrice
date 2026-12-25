@@ -160,5 +160,5 @@
             "source": "Ring of Evos Isle"
         }
     ],
-    "xfail": "f54c158b"
+    "xfail": "f54c158b support_mismatch (Ring of Evos Isle): RESOLVE_REFUSED: Ring of Evos Isle code : Ring of Evos Isle is not attached to anything; resolve it by hand"
 }

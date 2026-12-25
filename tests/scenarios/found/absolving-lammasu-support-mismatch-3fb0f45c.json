@@ -170,5 +170,5 @@
             }
         }
     ],
-    "xfail": "3fb0f45c"
+    "xfail": "3fb0f45c support_mismatch (Absolving Lammasu): RESOLVE_REFUSED: Absolving Lammasu code : this change is done by hand"
 }

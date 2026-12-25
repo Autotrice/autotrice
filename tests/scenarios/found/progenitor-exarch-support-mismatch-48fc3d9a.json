@@ -186,5 +186,5 @@
             "source": "Progenitor Exarch"
         }
     ],
-    "xfail": "48fc3d9a"
+    "xfail": "48fc3d9a support_mismatch (Progenitor Exarch): RESOLVE_REFUSED: Progenitor Exarch code : Incubate with a computed number of repeats is not resolved by the server yet"
 }

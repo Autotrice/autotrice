@@ -157,5 +157,5 @@
             "x": 1
         }
     ],
-    "xfail": "2efd43b1"
+    "xfail": "2efd43b1 invariant:2 (Captivating Vampire): card conservation: seat A: extra Captivating Vampire in A.table ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, Island, ..."
 }

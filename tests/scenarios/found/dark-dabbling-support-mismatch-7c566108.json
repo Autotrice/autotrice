@@ -157,5 +157,5 @@
             }
         }
     ],
-    "xfail": "7c566108"
+    "xfail": "7c566108 support_mismatch (Dark Dabbling): RESOLVE_REFUSED: Dark Dabbling code : can't tell whether Dark Dabbling is Valid Creature.YouCtrl+!targetedBy; resolve it by hand"
 }

@@ -182,5 +182,5 @@
             }
         }
     ],
-    "xfail": "58bdbd9a"
+    "xfail": "58bdbd9a support_mismatch (Burn at the Stake): RESOLVE_REFUSED: Burn at the Stake code : this spell has no damage amount the server can read"
 }

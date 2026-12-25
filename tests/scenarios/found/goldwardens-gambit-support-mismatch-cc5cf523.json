@@ -219,5 +219,5 @@
     "tokens": [
         "r_2_2_rebel"
     ],
-    "xfail": "cc5cf523"
+    "xfail": "cc5cf523 support_mismatch (Goldwardens' Gambit): RESOLVE_REFUSED: Goldwardens' Gambit code : the cards this effect repeats for can't be worked out before the earlier effects run; resolve it by hand"
 }

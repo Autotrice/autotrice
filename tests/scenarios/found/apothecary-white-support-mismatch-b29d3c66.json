@@ -190,5 +190,5 @@
         "c_a_food_sac",
         "w_1_1_human"
     ],
-    "xfail": "b29d3c66"
+    "xfail": "b29d3c66 support_mismatch (Apothecary White): RESOLVE_REFUSED: Apothecary White code : X was not paid through Pay Cost; use Pay Cost on the stack to set X or resolve this manually"
 }

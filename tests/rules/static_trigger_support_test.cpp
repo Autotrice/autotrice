@@ -197,10 +197,8 @@ TEST(StaticTriggerSupport, NearMissEndsStayRefused)
     EXPECT_FALSE(rules::effectTriggerEndsEffect(kEndSvars, "CastHand"));
     EXPECT_FALSE(parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ CastMore | RememberObjects$ Remembered")
                      .reasons.isEmpty());
-    // CastHand is a real trigger but not one that ends the Effect (effectTriggerEndsEffect above), so the
-    // permission lives exactly as long as the Effect: it does not outlive it.
-    EXPECT_TRUE(parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ CastHand | RememberObjects$ Remembered")
-                    .reasons.isEmpty());
+    EXPECT_FALSE(parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ CastHand | RememberObjects$ Remembered")
+                     .reasons.isEmpty());
     // No permission to limit: the remembered-card trigger is not read as a limit, it is an ordinary ending trigger.
     const EffectStaticSpec noPermission = parseEnds("DB$ Effect | Triggers$ Play1 | RememberObjects$ Remembered");
     EXPECT_FALSE(noPermission.playLimitOne);

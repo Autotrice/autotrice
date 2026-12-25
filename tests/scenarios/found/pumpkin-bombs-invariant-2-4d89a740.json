@@ -142,5 +142,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "4d89a740"
+    "xfail": "4d89a740 invariant:2 (Pumpkin Bombs): card conservation: seat A: missing Pumpkin Bombs (now C.table) ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, Island, ..."
 }

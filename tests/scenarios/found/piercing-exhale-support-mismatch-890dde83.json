@@ -150,5 +150,5 @@
             }
         }
     ],
-    "xfail": "890dde83"
+    "xfail": "890dde83 support_mismatch (Piercing Exhale): RESOLVE_REFUSED: Piercing Exhale code : this spell needs targets across its effects, but has arrows; draw or remove arrows"
 }

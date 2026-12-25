@@ -158,5 +158,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "65b72893"
+    "xfail": "65b72893 undo_mismatch (Ghostly Wings): undo probe: undo-resolve of Ghostly Wings did not restore the state: + (extra) A.hand id: name: \"Ghostly Wings\" x: y: tapped: false provider_id: \"\" - ..."
 }

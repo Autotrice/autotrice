@@ -198,5 +198,5 @@
             ]
         }
     ],
-    "xfail": "0b81d087"
+    "xfail": "0b81d087 support_mismatch (Rowan Kenrith): RESOLVE_REFUSED: Rowan Kenrith code : this effect remembers a player; apply it by hand"
 }

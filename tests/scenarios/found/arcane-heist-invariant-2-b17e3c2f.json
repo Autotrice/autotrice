@@ -181,5 +181,5 @@
             ]
         }
     ],
-    "xfail": "b17e3c2f"
+    "xfail": "b17e3c2f invariant:2 (Arcane Heist): card conservation: seat A: extra Divination in A.stack ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, Island(T), ..."
 }

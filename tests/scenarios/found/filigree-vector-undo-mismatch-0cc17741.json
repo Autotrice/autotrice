@@ -167,5 +167,5 @@
             }
         }
     ],
-    "xfail": "0cc17741"
+    "xfail": "0cc17741 undo_mismatch (Filigree Vector): undo probe: undo-resolve of Filigree Vector did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
 }

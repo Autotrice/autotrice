@@ -160,5 +160,5 @@
             }
         }
     ],
-    "xfail": "6c444eee"
+    "xfail": "6c444eee support_mismatch (Insidious Dreams): RESOLVE_REFUSED: Insidious Dreams code : this library search is not resolved by the server yet"
 }

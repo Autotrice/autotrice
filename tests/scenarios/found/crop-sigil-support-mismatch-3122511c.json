@@ -130,5 +130,5 @@
             "index": 0
         }
     ],
-    "xfail": "3122511c"
+    "xfail": "3122511c support_mismatch (Crop Sigil): ability \" G Sac</CARDNAME>\" refused, code"
 }

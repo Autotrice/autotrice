@@ -183,5 +183,5 @@
             }
         }
     ],
-    "xfail": "56132830"
+    "xfail": "56132830 support_mismatch (Tibalt's Trickery): RESOLVE_REFUSED: Tibalt's Trickery code : draw an arrow from this spell on the stack to its target, then resolve"
 }

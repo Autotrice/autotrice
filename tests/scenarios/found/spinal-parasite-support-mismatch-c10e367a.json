@@ -188,5 +188,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "c10e367a"
+    "xfail": "c10e367a support_mismatch (Spinal Parasite): RESOLVE_REFUSED: Spinal Parasite code : Plains has counter(s) of a named kind, not ; do it by hand"
 }

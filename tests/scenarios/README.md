@@ -5,6 +5,11 @@ fixed RNG, real Forge scripts from `FORGE_CARDSFOLDER`, commands through `Server
 one scenario object or an array of them. Run `verify.sh server <worktree>` (build and run) or `verify.sh scenarios
 <worktree>` (run only). Under bare ctest the cases skip without `FORGE_CARDSFOLDER`; `VERIFY_STRICT=1` makes that a failure.
 
+CI has no card scripts, so it skips every scenario, the `xfail` ones included: a fix for one of them gets no signal
+there. Running them is manual. Whoever changes rules code for a card or issue that has a scenario runs
+`verify.sh scenarios <worktree>` with `FORGE_CARDSFOLDER` set before merging, and removes `xfail` from each scenario
+that now passes (such a run fails until it is removed). Run the whole folder the same way after a probe sweep.
+
 Setup may shortcut, steps may not: a step must be a command the client really sends for that gesture.
 
 ```
@@ -38,7 +43,7 @@ for mana. Still missing (a new way to tap a permanent needs a new row): a T-cost
 
 Found scenarios (`found/`): written by `sim_runner --probe-card <name> [--probe-lore N] --ledger tests/sim/issues.jsonl
 --emit-scenario tests/scenarios/found` (`--shapes <CARD_SHAPES_TSV>` fills the ledger's shape keys). One file per issue
-signature (`<card>-<class>-<id>.json`), `xfail` is the signature id, so a fix turns it into "remove xfail". Ledger entries
+signature (`<card>-<class>-<id>.json`), `xfail` starts with the signature id and says what failed, so a fix turns it into "remove xfail". Ledger entries
 (id, class, api, normalized detail, count, first_seen, last_seen, shapes, up to 5 cards, repro, scenario) merge by id.
 `scenario_runner` collects every `*.json` below its folder, so `found/` needs no registration. Setup entries may carry
 `"ready": true` (battlefield: not summoning sick). Verbs added for the emitter: `create_arrow {card, from?, target:{player,

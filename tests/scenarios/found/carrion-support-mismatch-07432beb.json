@@ -148,5 +148,5 @@
     "tokens": [
         "b_0_1_insect"
     ],
-    "xfail": "07432beb"
+    "xfail": "07432beb support_mismatch (Carrion): RESOLVE_REFUSED: Carrion code : Token with a computed amount is not resolved by the server yet"
 }

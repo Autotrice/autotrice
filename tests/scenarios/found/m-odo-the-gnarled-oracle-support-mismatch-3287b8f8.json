@@ -168,5 +168,5 @@
             "x": 1
         }
     ],
-    "xfail": "3287b8f8"
+    "xfail": "3287b8f8 support_mismatch (M'Odo, the Gnarled Oracle): RESOLVE_REFUSED: M'Odo, the Gnarled Oracle code : this reveal is not resolved by the server yet"
 }

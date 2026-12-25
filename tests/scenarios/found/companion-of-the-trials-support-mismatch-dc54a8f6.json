@@ -168,5 +168,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "dc54a8f6"
+    "xfail": "dc54a8f6 support_mismatch (Companion of the Trials): ability \" W\" refused, code"
 }

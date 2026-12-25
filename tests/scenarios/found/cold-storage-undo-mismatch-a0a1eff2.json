@@ -205,5 +205,5 @@
             "index": 0
         }
     ],
-    "xfail": "a0a1eff2"
+    "xfail": "a0a1eff2 undo_mismatch (Cold Storage): undo probe: redo-resolve of Cold Storage did not restore the state: + (extra) A.rfg id: name: \"Cold Storage\" x: y: tapped: false provider_id: \"\" + ..."
 }

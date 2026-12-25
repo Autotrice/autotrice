@@ -171,5 +171,5 @@
             }
         }
     ],
-    "xfail": "655babf4"
+    "xfail": "655babf4 support_mismatch (Tempted by the Oriq): RESOLVE_REFUSED: Tempted by the Oriq code : this change of control is done by hand"
 }

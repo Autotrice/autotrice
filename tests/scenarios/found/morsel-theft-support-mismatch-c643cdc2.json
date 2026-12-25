@@ -167,5 +167,5 @@
             }
         }
     ],
-    "xfail": "c643cdc2"
+    "xfail": "c643cdc2 support_mismatch (Morsel Theft): RESOLVE_REFUSED: Morsel Theft code : this effect's condition can't be checked; resolve it by hand"
 }

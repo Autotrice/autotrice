@@ -208,5 +208,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "0664d806"
+    "xfail": "0664d806 undo_mismatch (Fodder Launch): undo probe: undo-resolve of Fodder Launch did not restore the state: + (extra) A.grave id: name: \"Fodder Launch\" x: y: tapped: false provider_id: \"\" ..."
 }

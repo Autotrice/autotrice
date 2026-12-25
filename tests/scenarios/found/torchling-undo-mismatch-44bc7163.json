@@ -170,5 +170,5 @@
             "index": 0
         }
     ],
-    "xfail": "44bc7163"
+    "xfail": "44bc7163 undo_mismatch (Kiora, Master of the Depths): undo probe: undo-resolve of Kiora, Master of the Depths did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

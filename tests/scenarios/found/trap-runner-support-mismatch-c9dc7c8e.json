@@ -172,5 +172,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "c9dc7c8e"
+    "xfail": "c9dc7c8e support_mismatch (Trap Runner): ability \"T\" refused, code"
 }

@@ -170,5 +170,5 @@
             }
         }
     ],
-    "xfail": "03181361"
+    "xfail": "03181361 support_mismatch (Berg Strider): RESOLVE_REFUSED: Berg Strider code : this effect's condition can't be counted; resolve it by hand"
 }

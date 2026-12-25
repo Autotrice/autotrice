@@ -133,5 +133,5 @@
             }
         }
     ],
-    "xfail": "dc302f84"
+    "xfail": "dc302f84 support_mismatch (Fatal Grudge): RESOLVE_REFUSED: Fatal Grudge code : can't tell whether Fatal Grudge is Permanent.sharesCardTypeWith Sacrificed; resolve it by hand"
 }

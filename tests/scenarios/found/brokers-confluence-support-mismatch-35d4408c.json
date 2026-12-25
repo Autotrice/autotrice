@@ -194,5 +194,5 @@
             }
         }
     ],
-    "xfail": "35d4408c"
+    "xfail": "35d4408c support_mismatch (Brokers Confluence): RESOLVE_REFUSED: Brokers Confluence code : this spell needs targets across its effects, but has arrows; draw or remove arrows"
 }

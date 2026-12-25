@@ -173,5 +173,5 @@
             }
         }
     ],
-    "xfail": "b4ab2e4d"
+    "xfail": "b4ab2e4d support_mismatch (Confiscation Coup): RESOLVE_REFUSED: Confiscation Coup code : can't work out what the payer owes (UnlessCost$ PayEnergy<X>); resolve it by hand"
 }

@@ -143,5 +143,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "0d5945cd"
+    "xfail": "0d5945cd undo_mismatch (Gollum's Bite): undo probe: undo-resolve of Gollum's Bite did not restore the state: + (extra) A.grave id: name: \"Gollum\\'s Bite\" x: y: tapped: false provider_id: \"\" ..."
 }

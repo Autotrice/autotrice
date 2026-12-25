@@ -187,5 +187,5 @@
             "x": 1
         }
     ],
-    "xfail": "72455241"
+    "xfail": "72455241 support_mismatch (Krav, the Unredeemed): RESOLVE_REFUSED: Krav, the Unredeemed code : this spell has no draw amount the server can work out; resolve it by hand"
 }

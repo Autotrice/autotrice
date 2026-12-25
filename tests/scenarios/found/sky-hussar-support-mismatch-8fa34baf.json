@@ -180,5 +180,5 @@
             "x": 1
         }
     ],
-    "xfail": "8fa34baf"
+    "xfail": "8fa34baf support_mismatch (Sky Hussar): ability \"tapXType</Creature.White;Creature.Blue/white and/or blue creatures> Reveal</CARDNAME>\" refused, code"
 }

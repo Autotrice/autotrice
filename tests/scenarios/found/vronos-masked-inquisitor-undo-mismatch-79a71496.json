@@ -245,5 +245,5 @@
             "value": 7
         }
     ],
-    "xfail": "79a71496"
+    "xfail": "79a71496 undo_mismatch (Vronos, Masked Inquisitor): undo probe: undo-resolve of Vronos, Masked Inquisitor did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

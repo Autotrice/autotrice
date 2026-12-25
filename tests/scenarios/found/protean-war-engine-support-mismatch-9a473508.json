@@ -145,5 +145,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "9a473508"
+    "xfail": "9a473508 support_mismatch (Protean War Engine): ability \"\" refused, code"
 }

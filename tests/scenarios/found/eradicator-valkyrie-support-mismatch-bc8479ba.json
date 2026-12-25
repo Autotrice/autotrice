@@ -183,5 +183,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "bc8479ba"
+    "xfail": "bc8479ba support_mismatch (Eradicator Valkyrie): ability \" B Sac</Creature>\" refused, code"
 }

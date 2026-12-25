@@ -981,7 +981,6 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     const auto t3 = std::chrono::steady_clock::now();
 
     int totalPerms = 0;
-    int totalTriggerOffers = 0;
     int totalTriggers = 0;
     int totalMembers = 0;
     for (int p = 0; p < 4; ++p) {
@@ -997,9 +996,9 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     const double floodMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
     const double tapMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
     const double targetsMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
-    std::cerr << "[PERF] MassTokenCreationLatency (50 tokens on " << totalPerms << " perms + " << totalTriggerOffers
-              << " grouped offers (" << totalTriggers << " triggers)): resolve50=" << floodMs
-              << " ms, postTap=" << tapMs << " ms, validTargets=" << targetsMs << " ms\n";
+    std::cerr << "[PERF] MassTokenCreationLatency (50 tokens on " << totalPerms << " perms + " << totalTriggers
+              << " grouped offers (" << totalMembers << " triggers)): resolve50=" << floodMs << " ms, postTap=" << tapMs
+              << " ms, validTargets=" << targetsMs << " ms\n";
     EXPECT_GE(totalPerms, 130);
     // #1562 groups one watcher's offers into one token (the cap counts groups): one token per player's Test Watcher,
     // standing for every token that entered.

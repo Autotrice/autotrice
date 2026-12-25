@@ -347,5 +347,5 @@
             "index": 0
         }
     ],
-    "xfail": "62204b4e"
+    "xfail": "62204b4e undo_mismatch (Zacama, Primal Calamity): undo probe: undo-resolve of Zacama, Primal Calamity did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

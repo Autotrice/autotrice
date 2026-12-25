@@ -214,5 +214,5 @@
     "tokens": [
         "c_a_blood_draw"
     ],
-    "xfail": "146dab23"
+    "xfail": "146dab23 undo_mismatch (Sigarda's Imprisonment): undo probe: undo-resolve of Sigarda's Imprisonment did not restore the state: + (extra) A.rfg id: name: \"Sigarda's Imprisonment\" x: y: tapped: false ..."
 }

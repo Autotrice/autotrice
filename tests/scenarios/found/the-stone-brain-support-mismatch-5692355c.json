@@ -158,5 +158,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "5692355c"
+    "xfail": "5692355c support_mismatch (The Stone Brain): RESOLVE_REFUSED: The Stone Brain code : this ChangeZone is not resolved by the server yet"
 }

@@ -155,5 +155,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "5038edbc"
+    "xfail": "5038edbc support_mismatch (Cabal Inquisitor): ability \" B T ExileFromGrave</Card>\" refused, code"
 }

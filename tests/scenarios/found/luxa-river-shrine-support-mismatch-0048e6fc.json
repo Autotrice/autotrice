@@ -163,5 +163,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "0048e6fc"
+    "xfail": "0048e6fc support_mismatch (Luxa River Shrine): ability \"T\" refused, code"
 }

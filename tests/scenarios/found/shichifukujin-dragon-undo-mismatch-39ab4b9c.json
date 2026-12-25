@@ -348,5 +348,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "39ab4b9c"
+    "xfail": "39ab4b9c undo_mismatch (Shichifukujin Dragon): undo probe: undo-resolve of Shichifukujin Dragon did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

@@ -184,5 +184,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "24059559"
+    "xfail": "24059559 support_mismatch (Oboro Envoy): RESOLVE_REFUSED: Oboro Envoy code : not automated yet ()"
 }

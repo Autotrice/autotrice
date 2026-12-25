@@ -147,5 +147,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "5f3417bf"
+    "xfail": "5f3417bf invariant:2 (Wishclaw Talisman): card conservation: seat A: missing Wishclaw Talisman (now B.table) ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
 }

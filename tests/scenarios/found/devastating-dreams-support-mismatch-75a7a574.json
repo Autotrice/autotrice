@@ -131,5 +131,5 @@
             }
         }
     ],
-    "xfail": "75a7a574"
+    "xfail": "75a7a574 support_mismatch (Devastating Dreams): RESOLVE_REFUSED: Devastating Dreams code : this spell has no amount the server can read"
 }

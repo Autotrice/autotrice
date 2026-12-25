@@ -208,5 +208,5 @@
             "source": "Rag Man"
         }
     ],
-    "xfail": "adb691ca"
+    "xfail": "adb691ca support_mismatch (Rag Man): RESOLVE_REFUSED: Rag Man code : not automated yet ()"
 }

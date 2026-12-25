@@ -264,5 +264,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "cf170fd6"
+    "xfail": "cf170fd6 support_mismatch (Greater Gargadon): ability \"R\" refused, code"
 }

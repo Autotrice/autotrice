@@ -165,5 +165,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "17123f66"
+    "xfail": "17123f66 support_mismatch (Sigurd, Jarl of Ravensthorpe): ability \"\" refused, code"
 }

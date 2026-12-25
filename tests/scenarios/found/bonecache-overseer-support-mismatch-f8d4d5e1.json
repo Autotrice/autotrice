@@ -130,5 +130,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "f8d4d5e1"
+    "xfail": "f8d4d5e1 support_mismatch (Bonecache Overseer): ability \"T PayLife<>\" refused, code"
 }

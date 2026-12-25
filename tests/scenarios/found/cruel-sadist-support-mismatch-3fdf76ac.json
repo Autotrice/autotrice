@@ -153,5 +153,5 @@
             "x": 1
         }
     ],
-    "xfail": "3fdf76ac"
+    "xfail": "3fdf76ac support_mismatch (Cruel Sadist): RESOLVE_REFUSED: Cruel Sadist code : this spell has no damage amount the server can read"
 }

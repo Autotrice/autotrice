@@ -85,6 +85,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2743: after the no the resolve is still waiting on a second prompt (choose the card), so the offer is still pending"
+  ]
 }

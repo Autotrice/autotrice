@@ -235,5 +235,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "dce394a7"
+    "xfail": "dce394a7 support_mismatch (Ith, High Arcanist): ability \"W U\" refused, code"
 }

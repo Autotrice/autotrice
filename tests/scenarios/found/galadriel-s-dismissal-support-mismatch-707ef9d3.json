@@ -136,5 +136,5 @@
             }
         }
     ],
-    "xfail": "707ef9d3"
+    "xfail": "707ef9d3 support_mismatch (Galadriel's Dismissal): RESOLVE_REFUSED: Galadriel's Dismissal code : whether this spell was kicked isn't known (kicked:unknown); resolve it by hand"
 }

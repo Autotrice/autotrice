@@ -111,5 +111,5 @@
             }
         }
     ],
-    "xfail": "22972f16"
+    "xfail": "22972f16 support_mismatch (Indicate): RESOLVE_REFUSED: Indicate code : not automated yet ()"
 }

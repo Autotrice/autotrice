@@ -274,5 +274,5 @@
             "value": 8
         }
     ],
-    "xfail": "4ff8fefd"
+    "xfail": "4ff8fefd undo_mismatch (Tamiyo, the Moon Sage): undo probe: undo-resolve of Tamiyo, the Moon Sage did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

@@ -207,5 +207,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "764c7060"
+    "xfail": "764c7060 invariant:2 (Demon of Dark Schemes): card conservation: seat A: extra Demon of Dark Schemes in A.table ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains(T), ..."
 }

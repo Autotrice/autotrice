@@ -131,5 +131,5 @@
             }
         }
     ],
-    "xfail": "0b1804bf"
+    "xfail": "0b1804bf support_mismatch (Grab the Prize): RESOLVE_REFUSED: Grab the Prize code : this spell has no damage amount the server can read"
 }

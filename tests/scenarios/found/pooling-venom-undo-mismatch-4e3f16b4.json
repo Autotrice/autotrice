@@ -179,5 +179,5 @@
             "index": 0
         }
     ],
-    "xfail": "4e3f16b4"
+    "xfail": "4e3f16b4 undo_mismatch (Pooling Venom): undo probe: undo-resolve of Pooling Venom did not restore the state: + (extra) A.grave id: name: \"Plains\" x: y: tapped: false provider_id: \"\" - ..."
 }

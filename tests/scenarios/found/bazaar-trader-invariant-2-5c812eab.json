@@ -152,5 +152,5 @@
             ]
         }
     ],
-    "xfail": "5c812eab"
+    "xfail": "5c812eab invariant:2 (Bazaar Trader): card conservation: seat A: missing Mountain (now B.hand) ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, Island, ..."
 }

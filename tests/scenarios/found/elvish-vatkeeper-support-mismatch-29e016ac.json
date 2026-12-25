@@ -184,5 +184,5 @@
             "index": 0
         }
     ],
-    "xfail": "29e016ac"
+    "xfail": "29e016ac support_mismatch (Elvish Vatkeeper): RESOLVE_REFUSED: Elvish Vatkeeper code : Incubator Token is face down, a token or a copy; turn it over by hand"
 }

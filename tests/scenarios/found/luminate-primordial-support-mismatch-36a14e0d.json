@@ -198,5 +198,5 @@
             }
         }
     ],
-    "xfail": "36a14e0d"
+    "xfail": "36a14e0d support_mismatch (Luminate Primordial): RESOLVE_REFUSED: Luminate Primordial code : this spell has no life amount the server can work out; resolve it by hand"
 }

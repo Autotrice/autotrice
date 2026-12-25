@@ -147,5 +147,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "78519c07"
+    "xfail": "78519c07 support_mismatch (Altar of Dementia): RESOLVE_REFUSED: Altar of Dementia code : this spell has no mill amount the server can read"
 }

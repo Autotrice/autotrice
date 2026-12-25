@@ -243,5 +243,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "dff6cf6a"
+    "xfail": "dff6cf6a undo_mismatch (Trade the Helm): undo probe: undo-resolve of Trade the Helm did not restore the state: + (extra) A.table id: name: \"Trade the Helm\" x: y: tapped: false pt: \"/\" ..."
 }

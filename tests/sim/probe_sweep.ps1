@@ -110,7 +110,7 @@ $results = @()
 foreach ($w in $work) {
     foreach ($policy in 'first', 'alt') {
         $r = Invoke-Probe $w.Card $policy $w.Lore $w.File
-        $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail }
+        $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail; RewindVotes = [int]$r.rewind_votes }
         Write-Host ("{0,-40} {1,-5} {2}" -f $w.Card, $policy, $r.outcome)
     }
 }
@@ -155,6 +155,11 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine("Probed $($work.Count) cards x 2 policies ($taken picks + $($Known.Count) known).")
 [void]$sb.AppendLine("## Outcomes")
 foreach ($g in ($results | Group-Object Outcome | Sort-Object Count -Descending)) { [void]$sb.AppendLine("- $($g.Name): $($g.Count)") }
+# An undo that asked the other seats to approve a rewind is a bug (#2863) the probe votes past; keep it visible.
+$rewinds = @($results | Where-Object { $_.RewindVotes -gt 0 })
+if ($rewinds.Count) {
+    [void]$sb.AppendLine("Rewind votes approved by the probe (#2863): $(($rewinds | Measure-Object RewindVotes -Sum).Sum) in $($rewinds.Count) probes")
+}
 [void]$sb.AppendLine("## Crash / hang / stall")
 foreach ($r in ($results | Where-Object { $_.Outcome -in 'crash', 'hang', 'stall' })) {
     [void]$sb.AppendLine("- $($r.Card) [$($r.Policy)] $($r.Outcome): $($r.Detail)")

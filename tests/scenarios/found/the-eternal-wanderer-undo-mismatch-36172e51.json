@@ -240,5 +240,5 @@
     "tokens": [
         "w_2_2_samurai_double_strike"
     ],
-    "xfail": "36172e51"
+    "xfail": "36172e51 undo_mismatch (Nicol Bolas, the Ravager): undo probe: undo-resolve of Nicol Bolas, the Ravager did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
 }

@@ -160,5 +160,5 @@
     "tokens": [
         "c_a_treasure_sac"
     ],
-    "xfail": "f158c4e2"
+    "xfail": "f158c4e2 invariant:2 (Kellogg, Dangerous Mind): card conservation: seat A: extra Kellogg, Dangerous Mind in A.table ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, ..."
 }

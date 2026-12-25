@@ -197,5 +197,5 @@
             }
         }
     ],
-    "xfail": "d66f98f1"
+    "xfail": "d66f98f1 support_mismatch (Dominion Infiltration): RESOLVE_REFUSED: Dominion Infiltration code : this CopyPermanent is done by hand"
 }

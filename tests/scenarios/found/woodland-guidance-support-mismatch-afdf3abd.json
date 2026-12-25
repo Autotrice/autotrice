@@ -175,5 +175,5 @@
             }
         }
     ],
-    "xfail": "afdf3abd"
+    "xfail": "afdf3abd support_mismatch (Woodland Guidance): RESOLVE_REFUSED: Woodland Guidance code : an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand"
 }

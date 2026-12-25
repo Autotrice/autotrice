@@ -167,5 +167,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "d7b8bc0d"
+    "xfail": "d7b8bc0d undo_mismatch (Fleeting Spirit): undo probe: undo-resolve of Fleeting Spirit did not restore the state: + (extra) A.table id: name: \"Fleeting Spirit\" x: y: tapped: false pt: \"/\" ..."
 }

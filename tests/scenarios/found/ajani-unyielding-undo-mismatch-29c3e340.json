@@ -240,5 +240,5 @@
             "value": 9
         }
     ],
-    "xfail": "29c3e340"
+    "xfail": "29c3e340 undo_mismatch (Ajani Unyielding): undo probe: undo-resolve of Ajani Unyielding did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
 }

@@ -212,5 +212,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "c5f686e2"
+    "xfail": "c5f686e2 undo_mismatch (Liliana Vess): undo probe: undo-resolve of Liliana Vess did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
 }

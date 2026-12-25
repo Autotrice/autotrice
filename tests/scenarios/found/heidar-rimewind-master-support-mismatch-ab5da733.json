@@ -197,5 +197,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "ab5da733"
+    "xfail": "ab5da733 support_mismatch (Heidar, Rimewind Master): ability \" T\" refused, code"
 }

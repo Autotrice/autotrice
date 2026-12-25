@@ -156,5 +156,5 @@
             }
         }
     ],
-    "xfail": "92405826"
+    "xfail": "92405826 support_mismatch (Titan's Presence): RESOLVE_REFUSED: Titan's Presence code : this effect has a condition the server can't read; resolve it by hand"
 }

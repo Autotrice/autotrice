@@ -157,5 +157,5 @@
             }
         }
     ],
-    "xfail": "8c103ac2"
+    "xfail": "8c103ac2 support_mismatch (Legate Lanius, Caesar's Ace): RESOLVE_REFUSED: Legate Lanius, Caesar's Ace code : Sacrifice depends on what sacrifice did first (prompt:after-sacrifice); resolve it by hand"
 }

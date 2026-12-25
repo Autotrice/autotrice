@@ -142,5 +142,5 @@
             }
         }
     ],
-    "xfail": "b1fe1ec5"
+    "xfail": "b1fe1ec5 support_mismatch (Cryptic Coat): RESOLVE_REFUSED: Cryptic Coat code : Cryptic Coat can't be attached to Plains; attach it by hand"
 }

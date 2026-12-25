@@ -202,5 +202,5 @@
             }
         }
     ],
-    "xfail": "589b4e6b"
+    "xfail": "589b4e6b support_mismatch (Ichor Explosion): RESOLVE_REFUSED: Ichor Explosion code : this spell has no power or toughness amount the server can work out; resolve it by hand"
 }

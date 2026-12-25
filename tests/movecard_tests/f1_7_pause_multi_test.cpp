@@ -1013,8 +1013,7 @@ TEST_F(F17PauseMultiTest, DeathCloudWithXPaidExecutesAndUndoesAtomically)
 TEST_F(F17PauseMultiTest, BlightningAndTrailingLifeChainsExecuteAndUndoCleanly)
 {
     startGame();
-    // 1. Blightning targeting player -> deals 3 damage, pauses for Discard 2; the trailing Discard on
-    // TargetedController also names the targeted player, so it takes the last card without asking again
+    // 1. Blightning targeting player -> deals 3 damage, pauses for Discard 2, skips TargetedController
     put(players[1], "Test Leaf", ZoneNames::HAND);
     put(players[1], "Test Rock", ZoneNames::HAND);
     put(players[1], "Test Bear", ZoneNames::HAND);
@@ -1031,8 +1030,7 @@ TEST_F(F17PauseMultiTest, BlightningAndTrailingLifeChainsExecuteAndUndoCleanly)
     GameEventStorage done;
     ASSERT_EQ(answer(players[1], {0, 1}, done), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 0)
-        << "the trailing TargetedController discard runs too";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1);
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);

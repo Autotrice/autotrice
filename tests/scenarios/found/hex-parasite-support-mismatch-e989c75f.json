@@ -138,5 +138,5 @@
             "x": 1
         }
     ],
-    "xfail": "e989c75f"
+    "xfail": "e989c75f support_mismatch (Hex Parasite): RESOLVE_REFUSED: Hex Parasite code : this effect has no counter amount the server can read"
 }

@@ -174,5 +174,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "e93b2aea"
+    "xfail": "e93b2aea support_mismatch (Haunted Plate Mail): ability \"\" refused, code"
 }

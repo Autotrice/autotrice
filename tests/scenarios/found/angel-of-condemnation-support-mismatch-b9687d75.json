@@ -219,5 +219,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "b9687d75"
+    "xfail": "b9687d75 support_mismatch (Angel of Condemnation): RESOLVE_REFUSED: Angel of Condemnation code : Angel of Condemnation is not on the battlefield"
 }

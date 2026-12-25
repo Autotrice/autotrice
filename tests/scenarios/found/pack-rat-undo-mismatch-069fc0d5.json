@@ -178,5 +178,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "069fc0d5"
+    "xfail": "069fc0d5 undo_mismatch (Myr Propagator): undo probe: redo-resolve of Myr Propagator did not restore the state: - (lost) A.table id: name: \"Myr Propagator\" x: y: tapped: false pt: \"/\" ..."
 }

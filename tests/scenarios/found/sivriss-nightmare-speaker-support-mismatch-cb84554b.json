@@ -174,5 +174,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "cb84554b"
+    "xfail": "cb84554b support_mismatch (Sivriss, Nightmare Speaker): RESOLVE_REFUSED: Sivriss, Nightmare Speaker code : Plains is not in the graveyard; resolve it by hand"
 }

@@ -159,5 +159,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "b5b98c12"
+    "xfail": "b5b98c12 support_mismatch (Maddening Imp): ability \"T\" refused, code"
 }

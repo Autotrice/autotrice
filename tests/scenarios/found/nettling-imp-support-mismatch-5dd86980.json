@@ -159,5 +159,5 @@
             "pay_cost": true
         }
     ],
-    "xfail": "5dd86980"
+    "xfail": "5dd86980 support_mismatch (Nettling Imp): ability \"T\" refused, code"
 }

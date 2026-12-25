@@ -170,5 +170,5 @@
             }
         }
     ],
-    "xfail": "a40a90c7"
+    "xfail": "a40a90c7 support_mismatch (Applied Geometry): RESOLVE_REFUSED: Applied Geometry code : Plains has no printed power and toughness to replace; copy it by hand"
 }

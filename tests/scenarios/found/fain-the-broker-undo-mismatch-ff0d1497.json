@@ -208,5 +208,5 @@
         "c_a_treasure_sac",
         "wb_2_1_inkling_flying"
     ],
-    "xfail": "ff0d1497"
+    "xfail": "ff0d1497 undo_mismatch (Fain, the Broker): undo probe: undo-resolve of Fain, the Broker did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
 }

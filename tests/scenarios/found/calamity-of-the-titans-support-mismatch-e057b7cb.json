@@ -158,5 +158,5 @@
             }
         }
     ],
-    "xfail": "e057b7cb"
+    "xfail": "e057b7cb support_mismatch (Calamity of the Titans): RESOLVE_REFUSED: Calamity of the Titans code : ChangeZoneAll can't work out X for Creature.cmcLTX,Planeswalker.cmcLTX; resolve it by hand"
 }

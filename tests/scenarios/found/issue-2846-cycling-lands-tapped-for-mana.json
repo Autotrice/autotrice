@@ -49,6 +49,5 @@
         "offers": []
       }
     }
-  ],
-  "xfail": "#2846: the two mana abilities of cards with cycling are counted as cycling twice, so the end-step trigger is offered and the Phoenix would return to hand"
+  ]
 }

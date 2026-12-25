@@ -192,5 +192,5 @@
             "what": "resolve"
         }
     ],
-    "xfail": "db1c9f8a"
+    "xfail": "db1c9f8a undo_mismatch (Black Sun's Zenith): undo probe: undo-resolve of Black Sun's Zenith did not restore the state: + (extra) A.deck id: name: \"Black Sun\\'s Zenith\" tapped: false provider_id: ..."
 }

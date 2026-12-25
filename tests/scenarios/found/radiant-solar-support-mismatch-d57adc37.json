@@ -184,5 +184,5 @@
             }
         }
     ],
-    "xfail": "d57adc37"
+    "xfail": "d57adc37 support_mismatch (Radiant Solar): RESOLVE_REFUSED: Radiant Solar code : this game has no command zone; venture by hand"
 }
