@@ -222,7 +222,7 @@ private:
                     sacFacts.typesKnown = false;
                     sacFacts.types.clear();
                 }
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
                 // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
                 game->noteSacrificed(permanent, battlefield->getPlayerId());
             }
@@ -661,9 +661,18 @@ public:
                                QList<Server_Player *> *deferredShuffle = nullptr)
     {
         // STAPLES-1: ChangeZoneAll with `ValidTgts$ Player` acts on the targeted player's graveyard only (Bojuka Bog).
-        const bool playerTargeted = link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts"));
-        if (playerTargeted) {
-            const rules::TargetSpec tspec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        // A ValidTgts$ naming one permanent instead (Hubris) narrows ChangeType$ to it and what is attached to it.
+        const bool hasTargets = link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts"));
+        const rules::TargetSpec tspec =
+            hasTargets ? rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))) : rules::TargetSpec();
+        const bool cardTargeted =
+            hasTargets && tspec.players == rules::TargetSpec::None && tspec.hasCards && tspec.isSupported();
+        const bool playerTargeted = hasTargets && !cardTargeted;
+        if (cardTargeted) {
+            if (!ctx.targeted || !ctx.targetCard) {
+                return QStringLiteral("ChangeZoneAll needs a targeted permanent; target one, or resolve it by hand");
+            }
+        } else if (playerTargeted) {
             if (tspec.players == rules::TargetSpec::None || tspec.hasCards || !tspec.isSupported()) {
                 return QStringLiteral("this ChangeZoneAll target is not resolved by the server yet");
             }
@@ -822,6 +831,7 @@ public:
         // Q2a: Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
         // own base: rewrite it to the shares-name test that names that reference.
         QString selectorText = valid.isEmpty() ? QStringLiteral("Card") : valid;
+        selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
         selectorText.replace(QLatin1String("TargetedCard.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("Targeted.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("TriggeredCard.sameName"),

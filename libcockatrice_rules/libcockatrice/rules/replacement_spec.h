@@ -467,6 +467,13 @@ struct ReplacementSpec
         /// `Type$ ReplaceToken | TokenScript$ a,b` (Divine Visitation, Academy Manufactor): each matching token becomes
         /// one of every script here. Empty for a line that only scales the count.
         QStringList replaceScripts;
+        /// `Optional$ True` (Flitwing): the controller may decline the replacement, so the token planner asks.
+        bool optional = false;
+        /// `ReplaceWith$` a `DB$ GenericChoice` between `Type$ ReplaceToken` bodies (Jinnie Fay): the label and the
+        /// scripts of each branch. Empty for any other line; replaceScripts is then filled from the chosen branch.
+        QList<QPair<QString, QStringList>> choices;
+        /// `IsPresent$ Card.Self+IsSolved` (Case of the Pilfered Proof): only while the holding Case is solved.
+        bool holderSolved = false;
 
         /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
         [[nodiscard]] int apply(int count) const

@@ -77,6 +77,9 @@ bool plainInt(const QString &text)
 /// that needs an answer, a roll or its own loop is left to RP2.
 bool splicedPassBlocker(const ScriptAbility &link)
 {
+    if (asksRememberedExileMove(link)) {
+        return false; // its handler asks it in every pass, spliced ones included
+    }
     static const QSet<QString> rolls = {"RollDice", "FlipCoin", "Clash", "GenericChoice", "RepeatEach", "Repeat"};
     if (rolls.contains(link.api)) {
         return true;

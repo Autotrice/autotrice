@@ -277,6 +277,10 @@ struct Parser
             // A Clone reverts at its controller's next turn; a CopyPermanent's token stays and only a haste
             // `PumpDuration$` ends then (effects/copy_permanent.cpp refuses any other pump keyword).
             spec.duration = CopySpec::Duration::UntilYourNextTurn;
+        } else if (value == QLatin1String("UntilUnattached") && spec.api == CopySpec::Api::Clone) {
+            spec.duration = CopySpec::Duration::UntilUnattached;
+        } else if (value == QLatin1String("UntilHostLeavesPlay") && spec.api == CopySpec::Api::Clone) {
+            spec.duration = CopySpec::Duration::UntilHostLeavesPlay;
         } else if (value.compare(QLatin1String("UntilFacedown"), Qt::CaseInsensitive) == 0 &&
                    spec.api == CopySpec::Api::Clone) {
             // T8-511: the copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary

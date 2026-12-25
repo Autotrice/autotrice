@@ -275,6 +275,11 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     } else if (prop == QLatin1String("!IsRemembered")) {
         spec.kind = K::IsRemembered;
         spec.negated = true;
+    } else if (prop == QLatin1String("CardsInHandAtBeginningOfTurn")) {
+        spec.kind = K::CardsInHandAtTurnStart;
+    } else if (prop == QLatin1String("!CardsInHandAtBeginningOfTurn")) {
+        spec.kind = K::CardsInHandAtTurnStart;
+        spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
     } else if (prop == QLatin1String("TappedLandForManaThisTurn")) {

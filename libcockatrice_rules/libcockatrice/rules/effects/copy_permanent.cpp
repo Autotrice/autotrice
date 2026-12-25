@@ -130,8 +130,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
                                 !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
-    const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
-                                                                spec.duration == CopySpec::Duration::UntilYourNextTurn);
+    // T8-506: a Clone that lasts while its source stays attached / on the battlefield is ended by the same sweep.
+    const bool tempClone =
+        spec.api == CopySpec::Api::Clone &&
+        (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn ||
+         spec.duration == CopySpec::Duration::UntilUnattached ||
+         spec.duration == CopySpec::Duration::UntilHostLeavesPlay);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
         !(pumpAsKeywords &&
           (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
