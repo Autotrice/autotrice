@@ -849,7 +849,7 @@ QString bonusLetters(Server_Game *game,
                     for (Server_Player *owner : players) {
                         const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
                         for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
-                            if (bonus.repeatExcludesTapped && other == tapped) {
+                            if (!serverrules::exists(other) || (bonus.repeatExcludesTapped && other == tapped)) {
                                 continue;
                             }
                             const rules::Match counted = bonus.repeatSelector.matches(

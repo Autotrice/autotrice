@@ -385,3 +385,17 @@ TEST_F(ManaTest, SasayasEssenceAddsOneReflectedManaPerOtherLandOfTheSameName)
     ASSERT_EQ(tap(players[1], theirs, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 1);
 }
+
+/// A phased-out land of the same name is not counted by the repeated reflected mana.
+TEST_F(ManaTest, SasayasEssenceSkipsPhasedOutLands)
+{
+    startGame();
+    put(players[0], "Test Essence");
+    Server_Card *f1 = put(players[0], "Forest");
+    put(players[0], "Forest");
+    Server_Card *phased = put(players[0], "Forest");
+    phased->setPhasedOut(true);
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], f1, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2); // 1 + one other Forest; the phased-out one is skipped
+}
