@@ -1020,6 +1020,20 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
+    if (ctx.spell && ctx.library && board.manaSpent && board.xPaid && !ctx.spell->getManaSpent().isEmpty() &&
+        ctx.spell->getSpendMatchesPrintedCost() && ctx.spell->getAltCostPaid() == 0 &&
+        ctx.spell->getTimesKicked() <= 0 && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+        // Count$xColorPaid: the part of X each type of mana paid. Only settled when the server saw the spend match the
+        // printed cost exactly (no conversion, tax, modifier, convoke, kicker or alternative cost) and the generic part
+        // cannot absorb it.
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell);
+        if (face) {
+            const QList<int> split = rules::ManaCost::parse(face->manaCost).xColorSplit(*board.manaSpent, *board.xPaid);
+            if (!split.isEmpty()) {
+                board.xColorPaid = split;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
         board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
     } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {

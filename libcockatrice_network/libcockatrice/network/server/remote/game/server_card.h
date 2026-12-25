@@ -482,6 +482,9 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
+    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
+    bool spendMatchesPrintedCost = false;
     /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
     rules::SpentProvenance spentFrom;
@@ -1369,6 +1372,14 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    bool getSpendMatchesPrintedCost() const
+    {
+        return rules.spendMatchesPrintedCost;
+    }
+    void setSpendMatchesPrintedCost(bool value)
+    {
+        rules.spendMatchesPrintedCost = value;
     }
     const rules::SpentProvenance &getSpentFrom() const
     {

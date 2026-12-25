@@ -3,6 +3,7 @@
 #include "cost.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -176,6 +177,42 @@ int ManaCost::coloredCount(QChar color) const
         n += (s.kind == ManaShard::Colored && s.colors.at(0) == color) ? 1 : 0;
     }
     return n;
+}
+
+QList<int> ManaCost::xColorSplit(const QList<int> &spent, int xPaid) const
+{
+    const QString order = QStringLiteral("WUBRGC");
+    if (!valid || noCost || xCount() <= 0 || xPaid < 0 || spent.size() != order.size()) {
+        return {};
+    }
+    int fixed = genericAmount();
+    for (const ManaShard &shard : shards) {
+        if (shard.kind != ManaShard::X && shard.kind != ManaShard::Generic && shard.kind != ManaShard::Colored) {
+            return {};
+        }
+        fixed += shard.kind == ManaShard::Colored ? 1 : 0;
+    }
+    const int xTotal = xCount() * xPaid;
+    int total = 0;
+    for (int n : spent) {
+        total += n;
+    }
+    if (total != fixed + xTotal) {
+        return {};
+    }
+    QList<int> split;
+    int sum = 0;
+    for (int i = 0; i < order.size(); ++i) {
+        const int extra = spent.at(i) - coloredCount(order.at(i));
+        const int lower = std::max(0, extra - genericAmount());
+        const int upper = std::min(xTotal, extra);
+        if (extra < 0 || lower != upper) {
+            return {};
+        }
+        split.append(lower);
+        sum += lower;
+    }
+    return sum <= xTotal ? split : QList<int>();
 }
 
 Cost Cost::parse(const QString &text)
