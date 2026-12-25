@@ -136,6 +136,12 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
 }
 } // namespace
 
+bool isManaAbility(const CardFace &face, const ScriptAbility &line)
+{
+    return (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) &&
+           !isLoyaltyAbility(line) && !manaReachOf(face, line).targets;
+}
+
 KeywordAbility keywordAbility(const QString &keyword)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
