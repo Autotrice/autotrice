@@ -281,6 +281,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
         splicedCardNames.clear();
         spliceChosen = false;
@@ -288,6 +290,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
         splicedCardNames.clear();
         spliceChosen = false;

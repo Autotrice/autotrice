@@ -68,6 +68,45 @@ private:
     bool permanent;
 };
 
+/// NoLonger$ True: drops every goad buff on one permanent. A live `Goad$ True` static is left alone: it applies at all
+/// times (CR 611.3a), so the creature stays goaded (in Forge too, the static re-adds its goad). Undo puts the very
+/// buffs back (in endedBuffs).
+class UngoadEffect : public PlannedEffect
+{
+public:
+    UngoadEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller)
+        : game(_game), card(_card), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<EndOfTurnBuff> ended;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.goadedBy >= 0 && buff.targetCardId == card->getId() &&
+                buff.targetPlayerId == controller->getPlayerId()) {
+                ended.append(buff);
+            }
+        }
+        if (ended.isEmpty()) {
+            return;
+        }
+        game->removeEotBuffs(ended);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.endedBuffs = ended;
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_AbstractPlayer *controller;
+};
+
 /// Goads a card an earlier link of the same resolve puts onto the battlefield: its controller is only known once it
 /// is there. A card that did not arrive is left alone.
 class GrantArrivingEffect : public PlannedEffect
@@ -126,9 +165,13 @@ public:
     {
         QList<EffectTarget> subjects;
         const bool permanent = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent");
+        const bool noLonger = link.param(QStringLiteral("NoLonger")).trimmed() == QLatin1String("True");
         if (!link.has(QStringLiteral("ValidTgts")) &&
-            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && ctx.caster &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && (ctx.caster || noLonger) &&
             ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            if (noLonger) {
+                return {}; // a card only now arriving carries no goad effect to end, and must not be goaded
+            }
             QList<Server_Card *> arriving;
             for (const EffectTarget &target : ctx.targets) {
                 if (target.card) {
@@ -191,7 +234,7 @@ public:
                    !reason.isEmpty()) {
             return reason;
         }
-        if (!ctx.caster) {
+        if (!noLonger && !ctx.caster) { // ending a goad needs no player
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
@@ -203,6 +246,10 @@ public:
             }
             if (ctx.isLeaving && ctx.isLeaving(each.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
+            }
+            if (noLonger) {
+                out.effects.append(std::make_shared<UngoadEffect>(ctx.game, each.card, each.controller));
+                continue;
             }
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, permanent));
@@ -224,6 +271,21 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (!step.endedBuffs.isEmpty()) {
+            // The buffs name (controller, card): they only mean something while that card is still on that
+            // player's battlefield. Otherwise the goad would come back under a stale key.
+            Server_AbstractPlayer *owner = game->getPlayers().value(step.playerId, nullptr);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+            if (!table || !table->getCard(step.cardId)) {
+                return QStringLiteral("the permanent is no longer on that player's battlefield");
+            }
+            for (const EndOfTurnBuff &ended : step.endedBuffs) {
+                if (game->getEotBuffs().contains(ended)) {
+                    return QStringLiteral("a goad ended by this resolve is already back");
+                }
+            }
+            return {};
+        }
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff == step.addedBuffs.value(0)) {
                 return {};
@@ -234,6 +296,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        if (!step.endedBuffs.isEmpty()) {
+            game->addEotBuffs(step.endedBuffs);
+            return;
+        }
         game->removeEotBuffs(step.addedBuffs);
     }
 };

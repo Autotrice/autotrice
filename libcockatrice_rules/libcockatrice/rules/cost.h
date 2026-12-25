@@ -156,6 +156,9 @@ struct Cost
 /// counted as one and is never a mana ability (CR 605.1a).
 [[nodiscard]] bool isLoyaltyAbility(const ScriptAbility &line);
 
+/// Whether @p line is the ability CardScript::parse expands `K:Ninjutsu:<cost>` into (`Activated.Ninjutsu`).
+[[nodiscard]] bool isNinjutsuAbility(const ScriptAbility &line);
+
 } // namespace rules
 
 #endif

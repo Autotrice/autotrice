@@ -735,15 +735,17 @@ TEST_F(GrantedManaTest, AnyColourGrantAsksForTheChoiceAndKeepsTheKey)
     EXPECT_TRUE(bear->getTapped());
 }
 
-TEST_F(GrantedManaTest, AGrantWithARiderStaysManual)
+TEST_F(GrantedManaTest, AGrantedRiderRunsForTheGrantee)
 {
     startGame();
     Server_Card *rider = put(players[0], "Test Rider");
     Server_Card *bear = put(players[0], "Test Bear");
+    const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
-    EXPECT_EQ(totalPool(players[0]), 0);
-    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), before + 1);
 }
 
 TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)

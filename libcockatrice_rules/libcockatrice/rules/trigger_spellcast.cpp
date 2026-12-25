@@ -536,7 +536,7 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 
 bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller)
 {
-    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
+    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp", "Ninjutsu"};
     static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
     const int dot = term.indexOf(QLatin1Char('.'));
     const QString base = dot < 0 ? term : term.left(dot);

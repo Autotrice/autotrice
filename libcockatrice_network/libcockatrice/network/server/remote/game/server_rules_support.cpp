@@ -15,6 +15,7 @@
 #include "server_player.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -560,9 +561,12 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     int abilityCount = 0;
     int triggerCount = 0;
+    int staticCount = 0;
     for (const QString &item : items) {
         if (item.startsWith(QLatin1String("T:"))) {
             ++triggerCount;
+        } else if (item.startsWith(QLatin1String("S:"))) {
+            ++staticCount;
         } else if (!item.startsWith(QLatin1String("SVar:"))) {
             ++abilityCount;
         }
@@ -572,13 +576,52 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     if (it != cache.end() && it->second.name == copied->name &&
         it->second.abilities.size() == copied->abilities.size() + abilityCount &&
         it->second.triggers.size() == copied->triggers.size() + triggerCount &&
+        it->second.statics.size() == copied->statics.size() + staticCount &&
         it->second.svars.size() >= copied->svars.size()) {
         return &it->second;
     }
     rules::CardFace merged = *copied;
+    // A granted SVar whose name the copied card already uses (`X`) must not overwrite the card's own: it is renamed,
+    // with every word-bounded use in the granted lines, so each side reads its own value.
+    QMap<QString, QString> renamed;
     for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("SVar:"))) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            const QString svarName = colon > 5 ? item.mid(5, colon - 5) : QString();
+            if (!svarName.isEmpty() && copied->svars.contains(svarName) &&
+                copied->svars.value(svarName) != item.mid(colon + 1)) {
+                renamed.insert(svarName, QStringLiteral("Granted_") + svarName);
+            }
+        }
+    }
+    auto rename = [&renamed](QString text) {
+        for (auto r = renamed.cbegin(); r != renamed.cend(); ++r) {
+            text.replace(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(r.key()))),
+                         r.value());
+        }
+        return text;
+    };
+    for (QString item : items) {
+        if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
+            // `Cost$ X` is the cost parser's own X (paid), not an SVar reference: leave Cost$ parameters alone.
+            QStringList parts = item.split(QLatin1Char('|'));
+            for (QString &part : parts) {
+                if (!part.trimmed().startsWith(QLatin1String("Cost$"))) {
+                    part = rename(part);
+                }
+            }
+            item = parts.join(QLatin1Char('|'));
+        } else if (!renamed.isEmpty()) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            if (colon > 5) {
+                item = QStringLiteral("SVar:") + rename(item.mid(5, colon - 5)) + QLatin1Char(':') +
+                       rename(item.mid(colon + 1));
+            }
+        }
         if (item.startsWith(QLatin1String("T:"))) {
             merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
+        } else if (item.startsWith(QLatin1String("S:"))) {
+            merged.statics.append(rules::ScriptAbility::parse(item.mid(2)));
         } else if (item.startsWith(QLatin1String("SVar:"))) {
             const int colon = item.indexOf(QLatin1Char(':'), 5);
             if (colon > 5) {
@@ -1776,9 +1819,13 @@ void fillCombatRelations(rules::CardFacts &facts,
             const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
             bool dealt = false;
             bool dealtOpp = false;
+            bool dealtCombatYou = false;
             for (const rules::TurnDamageEvent &event : history->damageEvents) {
                 if (event.amount <= 0 || event.source != cardKey || event.recipientPlayerId < 0) {
                     continue;
+                }
+                if (event.combat && event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealtCombatYou = true;
                 }
                 if (event.recipientPlayerId == youPlayer->getPlayerId()) {
                     dealt = true;
@@ -1793,6 +1840,10 @@ void fillCombatRelations(rules::CardFacts &facts,
             if (dealt || !history->damageTruncated) {
                 facts.dealtDamageToYouKnown = true;
                 facts.dealtDamageToYou = dealt;
+            }
+            if (dealtCombatYou || !history->damageTruncated) {
+                facts.dealtCombatDamageToYouKnown = true;
+                facts.dealtCombatDamageToYouThisTurn = dealtCombatYou;
             }
         }
     }
@@ -2547,7 +2598,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
             return false;
         }
         const auto &produce = rules::cachedReplacementSpec(face, line).manaProduce;
-        return !produce.bodyRead || produce.needsChoice || produce.type >= 0 || produce.color >= 0;
+        return !produce.bodyRead || produce.needsChoice || produce.chooseAny || produce.type >= 0 || produce.color >= 0;
     };
     // Its own lines, or ones a static of it grants (AddReplacementEffect$).
     const auto printsOne = [&](const rules::CardFace &face) {
@@ -3229,6 +3280,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;
                 facts.dealtCombatDamageToCreatureKnown = !history->combatDamageRecipientUnknown;
                 facts.dealtCombatDamageToCreatureThisTurn = history->combatDamageToCreatureBy.contains(damageKey);
+                // The same record narrowed to a player recipient (`dealtCombatDamageThisTurn Player`).
+                facts.dealtCombatDamageToPlayerKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (event.combat && event.amount > 0 && event.recipientPlayerId >= 0 && event.source == damageKey) {
+                        facts.dealtCombatDamageToPlayerThisTurn = true;
+                        break;
+                    }
+                }
             }
         }
         bool attachmentsKnown = true;

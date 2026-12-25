@@ -968,6 +968,9 @@ public:
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// Notes the players finishing a vote (Mode$ Vote): @p voters and @p choices are parallel, each voter's id and the
+    /// key of what they voted for (a Choices$ SVar, a card, a player), in voting order.
+    void noteVoteFinished(const QList<int> &voters, const QStringList &choices);
     /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
     /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
     void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
