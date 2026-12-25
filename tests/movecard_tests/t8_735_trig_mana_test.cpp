@@ -120,12 +120,13 @@ const char *kScripts[][2] = {
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
 };
 
-const char *kRealScripts[] = {"h/high_tide.txt", "b/bubbling_muck.txt", "p/pyre_rhymer_molten_tide.txt"};
+const char *kRealScripts[] = {"h/high_tide.txt", "b/bubbling_muck.txt", "p/pyre_rhymer_molten_tide.txt",
+                              "c/chaos_moon.txt"};
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"High Tide", "High Tide", "Bubbling Muck", "Pyre Rhymer"}) {
+    for (const char *name : {"High Tide", "High Tide", "Bubbling Muck", "Pyre Rhymer", "Chaos Moon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -384,6 +385,7 @@ TEST(TrigManaSupport, EffectGrantedManaTriggersParseFully)
 {
     NEED_SCRIPTS();
     EXPECT_EQ(supportReasons("h/high_tide.txt"), QStringList());
+    EXPECT_EQ(supportReasons("c/chaos_moon.txt"), QStringList());
     EXPECT_EQ(supportReasons("b/bubbling_muck.txt"), QStringList());
     EXPECT_EQ(supportReasons("p/pyre_rhymer_molten_tide.txt", 1), QStringList());
 }
@@ -498,4 +500,43 @@ TEST_F(TrigManaTest, MoltenTideAddsRedForYourMountainsOnly)
     ASSERT_NE(cast(players[0], "Pyre Rhymer", "Molten Tide"), nullptr);
     EXPECT_EQ(tapFor(players[0], mine, "r"), 2);
     EXPECT_EQ(tapFor(players[1], theirs, "r"), 1); // Activator$ You
+}
+
+/// Resolves Chaos Moon's upkeep trigger for @p player.
+static void resolveUpkeepTrigger(Server_Game *game, Server_Player *player)
+{
+    game->setActivePhase(1);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+}
+
+TEST_F(TrigManaTest, ChaosMoonAddsRedOnAnOddCount)
+{
+    NEED_SCRIPTS();
+    startGame();
+    put(players[0], "Chaos Moon");
+    put(players[0], "Mountain");
+    Server_Card *mountain = put(players[1], "Mountain");
+    resolveUpkeepTrigger(game, players[0]);
+    EXPECT_EQ(tapFor(players[1], mountain, "r"), 2);
+}
+
+TEST_F(TrigManaTest, ChaosMoonAddsNothingExtraOnAnEvenCount)
+{
+    NEED_SCRIPTS();
+    startGame();
+    put(players[0], "Chaos Moon");
+    Server_Card *mountain = put(players[1], "Mountain");
+    resolveUpkeepTrigger(game, players[0]);
+    const int before = totalPool(players[1]);
+    EXPECT_EQ(tapFor(players[1], mountain, "r"), 0);
+    EXPECT_EQ(totalPool(players[1]) - before, 1) << "one colourless, nothing added on top";
 }
