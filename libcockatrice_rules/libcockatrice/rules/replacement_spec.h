@@ -1094,6 +1094,10 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidSA$` words `Activated` / `Triggered`: the line also shields that kind of ability on the stack
+        /// (Spider-Punk). Only read with no `ValidCard$` / `ValidCause$` (an ability has no card type to judge).
+        bool activated = false;
+        bool triggered = false;
         /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
         /// resolves. `Spell` is read as `Card`, like ValidSA$.
         ValidSelector cause;
@@ -1166,9 +1170,9 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
-    /// row per event, not one reader per SVar name).
+    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage, #2391) and
+    /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
+    /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
     /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
     /// there is no run chain): a refusal is labelled by that smaller key.

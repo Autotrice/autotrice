@@ -258,6 +258,10 @@ struct CardFacts
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;
+    /// `TopGraveyardCreature`: the card is the topmost creature card of its graveyard (noncreature cards above it
+    /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
+    bool topCreatureKnown = false;
+    bool isTopCreatureOfZone = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -280,6 +284,9 @@ struct CardFacts
     struct CombatRefs
     {
         bool attackingDefenderKnown = false;
+        /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
+        bool attackingPlayerKnown = false;
+        bool attackingPlayer = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -307,6 +314,10 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
+        /// defender). Known only where a caller read both the remembered cards and the combat state.
+        bool rememberedDefenderCtrlKnown = false;
+        bool rememberedDefenderCtrl = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -626,6 +637,8 @@ struct CardFacts
     bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
+    /// `hasAbility Activated.Exhaust`: an exhaust ability (`Exhaust$ True`) among the activated ones.
+    bool hasExhaustAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;

@@ -10,6 +10,7 @@
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -121,6 +122,32 @@ void applyRememberedFacts(rules::CardFacts &facts,
         }
     }
     applyRememberedPlayers(facts, remembered, controller);
+}
+
+/// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks. The attack's defender is
+/// read from the combat state for each remembered card still on a battlefield; a remembered card the combat can't
+/// place leaves the answer Unknown, never a guess.
+void applyRememberedDefenderFacts(rules::CardFacts &facts,
+                                  const RememberedCards *remembered,
+                                  const CombatState &combat,
+                                  int controllerId)
+{
+    if (!remembered || !remembered->produced || remembered->cards.isEmpty()) {
+        return; // no memory: the property stays unanswerable, never "every card"
+    }
+    bool allReadable = true;
+    bool defenderCtrl = false;
+    for (const Server_Card *card : remembered->cards) {
+        if (!card || !card->getZone() || !card->getZone()->getPlayer() ||
+            card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            allReadable = false;
+            continue;
+        }
+        const CombatAttack *attack = combat.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId());
+        defenderCtrl = defenderCtrl || (attack && attack->defenderPlayerId == controllerId);
+    }
+    facts.combat.rememberedDefenderCtrlKnown = defenderCtrl || allReadable;
+    facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
 } // namespace
@@ -463,6 +490,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         facts.topOfZoneKnown = false;
         facts.isTopOfZone = false;
+        facts.topCreatureKnown = false;
+        facts.isTopCreatureOfZone = false;
         facts.bottomOfZoneKnown = false;
         facts.isBottomOfZone = false;
         if (incoming.contains(card)) {
@@ -593,6 +622,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr,
                     ctx.game->getCombat(), nullptr,
                     ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
+                applyRememberedDefenderFacts(facts, ctx.remembered, ctx.game->getCombat(), player->getPlayerId());
             }
             board.battlefield.append(facts);
             board.battlefieldControllers.append(player->getPlayerId());
@@ -831,6 +861,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
+               ctx.sourcePermanent->getTimesKicked() >= 0) {
+        board.timesKicked = ctx.sourcePermanent->getTimesKicked(); // Squad: the count kept on the permanent
+    }
+    if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
+        board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
     }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
@@ -1483,6 +1519,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
         }
         board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
+        if (ctx.caster) {
+            board.enduringStoryLatched = ctx.game->hasEnduringStory(ctx.caster->getPlayerId());
+        }
     }
     if (rng) {
         // Count$Random.A.B: the game's RNG rolls the range when the amount is read. Tests and tools without one
@@ -2412,8 +2451,35 @@ rules::Match counterShieldMatch(Server_Game *game,
                                 const Server_Card *spell,
                                 const Server_Card *cause)
 {
-    if (!spell || spell->getFaceDown() || spell->isOfferedTrigger()) {
-        // An ability on the stack is not a spell: the shield lines read here name spells only.
+    if (spell && spell->isOfferedTrigger()) {
+        // An ability on the stack is not a spell: only a face-up permanent's line naming `Activated` / `Triggered`
+        // in ValidSA$ shields it (Spider-Punk); its own condition is judged now, as the counter resolves.
+        const bool activated = spell->isOfferedAbility();
+        rules::Match result = rules::Match::No;
+        for (Server_Player *p : players) {
+            const Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+                for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                    const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                    if (spec.kind != rules::ReplacementSpec::GrantedCantBeCountered ||
+                        !(activated ? spec.counterGrant.activated : spec.counterGrant.triggered)) {
+                        continue;
+                    }
+                    const rules::Match condition =
+                        counterConditionHolds(game, library, spec.counterGrant.condition, p, face, permanent, spell);
+                    if (condition == rules::Match::Yes) {
+                        return rules::Match::Yes;
+                    }
+                    if (condition == rules::Match::Unknown) {
+                        result = rules::Match::Unknown;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+    if (!spell || spell->getFaceDown()) {
         return rules::Match::No;
     }
     bool unknown = false;
@@ -3669,7 +3735,8 @@ bool effectPreventsDamage(Server_Game *game,
                 return true;
             }
         }
-        const rules::Match colored = serverrules::playerProtectedFrom(game, library, victim, source);
+        const rules::Match colored =
+            serverrules::playerProtectedFrom(game, library, victim, source, sourceControllerId);
         if (colored == rules::Match::Yes) {
             if (effectName) {
                 *effectName = QStringLiteral("protection");

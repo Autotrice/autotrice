@@ -66,14 +66,14 @@ TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
     EXPECT_EQ(declared.unsupported, QStringList{QStringLiteral("valid:hadToAttackThisCombat")});
 
     const TriggerSpec goadedBatch = specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X");
-    EXPECT_EQ(goadedBatch.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_TRUE(goadedBatch.unsupported.isEmpty()); // t8-696: the declared attackers carry the goad fact too
 }
 
-// A damage trigger's ValidSource$ is the card that dealt the damage: goaded and had-to-attack have no fact there
-// either, so they keep their reason (#2426).
+// A damage trigger's ValidSource$ is the card that dealt the damage: enlisted and had-to-attack have no fact there
+// either (goaded is filled: t8-670), so they keep their reason (#2426).
 TEST(T8_070CombatRefs, DamageTriggerSourceKeepsUnfilledCombatPropsManual)
 {
-    for (const char *prop : {"IsGoaded", "hadToAttackThisCombat"}) {
+    for (const char *prop : {"enlisted", "hadToAttackThisCombat"}) {
         const TriggerSpec spec = specOf(QStringLiteral("Mode$ DamageDone | ValidSource$ Creature.%1 | "
                                                        "ValidTarget$ Opponent | CombatDamage$ True | Execute$ X")
                                             .arg(QLatin1String(prop)));

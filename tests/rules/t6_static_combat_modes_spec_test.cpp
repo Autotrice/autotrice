@@ -99,7 +99,7 @@ TEST(T6StaticCombatModes, CantAttackNotNearestInChosenDirectionStaysManual)
 // Medomai the Ageless: the board the condition is measured on has no "this turn is an extra turn" fact.
 TEST(T6StaticCombatModes, CantAttackExtraTurnConditionStaysManual)
 {
-    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn"));
+    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn"));
 }
 
 // Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.

@@ -64,7 +64,7 @@ void refuse(Server_Game *game,
     notice.set_card_name(card->getName().toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
-    ges.enqueueGameEvent(notice, controller->getPlayerId());
+    game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
 }
 
 /// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server

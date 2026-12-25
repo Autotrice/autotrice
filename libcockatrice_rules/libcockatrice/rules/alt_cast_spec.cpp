@@ -98,6 +98,14 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         maxFields = 3;
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
+    } else if (name == QLatin1String("RepeatedCost")) {
+        spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
+    } else if (name == QLatin1String("Squad")) {
+        spec.kind =
+            Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
+    } else if (name == QLatin1String("Offspring")) {
+        spec.kind =
+            Kicker; // OFFSPRING (CR 702.175): Kicker's single optional payment; the ETB trigger makes a 1/1 copy
     } else if (name == QLatin1String("Replicate")) {
         spec.kind = Replicate; // REPLICATE: Multikicker's count, kept apart from the kick count
     } else if (name == QLatin1String("Buyback")) {
@@ -190,9 +198,20 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         }
     }
 
+    // SQUAD / OFFSPRING: only a mana cost is charged; a non-mana Squad cost (ExileFromGrave, Discard) needs counted
+    // picks and stays manual.
+    if ((name == QLatin1String("Squad") || name == QLatin1String("Offspring")) && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("squad:cost:") + spec.cost.parts.first().kind);
+    }
+
     // REPLICATE: only a mana cost is charged n times; another part (PayEnergy, a tap or discard pick) stays manual.
     if (spec.kind == Replicate && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("replicate:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
+    if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
@@ -765,8 +784,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
         "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "CastMode",
-        "CastFace"};
+        "CastMode",    "CastFace",        "ManaRestriction"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -786,6 +804,14 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         }
     }
     out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
+    if (line.has(QStringLiteral("ManaRestriction"))) {
+        // The spell's mana may come only from the named sources; the payer taps just those (never floating mana).
+        out.manaRestriction =
+            SpendSourceRule::parse(line.param(QStringLiteral("ManaRestriction")), false, QStringLiteral("All"));
+        for (const QString &why : out.manaRestriction.reasons) {
+            out.reasons.append(QStringLiteral("param:ManaRestriction:") + why);
+        }
+    }
     out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
                          line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&

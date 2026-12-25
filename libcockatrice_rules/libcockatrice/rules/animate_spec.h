@@ -143,6 +143,11 @@ struct AnimateSpec
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
     Duration duration = EndOfTurn;
+    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
+    /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
+    bool zoneHand = false;
+    bool perpetual = false;
     /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
     /// stops holding.
     [[nodiscard]] bool tiedToSource() const

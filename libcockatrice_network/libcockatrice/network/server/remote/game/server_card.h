@@ -486,6 +486,9 @@ struct CardRulesState
     /// REPLICATE, server-only: times CostPayer charged the replicate cost (-1: unknown). Kept apart from timesKicked so
     /// a replicated spell is never "kicked". Z, R, U as timesKicked.
     int timesReplicated = -1;
+    /// PSEUDO-KICKER, server-only: times CostPayer charged the repeated additional cost (-1: unknown). Kept apart from
+    /// timesKicked so such a spell is never "kicked". Z, R, U as timesKicked; copied by a copied spell (707.10).
+    int timesCostRepeated = -1;
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
@@ -718,6 +721,8 @@ struct OfferedMember
     /// The id the offer token had when it made this member, once another token took it in (a merge); -1 for a member
     /// that has always been on the token that holds it. Lets an undo of what made the offer find the member again.
     int originId = -1;
+    /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
+    int chosenPlayerId = -1;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -798,6 +803,9 @@ private:
     QList<OfferedMember> offeredQueue;
     /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
     int offeredOriginId = -1;
+    /// CR 113.7a / 608.2h: the player the source permanent had chosen when this ability was put on the stack, read
+    /// as `ChosenPlayer` at resolution even if the source has left, been blinked or ceased to exist. -1: none.
+    int offeredChosenPlayerId = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -1401,6 +1409,14 @@ public:
     void setTimesReplicated(int times)
     {
         rules.timesReplicated = times;
+    }
+    int getTimesCostRepeated() const
+    {
+        return rules.timesCostRepeated;
+    }
+    void setTimesCostRepeated(int times)
+    {
+        rules.timesCostRepeated = times;
     }
     bool isBuybackPaid() const
     {
@@ -2065,6 +2081,7 @@ public:
     {
         offeredAbility = index;
         offeredTriggerSource = source;
+        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     int getOfferedTrigger() const
     {
@@ -2077,6 +2094,14 @@ public:
     void setOfferedTriggerSvar(const QString &svar)
     {
         offeredTriggerSvar = svar;
+    }
+    int getOfferedChosenPlayerId() const
+    {
+        return offeredChosenPlayerId;
+    }
+    void setOfferedChosenPlayerId(int id)
+    {
+        offeredChosenPlayerId = id;
     }
     Server_Card *getOfferedTriggerSource() const
     {
@@ -2129,7 +2154,7 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId};
+        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2142,6 +2167,7 @@ public:
         offeredTriggerSource = next.source;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
+        offeredChosenPlayerId = next.chosenPlayerId;
         return true;
     }
     /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
@@ -2152,6 +2178,7 @@ public:
         offeredTriggerSource = member.source;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
+        offeredChosenPlayerId = member.chosenPlayerId;
     }
     /// Merge: takes every member of @p other (its current one first, then its queue) after this token's own; each one
     /// remembers the id of the token it came from. @p other is left as it was (the caller removes it).
@@ -2274,6 +2301,7 @@ public:
     {
         offeredTrigger = index;
         offeredTriggerSource = source;
+        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     const QString &getActiveFace() const
     {

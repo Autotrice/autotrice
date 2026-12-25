@@ -416,6 +416,9 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
+               (line.api == QLatin1String("ManaReflected") &&
+                line.param(QStringLiteral("Valid")).trimmed() == QLatin1String("Defined.ExiledWith")) ||
                // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
                line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
@@ -2084,7 +2087,10 @@ public:
         // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
         // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
         // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
-        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // A library search makes the same choice itself (planLibrarySearch).
+        const bool searchesLibrary =
+            spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
+        if (!searchesLibrary && !spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
             if (!ctx.targeted || spec.origins.size() != 1 ||
                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
                 return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
@@ -2534,10 +2540,19 @@ public:
         const bool selfExileCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::TABLE) &&
                                        destination == QLatin1String(ZoneNames::EXILE);
-        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
-                              definedGraveCounters || chosenGraveCounters || triggeredGraveCounters ||
-                              selfGraveCounters || pickCounters || targetedExileCounters || searchCounters) ||
-                            spec.withCountersType.isEmpty())) {
+        // T8-629: a targeted card returned from exile to the battlefield with counters (The Darkness Crystal):
+        // planCards hands them to planFromExile. And a permanent the caster picks on the battlefield, exiled with
+        // counters (The Master, Formed Anew): planPickFromBattlefield hands them to planFromBattlefield.
+        const bool exileReturnCounters =
+            ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE);
+        const bool battlefieldPickCounters =
+            picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
+            destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
+        if (hasCounters &&
+            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
+               chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
+               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -2609,7 +2624,12 @@ public:
             // t8-628: a remembered card found wherever an earlier link left it (`Origin$ All`) reads one too.
             const bool rememberedAnywhere = spec.defined == QLatin1String("Remembered") && definedAnywhere &&
                                             destination == QLatin1String(ZoneNames::TABLE) && !playerPick;
-            if (!rememberedAnywhere &&
+            // t8-684: a delayed trigger that carries the card and a player (Plague Reaver: `RememberObjects$ Targeted &
+            // SacrificedCards`) returns the remembered card under the remembered player's control.
+            const bool delayedTaker = controller == QLatin1String("DelayTriggerRemembered") &&
+                                      spec.defined == QLatin1String("Remembered") && ctx.remembered &&
+                                      origin == QLatin1String(ZoneNames::GRAVE) && !playerPick;
+            if (!rememberedAnywhere && !delayedTaker &&
                 (origin != QLatin1String(ZoneNames::GRAVE) || playerPick || (!ctx.targeted && spec.defined.isEmpty()) ||
                  spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith"))) {
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -2617,8 +2637,9 @@ public:
             QList<Server_Player *> named;
             if (controller == QLatin1String("ParentTarget")) {
                 effecthandlers::parentTargetPlayers(ctx, named);
-            } else if (const QString reason =
-                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(controller), ctx, named);
+            } else if (const QString reason = definedresolver::resolvePlayers(
+                           rules::PlayerSpec::parse(delayedTaker ? QStringLiteral("Remembered") : controller), ctx,
+                           named);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -4323,7 +4344,14 @@ private:
                 }
             }
         }
-        const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+        // `AnyNumber$ True`: the chooser takes none up to all of the candidates (up to ChangeNum$ when it is given);
+        // never forced.
+        const bool anyNumber = link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+        if (anyNumber && !link.has(QStringLiteral("ChangeNum"))) {
+            wanted = int(candidates.size());
+        }
+        const bool mustChoose = !anyNumber &&
+                                link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
@@ -4889,13 +4917,19 @@ private:
             }
         }
         forgetOthers(spec, ctx);
+        // T8-629: counters the picked permanents are exiled with.
+        int counterAmount = 0;
+        if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
+            return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
-            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out);
+            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out,
+                                                           spec.withCountersType, counterAmount);
                 !reason.isEmpty()) {
                 return reason;
             }

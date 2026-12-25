@@ -324,6 +324,10 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("MostCardsInHand")) {
         return uniqueHighest(board.playerStats, false);
     }
+    if (name == QLatin1String("ExtraTurn")) {
+        // CR 500.7: the turn was added by an effect, not taken in the normal order; the server keeps the flag.
+        return board.isExtraTurn;
+    }
     if (name == QLatin1String("Night")) {
         // CR 731: day and night are a game-wide state; a caller that did not fill it answers Unknown, never "day".
         return board.isNight;
@@ -338,8 +342,9 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
     }
     // Storied: three or more artifacts, legendaries and/or Sagas you control give you an enduring story for the
-    // rest of the game. The board can prove it holds (count >= 3); a smaller board cannot prove it doesn't (the
-    // story may be latched from an earlier turn the server doesn't track), so that stays Unknown.
+    // rest of the game. The board proves it holds at count >= 3; a smaller board answers from the game's latch
+    // (set the first time the count reached 3), which is false only where the game tracked it and it never was
+    // set. Where the game tracks no latch (a restored game) a smaller board stays Unknown.
     if (name == QLatin1String("EnduringStory")) {
         int count = 0;
         for (const CardFacts &card : board.battlefield) {
@@ -351,7 +356,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
                 ++count;
             }
         }
-        return count >= 3 ? std::optional<bool>(true) : std::nullopt;
+        return count >= 3 ? std::optional<bool>(true) : board.enduringStoryLatched;
     }
     return std::nullopt;
 }
@@ -558,9 +563,10 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
-                                          "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious"};
+        static const QStringList known = {"PlayerTurn",      "NotPlayerTurn", "Threshold",     "Hellbent",
+                                          "Metalcraft",      "Delirium",      "Monarch",       "FatefulHour",
+                                          "Blessing",        "MaxSpeed",      "EnduringStory", "MostLife",
+                                          "MostCardsInHand", "Night",         "Ferocious",     "ExtraTurn"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {

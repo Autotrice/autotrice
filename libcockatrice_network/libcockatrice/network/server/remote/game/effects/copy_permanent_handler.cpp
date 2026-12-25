@@ -11,6 +11,8 @@
 // (except a trigger's event card that has left: last-known information, see lkiSource),
 // so those copies are made by hand; a card never becomes a copy of something the server has no script for.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -422,6 +424,15 @@ public:
         attackCardId = _defenderCardId;
     }
 
+    /// `TokenBlocking$ <card>`: the new tokens enter blocking this attacker. They were not declared as blockers,
+    /// so their own "whenever this blocks" never fires; the attacker's "becomes blocked" abilities do (CR 509.3c).
+    void armBlock(Server_Game *_game, int _attackerPlayerId, int _attackerCardId)
+    {
+        game = _game;
+        blockAttackerPlayerId = _attackerPlayerId;
+        blockAttackerCardId = _attackerCardId;
+    }
+
     /// `WithCountersType$` / `WithCountersAmount$`: the new tokens enter with these counters. The board's counter
     /// lines are applied as they enter (COUNTER-WRITERS), so the effect keeps what they need to work them out.
     void armCounters(Server_Game *_game,
@@ -448,6 +459,15 @@ public:
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::CreateTokens;
         undoStep.playerId = caster->getPlayerId();
+        // `TokenBlocking$`: adding a blocker changes the combat, and the ordinary CreateTokens undo only moves
+        // the tokens away (CombatState::removeCard drops their blocker entries but keeps the attacker flagged as
+        // blocked). Snapshot the combat first so undoing the resolve puts it back as it was.
+        const bool willBlock = game && blockAttackerPlayerId >= 0 &&
+                               game->getCombat().findAttack(blockAttackerPlayerId, blockAttackerCardId);
+        if (willBlock) {
+            undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
+        }
+        QList<combat::BlockChange> blockChanges;
         for (int i = 0; i < amount; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
             Server_Card *token = caster->createTokenCard(table, {name, providerId, tokenScript}, x, row, annotation,
@@ -482,6 +502,18 @@ public:
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
+            if (willBlock) {
+                CombatState &state = game->getCombat();
+                const CombatAttack *attack = state.findAttack(blockAttackerPlayerId, blockAttackerCardId);
+                const bool becomesBlocked = attack && !attack->blocked;
+                if (state.setBlocker(blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(), token->getId(),
+                                     true)) {
+                    state.notePutBlocking({blockAttackerPlayerId, blockAttackerCardId},
+                                          {caster->getPlayerId(), token->getId()});
+                    blockChanges.append({blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(),
+                                         token->getId(), becomesBlocked});
+                }
+            }
             if (game && endStep != rules::TokenEffect::EndStep::None) {
                 EndStepDuty duty;
                 duty.playerId = caster->getPlayerId();
@@ -490,6 +522,14 @@ public:
                 duty.action = static_cast<int>(endStep);
                 duty.source = endStepSource;
                 game->addEndStepDuty(duty);
+            }
+        }
+        if (!blockChanges.isEmpty()) {
+            combat::sendChanged(game, ges); // the tokens' block entries
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library) {
+                combat::offerBlockTriggers(game, *library, ges, blockChanges, &undoStep.blockOffers);
             }
         }
         undoSteps.append(undoStep);
@@ -527,6 +567,8 @@ private:
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    int blockAttackerPlayerId = -1; ///< armBlock: the attacker the new tokens block
+    int blockAttackerCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
     QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn
@@ -1203,6 +1245,9 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         int row;
         QString note;
         CardRulesState::CopyMods mods;
+        /// `TokenBlocking$`: the attacker this card's tokens block, or -1.
+        int blockPlayerId = -1;
+        int blockCardId = -1;
     };
     QList<Planned> planned;
     int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
@@ -1251,14 +1296,34 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
                        "resolved manually")
                 .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
         }
+        int blockPlayerId = -1;
+        int blockCardId = -1;
+        if (spec.blocking) {
+            // `TokenBlocking$ Imprinted` (Mirror Match): the blocked card is the imprinted one, the card this copy
+            // is of. Read its attack now; a card that is no longer attacking can't be blocked by the token.
+            Server_Player *cardController =
+                card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+            const CombatAttack *attack =
+                cardController && ctx.game
+                    ? ctx.game->getCombat().findAttack(cardController->getPlayerId(), card->getId())
+                    : nullptr;
+            if (!attack) {
+                return QStringLiteral("%1 is no longer attacking; the token can't block it").arg(nameOf(card));
+            }
+            blockPlayerId = attack->attackerPlayerId;
+            blockCardId = attack->attackerCardId;
+        }
         planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
-                        rules::tableGridRow(copyFacts.types), note, mods});
+                        rules::tableGridRow(copyFacts.types), note, mods, blockPlayerId, blockCardId});
     }
     for (const Planned &p : planned) {
         auto effect = std::make_shared<CopyTokensEffect>(controller, p.name, p.providerId, p.color, p.pt, p.numCopies,
                                                          spec.tapped, p.row, QString(), QString(), p.note, p.mods);
         if (attackPlayer >= 0) {
             effect->armAttack(ctx.game, attackPlayer, attackCard);
+        }
+        if (p.blockPlayerId >= 0) {
+            effect->armBlock(ctx.game, p.blockPlayerId, p.blockCardId);
         }
         appendTokens(spec, ctx, out, effect);
     }
