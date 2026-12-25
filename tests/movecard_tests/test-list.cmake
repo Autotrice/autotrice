@@ -748,6 +748,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   t8_735_trig_mana_test
+  t8_738_trigger_static_chain_runs_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

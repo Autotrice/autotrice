@@ -6497,12 +6497,14 @@ bool staticChainAsksNothing(const CardFace &face,
             }
         }
         if (link.api == QLatin1String("Bookkeeping")) {
-            // A memory form the resolve reads: the trigger's own objects (RememberObjects$), a selector over a
+            // A memory form the resolve reads: the trigger's own objects (RememberObjects$), the players a board
+            // property names (`Opponent.IsCorrupted`, Geth's Summons), a selector over a
             // zone (RememberAll$ with RememberZone$, judged by checkChain) or the cards an earlier link made
             // (ImprintCards$, judged there too). A forget needs no run.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
             const bool readsRemember =
-                !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember));
+                !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember) ||
+                                        PlayerSpec::parse(remember).kind == PlayerSpec::Kind::IsCorrupted);
             const bool readsRememberAll = !link.param(QStringLiteral("RememberAll")).trimmed().isEmpty();
             const bool imprints = !link.param(QStringLiteral("ImprintCards")).trimmed().isEmpty();
             if (link.has(QStringLiteral("ForgetObjects")) || (!readsRemember && !readsRememberAll && !imprints)) {
