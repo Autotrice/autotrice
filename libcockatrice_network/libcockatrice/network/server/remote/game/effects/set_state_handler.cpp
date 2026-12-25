@@ -665,9 +665,8 @@ public:
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
         // `Defined$ Valid <selector>` names every matching permanent: one with no face to turn to is simply skipped.
-        const bool selectorSet =
-            spec.target == rules::SetStateSpec::Other &&
-            rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidCards;
+        const bool selectorSet = spec.target == rules::SetStateSpec::Other &&
+                                 rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidCards;
         // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
         // turned over is its reason. The caller decides whether that reason refuses the whole effect.
         const auto planOne = [&](const EffectTarget &subject) -> QString {
