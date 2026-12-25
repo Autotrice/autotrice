@@ -1044,6 +1044,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_806_single_card_and_player_reader_words_test
   t8_799_zone_origin_lists_and_command_test
   train_t8_795_player_keyword_grants_test
+  train_t8_dice_flip_count_x_p1_test
   twisted_fates_test
   tap_untap_defined_test
   taps_mana_bonus_test

@@ -5554,6 +5554,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
             return;
         }
+        QMap<int, int> onceCounts; // COIN-COUNT-X: flips per result, when the branches run once after all flips
         for (int flip = 0; flip < maxFlips; ++flip) {
             int result = 0;
             QStringList diceValues;
@@ -5760,7 +5761,36 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 expandLink(state, branchLink, depth + 1);
             };
-            if (dice.subsForEach) {
+            if (dice.headsCountOnce) {
+                // COIN-COUNT-X: every coin is flipped and announced first; on the last flip the Heads branch runs
+                // once with the heads count and the Tails branch once with the tails count (each only above zero),
+                // the name bound for that branch only.
+                ++onceCounts[result];
+                if (flip + 1 == maxFlips) {
+                    for (const int side : {1, 2}) {
+                        const int count = onceCounts.value(side);
+                        if (count <= 0) {
+                            continue;
+                        }
+                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
+                        const QString saved = expandedSvars.value(dice.countSVar);
+                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
+                                .arg(dice.countSVar)
+                                .arg(count)));
+                        runBranch(side);
+                        if (hadSaved) {
+                            expandedSvars.insert(dice.countSVar, saved);
+                        } else {
+                            expandedSvars.remove(dice.countSVar);
+                        }
+                        if (halted) {
+                            return;
+                        }
+                    }
+                }
+            } else if (dice.subsForEach) {
                 // "for each result": every kept die runs its own branch, in roll order (the same branch may run
                 // twice, like a coin flipped twice).
                 for (const int one : std::as_const(kept)) {
