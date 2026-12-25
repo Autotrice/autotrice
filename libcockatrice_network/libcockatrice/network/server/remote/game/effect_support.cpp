@@ -911,26 +911,39 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // Count$DistinctUnlockedDoors: the different names among the unlocked doors of the Rooms you control.
         if (const Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
             QSet<QString> doorNames;
+            // Any type-changing effect (Song of the Dryads, Oko, Blood Moon) may have made a permanent a Room or
+            // stripped it, so the types are not trusted then: leave the count unset and the player resolves it.
+            bool doorsKnown = !typesMutable;
             for (const Server_Card *room : table->getCards()) {
+                if (!doorsKnown) {
+                    break;
+                }
                 // Phased-out (CR 702.26b) and face-down (CR 708.2) permanents are not Rooms you control with doors.
                 if (room->getPhasedOut() || room->getFaceDown()) {
                     continue;
                 }
-                // Only a permanent that really is a Room has doors; a type-changing effect (Song of the Dryads, Oko)
-                // may have made it one or stripped it, so the type is not trusted then.
-                if (typesMutable) {
-                    continue;
-                }
                 const rules::CardFacts roomFacts =
                     serverrules::factsOf(library, room, true, false, false, nullptr, false);
-                if (!roomFacts.typesKnown || !roomFacts.types.contains(QStringLiteral("Room"))) {
+                if (!roomFacts.typesKnown) {
+                    doorsKnown = false;
+                    break;
+                }
+                if (!roomFacts.types.contains(QStringLiteral("Room"))) {
                     continue;
+                }
+                // A Room copy or token never has its unlocked doors recorded (noteDoorUnlocked skips them), so its
+                // door names are unknown rather than none.
+                if (!room->getCopyOf().isEmpty() || !room->getTokenScript().isEmpty()) {
+                    doorsKnown = false;
+                    break;
                 }
                 for (const QString &door : room->getUnlockedDoors()) {
                     doorNames.insert(door);
                 }
             }
-            board.distinctUnlockedDoors = static_cast<int>(doorNames.size());
+            if (doorsKnown) {
+                board.distinctUnlockedDoors = static_cast<int>(doorNames.size());
+            }
         }
         // ManaPool: the caster's pool now, one count per type in WUBRGC order.
         const rules::ManaPool pool = CostPayer::poolOf(ctx.caster);

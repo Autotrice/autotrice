@@ -106,6 +106,8 @@ const char *kScripts[][2] = {
                "TriggerDescription$ When CARDNAME enters, you gain twice the number of Goblins devoured.\n"
                "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$Devoured Card.Goblin/Twice\n"},
     {"room", "Name:Test Room\nManaCost:2 W\nTypes:Enchantment Room\n"},
+    {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land | AddType$ Creature | Description$ Lands are creatures.\n"},
     {"stairs", "Name:Test Stairs\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife | "
                "TriggerDescription$ When CARDNAME enters, you gain 1 life for each different unlocked door.\n"
@@ -117,7 +119,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Bear", "Test Goblin", "Test Goblin", "Test Skull", "Test Dragon", "Test Stairs",
-          "Test Stairs", "Test Stairs", "Test Room", "Test Room", "Test Room", "Test Room"}) {
+          "Test Stairs", "Test Stairs", "Test Room", "Test Room", "Test Room", "Test Room", "Test Moon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -400,6 +402,24 @@ public:
     }
 };
 
+/// Tries to resolve the offered trigger on the stack and returns the response (an unreadable amount is refused).
+Response::ResponseCode tryResolveOffer(T8257Test &t, Server_Player *player)
+{
+    Server_Card *offer = nullptr;
+    for (Server_Card *c : T8257Test::zone(player, ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offer = c;
+        }
+    }
+    if (!offer) {
+        return Response::RespContextError;
+    }
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    GameEventStorage ges;
+    return player->cmdResolveCard(resolveCmd, t.rc, ges);
+}
+
 /// Resolves the offered trigger on the stack.
 void resolveOffer(T8257Test &t, Server_Player *player)
 {
@@ -470,6 +490,31 @@ TEST_F(T8257Test, DistinctUnlockedDoorsSkipsPhasedOutAndFaceDownRooms)
     put(players[0], "Test Stairs");
     resolveOffer(*this, players[0]);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 2); // Gamma and Alpha (from the live Room) only
+}
+
+TEST_F(T8257Test, DistinctUnlockedDoorsStaysManualWhileATypeChangingStaticIsOut)
+{
+    Server_Card *room = putQuiet(players[0], "Test Room");
+    ASSERT_TRUE(room);
+    room->setUnlockedDoors({"Alpha", "Beta"});
+    ASSERT_NE(putQuiet(players[1], "Test Moon"), nullptr);
+    const int lifeBefore = players[0]->getLifeTotal();
+    put(players[0], "Test Stairs");
+    EXPECT_NE(tryResolveOffer(*this, players[0]), Response::RespOk); // the count is left to the player
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore); // unknown types: not read as a count of 0 or 2
+}
+
+TEST_F(T8257Test, DistinctUnlockedDoorsStaysManualForARoomCopy)
+{
+    Server_Card *room = putQuiet(players[0], "Test Room");
+    Server_Card *copy = putQuiet(players[0], "Test Room");
+    ASSERT_TRUE(room && copy);
+    room->setUnlockedDoors({"Alpha"});
+    copy->setCopyOf("Test Room"); // a copy's doors are never recorded
+    const int lifeBefore = players[0]->getLifeTotal();
+    put(players[0], "Test Stairs");
+    EXPECT_NE(tryResolveOffer(*this, players[0]), Response::RespOk); // the count is left to the player
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 }
 
 TEST_F(T8257Test, DistinctUnlockedDoorsIgnoresPermanentsThatAreNotRooms)
