@@ -1,6 +1,6 @@
 /** @file train_t8_634_combat_relation_and_history_selectors_test.cpp
- *  @brief Server test for the Valid selector property attackingYou (attacking the
- *         source's controller or their planeswalker). Uses made-up scripts only.
+ *  @brief Server tests for the Valid selector properties dealtDamageToYouThisTurn (read from the
+ *         damage history) and IsGoaded (read from goad buffs and live Goad$ statics). Made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_effect_statics.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -93,14 +94,22 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"goader", "Name:Test Goader\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"
+               "S:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"oddgoader", "Name:Test Odd Goader\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"
+                  "S:Mode$ Continuous | Affected$ Creature.powerLTY | Goad$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Goader", "main");
+    deck.addCard("Test Odd Goader", "main");
+    deck.addCard("Test Goader", "main");
+    deck.addCard("Test Odd Goader", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -235,6 +244,59 @@ TEST_F(T8634Test, UnreadableEffectStaticGoadsNothing)
     effect.statics = {"GoadStatic"};
     game->addEffectStatic(effect);
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::No);
+}
+
+TEST_F(T8634Test, IsGoadedReadsALiveGoadStatic)
+{
+    startGame();
+    Server_Card *goader = put(players[0], "Test Goader");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *mine = put(players[0], "Test Bear");
+    ASSERT_TRUE(goader && theirs && mine);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Yes);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, mine, false)), rules::Match::No);
+}
+
+TEST_F(T8634Test, IsGoadedIsUnknownWhenAGoadStaticCannotBeRead)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Goader");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_TRUE(odd && theirs);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto notSel = rules::ValidSelector::parse("Creature.!IsGoaded", false, false, true);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
+    EXPECT_EQ(notSel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
+}
+
+TEST_F(T8634Test, IsGoadedStaysFirmAcrossCachedReadsAndWithoutAGoadStatic)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_TRUE(theirs);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    // No goad anywhere: a firm No, with and without the evaluation cache.
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::No);
+    {
+        serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::No);
+    }
+    Server_Card *goader = put(players[0], "Test Goader");
+    ASSERT_TRUE(goader);
+    // Cached reads (a board build, then repeated fact reads) keep the answer a firm Yes: a later read of an
+    // already-cached card must not reset it, and a nested fill must not leave a partial answer in the cache.
+    serverrules::BoardEvalScope scope(game, server.library);
+    const rules::BoardView board =
+        serverrules::buildBoard({players[0], players[1], players[2]}, server.library, players[0], nullptr, false);
+    int yes = 0;
+    for (const rules::CardFacts &facts : board.battlefield) {
+        yes += sel.matches(facts) == rules::Match::Yes;
+    }
+    EXPECT_EQ(yes, 1);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Yes);
+    }
 }
 
 TEST_F(T8634Test, DealtDamageToYouReadWithoutASource)

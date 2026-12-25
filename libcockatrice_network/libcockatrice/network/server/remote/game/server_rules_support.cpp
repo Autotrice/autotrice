@@ -2540,6 +2540,62 @@ private:
     std::optional<BoardEvalScope> scope;
 };
 
+/// True while a ContinuousWalk is deciding `IsGoaded` for a card: its Affected$ reads build facts for that card
+/// again, and those nested fills must neither read nor write the per-command caches (see BoardEvalCache).
+thread_local bool goadFillActive = false;
+
+struct GoadFillGuard
+{
+    GoadFillGuard()
+    {
+        goadFillActive = true;
+    }
+    ~GoadFillGuard()
+    {
+        goadFillActive = false;
+    }
+    GoadFillGuard(const GoadFillGuard &) = delete;
+    GoadFillGuard &operator=(const GoadFillGuard &) = delete;
+};
+
+/// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
+/// cache, so a board with no goad pays no ContinuousWalk per facts read.
+bool boardMayGoad(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->anyGoadStatic) {
+        return *cache->anyGoadStatic;
+    }
+    auto mayGoad = [](const rules::ScriptAbility &ability) {
+        return ability.has(QStringLiteral("Goad")) || ability.has(QStringLiteral("AddStaticAbility"));
+    };
+    auto faceMayGoad = [&](const rules::CardFace *face) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), mayGoad);
+    };
+    bool found = false;
+    if (cache) {
+        ensureStaticIndex(*cache);
+        found = cache->anyStaticGrantor;
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            found = found || faceMayGoad(ref.printedFace);
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            found = found || faceMayGoad(ref.printedFace);
+        }
+    } else {
+        found = true;
+    }
+    if (!found) {
+        const QList<EffectStaticSource> effects = effectStaticSources(game, library);
+        found = std::any_of(effects.cbegin(), effects.cend(),
+                            [&](const EffectStaticSource &e) { return e.face && mayGoad(e.ability); });
+    }
+    if (cache) {
+        cache->anyGoadStatic = found;
+    }
+    return found;
+}
+
 /// Turns the printed ability facts in @p facts into the current ones. Kept out of the base-facts caches, which hold
 /// what the card prints: this answer has its own cache, and none is kept while a walk is judging a selector.
 void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
@@ -2576,11 +2632,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool youControlKnown = true)
 {
     rules::CardFacts facts;
-    BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
-                                   !judgingAbilityChanges && !keywordWalkActive() && !abilityLossWalkActive() &&
-                                   !RefCardsScope::current() && !TriggeredObjectsScope::current())
-                                      ? activeEvalCache(library, card)
-                                      : nullptr;
+    BoardEvalCache *noHostCache =
+        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
+         !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
+         !TriggeredObjectsScope::current())
+            ? activeEvalCache(library, card)
+            : nullptr;
     if (noHostCache) {
         if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
             it != noHostCache->sourceFactsNoHost.cend()) {
@@ -2590,7 +2647,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    BoardEvalCache *baseCache =
+        (readHost && !abilityLossWalkActive() && !goadFillActive) ? activeEvalCache(library, card) : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
@@ -2611,48 +2669,59 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // colour static's) reads YouCtrl / OppCtrl on these facts: otherwise an unresolved "you" looks like a firm No.
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
-    // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
-    // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A line
-    // that can't be read for certain goads nothing, as the combat restrictions treat it. The walk's own Affected$
-    // read builds facts for this card again: that nested fill leaves the question open instead of recursing.
-    static thread_local bool fillingGoad = false;
-    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
-        card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        Server_Game *game = card->getZone()->getPlayer()->getGame();
-        const int controllerId = card->getZone()->getPlayer()->getPlayerId();
-        bool goaded = false;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
-                goaded = true;
-                break;
-            }
-        }
-        if (fillingGoad) {
-            facts.combat.goadedKnown = goaded;
-            facts.combat.goaded = goaded;
-        } else {
-            if (!goaded && !card->getFaceDown() && exists(card)) {
-                fillingGoad = true;
-                ContinuousWalk walk(game, library, card);
-                walk.forEach([&](const ContinuousStatic &line) {
-                    if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                        return;
-                    }
-                    const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-                    if (!goad.supported() ||
-                        (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
-                        walk.affects(line, goad.affected) != rules::Match::Yes) {
-                        return;
-                    }
-                    goaded = true;
-                });
-                fillingGoad = false;
-            }
-            facts.combat.goadedKnown = true;
-            facts.combat.goaded = goaded;
-        }
-    }
     if (!baseHit) {
+        // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
+        // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A
+        // line that can't be read for certain leaves the fact unknown when nothing else goads the card. The walk's
+        // own Affected$ read builds facts for this card again: while goadFillActive that nested fill answers only
+        // from the buff, reads no cache and writes none (so it never stores a partial answer).
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            Server_Game *game = card->getZone()->getPlayer()->getGame();
+            const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+            bool goaded = false;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+                    goaded = true;
+                    break;
+                }
+            }
+            if (goadFillActive) {
+                facts.combat.goadedKnown = goaded;
+                facts.combat.goaded = goaded;
+            } else {
+                bool unreadable = false;
+                if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
+                    const GoadFillGuard guard;
+                    ContinuousWalk walk(game, library, card);
+                    walk.forEach([&](const ContinuousStatic &line) {
+                        if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                            return;
+                        }
+                        const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                        if (!goad.supported()) {
+                            unreadable = true;
+                            return;
+                        }
+                        if (goad.condition.conditional) {
+                            const rules::Match gate = walk.gate(line, goad.condition);
+                            if (gate != rules::Match::Yes) {
+                                unreadable = unreadable || gate == rules::Match::Unknown;
+                                return;
+                            }
+                        }
+                        const rules::Match affected = walk.affects(line, goad.affected);
+                        if (affected == rules::Match::Yes) {
+                            goaded = true;
+                        } else if (affected == rules::Match::Unknown) {
+                            unreadable = true;
+                        }
+                    });
+                }
+                facts.combat.goadedKnown = goaded || !unreadable;
+                facts.combat.goaded = goaded;
+            }
+        }
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
@@ -4924,7 +4993,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
                               (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
-                              (readingHalfway() ? 32 : 0);
+                              (readingHalfway() ? 32 : 0) | (goadFillActive ? 64 : 0);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;
