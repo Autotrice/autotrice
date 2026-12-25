@@ -125,6 +125,7 @@ struct CountExpr::Node
         HistoryAttackerList, ///< Count$CreaturesAttackedThisTurn <selector>: attacking creatures matching it
         HistorySurveilled,   ///< Count$YouSurveilThisTurn
         HistoryScried,       ///< Count$YouScryThisTurn
+        AbilityYouCtrl, ///< Count$AbilityYouCtrl A,B,...: how many listed keywords your creatures have between them
         HistorySearchedLibrary,     ///< Count$SearchedLibrary[.Opponent]: libraries searched this turn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
@@ -242,9 +243,10 @@ struct CountExpr::Node
     bool readsZone = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
-    QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
-    QString devotionColors;             ///< Devotion: colour letters in WUBRG whose symbols count
-    bool devotionBonus = true;          ///< false for `Count$Chroma`: Devotion-raising statics don't touch it
+    QStringList abilityNames;  ///< AbilityYouCtrl: the keywords counted, each once
+    QString keywordName;       ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
+    QString devotionColors;    ///< Devotion: colour letters in WUBRG whose symbols count
+    bool devotionBonus = true; ///< false for `Count$Chroma`: Devotion-raising statics don't touch it
     bool devotionChosen = false;        ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool castGreatestManaValue = false; ///< HistoryCast `$GreatestCardManaCost`: the largest mana value, not the number
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
@@ -458,6 +460,17 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             }
         }
         return static_cast<int>(typesSeen.size());
+    }
+    if (node.listProp == QLatin1String("CardBasePower")) {
+        // `Count$CardBasePower`: the printed power, whatever counters and pumps have done since.
+        int sum = 0;
+        for (const CardFacts &card : cards) {
+            if (!card.basePowerKnown) {
+                return std::nullopt;
+            }
+            sum += card.basePower;
+        }
+        return sum;
     }
     if (node.listProp == QLatin1String("KeywordValue")) {
         // `TotalValue <keyword>`: the numbers after each matching keyword (`Bushido:2` adds 2, a bare keyword 1).
@@ -2786,6 +2799,34 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->surveilled.value(board.viewerId, 0);
             }
             break;
+        case Node::AbilityYouCtrl: {
+            // Each listed keyword counts once when any creature you control has it (Odric, Blood-Cursed).
+            QSet<QString> missing;
+            for (const QString &name : node.abilityNames) {
+                missing.insert(name.toLower());
+            }
+            bool incomplete = false;
+            for (const CardFacts &card : board.battlefield) {
+                if (!card.youControl) {
+                    continue;
+                }
+                if (!card.typesKnown || !card.keywordsKnown) {
+                    incomplete = true;
+                    continue;
+                }
+                if (!card.types.contains(QLatin1String("Creature"))) {
+                    continue;
+                }
+                incomplete = incomplete || card.keywordsIncomplete;
+                for (const QString &entry : card.keywords) {
+                    missing.remove(entry.section(QLatin1Char(':'), 0, 0).trimmed().toLower());
+                }
+            }
+            if (!incomplete || missing.isEmpty()) {
+                value = static_cast<int>(node.abilityNames.size() - missing.size());
+            }
+            break;
+        }
         case Node::HistoryScried:
             if (board.turnHistory) {
                 value = board.turnHistory->scried.value(board.viewerId, 0);
@@ -3683,6 +3724,12 @@ bool parseCardProp(const QString &prop,
     }
     if (prop.startsWith(QLatin1String("CardCounters.")) && prop.size() > 13) {
         node.listProp = prop.left(13) + prop.mid(13).toUpper(); // EXPR-AMOUNTS-4 `Targeted$CardCounters.ALL`
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("TotalValue ")) && prop.size() > 11) {
+        // `ChosenCard$TotalValue Toxic`: the summed values of one keyword over the list's cards.
+        node.listProp = QStringLiteral("KeywordValue");
+        node.keywordName = prop.mid(11).trimmed();
         return true;
     }
     if (prop == QLatin1String("ChromaSource") || prop.startsWith(QLatin1String("ChromaSource."))) {
@@ -5489,6 +5536,26 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YouSurveilThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistorySurveilled;
+        return node;
+    }
+    if (keyword == QLatin1String("AbilityYouCtrl") && !arg.isEmpty()) {
+        node->kind = Node::AbilityYouCtrl;
+        for (const QString &name : arg.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (!node->abilityNames.contains(name.trimmed(), Qt::CaseInsensitive)) {
+                node->abilityNames.append(name.trimmed());
+            }
+        }
+        return node;
+    }
+    if (keyword == QLatin1String("BloodthirstAmount") && arg.isEmpty()) {
+        node->kind = Node::HistoryDamageTaken; // damage dealt to your opponents this turn
+        node->listName = QStringLiteral("OppTotal");
+        return node;
+    }
+    if (keyword == QLatin1String("CardBasePower") && arg.isEmpty()) {
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Source");
+        node->listProp = QStringLiteral("CardBasePower");
         return node;
     }
     if (keyword == QLatin1String("YouScryThisTurn") && arg.isEmpty()) {
