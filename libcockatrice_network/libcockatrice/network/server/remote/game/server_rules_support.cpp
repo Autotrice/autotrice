@@ -1,5 +1,8 @@
 #include "server_rules_support.h"
 
+#include "../server.h"
+#include "../server_room.h"
+#include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -305,7 +308,7 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     // A token made from a script (cockatrice-commander#1199: "Treasure Token") is no cardsfolder card, so its own
     // script is its only source of abilities, as in printedFace(). RING-VENTURE: a dungeon room's trigger is named
     // after the dungeon, also a token script.
-    if (!card->getTokenScript().isEmpty()) {
+    if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
             return store({script, 0});
         }
@@ -754,7 +757,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         return face;
     };
 
-    if (!card->getTokenScript().isEmpty()) {
+    if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
         return store(token ? &token->faces[0] : nullptr);
     }
@@ -5601,6 +5604,21 @@ std::optional<int>
 countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
 } // namespace
 
+void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_Player *owner = nullptr;
+    if (!library || !effectsupport::findOwner(game, card, controller, owner).isEmpty()) {
+        return;
+    }
+    rules::CardFacts facts = factsOf(*library, card, true, false);
+    if (card->getFaceDown()) {
+        facts.typesKnown = false;
+        facts.types.clear();
+    }
+    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
+}
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
@@ -5608,7 +5626,8 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source,
                             const Server_Card *triggeredCard,
-                            const rules::TriggerContext *context)
+                            const rules::TriggerContext *context,
+                            const DepartedEventCard *departed)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -5690,7 +5709,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context, departed);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -5700,7 +5719,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const Server_Player *controller,
                                 const Server_Card *source,
                                 const Server_Card *triggeredCard,
-                                const rules::TriggerContext *context)
+                                const rules::TriggerContext *context,
+                                const DepartedEventCard *departed)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -5711,7 +5731,20 @@ rules::Match gateConditionHolds(Server_Game *game,
     // `CheckOnTriggeredCard$`: the count is for the card the event is about (the land that entered), so that card is
     // the source of this gate and its controller is "you". If the card can no longer be read, the gate is Unknown (the
     // server then runs on), never No.
-    if (condition.eventCardSource) {
+    // A card that left the battlefield is no longer there to be the source: it is judged from what was kept of it.
+    const DepartedEventCard *left = condition.eventCardSource ? departed : nullptr;
+    if (left) {
+        controller = nullptr;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (player->getPlayerId() == left->controllerId) {
+                controller = player;
+            }
+        }
+        if (!controller) {
+            return rules::Match::Unknown;
+        }
+        source = nullptr;
+    } else if (condition.eventCardSource) {
         if (!triggeredCard || !triggeredCard->getZone()) {
             return rules::Match::Unknown;
         }
@@ -5724,6 +5757,15 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    if (left) {
+        rules::CardFacts facts = left->facts;
+        facts.isSource = true;
+        facts.youControl = true;
+        facts.controllerId = left->controllerId;
+        facts.sourceControllerId = left->controllerId; // `ControlledByCardController`: the card is the source
+        board.sourceKey = left->key;
+        board.sourceCard = facts;
+    }
     // `TriggeredCard$CastTotalManaSpent` in a gate: the triggering spell records what was paid for it, the same live
     // read the effects do (effect_support). Without it the gate is Unknown and the trigger runs on.
     if (triggeredCard && triggeredCard->getZone() && triggeredCard->getZone()->getName() == ZoneNames::STACK &&

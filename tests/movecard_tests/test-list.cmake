@@ -587,6 +587,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3232_phyresis_outbreak_test
   repeat_starting_with_test
   repeat_until_test
+  t8_698_loop_replan_test
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
@@ -732,6 +733,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_413_single_replacement_events_test
   t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
+  t8_438_draw_and_token_replacement_bodies_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
@@ -749,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_668_value_comparisons_and_counts_test
+  t8_623_target_forms_for_mass_effects_test
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
@@ -855,6 +858,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_521_melee_test
   t8_524_mana_until_end_of_combat_firebending_test
   t8_511_choices_while_turning_face_up_test
+  t8_515_triggers_that_check_the_card_in_the_test
   t8_526_myriad_test
   t8_527_enlist_test
   t8_509_effects_other_players_use_or_that_start_test
@@ -1212,6 +1216,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_447_for_each_loop_leftovers_test
   train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
+  t8_459_target_shapes_and_prevention_filters_test
   train_t8_456_choices_and_for_each_loop_keys_test
   train_t8_457_choice_defined_gameplay_test
   train_t8_457_choice_zones_and_choice_lists_test

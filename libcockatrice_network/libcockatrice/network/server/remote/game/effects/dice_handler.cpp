@@ -229,14 +229,23 @@ public:
             } else {
                 value = base;
             }
-        } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
+        } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted") ||
+                   type == QLatin1String("Triggered")) {
             // The expression is an amount text (an SVar name, `Count$...`, `Targeted$CardPower`), worked out now.
             // A Targeted store reads the link's target, so with none chosen yet it is refused, never stored as 0.
             if (type == QLatin1String("Targeted") && !ctx.targetCard) {
                 return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
             }
             // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
-            if (expr.isEmpty() || (!effectsupport::evalAmount(expr, ctx, &value) &&
+            // A bare Targeted/Triggered property (`CardToughness`, `CardCounters.LOYALTY`) takes its list head.
+            QString text = expr;
+            if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+                (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+                text = (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$")
+                                                          : QStringLiteral("TriggeredCard$")) +
+                       text;
+            }
+            if (expr.isEmpty() || (!effectsupport::evalAmount(text, ctx, &value) &&
                                    !(type == QLatin1String("Count") &&
                                      effectsupport::evalAmount(QStringLiteral("Count$") + expr, ctx, &value)))) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");

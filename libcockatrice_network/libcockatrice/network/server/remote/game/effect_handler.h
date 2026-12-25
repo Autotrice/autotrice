@@ -202,6 +202,9 @@ struct EffectPlanContext
     /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;
+    /// `.TargetedPlayerCtrl` counts over every target player in `targets`, not only the first (set only for a link
+    /// rules::tokenCountsTargetedPlayers accepts).
+    bool targetedPlayersUnion = false;
     Server_Card *targetCard = nullptr;
     /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
     /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.

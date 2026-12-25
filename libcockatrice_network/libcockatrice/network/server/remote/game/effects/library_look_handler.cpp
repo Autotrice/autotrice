@@ -815,6 +815,11 @@ public:
             }
             *out = named.first();
         }
+        // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
+        if (isDig && ctx.remembered &&
+            link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->cards.clear();
+        }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
         // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
