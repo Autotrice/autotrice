@@ -3014,7 +3014,8 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
-            member.chosenPlayerId = watcher.card->getChosenPlayerId();
+            // A watcher that left in the same move has no card here, as for the offer's first member.
+            member.chosenPlayerId = watcher.card ? watcher.card->getChosenPlayerId() : -1;
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
