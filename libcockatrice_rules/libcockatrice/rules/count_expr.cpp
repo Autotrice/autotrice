@@ -2197,6 +2197,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = countDevotion(node, board);
             break;
         case Node::Hand: {
+            if (node.listName == QLatin1String("RememberedCards")) {
+                if (!board.rememberedPlayerIds || !board.rememberedHandOwnerIds) {
+                    break; // not named: the amount stays manual
+                }
+                int total = 0;
+                for (int id : *board.rememberedHandOwnerIds) {
+                    total += board.rememberedPlayerIds->contains(id) ? 1 : 0;
+                }
+                value = total;
+                break;
+            }
             if (node.listName == QLatin1String("Remembered")) {
                 // `ValidHand Card.OwnedBy Player.IsRemembered`: the hand sizes of the players an earlier link
                 // remembered, when the server named them and their numbers.
@@ -6249,6 +6260,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (arg == QLatin1String("Card.OwnedBy Player.IsRemembered")) {
             node->kind = Node::Hand;
             node->listName = QStringLiteral("Remembered");
+            return node;
+        }
+        // T8-610: the cards the remembered player(s) revealed from their hand (Kamahl's Summons): remembered cards
+        // only, so nothing hidden is read.
+        if (arg == QLatin1String("Card.IsRemembered+RememberedPlayerCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("RememberedCards");
+            node->readsRemembered = true;
             return node;
         }
         // A whole hand the server names by a player form: only its size is public, so no filter may look inside it.
