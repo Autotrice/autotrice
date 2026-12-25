@@ -559,6 +559,27 @@ public:
                              const QString &why,
                              const std::function<Event_GameLogNotice(const QString &, const QString &)> &build,
                              GameEventStorage &ges) const;
+    /// What the reason of a refusal is about. Resolve: an effect that may have read cards in a hand or a library, so a
+    /// name that also belongs to a card in a hand counts as hidden. Public: a card in play or a player's own action, so
+    /// a name some public card has is public.
+    enum class RefusalAbout
+    {
+        Public,
+        Resolve
+    };
+    /// Tells the table that something @p actorId tried was refused. Every refusal that can name a hidden card (in a
+    /// hand, a library or a sideboard, or face down) goes through here. The actor gets @p notice as it is, unless its
+    /// reason names a card only another player knows. The others get it without the hidden name: "a card", no
+    /// hand card id and no reason when @p source, the card it is about, is hidden, and a neutral reason when only the
+    /// reason names one. Without a @p source, a card name in a Public refusal counts as hidden when only hidden cards
+    /// have it.
+    /// @p nameForOthers, when given, is the card name they get instead (a face-down spell).
+    void enqueueRefusal(const Event_GameLogNotice &notice,
+                        int actorId,
+                        const Server_Card *source,
+                        GameEventStorage &ges,
+                        RefusalAbout about = RefusalAbout::Public,
+                        const QString &nameForOthers = {}) const;
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
     /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and

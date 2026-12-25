@@ -3399,7 +3399,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_reason(warning.toStdString());
             }
-            ges.enqueueGameEvent(notice, player->getPlayerId());
+            enqueueRefusal(notice, player->getPlayerId(), nullptr, ges, RefusalAbout::Resolve);
             recomputeStatics(ges);
         }
         if (!progressed) {
