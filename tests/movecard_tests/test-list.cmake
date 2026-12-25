@@ -446,6 +446,7 @@ set(MOVECARD_STANDARD_TESTS
   loss_notices_test
   library_search_test
   life_end_test
+  link_expand_reentrant_test
   link_facts_resolve_test
   link_facts_types_test
   link_turn_mana_gate_test
