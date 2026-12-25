@@ -924,6 +924,18 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
                 }
+                // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
+                // printed keywords only; a granted one would do nothing, so it stays manual.
+                static const QStringList etbCounterKeywords{
+                    QStringLiteral("sunburst"), QStringLiteral("bloodthirst"), QStringLiteral("ravenous"),
+                    QStringLiteral("modular"),  QStringLiteral("graft"),       QStringLiteral("fabricate"),
+                    QStringLiteral("riot"),     QStringLiteral("unleash"),     QStringLiteral("amplify"),
+                    QStringLiteral("devour"),   QStringLiteral("mutate"),      QStringLiteral("reconfigure")};
+                for (const QString &keyword : plain) {
+                    if (etbCounterKeywords.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower())) {
+                        refuse(spec, QStringLiteral("keyword:") + keyword);
+                    }
+                }
             }
         } else if (key == QLatin1String("RemoveThisAbility")) {
             // M5c: the ability that made this animation is removed while it stands (a Licid's aura animation).
