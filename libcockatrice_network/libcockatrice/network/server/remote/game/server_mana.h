@@ -216,6 +216,12 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
+    bool counterAllRecorded = false;
+    int counterAllSourceId = -1;
+    QString counterAllType;
+    int counterAllRemoved = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;

@@ -66,6 +66,7 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
         TimesKicked,
         TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
@@ -3171,6 +3172,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::CostCountersRemoved:
+            value = board.costCountersRemoved;
+            break;
         case Node::ChosenNumber:
             value = board.chosenNumber;
             break;
@@ -4833,6 +4837,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
         const QString name = head.mid(5).trimmed();
+        if (name == QLatin1String("CostCountersRemoved") && !svars.contains(name)) {
+            // The counters the activation's `SubCounter<All/TYPE>` cost took off the source; unknown unless the server
+            // paid that cost, so the amount stays manual after a hand payment.
+            node->kind = Node::CostCountersRemoved;
+            return node;
+        }
         if (!svars.contains(name)) {
             reasons.append(QStringLiteral("svar-missing:") + name);
             return nullptr;
@@ -6671,7 +6681,7 @@ bool CountExpr::usesCastTimeValue() const
 {
     // XPaid: the X chosen while casting. Number$0: the placeholder an `Announce$` fills in while casting.
     return root && anyNode(*root, [](const Node &node) {
-               return node.kind == Node::XPaid || (node.kind == Node::Number && node.number == 0);
+               return node.kind == Node::XPaid || node.kind == Node::CostCountersRemoved || (node.kind == Node::Number && node.number == 0);
            });
 }
 
