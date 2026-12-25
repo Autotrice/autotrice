@@ -130,6 +130,9 @@ const char *kScripts[][2] = {
     {"adventure", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
                   "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Errand\nManaCost:W\nTypes:Instant Adventure\n"
                   "A:SP$ GainLife | LifeAmount$ 5\n"},
+    {"omen", "Name:Test Drake\nManaCost:4 U\nTypes:Creature Drake\nPT:4/4\n"
+             "AlternateMode:Omen\n\nALTERNATE\n\nName:Test Portent\nManaCost:U\nTypes:Sorcery Omen\n"
+             "A:SP$ GainLife | LifeAmount$ 5\n"},
     // Both faces have a first trigger, with different effects: resolving the back face's offer must run the back
     // face's line, not the front face's line at the same index (#1762).
     {"twotriggers", "Name:Test Twin Front\nManaCost:1 R\nTypes:Creature Elemental\nPT:2/2\n"
@@ -146,7 +149,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Ember",
-                             "Test Knight", "Test Monk", "Test Twin Front"}) {
+                             "Test Knight", "Test Monk", "Test Twin Front", "Test Drake"}) {
         for (int copies = 0; copies < 4; ++copies) {
             deck.addCard(name, "main");
         }
@@ -637,6 +640,48 @@ TEST_F(ActiveFaceTest, AdventureHalfIsExiledOnAnAdventureWhenItResolves)
     ASSERT_NE(knight, nullptr);
     EXPECT_EQ(faceName(knight), "Test Knight");
     EXPECT_TRUE(knight->getAnnotation().isEmpty());
+}
+
+/// CR 702.177: a library addresses its cards by position, so the undo must look for the Omen itself, whether its id is
+/// a position there (another card's) or past the end.
+TEST_F(ActiveFaceTest, UndoOfAResolvedOmenTakesThatCardOutOfTheLibrary)
+{
+    for (const int omenId : {5, 5000}) {
+        Server_Card *spell = put("Test Drake", ZoneNames::HAND);
+        ASSERT_NE(spell, nullptr);
+        for (const char *name : {ZoneNames::HAND, ZoneNames::DECK, ZoneNames::GRAVE, ZoneNames::STACK}) {
+            for (Server_Card *other : zone(me(), name)->getCards()) {
+                if (other != spell && other->getId() == omenId) {
+                    other->setId(spell->getId());
+                }
+            }
+        }
+        spell->setId(omenId);
+        spell = move(spell, ZoneNames::STACK, "Test Portent");
+        ASSERT_NE(spell, nullptr);
+        ASSERT_EQ(spell->getId(), omenId);
+        const QList<Server_Card *> library = zone(me(), ZoneNames::DECK)->getCards();
+        ASSERT_GT(library.size(), 6);
+        const int lifeBefore = life();
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(spell, ges), Response::RespOk);
+        EXPECT_EQ(life(), lifeBefore + 5);
+        EXPECT_TRUE(zone(me(), ZoneNames::STACK)->getCards().isEmpty());
+        EXPECT_TRUE(zone(me(), ZoneNames::DECK)->getCards().contains(spell));
+
+        Command_UndoResolve undo;
+        ResponseContainer rc(0);
+        GameEventStorage undone;
+        ASSERT_EQ(me()->cmdUndoResolve(undo, rc, undone), Response::RespOk) << "id " << omenId;
+        EXPECT_EQ(life(), lifeBefore);
+        const QList<Server_Card *> stack = zone(me(), ZoneNames::STACK)->getCards();
+        ASSERT_EQ(stack.size(), 1);
+        EXPECT_EQ(stack.first(), spell) << "not the card at that position";
+        EXPECT_EQ(faceName(stack.first()), "Test Portent");
+        EXPECT_EQ(zone(me(), ZoneNames::DECK)->getCards(), library) << "the order from before the shuffle";
+        move(stack.first(), ZoneNames::EXILE);
+    }
 }
 
 TEST_F(ActiveFaceTest, CreatureHalfOfAnAdventureCardGoesToTheBattlefield)

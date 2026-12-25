@@ -332,6 +332,7 @@ struct EndOfTurnBuff
                allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
                revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
+               whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
                keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
@@ -412,6 +413,7 @@ struct ResolveUndoStep
     QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
     QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded
     QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
+    QList<EndOfTurnBuff> endedBuffs; ///< Handler "SetState": the face-down types that ended as it turned face up
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
     ResolveSnapshotCard countered;

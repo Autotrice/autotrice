@@ -3493,9 +3493,8 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = animate.keywords;
-        buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
+        buff.addTypes = animate.types + animate.subTypes;
         buff.newName = animate.newName;
-        buff.whileFaceDown = !wanted; // only the face-down types: they go when the permanent is turned face up
         buff.duration = serverrules::Duration::permanent();
         buff.exileIfLeaves = animate.exileIfLeaves;
         buff.removeCardTypes = animate.removeCardTypes;
@@ -3534,7 +3533,18 @@ public:
                 affected.append(card);
             }
         }
-        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, std::move(moved)));
+        if (wanted) {
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, moved));
+        }
+        if (!spec.faceDownSetType.isEmpty()) {
+            // A buff of its own, after the animation: these types go when the permanent is turned face up.
+            EndOfTurnBuff faceDownTypes;
+            faceDownTypes.sourceName = buff.sourceName;
+            faceDownTypes.addTypes = spec.faceDownSetType;
+            faceDownTypes.whileFaceDown = true;
+            faceDownTypes.duration = serverrules::Duration::permanent();
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, faceDownTypes, moved));
+        }
         return {};
     }
 

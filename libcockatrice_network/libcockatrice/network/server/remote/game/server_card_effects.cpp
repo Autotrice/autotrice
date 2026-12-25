@@ -3567,7 +3567,8 @@ void moveSpellOffStack(Server_Game *game,
         ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
     } else if (!spellVerdict.redirector && spellVerdict.shuffle &&
                spellVerdict.zone == QLatin1String(ZoneNames::DECK)) {
-        // An Omen: the shuffle is a follow-up, so undo puts the order back before the card returns to the stack.
+        // An Omen: the shuffle is a follow-up. Undo takes the card out of the library first, then puts the order of the
+        // other cards back.
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::DECK), 0);
         record.spellMovedCardId = card->getId();
         record.spellZone = ZoneNames::DECK;
@@ -15880,13 +15881,16 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(spellNowId)) {
+    // A resolved Omen is in a library, which addresses its cards by position.
+    const int spellNowAt = milledCardRef(casterGrave, spellNowId);
+    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && spellNowAt < 0) {
         return QStringLiteral("%1 is no longer in the %2")
             .arg(record.spellNameHidden || record.spellName.isEmpty() ? QStringLiteral("the resolved spell")
                                                                       : record.spellName,
                  record.spellZone.isEmpty() || record.spellZone == QLatin1String(ZoneNames::GRAVE)
                      ? QStringLiteral("graveyard")
-                     : record.spellZone);
+                 : record.spellZone == QLatin1String(ZoneNames::DECK) ? QStringLiteral("library")
+                                                                      : record.spellZone);
     }
 
     QSet<CardIdKey> restoredByLater; // cards a later step of this resolve puts back (in reverse order) before this one
@@ -16176,17 +16180,17 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     } else {
         CardToMove spellReturn;
-        spellReturn.set_card_id(spellNowId);
+        spellReturn.set_card_id(spellNowAt);
         spellReturn.set_face_down(record.spellSnapshot.faceDown);
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
-        Server_Card *returning = casterGrave->getCard(spellNowId);
+        Server_Card *returning = casterGrave->getCard(spellNowAt);
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
             const Server_AbstractPlayer::RestoringSpell restoring(caster); // G6: an undo is not a second cast
             mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         }
         // Coming back from another player's zone gives the card a new id.
-        const int backId = record.spellOwnerPlayerId < 0 || !returning ? record.spellCardId : returning->getId();
+        const int backId = returning ? returning->getId() : record.spellCardId;
         restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
         spellBack = casterStack->getCard(backId);
         game->setStackSlot(caster->getPlayerId(), backId, record.globalStackIndex);

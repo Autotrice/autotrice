@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -104,6 +105,11 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
              "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 3 | "
              "FaceDownSetType$ Artifact & Creature\n"},
+    {"hideplus", "Name:Test Hide Plus\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
+                 "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 2 | FaceDownToughness$ 2 | "
+                 "FaceDownSetType$ Artifact & Creature | StaticEffect$ Animate\n"
+                 "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"badraise",
      "Name:Test Bad Raise\nManaCost:1 B\nTypes:Sorcery\n"
@@ -190,9 +196,9 @@ QString realScript(const QString &relative)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie", "Test Hide", "Test Bolt", "Test Big",
-          "Test Small", "Test Lich", "Test Supper", "Test Chosen Raise", "Test Imprint Raise", "Test Remember Raise"}) {
+    for (const char *name : {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie", "Test Hide", "Test Bolt",
+                             "Test Big", "Test Small", "Test Lich", "Test Supper", "Test Chosen Raise",
+                             "Test Imprint Raise", "Test Remember Raise", "Test Hide Plus"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -478,6 +484,34 @@ TEST_F(ChangeZoneStaticTest, TargetedInstantEntersFaceDownWithItsTypesAndUndoTak
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(table->getCards().isEmpty());
+}
+
+TEST_F(ChangeZoneStaticTest, OnlyTheFaceDownTypesEndWhenItIsTurnedFaceUp)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Hide Plus"), bear), Response::RespOk);
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *entered = table->getCards().first();
+    ASSERT_TRUE(entered->getFaceDown());
+    QStringList types{QStringLiteral("Creature")};
+    EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
+    EXPECT_TRUE(types.contains(QStringLiteral("Enchantment")));
+
+    Command_FlipCard flip;
+    flip.set_zone(ZoneNames::TABLE);
+    flip.set_card_id(entered->getId());
+    flip.set_face_down(false);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdFlipCard(flip, rc, ges), Response::RespOk);
+    types = QStringList{QStringLiteral("Creature")};
+    EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), entered->getId(), types));
+    EXPECT_FALSE(types.contains(QStringLiteral("Artifact")));
+    EXPECT_TRUE(types.contains(QStringLiteral("Enchantment")));
 }
 
 TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)
