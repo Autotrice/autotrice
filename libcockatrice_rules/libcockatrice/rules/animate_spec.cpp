@@ -133,14 +133,13 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         // ANIM-EXILE (t8-507): a trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
         // and a battlefield grant keeps its own zone. Any other zone is still refused: the server offers a granted
         // trigger only for a card on the battlefield or in exile.
-        const QString triggerZones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+        const QStringList triggerZones = triggerZoneNames(trigger);
         bool zonesReadable = true;
-        for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString zone = raw.trimmed();
+        for (const QString &zone : triggerZones) {
             zonesReadable = zonesReadable && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
         }
         if (!zonesReadable) {
-            refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones);
+            refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones.join(QLatin1Char(',')));
         }
         for (const QString &reason : checkTriggerLine(scratch, trigger)) {
             refuse(spec, reason);
