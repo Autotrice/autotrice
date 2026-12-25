@@ -17,6 +17,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -875,6 +876,8 @@ private:
                 d.lines << QString("%1: conceded").arg(seatName(p));
                 continue;
             }
+            // Reads only, so a player's cards share one evaluation. It ends before the snapshot below, which has its own.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (auto it = players[p]->getZones().constBegin(); it != players[p]->getZones().constEnd(); ++it) {
                 for (const Server_Card *card : it.value()->getCards()) {
                     ServerInfo_Card info;
@@ -3883,6 +3886,8 @@ private:
                 continue;
             }
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewer], false);
+            // Opened after the snapshot, which had its own: the live cards are worked out again, once per viewer.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (const ServerInfo_Player &sp : snap.player_list()) {
                 const int seat = seatByPlayerId(sp.properties().player_id());
                 if (seat < 0) {
