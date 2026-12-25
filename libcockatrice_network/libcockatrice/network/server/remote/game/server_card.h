@@ -365,6 +365,9 @@ struct CardRulesState
     /// U: yes (the Choose undo step restores it).
     std::optional<int> chosenNumber;
     bool chosenNumberSecret = false;
+    /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
+    /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
+    QString chosenParity;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -2056,6 +2059,14 @@ public:
     void setChosenColor(const QString &value)
     {
         rules.chosenColor = value;
+    }
+    QString getChosenParity() const
+    {
+        return rules.chosenParity;
+    }
+    void setChosenParity(const QString &parity)
+    {
+        rules.chosenParity = parity;
     }
     std::optional<int> getChosenNumber() const
     {

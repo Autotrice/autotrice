@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -4585,9 +4586,29 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.evenOddChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Odd") && keys.value(0) != QLatin1String("Even")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         if (spec.numberChoice) {
                             int value = spec.number.min;
-                            if (spec.number.unbounded || spec.number.min != spec.number.max) {
+                            if (spec.number.random) {
+                                // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
+                                value = plan.chosenNumber
+                                            ? *plan.chosenNumber
+                                            : static_cast<int>(rng->rand(spec.number.min, spec.number.max));
+                            } else if (spec.number.unbounded || spec.number.min != spec.number.max) {
                                 const PromptSpec pspec =
                                     effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), cardLabel);
                                 QStringList keys;
@@ -4974,6 +4995,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
+        }
+        if (!plan.chosenParity.isEmpty()) {
+            effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
         }
         if (plan.chosenNumber) {
             effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,

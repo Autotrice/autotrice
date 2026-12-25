@@ -322,6 +322,8 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// `DB$ ChooseEvenOdd | Defined$ You`: the controller picks odd or even as the permanent enters and it keeps it.
+    bool evenOddChoice = false;
     /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
     /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
     /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.

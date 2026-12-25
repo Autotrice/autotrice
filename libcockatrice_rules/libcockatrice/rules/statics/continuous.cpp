@@ -4,6 +4,7 @@
 #include "../block_count_grant.h"
 #include "../cant_target.h"
 #include "../card_script.h"
+#include "../choose_spec.h"
 #include "../control_static.h"
 #include "../goad_static.h"
 #include "../hand_size_static.h"
@@ -155,7 +156,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword)) {
+        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
+            !(isOwnChosenValueProtection(ability, keyword, face.svars) &&
+              EtbChooseSpec::parse(face).isReadable())) {
             grantOk = false;
             if (grant.supported()) {
                 reasons.append(QStringLiteral("keyword:") + keyword);

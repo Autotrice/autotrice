@@ -9,6 +9,7 @@
 #include "valid_selector.h"
 
 #include <QMap>
+#include <optional>
 #include <QStringList>
 
 namespace rules
@@ -210,6 +211,16 @@ bool isChosenPlayerProtection(const QString &keyword);
 /// `Affected$ You | AddKeyword$ Protection:ChosenName` (Runed Halo): PlayerKeywordStatic reads the host's chosen name
 /// for its controller. The same keyword on a permanent has no reader.
 bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword);
+
+/// `Protection:Card.cmcChosenEvenOdd,...[:text]` or `Protection:Card.cmcNEChosenNumber,...[:text]` on a permanent's own
+/// static, whose script makes that choice as it enters: grantedKeywordsOf puts the stored choice into the selector.
+bool isOwnChosenValueProtection(const ScriptAbility &ability,
+                                const QString &keyword,
+                                const QMap<QString, QString> &svars);
+
+/// @p keyword (see isOwnChosenValueProtection) with the permanent's choices put in: @p parity is "Odd", "Even" or empty.
+/// Empty when the choice it needs hasn't been made.
+QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number);
 
 /// Protection from the player with id @p playerId, as ProtectionSpec reads it.
 QString playerProtectionKeyword(int playerId);
