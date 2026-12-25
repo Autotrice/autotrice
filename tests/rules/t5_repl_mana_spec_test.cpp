@@ -96,17 +96,17 @@ TEST(T5ReplMana, AmountBodiesAreRead)
         ReplacementSpec::Unsupported);
 }
 
-TEST(T5ReplMana, ChoiceBodiesStayManual)
+TEST(T5ReplMana, ChoiceBodies)
 {
-    // Mirri / Pulse of Llanowar: "produces mana of a color of your choice" - the server does not ask which.
+    // Mirri / Pulse of Llanowar: "produces mana of a color of your choice": the tap asks which colour.
     const ReplacementSpec any =
         parseLine("Event$ ProduceMana | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny",
                   {{"ProduceAny", "DB$ ReplaceMana | ReplaceType$ Any"}});
-    EXPECT_EQ(any.kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(any.manaProduce.needsChoice);
-    EXPECT_FALSE(any.manaProduce.replacesMana());
+    EXPECT_EQ(any.kind, ReplacementSpec::ManaProduceLine);
+    EXPECT_TRUE(any.manaProduce.chooseAny);
+    EXPECT_TRUE(any.manaProduce.replacesMana());
 
-    // Hall of Gemstone: ReplaceColor$ Chosen.
+    // Hall of Gemstone (a chosen colour the server does not keep): ReplaceColor$ Chosen.
     EXPECT_EQ(parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceChosen",
                         {{"ProduceChosen", "DB$ ReplaceMana | ReplaceColor$ Chosen"}})
                   .kind,

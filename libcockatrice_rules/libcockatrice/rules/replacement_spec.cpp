@@ -3798,7 +3798,7 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
     }
     if (!typeText.isEmpty()) {
         if (typeText.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
-            out.needsChoice = true;
+            out.chooseAny = true;
         } else {
             out.type = manaTypeIndex(typeText);
             if (out.type < 0) {
@@ -3831,6 +3831,9 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
         if (out.only < 0) {
             out.unreadable = true;
         }
+    }
+    if (out.chooseAny && (body.has(QStringLiteral("ReplaceColor")) || body.has(QStringLiteral("ReplaceAmount")))) {
+        out.unreadable = true; // a colour choice combined with another change is not read
     }
     if (!out.replacesMana()) {
         out.unreadable = true; // a body that changes nothing, or a colour the server would have to pick

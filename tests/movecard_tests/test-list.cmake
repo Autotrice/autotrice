@@ -926,6 +926,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test
+  t8_690_other_replacement_effects_test
   train_t8_695_doubled_triggers_test
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test

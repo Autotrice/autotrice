@@ -43,6 +43,7 @@ struct ManaReplacement
     QString own;    ///< the ability's own mana after the replacement
     QString bonus;  ///< the bonus mana (a suffix of the produced string) after it
     QString refuse; ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
@@ -53,7 +54,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount);
+                                std::optional<int> amount,
+                                int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
 /// such a source). @p amount: how much it makes, nullopt when unknown.

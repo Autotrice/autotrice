@@ -991,7 +991,10 @@ struct ReplacementSpec
         int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
         int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
-        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        bool needsChoice = false; ///< ReplaceColor$ Chosen: a colour the server does not pick
+        /// ReplaceType$/ReplaceMana$ Any ("mana of a color of your choice", Mirri, Pulse of Llanowar, Harvest Mage):
+        /// the tap asks the activator for the colour and every produced mana becomes it.
+        bool chooseAny = false;
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
         /// colour choice, and no filter it could not read.
         [[nodiscard]] bool replacesMana() const
@@ -1001,7 +1004,7 @@ struct ReplacementSpec
                                                activeZones.contains(QStringLiteral("Battlefield")) ||
                                                activeZones.contains(QStringLiteral("Command"));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
-                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+                   (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }
     } manaProduce;
 
