@@ -52,7 +52,10 @@ QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
         }
     }
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if (!defined.isEmpty() && defined != QLatin1String("You") && !namesPlayersWithMost(defined)) {
+    // RememberedController: the controller of the cards an earlier link remembered (definedresolver reads it; the
+    // handler hands the tokens to that one player and leaves the resolve to the player when there are several).
+    if (!defined.isEmpty() && defined != QLatin1String("You") && defined != QLatin1String("RememberedController") &&
+        !namesPlayersWithMost(defined)) {
         const QString reason = QStringLiteral("defined:%1.%2").arg(ability.api, defined);
         if (!reasons.contains(reason)) {
             reasons.append(reason);

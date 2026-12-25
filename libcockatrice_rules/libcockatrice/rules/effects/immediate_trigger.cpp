@@ -171,6 +171,23 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
             keys.insert(QString::fromLatin1(key));
         }
     }
+    // t8-721: `Announce$ NumTimes` (with `AnnounceMax$`) is the count the payer announces for a `Cost$
+    // Mana<..\\NumTimes>` repeat; `ConditionCheckSVar$ NumTimes` then gates the reflexive trigger on it (it reads as
+    // the paid X). Both are read only when the trigger's own cost is that announced repeat, which UnlessSpec judges
+    // (manaTimes). The trigger's own cost is judged by the caller (checkAbilityLinkInChain: the repeat must be this
+    // count).
+    const QString announced = ability.param(QStringLiteral("Announce")).trimmed();
+    const bool announceRead =
+        !announced.isEmpty() && svars && svars->value(announced).trimmed() == QLatin1String("Count$xPaid");
+    if (announceRead) {
+        for (const char *key : {"Announce", "AnnounceMax"}) {
+            keys.insert(QString::fromLatin1(key));
+        }
+        if (ability.param(QStringLiteral("ConditionCheckSVar")).trimmed() == announced &&
+            !ability.has(QStringLiteral("ConditionSVarCompare"))) {
+            keys.insert(QStringLiteral("ConditionCheckSVar")); // the default gate is "one or more times"
+        }
+    }
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
 
     if (ability.has(QStringLiteral("RememberSVarAmount"))) {

@@ -114,6 +114,16 @@ const char *kScripts[][2] = {
                "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Put\n"
                "SVar:Put:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature.Elf | "
                "Hidden$ True | Mandatory$ True | DefinedPlayer$ ChosenPlayer | Chooser$ You | ChangeNum$ 1\n"},
+    {"chosub", "Name:Test Chosub\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChooseSubAbility$ Yes | "
+               "CantChooseSubAbility$ No\n"
+               "SVar:Yes:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 3\n"
+               "SVar:No:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"cantsub", "Name:Test Cantsub\nManaCost:1 B\nTypes:Sorcery\n"
+                "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent+withMoreLandsThanYou | "
+                "ChooseSubAbility$ Yes | CantChooseSubAbility$ No\n"
+                "SVar:Yes:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 3\n"
+                "SVar:No:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"topdeck", "Name:Test Topdeck\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | "
                 "ChangeNum$ 2 | Reorder$ True | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
@@ -123,7 +133,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck",
-                             "Test Fieldsnatch", "Test Each", "Test Chosen"}) {
+                             "Test Fieldsnatch", "Test Each", "Test Chosen", "Test Chosub", "Test Cantsub"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -556,4 +566,35 @@ TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Elf"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), 1);
+}
+
+// t8-786: ChooseSubAbility$ runs right after the pick and reads the player picked.
+TEST_F(ChangezoneChooserPlayerTest, ChooseSubAbilityRunsOnTheChosenPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Chosub", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    const Event_PromptRequest who = requestOf(asked);
+    ASSERT_EQ(who.prompt().options_size(), 2);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(who.prompt().prompt_id());
+    pick.add_option(0);
+    GameEventStorage chosen;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, chosen), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal() + players[2]->getLifeTotal(), 40 + 40 + 3) << "the chosen opponent gained 3";
+}
+
+// t8-786: with nobody to pick, CantChooseSubAbility$ runs instead of the resolve stopping.
+TEST_F(ChangezoneChooserPlayerTest, CantChooseSubAbilityRunsWhenNobodyCanBePicked)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Cantsub", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 45) << "the caster gained 5";
+    EXPECT_EQ(players[1]->getLifeTotal() + players[2]->getLifeTotal(), 80);
 }

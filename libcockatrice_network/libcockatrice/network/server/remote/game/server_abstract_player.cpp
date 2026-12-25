@@ -24,6 +24,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_card_effects.h"
+#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
@@ -1655,6 +1656,11 @@ void Server_AbstractPlayer::unattachCard(GameEventStorage &ges, Server_Card *car
     Server_CardZone *zone = card->getZone();
     Server_Card *parentCard = card->getParentCard();
     card->setParentCard(nullptr);
+    // KW-BESTOW (CR 702.103f): a bestowed Aura that comes off its host is a creature again.
+    if (card->isBestowed()) {
+        card->setBestowed(false);
+        serverrules::invalidateActiveEvalCache(game);
+    }
 
     ges.enqueueGameEvent(makeAttachCardEvent(card), playerId);
 
@@ -2737,6 +2743,16 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         card->setOriginalHost(mark.originalHost); // R6a: `OriginalHost` of a granted ability
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
+    }
+    if (mark.abilityIndex >= 0 || mark.triggerIndex >= 0) {
+        if (mark.sourceZoneChanges != -2) {
+            card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+        }
+        // CR 113.7a: "can't be copied" is read now, while the source is still the card that made the ability.
+        if (const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr) {
+            serverrules::latchOfferedCantCopy(*library, card);
+        }
     }
     // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
     if (!faceDown) {

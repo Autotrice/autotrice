@@ -475,6 +475,24 @@ bool devouredMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
+/// Mode$ BecomesPlotted (CR 702.170): a card became plotted, by the plot special action or an AlterAttribute. The
+/// plotted card is the subject; it waits in exile, so a printed trigger names TriggerZones$ Exile.
+void parseBecomesPlotted(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomesPlotted;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesPlotted"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool becomesPlottedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 /// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
 void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -729,6 +747,8 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         QStringLiteral("Whenever a creature stations a Spacecraft."), true);
     add(QStringLiteral("Devoured"), TriggerSpec::Event::Devoured, devouredMatches, parseDevoured,
         QStringLiteral("Whenever a creature is devoured."), false);
+    add(QStringLiteral("BecomesPlotted"), TriggerSpec::Event::BecomesPlotted, becomesPlottedMatches,
+        parseBecomesPlotted, QStringLiteral("Whenever a card becomes plotted."), false);
     add(QStringLiteral("GiveGift"), TriggerSpec::Event::GiveGift, playerSubjectMatches, parseGiveGift,
         QStringLiteral("Whenever a player gives a gift."), false, true);
 }
@@ -993,6 +1013,28 @@ bool dayTimeChangesMatches(const TriggerSpec &spec, const TriggerContext &contex
     return spec.newDayTime == 0 || (context.dayTimeKnown && context.dayTime == spec.newDayTime);
 }
 
+/// Mode$ Vote: the players finished a vote (CR 701.38). List$ names which of the vote's lists the effect reads
+/// (OppVotedSame, OppVotedDiff); the offer records both for the watcher's controller, so it only has to be known. The
+/// trigger fires for every vote that finishes, as the card text says; a list no reader knows stays manual.
+void parseVote(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Vote;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Vote"),
+                             {"List", "Execute", "TriggerZones", "OptionalDecider"});
+    for (const QString &name : trigger.param(QStringLiteral("List")).split(',', Qt::SkipEmptyParts)) {
+        const QString list = name.trimmed();
+        if (list != QLatin1String("OppVotedSame") && list != QLatin1String("OppVotedDiff")) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Vote.List"));
+        }
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool voteMatches(const TriggerSpec &, const TriggerContext &)
+{
+    return true;
+}
+
 void registerLosesGameTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
@@ -1117,6 +1159,22 @@ void registerChangesControllerTrigger(TriggerModeRegistry &registry)
     rule.matches = changesControllerMatches;
     rule.subjectIsLive = true;
     rule.defaultText = QStringLiteral("Whenever a permanent changes controller.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerVoteTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Vote");
+    mode.apis = {QStringLiteral("Vote")};
+    mode.parse = parseVote;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Vote;
+    rule.matches = voteMatches;
+    rule.subjectless = true;
+    rule.defaultText = QStringLiteral("Whenever players finish voting.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1569,6 +1627,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);
+    registerVoteTrigger(*this);
     registerExiledTrigger(*this);
     registerDestroyedTrigger(*this);
     registerPhasingTriggers(*this);

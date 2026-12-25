@@ -281,8 +281,9 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.token == b.token &&
            a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld && a.controllerId == b.controllerId &&
            a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn && a.rollSides == b.rollSides &&
-           a.eventAmount == b.eventAmount && a.firstCardInDrawStep == b.firstCardInDrawStep &&
-           a.abilityToken == b.abilityToken && rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
+           a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount && a.scryBottom == b.scryBottom &&
+           a.firstCardInDrawStep == b.firstCardInDrawStep && a.abilityToken == b.abilityToken &&
+           rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
            a.spellPaidEvent == b.spellPaidEvent && rsame(a.target, b.target) &&
            a.spellOnlyTarget == b.spellOnlyTarget && rsame(a.priorTargets, b.priorTargets) &&
            a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) && a.counterType == b.counterType &&
@@ -294,7 +295,8 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.defenderIsPlaneswalker == b.defenderIsPlaneswalker && a.defenderIsBattle == b.defenderIsBattle &&
            a.attackAlone == b.attackAlone && rsame(a.declared, b.declared) && a.blockerCard == b.blockerCard &&
            a.blockerControllerId == b.blockerControllerId && rsame(a.blockers, b.blockers) &&
-           a.produced == b.produced && a.attachedTo == b.attachedTo &&
+           a.produced == b.produced && a.tappedAsAttacker == b.tappedAsAttacker &&
+           a.tappedForTeamwork == b.tappedForTeamwork && a.attachedTo == b.attachedTo &&
            a.attachedToZoneChanges == b.attachedToZoneChanges && a.attachedToControllerId == b.attachedToControllerId &&
            a.damageToPlayer == b.damageToPlayer && a.damagedPlayerId == b.damagedPlayerId &&
            a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage &&
@@ -431,11 +433,14 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
            rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId);
 }
 
-/// EndStepDuty: every field (9).
+/// EndStepDuty: every field (13).
 inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
 {
     return rsame(a.playerId, b.playerId) && rsame(a.cardId, b.cardId) && rsame(a.card, b.card) &&
-           rsame(a.action, b.action) && rsame(a.madeInEndStep, b.madeInEndStep) && rsame(a.source, b.source) &&
+           rsame(a.action, b.action) && rsame(a.madeInEndStep, b.madeInEndStep) && rsame(a.condition, b.condition) &&
+           rsame(a.conditionSourcePlayerId, b.conditionSourcePlayerId) &&
+           rsame(a.conditionSourceCardId, b.conditionSourceCardId) &&
+           rsame(a.conditionSourceZoneChanges, b.conditionSourceZoneChanges) && rsame(a.source, b.source) &&
            rsame(a.creatorId, b.creatorId) && rsame(a.zoneChanges, b.zoneChanges) && rsame(a.object, b.object);
 }
 

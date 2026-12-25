@@ -94,6 +94,7 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
         int spawnerTarget = -1;
@@ -102,6 +103,10 @@ struct CardFacts
         bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
+    /// `ControlledBy NextOpponentToYourLeft`: the seat after the caster's in turn order; -1 where not read.
+    int nextOpponentLeftId = -1;
+    /// `ControlledBy ChoosingPlayer`: the player who made the charm / choice being resolved; -1 where not read.
+    int choosingPlayerId = -1;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
     /// the caller did not read the game's active player.
     int activePlayerId = -1;
@@ -123,6 +128,10 @@ struct CardFacts
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
     QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// `Player.NotedFor<name>`: the players noted under each name, set only where the server read the game's notes
+    /// (notedPlayersKnown). A name absent from the map is the empty set; without the read the answer is Unknown.
+    bool notedPlayersKnown = false;
+    QHash<QString, QList<int>> notedPlayers;
     /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
     /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
     /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
@@ -212,6 +221,7 @@ struct CardFacts
     bool modifiedKnown = false;
     bool modified = false;
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
+    bool attachedToSource = false; ///< this card is attached to the source (`AttachedHere`; board facts only)
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
     QList<quintptr> attachedBy;
@@ -283,6 +293,13 @@ struct CardFacts
     /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
     bool topCreatureKnown = false;
     bool isTopCreatureOfZone = false;
+    /// `TopGraveyard<N>` (`TopGraveyard2`): how many cards sit above this one in its graveyard (0 is the top card);
+    /// negative when the card is not in a graveyard or the caller did not read it.
+    int graveyardDepth = -1;
+    /// `EquippedByTargeted`: the effect's targeted card is an Equipment attached to this card. Unknown unless the
+    /// caller that resolves the effect names its target.
+    bool equippedByTargetedKnown = false;
+    bool equippedByTargeted = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -291,6 +308,9 @@ struct CardFacts
     /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
     bool aboveSourceKnown = false;
     bool aboveSource = false;
+    /// `DirectlyAbove`: the card is the one immediately above the source in the same graveyard (one index nearer the
+    /// top). Known exactly where aboveSourceKnown is.
+    bool directlyAboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -497,6 +517,9 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `wasDealtNonCombatDamageThisTurn`: a noncombat damage event this turn named the card as its recipient.
+    bool wasDealtNonCombatDamageKnown = false;
+    bool wasDealtNonCombatDamage = false;
     /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
@@ -521,6 +544,13 @@ struct CardFacts
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property

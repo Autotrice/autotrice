@@ -136,9 +136,15 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 
 TEST(ControlSpecGain, UnsupportedValuesGetReasons)
 {
-    const ControlSpec dur = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
+    // Read on a single permanent since #3465 (gain_control_test gives it back), but not on a mass take.
+    const ControlSpec combat =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
+    EXPECT_TRUE(combat.isSupported());
+    EXPECT_EQ(combat.duration, ControlSpec::Duration::UntilEndOfCombat);
+    const ControlSpec dur =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached"));
     EXPECT_FALSE(dur.isSupported());
-    EXPECT_TRUE(dur.reasons.contains("loseControl:EndOfCombat"));
+    EXPECT_TRUE(dur.reasons.contains("loseControl:UntilSourceUnattached"));
     const ControlSpec remembered = ability(QStringLiteral("DB$ GainControl | Defined$ ChosenCard"));
     EXPECT_TRUE(remembered.isSupported());
     const ControlSpec cmc = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature.cmcLEX"));
@@ -239,8 +245,12 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
     EXPECT_EQ(filtered.affected, "Permanent");
     const ControlSpec monarch =
         staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"));
-    EXPECT_FALSE(monarch.isSupported());
-    EXPECT_TRUE(monarch.reasons.contains("newController:Player.isMonarch"));
+    // `GainControl$ Player.isMonarch` is read since #3539; another player form stays manual.
+    EXPECT_TRUE(monarch.isSupported());
+    const ControlSpec otherPlayer =
+        staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.Bogus"));
+    EXPECT_FALSE(otherPlayer.isSupported());
+    EXPECT_TRUE(otherPlayer.reasons.contains("newController:Player.Bogus"));
     const ControlSpec conditional = staticLine(
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Condition$ PlayerTurn"));
     EXPECT_TRUE(conditional.reasons.contains("param:Continuous.Condition"));

@@ -75,20 +75,38 @@ QString forgeZoneName(const QString &zoneName)
 /// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
-    const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
-    if (value.isEmpty()) {
-        return zoneName == QLatin1String(ZoneNames::TABLE);
+    const QString declared = ability.param(QStringLiteral("ActivationZone")).trimmed();
+    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from; without
+    // ActivationZone$ the base zone is the battlefield.
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
+    if (declared.isEmpty() && (zoneName == QLatin1String(ZoneNames::TABLE))) {
+        return true;
+    }
+    if (declared.isEmpty() && extra.isEmpty()) {
+        return false;
     }
     const QString here = forgeZoneName(zoneName);
     if (here.isEmpty()) {
         return false;
     }
+    const QString value = declared.isEmpty() ? extra : declared + QLatin1Char(',') + extra;
     for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
     return false;
+}
+
+/// The zones an ability may be activated from, for the refusal notice.
+QString activationZoneText(const rules::ScriptAbility &ability)
+{
+    QString text = ability.param(QStringLiteral("ActivationZone")).trimmed().toLower();
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed().toLower();
+    if (text.isEmpty()) {
+        text = QStringLiteral("the battlefield");
+    }
+    return extra.isEmpty() ? text : text + QLatin1Char(',') + extra;
 }
 
 AbilityActivation refused(AbilityActivation result, const QString &reason, bool unsupported)
@@ -345,6 +363,9 @@ void noteActivation(Server_Player *player,
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
     if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
         kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
+    }
+    if (rules::isNinjutsuAbility(ability)) {
+        kinds.append(QStringLiteral("Ninjutsu"));
     }
     if (restriction.boast) {
         kinds.append(QStringLiteral("Boast"));
@@ -626,10 +647,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
         return refused(
             result,
-            QStringLiteral("%1 can only be activated from %2")
-                .arg(source->getName(), ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
-                                            ? QStringLiteral("the battlefield")
-                                            : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            QStringLiteral("%1 can only be activated from %2").arg(source->getName(), activationZoneText(ability)),
             false);
     }
     if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
@@ -664,6 +682,19 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
             if (own.countersKnown) {
                 board.sourceCounters = own.counters;
+            }
+            {
+                // "Opponents attacked this combat" (Nemesis Phoenix): the distinct other players the activator's live
+                // attacks aim at, a planeswalker or battle counting for its controller. Read from the combat, not the
+                // turn's history, which spans every combat and misses creatures put onto the battlefield attacking.
+                QSet<int> defenders;
+                for (const CombatAttack &attack : player->getGame()->getCombat().getAttacks()) {
+                    if (attack.attackerPlayerId == player->getPlayerId() &&
+                        attack.defenderPlayerId != player->getPlayerId()) {
+                        defenders.insert(attack.defenderPlayerId);
+                    }
+                }
+                board.triggerOpponentsAttackedCount = int(defenders.size());
             }
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
                 return refused(
@@ -799,7 +830,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
+    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast ||
+        rules::chainReadsActivationCount(ability, face.svars)) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)

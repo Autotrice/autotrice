@@ -86,25 +86,17 @@ TEST(T8728SelPlayerSuperlativesTest, LibraryProminentTypeNeedsTheSearchedLibrary
     EXPECT_EQ(sel.matches(facts), Match::No);
 }
 
-// Joyful Stormsculptor: `OppProtect` needs the battle's protector, which the facts don't carry, so it stays Unknown.
-TEST(T8728SelPlayerSuperlativesTest, OppProtectStaysUnknownWithoutAProtector)
+// Joyful Stormsculptor: `OppProtect` needs the battle's protector (CR 310.8a, 310.11a), which the facts don't carry,
+// so the form is not supported and the card stays manual.
+TEST(T8728SelPlayerSuperlativesTest, OppProtectStaysManual)
 {
     const QString text = QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Creature Elf\nPT:1/1\n"
         "T:Mode$ SpellCast | ValidCard$ Card.withConvoke | ValidActivatingPlayer$ You | Execute$ D | "
         "TriggerZones$ Battlefield\n"
         "SVar:D:DB$ DamageAll | ValidPlayers$ Player.Opponent | ValidCards$ Battle.OppProtect | NumDmg$ 1\n");
-    EXPECT_TRUE(reasonsOf(text).isEmpty()) << reasonsOf(text).join(" ; ").toStdString();
-    const ValidSelector opp = ValidSelector::parse(QStringLiteral("Battle.OppProtect"));
-    CardFacts facts;
-    facts.typesKnown = true;
-    facts.types = {QStringLiteral("Battle")};
-    facts.youControlKnown = true;
-    facts.youControl = false;
-    // The controller is not the protector (CR 310.8a, 310.11a): multiplayer, stolen and controller-protected battles.
-    EXPECT_EQ(opp.matches(facts), Match::Unknown);
-    facts.youControl = true;
-    EXPECT_EQ(opp.matches(facts), Match::Unknown);
+    EXPECT_FALSE(reasonsOf(text).isEmpty());
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Battle.OppProtect")).isSupported());
 }
 
 // Faceless Agent: a Changeling candidate has every creature type (CR 702.73a).

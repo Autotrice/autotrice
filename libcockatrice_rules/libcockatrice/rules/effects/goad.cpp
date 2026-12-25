@@ -20,7 +20,7 @@ namespace
 
 QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberGoaded"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberGoaded", "NoLonger"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Duration");
@@ -30,6 +30,14 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMa
         ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("True") &&
         ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:Goad.RememberGoaded")); // a flag: True remembers, False doesn't
+    }
+    // NoLonger$ True ends every goad on the named permanents (the handler drops their goad buffs); it takes no
+    // Duration$ and remembers nothing.
+    if (ability.has(QStringLiteral("NoLonger"))) {
+        if (ability.param(QStringLiteral("NoLonger")).trimmed() != QLatin1String("True") ||
+            ability.has(QStringLiteral("Duration")) || ability.has(QStringLiteral("RememberGoaded"))) {
+            reasons.append(QStringLiteral("param:Goad.NoLonger"));
+        }
     }
     if (ability.has(QStringLiteral("Duration")) &&
         ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {

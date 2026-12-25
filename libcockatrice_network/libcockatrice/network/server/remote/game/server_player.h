@@ -188,6 +188,11 @@ public:
      * Passing a null ges creates counters silently (only valid before the game state is sent).
      */
     void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
+    /// Takes back registerCommander (the undo of an AlterAttribute that made @p card a commander): clears the
+    /// designation, deletes its tax counter and every opponent's damage counter for it.
+    void unregisterCommander(Server_Card *card, GameEventStorage *ges);
+    /// Deletes the counter @p counterId and forgets every commander link to it (what cmdDelCounter does).
+    void removeCounterById(int counterId, GameEventStorage *ges);
     void noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
     const QList<const Server_Card *> &getCommanders() const
@@ -397,6 +402,8 @@ public:
     Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
 
+    /// Records on the mana action whose waiting rider is @p tokenId whether that rider's question has been asked.
+    void markRiderAsked(int tokenId, bool asked);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
     Response::ResponseCode advanceResolve(Server_Card *card,
@@ -412,6 +419,10 @@ public:
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
+    bool castNumberUnanswered(const Server_Card *spell) const;
+    /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
+    bool openCastNumber(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
     Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);

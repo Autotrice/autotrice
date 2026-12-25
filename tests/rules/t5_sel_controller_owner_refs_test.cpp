@@ -39,7 +39,8 @@ TEST(T5SelControllerOwnerRefs, ControlledByResolvesThroughPlayerSpec)
           "ControlledBy Player.TriggeredTarget", "ControlledBy TriggeredPlayer",
           "ControlledBy TriggeredDefendingPlayer", "ControlledBy TriggeredCardController",
           "ControlledBy TriggeredTargetController", "ControlledBy TriggeredSourceSAController",
-          "ControlledBy Remembered", "ControlledBy ActivePlayer",
+          "ControlledBy Remembered", "ControlledBy ActivePlayer", "ControlledBy NextOpponentToYourLeft",
+          "ControlledBy DelayTriggerRemembered",
           // The base card word plus the property.
           "Creature.ControlledBy TriggeredTarget", "Artifact.ControlledBy TriggeredTarget",
           "Creature.!ControlledBy You"}) {
@@ -62,15 +63,40 @@ TEST(T5SelControllerOwnerRefs, PlayerCtrlAndPlayerOwnShorthands)
 
 TEST(T5SelControllerOwnerRefs, UnresolvablePlayerSpecsStayUnsupported)
 {
-    // Player words the facts do not carry: a different seam (seat order, choosing player, remembered controller,
-    // combat damage history) keeps them manual rather than answering Unknown forever.
-    for (const char *text :
-         {"ControlledBy NextOpponentToYourLeft", "ControlledBy ChoosingPlayer", "ControlledBy DelayTriggerRemembered",
-          "ControlledBy Player.wasDealtCombatDamageThisTurnBySource"}) {
-        EXPECT_FALSE(supported(text)) << text;
-    }
+    // Combat damage history from one source is not in the facts, so it stays manual.
+    EXPECT_FALSE(supported("ControlledBy Player.wasDealtCombatDamageThisTurnBySource"));
     // That many matching creatures is read since #3194 (Admiral Beckett Brass).
     EXPECT_TRUE(supported("ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE3"));
+}
+
+TEST(T5SelControllerOwnerRefs, NextOpponentToYourLeftReadsTheSeat)
+{
+    CardFacts f = permanent();
+    EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::Unknown);
+    f.nextOpponentLeftId = 2;
+    EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::Yes);
+    f.nextOpponentLeftId = 3;
+    EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::No);
+}
+
+TEST(T5SelControllerOwnerRefs, DelayTriggerRememberedReadsTheRememberedPlayers)
+{
+    CardFacts f = permanent();
+    EXPECT_EQ(matches("Creature.ControlledBy DelayTriggerRemembered", f), Match::Unknown);
+    f.rememberedPlayerKnown = true;
+    f.controlledByRememberedPlayer = true;
+    EXPECT_EQ(matches("Creature.ControlledBy DelayTriggerRemembered", f), Match::Yes);
+    f.controlledByRememberedPlayer = false;
+    EXPECT_EQ(matches("Creature.ControlledBy DelayTriggerRemembered", f), Match::No);
+}
+
+TEST(T5SelControllerOwnerRefs, ChoosingPlayerIsNotGuessed)
+{
+    // The server doesn't record who chose (Fatal Lore, Misfortune: an opponent does), so nobody's permanents match.
+    CardFacts f = permanent();
+    EXPECT_EQ(matches("Creature.ControlledBy ChoosingPlayer", f), Match::Unknown);
+    f.youControl = true;
+    EXPECT_EQ(matches("Creature.ControlledBy ChoosingPlayer", f), Match::Unknown);
 }
 
 TEST(T5SelControllerOwnerRefs, ControlledByYouAndOpponents)

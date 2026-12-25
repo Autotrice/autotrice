@@ -116,7 +116,9 @@ TEST(LifeManaSmall, DrainManaReadsThePoolEmptyingForms)
     const AbilitySupport other = abilitySupport("DrainMana | Defined$ ChosenPlayer");
     EXPECT_FALSE(other.supported);
     EXPECT_TRUE(other.reasons.contains(QStringLiteral("defined:DrainMana.ChosenPlayer")));
-    const AbilitySupport gain = abilitySupport("DrainMana | Defined$ You | DrainMana$ True");
+    // `DrainMana$ True` gives the lost mana to the caster (t8-775); any other value stays manual.
+    EXPECT_TRUE(abilitySupport("DrainMana | Defined$ You | DrainMana$ True").supported);
+    const AbilitySupport gain = abilitySupport("DrainMana | Defined$ You | DrainMana$ Maybe");
     EXPECT_FALSE(gain.supported);
     EXPECT_TRUE(gain.reasons.contains(QStringLiteral("param:DrainMana.DrainMana")));
     const AbilitySupport remember = abilitySupport("DrainMana | Defined$ You | RememberDrainedMana$ True");

@@ -153,6 +153,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
             s.endOfTurn = true;
         } else if (v == QLatin1String("UntilTheEndOfYourNextTurn")) {
             s.untilNextTurnEnd = true;
+        } else if (v == QLatin1String("EndOfCombat")) {
+            s.endOfCombat = true;
         } else if (v == QLatin1String("LeavesPlay")) {
             s.leavesPlay = true;
         } else if (v == QLatin1String("LoseControl")) {
@@ -169,6 +171,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
         s.duration = ControlSpec::Duration::UntilEndOfTurn;
     } else if (s.untilNextTurnEnd) {
         s.duration = ControlSpec::Duration::UntilYourNextTurnEnd;
+    } else if (s.endOfCombat) {
+        s.duration = ControlSpec::Duration::UntilEndOfCombat;
     } else if (s.leavesPlay || s.loseControlCondition || s.untapCondition || s.staticCommandCheck) {
         s.duration = ControlSpec::Duration::WhileSource;
     }
@@ -361,10 +365,11 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         readLoseControl(line, s);
         if (s.staticCommandCheck) {
             addReason(s, QStringLiteral("loseControl:StaticCommandCheck"));
-        } else if (s.untilNextTurnEnd) {
+        } else if (s.untilNextTurnEnd || s.endOfCombat) {
+            // the mass handler reads only EOT and the while-source forms; the end-of-combat form is the single-card one
             addReason(s, QStringLiteral("loseControl:") + line.param(QStringLiteral("LoseControl")).trimmed());
         }
-        if ((s.endOfTurn || s.untilNextTurnEnd) && s.loseControl.size() > 1) {
+        if ((s.endOfTurn || s.untilNextTurnEnd || s.endOfCombat) && s.loseControl.size() > 1) {
             addReason(s, QStringLiteral("loseControl:combined"));
         }
     }
@@ -515,7 +520,8 @@ ControlSpec parseStatic(const ScriptAbility &line)
         addReason(s, attributedParamReason(line.api, QStringLiteral("param:EffectZone")));
     }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
-    if (!isPlayerRef(s.newController)) {
+    // `GainControl$ Player.isMonarch`: the monarch holds the permanent while the static applies (Fealty to the Realm).
+    if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Player.isMonarch")) {
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     s.affected = line.param(QStringLiteral("Affected")).trimmed();

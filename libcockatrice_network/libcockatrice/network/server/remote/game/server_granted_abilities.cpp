@@ -580,7 +580,15 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         if (walk.affects(line, grant.affected) != rules::Match::Yes) {
             return;
         }
-        result.lines.append({line.source, line.face, grant.triggers});
+        GrantedTriggerSet::Line granted{line.source, line.face, grant.triggers};
+        if (line.effect) {
+            granted.hostPlayers = line.effect->rememberedPlayers;
+            granted.hostPlayersKnown = line.effect->remembersPlayer;
+        } else if (line.source && line.source->isRememberedKnown()) {
+            granted.hostPlayers = line.source->getRememberedPlayers();
+            granted.hostPlayersKnown = true;
+        }
+        result.lines.append(granted);
     });
     // GRANTED-ABILITIES-REST: GainsTriggerAbsOf$ gives the printed triggered abilities of the cards it names, offered
     // like a granted trigger but named after the card the ability is printed on (its SVars hold the chain).
