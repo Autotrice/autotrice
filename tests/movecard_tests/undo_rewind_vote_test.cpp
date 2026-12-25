@@ -514,6 +514,47 @@ TEST_F(UndoRewindVoteTest, ARangeOfSystemAndOwnEntriesNeedsNoVote)
     EXPECT_FALSE(rewindvote::isPending(game));
 }
 
+// #2863: B's bear carries two -1/-1 counters set outside any command, so the next command's sweep kills it.
+TEST_F(UndoRewindVoteTest, AStateBasedActionAfterMyCommandIsMineToUndoAtOnce)
+{
+    Server_Player *a = active();
+    Server_Player *b = players[(a->getPlayerId() + 1) % 3];
+    Server_Card *land = put(a, "Test Meadow", ZoneNames::HAND);
+    Server_Card *bear = put(b, "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounterByType("-1/-1", 2));
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    undoentries::clearKeyframes(game);
+    undoentries::captureKeyframe(game);
+    const int firstNew = game->nextUndoEntryId();
+    ASSERT_EQ(run(a, moveCommand(a, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    ASSERT_EQ(newest().spellName, QStringLiteral("State-based actions")); // A's command made B's bear die
+    EXPECT_EQ(newest().casterPlayerId, a->getPlayerId());
+    ASSERT_EQ(undo(a, firstNew), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE)); // B's bear is back, no vote needed
+    EXPECT_EQ(b->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(UndoRewindVoteTest, AStateBasedActionAfterAnotherPlayersCommandStillAsksThem)
+{
+    Server_Player *a = active();
+    Server_Player *b = players[(a->getPlayerId() + 1) % 3];
+    Server_Card *land = put(a, "Test Meadow", ZoneNames::HAND);
+    undoentries::clearKeyframes(game);
+    undoentries::captureKeyframe(game);
+    const int firstNew = game->nextUndoEntryId();
+    ASSERT_EQ(run(a, moveCommand(a, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounterByType("-1/-1", 2));
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    ASSERT_EQ(run(b, tokenCommand("Goblin")), Response::RespOk); // B's command: the sweep kills A's bear
+    EXPECT_EQ(newest().casterPlayerId, b->getPlayerId());
+    ASSERT_EQ(undo(a, firstNew), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
+}
+
 } // namespace
 
 class UndoRewindVoteJudgeTest : public UndoRewindVoteTest
