@@ -456,6 +456,19 @@ public:
         countersAmount = _amount;
     }
 
+    /// `SetLoyalty$ N`: a token whose copied face is a planeswalker enters with N loyalty counters (its starting loyalty
+    /// is N, not the printed one). The counters go on through the board's counter lines like WithCountersType$ ones.
+    void armStartLoyalty(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         const QList<Server_Player *> &_players,
+                         int _loyalty)
+    {
+        game = _game;
+        library = _library;
+        players = _players;
+        startLoyalty = _loyalty;
+    }
+
     [[nodiscard]] QList<Server_Card *> madeTokens() const override
     {
         return made;
@@ -494,6 +507,21 @@ public:
                 if (counters > 0) {
                     (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
                                                          counters);
+                }
+            }
+            if (game && library && startLoyalty > 0) {
+                const rules::CardFace *face = serverrules::printedFaceOf(*library, token);
+                const QStringList faceTypes =
+                    face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+                if (faceTypes.contains(QStringLiteral("Planeswalker"))) {
+                    const QString loyalty = QStringLiteral("loyalty");
+                    const int counters = effectsupport::replacedCounterCount(*library, players, token, caster, loyalty,
+                                                                             startLoyalty, caster,
+                                                                             enteringWith(game, token));
+                    if (counters > 0) {
+                        (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, loyalty,
+                                                             counters);
+                    }
                 }
             }
             undoStep.createdTokenIds.append(token->getId());
@@ -585,6 +613,7 @@ private:
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
     int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
+    int startLoyalty = 0;                              ///< armStartLoyalty: `SetLoyalty$`
     QStringList removeKeywords;                        ///< armKeywordRemoval: `RemoveKeywords$`
 };
 
@@ -898,6 +927,9 @@ void appendTokens(const rules::CopySpec &spec,
     const QString source = ctx.spell ? ctx.spell->getName() : QString();
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
+    }
+    if (spec.setsLoyalty) {
+        effect->armStartLoyalty(ctx.game, ctx.library, ctx.players, spec.setLoyalty);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
     if (!spec.removeKeywords.isEmpty()) {
@@ -1833,6 +1865,21 @@ public:
                 return why;
             }
             spec.grantedAbility = triggers.join(QLatin1Char('\n')) + QLatin1Char('\n') + spec.grantedAbility;
+        }
+        // DoesntHaveThisAbility$ / SetLoyalty$: copy-face edits kept with the other granted lines (server_rules_support
+        // withGrantedAbility), so the one Copy undo step restores them with the rest of the mods.
+        if (!spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty) {
+            QStringList edits;
+            if (!spec.grantedAbility.isEmpty()) {
+                edits.append(spec.grantedAbility);
+            }
+            if (!spec.withoutSelfSvar.isEmpty()) {
+                edits.append(QStringLiteral("Without:") + spec.withoutSelfSvar);
+            }
+            if (spec.setsLoyalty) {
+                edits.append(QStringLiteral("Loyalty:") + QString::number(spec.setLoyalty));
+            }
+            spec.grantedAbility = edits.join(QLatin1Char('\n'));
         }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.
