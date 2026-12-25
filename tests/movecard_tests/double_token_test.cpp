@@ -124,8 +124,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Most Investigate", "Test Most Investigate", "Test Fang", "Test Fang",
-          "Test Helm", "Test Missing", "Test Three Saprolings", "Test Halving", "Test Visitation", "Test Doubler"}) {
+         {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Most Investigate",
+          "Test Most Investigate", "Test Fang", "Test Fang", "Test Helm", "Test Missing", "Test Three Saprolings",
+          "Test Halving", "Test Visitation", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
