@@ -21,10 +21,11 @@ QStringList faceReasons(const QString &text)
 
 QString spellTrigger(const char *form, const char *animate)
 {
-    return QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Test\nPT:1/1\n"
-                          "T:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | Execute$ TrigAnimate | "
-                          "TriggerZones$ Battlefield\n"
-                          "SVar:TrigAnimate:DB$ Animate | Defined$ ") +
+    return QStringLiteral(
+               "Name:Test\nManaCost:2\nTypes:Creature Test\nPT:1/1\n"
+               "T:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | Execute$ TrigAnimate | "
+               "TriggerZones$ Battlefield\n"
+               "SVar:TrigAnimate:DB$ Animate | Defined$ ") +
            QString::fromLatin1(form) + QStringLiteral(" | ") + QString::fromLatin1(animate) + QLatin1Char('\n');
 }
 } // namespace
@@ -44,8 +45,9 @@ TEST(T8_797AnimateTriggeredSpellSubject, TriggeredCardOfCastSpellIsSupported)
 TEST(T8_797AnimateTriggeredSpellSubject, NonSpellTriggerStillNeedsTheCard)
 {
     // A trigger that names no card still refuses the form.
-    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Test\nPT:1/1\n"
-                                        "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigAnimate | TriggerZones$ Battlefield\n"
-                                        "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCard | Keywords$ Haste\n");
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Test\nPT:1/1\n"
+                       "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigAnimate | TriggerZones$ Battlefield\n"
+                       "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCard | Keywords$ Haste\n");
     EXPECT_TRUE(faceReasons(text).contains(QStringLiteral("defined:Animate.TriggeredCard")));
 }
