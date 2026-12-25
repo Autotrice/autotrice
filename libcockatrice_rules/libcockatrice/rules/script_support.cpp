@@ -261,7 +261,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered",
+          "ValidTgts", "TgtPrompt"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -2949,11 +2950,15 @@ void checkParams(const ScriptAbility &ability,
             const QString v = value.trimmed();
             const bool iterationPlayer = isRememberedPlayer(v);
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
-            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
+            // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
+            const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
+                                   (v == QLatin1String("Targeted") || v == QLatin1String("TargetedPlayer"));
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer &&
+                !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
-                       !triggerPlayer) {
+                       !triggerPlayer && !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -5260,7 +5265,12 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
         }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
-            reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            // ACTOR-FROM-TARGET: a player-only ValidTgts$ names the player the piles are made of (the default
+            // Defined$, as in Forge) or the Separator$/Chooser$ `TargetedPlayer`; a card target stays manual.
+            const TargetSpec tgt = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            if (tgt.players == TargetSpec::None || !tgt.cardTerms.isEmpty() || !tgt.isSupported()) {
+                reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            }
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
