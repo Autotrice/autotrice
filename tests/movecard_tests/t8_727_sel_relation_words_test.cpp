@@ -10,6 +10,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -98,12 +99,46 @@ const char *kScripts[][2] = {
                        "IsPresent$ Creature.YouOwn+DirectlyAbove | PresentZone$ Graveyard | PresentCompare$ EQ1 | "
                        "Execute$ TrigGain\n"
                        "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
+    // The real Forge scripts of the two cards this slice exists for.
+    {"death_spark",
+     "Name:Death Spark\n"
+     "ManaCost:R\n"
+     "Types:Instant\n"
+     "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | SpellDescription$ CARDNAME deals 1 damage to any target.\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | IsPresent$ "
+     "Creature.YouOwn+DirectlyAbove | PresentZone$ Graveyard | PresentCompare$ EQ1 | Execute$ TrigReturn | "
+     "OptionalDecider$ You | TriggerDescription$ At the beginning of your upkeep, if CARDNAME is in your graveyard "
+     "with a creature card directly above it, you may pay {1}. If you do, return CARDNAME to your hand.\n"
+     "SVar:TrigReturn:AB$ ChangeZone | Cost$ 1 | Defined$ Self | Origin$ Graveyard | Destination$ Hand\n"
+     "SVar:NeedsOrderedGraveyard:TRUE\n"
+     "Oracle:Death Spark deals 1 damage to any target.\\nAt the beginning of your upkeep, if Death Spark is in your "
+     "graveyard with a creature card directly above it, you may pay {1}. If you do, return Death Spark to your "
+     "hand.\n"},
+    {"krovikan_horror",
+     "Name:Krovikan Horror\n"
+     "ManaCost:3 B\n"
+     "Types:Creature Horror Spirit\n"
+     "PT:2/2\n"
+     "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Graveyard | IsPresent$ "
+     "Creature.YouOwn+DirectlyAbove | PresentZone$ Graveyard | PresentCompare$ EQ1 | Execute$ TrigReturn | "
+     "OptionalDecider$ You | TriggerDescription$ At the beginning of the end step, if CARDNAME is in your graveyard "
+     "with a creature card directly above it, you may return CARDNAME to your hand.\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Hand\n"
+     "A:AB$ DealDamage | Cost$ 1 Sac<1/Creature> | ValidTgts$ Any | NumDmg$ 1 | SpellDescription$ CARDNAME deals 1 "
+     "damage to any target.\n"
+     "SVar:DiscardMe:3\n"
+     "SVar:SacMe:1\n"
+     "SVar:NeedsOrderedGraveyard:TRUE\n"
+     "Oracle:At the beginning of the end step, if Krovikan Horror is in your graveyard with a creature card directly "
+     "above it, you may return Krovikan Horror to your hand.\\n{1}, Sacrifice a creature: Krovikan Horror deals 1 "
+     "damage to any target.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Bolt", "Test Bolt", "Test Directly Above"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Bolt", "Test Bolt", "Test Directly Above",
+                             "Death Spark", "Krovikan Horror"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -336,6 +371,43 @@ TEST_F(T8727SelRelationWordsTest, CreatureBelowTheSourceDoesNotOffer)
     put(players[0], "Test Directly Above", ZoneNames::GRAVE);
     ASSERT_EQ(setPhase(players[0], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(T8727SelRelationWordsTest, RealDeathSparkOffersAtUpkeepThenLapsesWhenItLeavesTheGraveyard)
+{
+    startGame();
+    Server_Card *spark = put(players[0], "Death Spark", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE); // an opponent graveyard alongside
+    ASSERT_EQ(setPhase(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    // The source leaves the graveyard while the trigger waits: the recheck must read "no", not "unknown".
+    ASSERT_NE(spark, nullptr);
+    CardToMove move;
+    move.set_card_id(spark->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    // Facts are read relative to the source: gone from the graveyard, nothing is above it, and that is known.
+    const rules::CardFacts facts =
+        serverrules::factsOf(*server.getCardScriptLibrary(), bear, true, false, false, spark);
+    EXPECT_TRUE(facts.aboveSourceKnown);
+    EXPECT_FALSE(facts.directlyAboveSource);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.YouOwn+DirectlyAbove").matches(facts), rules::Match::No);
+    (void)offer;
+}
+
+TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorOffersAtAnyPlayersEndStep)
+{
+    startGame();
+    put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(10);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 } // namespace
