@@ -1488,6 +1488,13 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
             facts.power = p;
             facts.toughness = t;
         }
+        if (item.token && (!item.tokenChosenType.isEmpty() || !item.tokenChosenColor.isEmpty())) {
+            // The chosen creature type joins the script's type line, the chosen colour replaces its colours.
+            serverrules::applyTokenChosenFacts(item.tokenChosenType.isEmpty()
+                                                   ? QString()
+                                                   : face->types + QLatin1Char(' ') + item.tokenChosenType,
+                                               item.tokenChosenColor, facts);
+        }
         if (!plan.copySourceFace.isEmpty()) {
             if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
                 const rules::EtbCopySpec copySpec = rules::EtbCopySpec::parse(*copySrc);

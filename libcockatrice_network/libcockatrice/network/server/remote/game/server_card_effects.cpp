@@ -13738,6 +13738,8 @@ QString runResolveSegment(SegmentContext &seg,
                         enterItem.displayName = label;
                         enterItem.token = true;
                         enterItem.effectTapped = perOwnerPlan.tapped;
+                        enterItem.tokenChosenType = chosenTokenType;
+                        enterItem.tokenChosenColor = chosenTokenColor;
                         tokenEnterItems.append(enterItem);
                     }
                 }
