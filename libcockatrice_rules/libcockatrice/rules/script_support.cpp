@@ -6645,11 +6645,10 @@ bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svar
 {
     // An allow-list: a gated arm is planned before its gate, so only the families that plan without a prompt may be
     // in it. Every other registered family counts as asking (Scry, TwoPiles, Learn, Discover, Mana, ...).
-    static const QSet<QString> quiet = {
-        "DamageAll", "DealDamage",    "Destroy",    "DestroyAll",    "GainLife",
-        "LoseLife",  "Tap",           "TapAll",     "UntapAll",      "Pump",
-        "PumpAll",   "PutCounterAll", "ChangeZone", "ChangeZoneAll", "RemoveCounterAll",
-        "LosesGame"};
+    static const QSet<QString> quiet = {"DamageAll", "DealDamage",    "Destroy",    "DestroyAll",    "GainLife",
+                                        "LoseLife",  "Tap",           "TapAll",     "UntapAll",      "Pump",
+                                        "PumpAll",   "PutCounterAll", "ChangeZone", "ChangeZoneAll", "RemoveCounterAll",
+                                        "LosesGame"};
     return !quiet.contains(link.api) || pausedPick(link, svars);
 }
 
