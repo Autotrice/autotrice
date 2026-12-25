@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -28,7 +29,6 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <algorithm>
 #include <memory>
 #include <optional>
 

@@ -41,17 +41,18 @@ ProtectionHolder holder(const QStringList &own, const QStringList &you)
 TEST(T8_396ProtectionP2, OwnColoursAreGrantable)
 {
     EXPECT_TRUE(isGrantableParamKeyword(QStringLiteral("Protection from cardColors")));
-    const QStringList reasons = reasonsOf(
-        QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Protection from cardColors\n"));
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Protection from cardColors\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
 TEST(T8_396ProtectionP2, ColoursYouControlAreGrantable)
 {
     EXPECT_TRUE(isGrantableParamKeyword(QStringLiteral("Protection from colorsYouCtrl")));
-    EXPECT_TRUE(reasonsOf(QStringLiteral(
-                              "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Protection from colorsYouCtrl\n"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(
+            QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Protection from colorsYouCtrl\n"))
+            .isEmpty());
     EXPECT_TRUE(isGrantableParamKeyword(
         QStringLiteral("Protection:Card.ColorsYouCtrl:colorsYouCtrl:Card.CardUID_HostCardUID")));
 }
@@ -82,8 +83,8 @@ TEST(T8_396ProtectionP2, YouCtrlColoursReadTheControlledColours)
 
 TEST(T8_396ProtectionP2, HostExceptionExemptsTheGrantingAura)
 {
-    const ProtectionSpec spec = ProtectionSpec::parse(
-        QStringLiteral("Protection:Card.ColorsYouCtrl:colorsYouCtrl:Card.CardUID_HostCardUID"));
+    const ProtectionSpec spec =
+        ProtectionSpec::parse(QStringLiteral("Protection:Card.ColorsYouCtrl:colorsYouCtrl:Card.CardUID_HostCardUID"));
     ASSERT_TRUE(spec.present);
     EXPECT_TRUE(spec.hostException);
     const ProtectionHolder h = holder({}, {QStringLiteral("White")});

@@ -130,7 +130,8 @@ const char *kScripts[][2] = {
                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof:Card.MonoColor:monocolored\n"},
     {"toxicgrant", "Name:Test Toxic Grant\nManaCost:1 B\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Toxic:1\n"},
-    {"greenbolt", "Name:Test Green Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"greenbolt",
+     "Name:Test Green Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
     {"colorguard", "Name:Test Color Guard\nManaCost:W\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Protection from cardColors\n"},
     {"ctrlguard", "Name:Test Ctrl Guard\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"
@@ -141,24 +142,40 @@ const char *kScripts[][2] = {
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"dual", "Name:Test Dual\nTypes:Land Island Forest\n"},
-    {"redmoon",
-     "Name:Test Red Moon\nManaCost:2 R\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Land.nonBasic | SetType$ Land | AddType$ Mountain\n"},
-    {"omen",
-     "Name:Test Omen\nManaCost:1 G\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp\n"},
+    {"redmoon", "Name:Test Red Moon\nManaCost:2 R\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Land.nonBasic | SetType$ Land | AddType$ Mountain\n"},
+    {"omen", "Name:Test Omen\nManaCost:1 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp\n"},
 };
 
 const char *kNames[] = {
-    "Test Bear",        "Test Bear",        "Test Tough Bear",
-    "Test Goblin",      "Test Goblin Bolt", "Test Red Bolt",
-    "Test Red Bolt",    "Test Multi Bolt",  "Test Colorless Bolt",
-    "Test Type Guard",  "Test Land Cloak",  "Test Domain Walker",
-    "Test Exp Ward",    "Test Gain Exp",    "Test Mono Hex",
-    "Test Toxic Grant", "Plains",           "Island",
-    "Swamp",            "Mountain",         "Forest",
-    "Test Dual",        "Test Red Moon",    "Test Omen",
-    "Test Green Bolt",  "Test Color Guard", "Test Ctrl Guard",
+    "Test Bear",
+    "Test Bear",
+    "Test Tough Bear",
+    "Test Goblin",
+    "Test Goblin Bolt",
+    "Test Red Bolt",
+    "Test Red Bolt",
+    "Test Multi Bolt",
+    "Test Colorless Bolt",
+    "Test Type Guard",
+    "Test Land Cloak",
+    "Test Domain Walker",
+    "Test Exp Ward",
+    "Test Gain Exp",
+    "Test Mono Hex",
+    "Test Toxic Grant",
+    "Plains",
+    "Island",
+    "Swamp",
+    "Mountain",
+    "Forest",
+    "Test Dual",
+    "Test Red Moon",
+    "Test Omen",
+    "Test Green Bolt",
+    "Test Color Guard",
+    "Test Ctrl Guard",
     "Test No Script",
 };
 
