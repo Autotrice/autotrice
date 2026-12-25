@@ -2847,7 +2847,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
         "Permanent", "nonPermanent", "NotDefinedTargeted", "targetedBy", "modified", "!modified", "IsMonstrous",
-        "Paired", "PairedWith", "Above"};
+        "Paired", "PairedWith", "Above", "DirectlyAbove"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
@@ -3930,6 +3930,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("Above")) {
             // The card is above the source in the same ordered zone (a graveyard): unknown without a source there.
             m = !card.aboveSourceKnown ? Match::Unknown : card.aboveSource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("DirectlyAbove")) {
+            // The card is the one right above the source in the same ordered zone: unknown without a source there.
+            m = !card.aboveSourceKnown ? Match::Unknown : card.directlyAboveSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("otherAbility")) {
             // STACK-OBJECTS: another ability than the one resolving.
             m = card.isSource ? Match::No : Match::Yes;

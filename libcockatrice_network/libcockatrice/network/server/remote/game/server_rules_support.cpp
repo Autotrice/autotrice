@@ -3806,6 +3806,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (selfIndex >= 0 && sourceIndex >= 0) {
                 facts.aboveSourceKnown = true;
                 facts.aboveSource = selfIndex < sourceIndex;
+                facts.directlyAboveSource = selfIndex == sourceIndex - 1;
             }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);

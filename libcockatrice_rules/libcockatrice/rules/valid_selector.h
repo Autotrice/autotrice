@@ -291,6 +291,9 @@ struct CardFacts
     /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
     bool aboveSourceKnown = false;
     bool aboveSource = false;
+    /// `DirectlyAbove`: the card is the one immediately above the source in the same graveyard (one index nearer the
+    /// top). Known exactly where aboveSourceKnown is.
+    bool directlyAboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
