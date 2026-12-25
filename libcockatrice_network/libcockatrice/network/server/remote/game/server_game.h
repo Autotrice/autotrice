@@ -266,6 +266,7 @@ private:
     /// Storied: the players who ever controlled three or more artifacts, legendaries and/or Sagas (their enduring
     /// story, kept for the rest of the game). Only meaningful while enduringStoryTracked.
     QSet<int> enduringStory;
+    bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
     int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
     QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
@@ -1144,6 +1145,15 @@ public:
     /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
     /// does.
     int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr) const;
+    /// Whether the combat damage step is dealing damage now: a `CombatDamage$ True` shield counts only then.
+    bool inCombatDamageStep() const
+    {
+        return combatDamageStep;
+    }
+    void setCombatDamageStep(bool on)
+    {
+        combatDamageStep = on;
+    }
     /// Whether @p buff stops damage dealt by @p source (a shield without a chosen source stops any).
     static bool preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source);
     bool kickParticipant(int playerId);
