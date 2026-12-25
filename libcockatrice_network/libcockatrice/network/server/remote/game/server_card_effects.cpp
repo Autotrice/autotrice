@@ -6053,9 +6053,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             const QList<Server_Player *> named = definedPlayers(chooserWord);
             if (named.size() != 1) {
                 halted = true;
-                const QString why = definedRefusal.isEmpty()
-                                        ? QStringLiteral("this effect's chooser is %1; resolve it by hand").arg(chooserWord)
-                                        : definedRefusal;
+                const QString why =
+                    definedRefusal.isEmpty()
+                        ? QStringLiteral("this effect's chooser is %1; resolve it by hand").arg(chooserWord)
+                        : definedRefusal;
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
                                   QStringLiteral("resolve"));
                 prompts.refusal = why;

@@ -61,7 +61,8 @@ TEST(T8824Test, ChosenCardControllerChoicesStaysManual)
         "SVar:X:Count$ValidGraveyard Card.Chosen\n",
         "Creature Angel");
     std::cerr << "error: REASONS " << r.join(QLatin1Char(',')).toStdString() << "\n";
-    EXPECT_TRUE(r.contains(QStringLiteral("valid:ChoosePlayer.Choices.ChosenCardController"))) << "REASONS[" << r.join(QLatin1Char(',')).toStdString() << "]";
+    EXPECT_TRUE(r.contains(QStringLiteral("valid:ChoosePlayer.Choices.ChosenCardController")))
+        << "REASONS[" << r.join(QLatin1Char(',')).toStdString() << "]";
 }
 
 TEST(T8824Test, ChosenPlayerChooserOutsideARepeatPassNeedsAChoosePlayer)
@@ -74,8 +75,8 @@ TEST(T8824Test, ChosenPlayerChooserOutsideARepeatPassNeedsAChoosePlayer)
 
 TEST(T8824Test, RepeatPassChooserMustBeThePassPlayerOrYou)
 {
-    const QStringList r = faceReasons(
-        "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoosePlayer\n"
-        "SVar:DBChoosePlayer:DB$ ChoosePlayer | Defined$ Opponent | Choices$ Player.Opponent\n");
+    const QStringList r =
+        faceReasons("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoosePlayer\n"
+                    "SVar:DBChoosePlayer:DB$ ChoosePlayer | Defined$ Opponent | Choices$ Player.Opponent\n");
     EXPECT_TRUE(r.contains(QStringLiteral("defined:ChoosePlayer.Opponent"))) << "REASONS";
 }

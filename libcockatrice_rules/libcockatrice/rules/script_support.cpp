@@ -2956,7 +2956,7 @@ void checkParams(const ScriptAbility &ability,
             const QString v = value.trimmed();
             // `Chooser$ ChosenPlayer`: the player an earlier ChoosePlayer link of the chain picked.
             const bool iterationPlayer = isRememberedPlayer(v) || ((playerChosen || triggerScope.hasRememberedPlayer) &&
-                                         v == QLatin1String("ChosenPlayer"));
+                                                                   v == QLatin1String("ChosenPlayer"));
             // A RepeatEach body's ChoosePlayer link is not seen from here: the handler reads the chosen player the pass
             // kept and stops the resolve when there is none.
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
