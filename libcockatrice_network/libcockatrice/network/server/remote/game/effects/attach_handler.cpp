@@ -1521,6 +1521,7 @@ public:
                 Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
                 if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
                     source->setBestowed(true);
+                    serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
                 }
             }
             ResponseContainer rc(0);

@@ -5385,6 +5385,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     } prototypeProbe{spell, spell->isPrototyped()};
+    // KW-BESTOW (CR 702.103b): likewise the spell is an Aura, not a creature spell, as soon as the bestow cost is
+    // chosen.
+    struct BestowProbe
+    {
+        Server_Card *card;
+        Server_Game *game;
+        bool before;
+        bool keep = false;
+        ~BestowProbe()
+        {
+            if (!keep && card->isBestowed() != before) {
+                card->setBestowed(before);
+                serverrules::invalidateActiveEvalCache(game);
+            }
+        }
+    } bestowProbe{spell, game, spell->isBestowed()};
     bool exileOnceGrantedJumpStart = false; // set once the payment goes through (a preview or refusal marks nothing)
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
@@ -6085,6 +6101,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.bestowCharged = chosen->bestow;
         result.warpCharged = chosen->warp;
         result.prototypeCharged = chosen->prototype;
+        if (chosen->bestow) {
+            spell->setBestowed(true);
+            serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
+            if (spellFace && library) {
+                // The price was first read off the creature face: read it again off the Aura spell.
+                if (const rules::CardFace *aura = serverrules::faceOf(*library, spell)) {
+                    spellFace = aura;
+                }
+                const QString earlierVeto = changes.vetoer;
+                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
+                                      PricedFor::Spell, castFacts);
+                if (changes.vetoer != earlierVeto) {
+                    const QString warning = QStringLiteral("cost may be changed by %1; check the payment");
+                    result.issues.removeAll(warning.arg(earlierVeto));
+                    result.costMayChange = !changes.vetoer.isEmpty();
+                    if (result.costMayChange) {
+                        result.issues << warning.arg(changes.vetoer);
+                    }
+                }
+            }
+        }
         if (chosen->prototype) {
             spell->setPrototyped(true);
             // Faces and facts read so far were cached for the full-size card; read them again.
@@ -7789,7 +7826,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.blitzRecorded = true;
     }
     if (result.bestowCharged) {
-        spell->setBestowed(true);
+        bestowProbe.keep = true;
         record.bestowRecorded = true;
         rejudgeArrows(game, player, spell);
     }

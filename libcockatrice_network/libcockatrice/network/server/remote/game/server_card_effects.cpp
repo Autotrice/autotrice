@@ -3135,6 +3135,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    // A spell that enters with a target it lost (bestow, mutate) gets it back on undo.
+    record.spellVanishedTargets = card->getVanishedTargets();
+    snapshotArrowsOf(game, card, record.spellArrows);
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (mutateHost) {
         QString mergeWhy;
@@ -17160,6 +17163,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         if (takenBack) {
             game->restampStackBuffs(takenBack);
         }
+        spellBack = takenBack; // its targets and arrows come back below, like any other spell's
     }
     if (record.spellBestowed) {
         // The move back to the stack forgot the bestow cost.

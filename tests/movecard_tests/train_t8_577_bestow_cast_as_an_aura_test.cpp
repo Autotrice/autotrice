@@ -126,13 +126,20 @@ const char *kScripts[][2] = {
      "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Deathtouch | "
      "Description$ Enchanted creature gets +1/+1 and has deathtouch.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ ReduceCost | ValidCard$ Creature | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"herald", "Name:Test Herald\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ ReduceCost | ValidCard$ Aura | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"crypt", "Name:Test Crypt\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ T | Produced$ B | RestrictValid$ Spell.Creature\n"},
     {"murder", "Name:Test Murder\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Eidolon", "Test Eidolon", "Test Bear", "Test Bear", "Test Murder"}) {
+    for (const char *name : {"Test Eidolon", "Test Eidolon", "Test Bear", "Test Bear", "Test Murder", "Test Warden",
+                             "Test Herald", "Test Crypt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -629,6 +636,118 @@ TEST_F(BestowTest, HostNoLongerACreatureUnattachesItAsACreature)
     GameEventStorage ges;
     runAdvisorySbas(game, server.library, ges, false);
     ges.sendToGame(game);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    EXPECT_EQ(card->getParentCard(), nullptr);
+    EXPECT_FALSE(card->isBestowed());
+}
+
+// CR 702.103b: it is an Aura spell, not a creature spell, when its total cost is determined.
+TEST_F(BestowTest, ACreatureSpellCostReducerDoesNotApplyToABestowedCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Warden"), nullptr);
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    // {4}{B}: four mana is one short, and the refused payment leaves no mark.
+    EXPECT_FALSE(pay(p, card, true, 0, kBlack - 1).paid());
+    EXPECT_FALSE(card->isBestowed());
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    EXPECT_EQ(pool(p, "b"), 0);
+    GameCommand command;
+    command.MutableExtension(Command_UndoMana::ext);
+    ASSERT_EQ(send(p, command), Response::RespOk);
+    EXPECT_EQ(pool(p, "b"), kBlack);
+    EXPECT_FALSE(card->isBestowed());
+    // Undone, it is a creature spell again: {1}{B} costs {B}.
+    ASSERT_TRUE(pay(p, card, false, 0, 1).paid());
+    EXPECT_EQ(pool(p, "b"), 0);
+}
+
+TEST_F(BestowTest, AnAuraSpellCostReducerAppliesToABestowedCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Herald"), nullptr);
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    EXPECT_EQ(pool(p, "b"), 1);
+}
+
+TEST_F(BestowTest, CreatureSpellOnlyManaDoesNotPayForABestowedCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *crypt = put(p, "Test Crypt");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(crypt, nullptr);
+    ASSERT_NE(card, nullptr);
+    Command_TapForMana tap;
+    tap.set_card_id(crypt->getId());
+    tap.set_ability_index(0);
+    tap.add_choice("B");
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdTapForMana(tap, rc, ges), Response::RespOk);
+    ASSERT_EQ(pool(p, "b"), 1);
+    // Five black in the pool, one of them for creature spells only.
+    EXPECT_FALSE(pay(p, card, true, 0, kBlack).paid());
+    EXPECT_FALSE(card->isBestowed());
+    EXPECT_TRUE(pay(p, card, true, 0, kBlack + 1).paid());
+    EXPECT_EQ(pool(p, "b"), 1);
+}
+
+/// The permanents @p spell's targeting arrows point at.
+static QList<const Server_Card *> targetsOf(Server_Player *p, const Server_Card *spell)
+{
+    QList<const Server_Card *> targets;
+    for (const Server_Arrow *arrow : p->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            targets.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
+        }
+    }
+    return targets;
+}
+
+TEST_F(BestowTest, UndoingAnIllegalTargetResolutionRestoresTheSpellArrow)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    host->setCardRef({QStringLiteral("Forest"), QString()});
+    resolveCard(p, card);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    undoResolve(p);
+    ASSERT_TRUE(in(p, ZoneNames::STACK, card));
+    EXPECT_EQ(targetsOf(p, card), QList<const Server_Card *>{host});
+}
+
+TEST_F(BestowTest, UndoingAVanishedTargetResolutionRestoresTheLostTarget)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    move(p, host, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_EQ(card->getVanishedTargets(), 1);
+    resolveCard(p, card);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    undoResolve(p);
+    ASSERT_TRUE(in(p, ZoneNames::STACK, card));
+    EXPECT_TRUE(card->isBestowed());
+    EXPECT_EQ(card->getVanishedTargets(), 1);
+    // Resolving again takes the same path: the target is still lost.
+    resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
     EXPECT_FALSE(card->isBestowed());
