@@ -5067,6 +5067,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 if (auto *c = qobject_cast<Server_Card *>(ptr.data()); c && table->getCards().contains(c)) {
                     game->noteSacrificed(c, controller->getPlayerId());
                     devouredCards.append({c, serverrules::factsOf(library, c, true, false)});
+                    serverrules::noteSacrificeHistory(game, controller, c);
                     leaving.append({controller, c});
                 }
             }

@@ -148,12 +148,12 @@ TEST(T8246TriggerParameters, BecomesTargetOnceRandomStaysManual)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("Random"))) << joined(spec.unsupported).toStdString();
 }
 
-// CheckOnTriggeredCard$ counts on the triggered card, not the host; the gate counts with the host as source, so it
-// keeps its reason.
-TEST(T8246TriggerParameters, CheckOnTriggeredCardStaysManual)
+// CheckOnTriggeredCard$ counts on the triggered card, not the host. Only an entering card and one that left the
+// battlefield are judged that way; a move between other zones keeps the reason.
+TEST(T8246TriggerParameters, CheckOnTriggeredCardStaysManualForOtherMoves)
 {
     const TriggerSpec spec =
-        parseTrigger("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+        parseTrigger("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Exile | ValidCard$ Card.Self | "
                      "CheckOnTriggeredCard$ X GE4 | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard"))) << joined(spec.unsupported).toStdString();
 }

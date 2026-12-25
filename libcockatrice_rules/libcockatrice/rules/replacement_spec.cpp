@@ -1699,6 +1699,44 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
+/// The `TokenScript$ a,b` of a `Type$ ReplaceToken` body. False when it names none, or `Chosen` (Mirrormind Crown,
+/// Esix: a copy of a chosen permanent, which stays manual).
+bool parseReplaceScripts(const ScriptAbility &replace, QStringList &out)
+{
+    for (const QString &raw :
+         replace.param(QStringLiteral("TokenScript")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString script = raw.trimmed();
+        if (script.isEmpty() || script == QLatin1String("Chosen")) {
+            return false;
+        }
+        out.append(script);
+    }
+    return !out.isEmpty();
+}
+
+/// The branches of a `DB$ GenericChoice | Choices$ a,b` body, each a `DB$ ReplaceToken | Type$ ReplaceToken`.
+bool parseTokenChoices(const CardFace &face, const ScriptAbility &choice, ReplacementSpec::TokenAmount &out)
+{
+    static const QSet<QString> choiceKeys = {"Choices"};
+    static const QSet<QString> branchKeys = {"Type", "TokenScript", "SpellDescription"};
+    if (choice.kind != QLatin1String("DB") || !onlyKeys(choice, choiceKeys)) {
+        return false;
+    }
+    for (const QString &name : choice.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name.trimmed()));
+        QStringList scripts;
+        if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("ReplaceToken") ||
+            !onlyKeys(branch, branchKeys) ||
+            branch.param(QStringLiteral("Type")).trimmed() != QLatin1String("ReplaceToken") ||
+            !parseReplaceScripts(branch, scripts)) {
+            return false;
+        }
+        const QString label = branch.param(QStringLiteral("SpellDescription")).trimmed();
+        out.choices.append({label.isEmpty() ? name.trimmed() : label, scripts});
+    }
+    return out.choices.size() > 1;
+}
+
 /// DOUBLE-TOKEN: `Event$ CreateToken` lines whose ReplaceWith$ SVar is `DB$ ReplaceToken | Type$ Amount` (doubling,
 /// `Amount$ Thrice`, `Amount$ HalfDown/HalfUp`) or `Type$ ReplaceToken | TokenScript$ a,b` ("instead create one of
 /// each"). Sets @p out and returns true only when every key on the line and the body is understood.
@@ -1707,10 +1745,22 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken", "EffectOnly",
-                                           "ReplaceWith", "Description", "Secondary",  "ValidPlayer"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
+                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent"};
     if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
+    }
+    if (r.has(QStringLiteral("Optional"))) {
+        if (r.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.optional = true;
+    }
+    if (r.has(QStringLiteral("IsPresent"))) {
+        if (r.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.Self+IsSolved")) {
+            return false;
+        }
+        out.holderSolved = true;
     }
     if (r.has(QStringLiteral("ValidPlayer"))) {
         const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
@@ -1732,11 +1782,22 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
     static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript"};
-    if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceToken") ||
-        !onlyKeys(replace, bodyKeys)) {
+    const bool choice = replace.isValid() && replace.api == QLatin1String("GenericChoice");
+    if (choice) {
+        // Only a "you may" choice between token kinds: a choice that must be made has no card here.
+        if (!out.optional || !parseTokenChoices(face, replace, out)) {
+            return false;
+        }
+    } else if (!replace.isValid() || replace.kind != QLatin1String("DB") ||
+               replace.api != QLatin1String("ReplaceToken") || !onlyKeys(replace, bodyKeys)) {
         return false;
     }
-    const QString type = replace.param(QStringLiteral("Type")).trimmed();
+    const QString type = choice ? QStringLiteral("GenericChoice") : replace.param(QStringLiteral("Type")).trimmed();
+    // `Optional$` is asked only for a body that changes the tokens; `IsPresent$` is read only for an added token.
+    if ((out.optional && !choice && type != QLatin1String("ReplaceToken")) ||
+        (out.holderSolved && type != QLatin1String("AddToken"))) {
+        return false;
+    }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
     if (type == QLatin1String("AddToken")) {
         // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
@@ -1756,17 +1817,11 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         if (!amount.isEmpty()) {
             return false;
         }
-        for (const QString &raw :
-             replace.param(QStringLiteral("TokenScript")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString script = raw.trimmed();
-            if (script.isEmpty() || script == QLatin1String("Chosen")) {
-                return false;
-            }
-            out.replaceScripts.append(script);
-        }
-        if (out.replaceScripts.isEmpty()) {
+        if (!parseReplaceScripts(replace, out.replaceScripts)) {
             return false;
         }
+        out.factor = 1;
+    } else if (choice) {
         out.factor = 1;
     } else if (type != QLatin1String("Amount") || replace.has(QStringLiteral("TokenScript"))) {
         return false;

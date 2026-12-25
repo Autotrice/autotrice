@@ -157,10 +157,11 @@ public:
                 return reason;
             }
             // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
-            if (const QString reason =
-                    effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker, tokenPlan);
+            bool asking = false;
+            if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker,
+                                                                             tokenPlan, ctx.ask, &asking);
                 !reason.isEmpty()) {
-                return reason;
+                return asking ? QString() : reason;
             }
             if (ctx.tokensPlanned) {
                 *ctx.tokensPlanned = tokenPlan.total;
