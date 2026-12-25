@@ -5570,6 +5570,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
 {
     QMutexLocker locker(&gameMutex);
 
+    const int requestedPhase = newPhase;
     bool beginPhaseAllowed = true;
     if (automateCardEffects && gameStarted && newPhase != activePhase) {
         if (const rules::CardScriptLibrary *library =
@@ -5600,8 +5601,17 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
     }
     serverrules::expireEndOfCombatEffects(this, activePhase, newPhase);
     const int previousPhase = activePhase;
-    if (newPhase != previousPhase) {
+    // An extra copy of the step just left (the extra end step) sends a forward move back to the same number: the step
+    // still ended and a new one begins, so it empties mana (CR 500.4) and starts its bookkeeping over like any change.
+    const bool reenteredPhase = newPhase == previousPhase && requestedPhase > previousPhase;
+    if (newPhase != previousPhase || reenteredPhase) {
         emptyManaPools(this);
+    }
+    if (reenteredPhase && previousPhase == END_PHASE) {
+        rules->endStepHandled = false;
+        for (EndStepDuty &duty : rules->endStepDuties) {
+            duty.madeInEndStep = false; // made in the end step just over: it waits for this one
+        }
     }
     activePhase = newPhase;
     if (turnChange) {
@@ -6519,6 +6529,11 @@ bool Server_Game::passTurn(bool force)
             }
         }
     }
+    // Passing out of the end step: an extra end step queued after it (Y'shtola Rhul) starts here and the turn waits in
+    // it. Only a pass gets here, so a concession or a departure (which call nextTurn() directly) never starts one.
+    if (gameStarted && activePlayer != -1 && !force && beginExtraEndStep()) {
+        return false;
+    }
     nextTurn();
     return false;
 }
@@ -6688,11 +6703,6 @@ void Server_Game::nextTurn(bool force)
             // Stops for the phases it skips too (the end step); Cockatrice has no phase number for cleanup.
             notifyPhaseStops(activePhase, END_PHASE);
         }
-    }
-
-    // An extra end step queued after the end step (Y'shtola Rhul) starts now and the turn waits in it.
-    if (gameStarted && activePlayer != -1 && !resuming && !force && beginExtraEndStep()) {
-        return;
     }
 
     // Finish the outgoing turn (end step if it was skipped, then cleanup) before the next one starts, so the log
@@ -6944,11 +6954,6 @@ bool Server_Game::beginExtraEndStep()
     if (!gameStarted || activePlayer == -1 || activePhase != END_PHASE) {
         return false;
     }
-    // A player who conceded or left has no end step to repeat: the turn passes on.
-    Server_AbstractPlayer *outgoing = getPlayers().value(activePlayer, nullptr);
-    if (!outgoing || outgoing->getConceded()) {
-        return false;
-    }
     bool owed = false;
     for (const RulesState::ExtraPhaseEntry &entry : rules->extraPhaseQueue) {
         owed = owed || (entry.remaining > 0 && ((!entry.active && entry.afterPhase == END_PHASE) ||
@@ -6967,14 +6972,8 @@ bool Server_Game::beginExtraEndStep()
         }
     }
     ++editTurnHistory().endStepsFinished;
-    rules->endStepHandled = false;
-    // CR 500.4: the first end step is over, so its mana empties (the redirect lands back on the same phase number,
-    // which setActivePhase does not count as a change), and what was made during it waits for the extra one.
-    emptyManaPools(this);
-    for (EndStepDuty &duty : rules->endStepDuties) {
-        duty.madeInEndStep = false;
-    }
-    // Leaving the end step forward: the queue sends the game back to the start of the extra end step.
+    // Leaving the end step forward: the queue sends the game back to the start of the extra end step, and
+    // setActivePhase treats that as leaving and entering a step (mana empties, end-step bookkeeping starts over).
     setActivePhase(END_PHASE + 1);
     if (activePhase != END_PHASE) {
         return false; // a skip or a replacement moved it elsewhere: carry on from where it is
@@ -7228,11 +7227,12 @@ int Server_Game::RulesState::takeExtraPhaseRedirect(Server_Game &game,
             redirect.origin = entry.followedByPhase != -1 ? -1 : entry.afterPhase;
             const int finishedAfter = entry.afterPhase;
             const int finishedExit = entry.exitPhase;
+            const bool followedBySomething = entry.followedByPhase != -1;
             extraPhaseQueue.removeAt(i);
             extraPhasesDirty = true;
             // Another copy queued at the same insertion point (a copied trigger) starts now, resuming where this
             // one would have gone, instead of being dropped.
-            if (finishedExit == fromPhase) {
+            if (finishedExit == fromPhase && !followedBySomething) {
                 for (ExtraPhaseEntry &next : extraPhaseQueue) {
                     if (!next.active && next.afterPhase == finishedAfter && next.remaining > 0) {
                         next.capturedResumePhase = resumePhase;

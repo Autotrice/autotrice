@@ -7,8 +7,10 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,6 +20,7 @@
 #include <QCoreApplication>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -302,11 +305,11 @@ TEST_F(T8782Test, ExtraEndStepRunsBeforeTheTurnChanges)
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
-    game->nextTurn(); // the first end step ends: the extra one begins instead of the next turn
+    game->passTurn(); // the first end step ends: the extra one begins instead of the next turn
     EXPECT_EQ(game->getTurnNumber(), turn);
     EXPECT_EQ(game->getActivePlayer(), active);
     EXPECT_EQ(game->getActivePhase(), 10);
-    game->nextTurn(); // the extra end step ends: the turn changes
+    game->passTurn(); // the extra end step ends: the turn changes
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
@@ -336,7 +339,7 @@ TEST_F(T8782Test, UndoTakesBackTheExtraEndStep)
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
-    game->nextTurn();
+    game->passTurn();
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
 }
 
@@ -349,11 +352,11 @@ TEST_F(T8782Test, OnlyTheFirstEndStepAddsAnother)
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
-    game->nextTurn();
+    game->passTurn();
     ASSERT_EQ(game->getTurnNumber(), turn);
     // In the extra end step the count is 1: the same text adds nothing.
     ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn();
+    game->passTurn();
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
 }
 
@@ -368,18 +371,18 @@ TEST_F(T8782Test, TwoQueuedExtraEndStepsBothRun)
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 2);
-    game->nextTurn(); // the first extra end step
+    game->passTurn(); // the first extra end step
     ASSERT_EQ(game->getTurnNumber(), turn);
     EXPECT_EQ(game->getActivePhase(), 10);
-    game->nextTurn(); // the second extra end step
+    game->passTurn(); // the second extra end step
     EXPECT_EQ(game->getTurnNumber(), turn);
     EXPECT_EQ(game->getActivePhase(), 10);
-    game->nextTurn();
+    game->passTurn();
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
-// The active player conceding during the first end step gets no extra end step.
+// The active player conceding during the first end step gets no extra end step: play goes straight to the next turn.
 TEST_F(T8782Test, NoExtraEndStepForAConcededActivePlayer)
 {
     startGame();
@@ -389,8 +392,116 @@ TEST_F(T8782Test, NoExtraEndStepForAConcededActivePlayer)
     game->setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
-    caster->setConceded(true);
-    game->nextTurn();
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    ResponseContainer rc(0);
+    ASSERT_EQ(caster->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     EXPECT_EQ(game->getTurnNumber(), turn + 1);
     EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->getActivePhase(), 11);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// Mana made in one end step is gone before the next one begins (CR 500.4).
+TEST_F(T8782Test, ManaEmptiesBetweenTheEndSteps)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    const int green = ManaTapper::counterIdFor(caster, QChar('G'));
+    ASSERT_GE(green, 0);
+    const auto pool = [&] { return caster->getCounters().value(green)->getCount(); };
+    ASSERT_TRUE(caster->getCounters().value(green)->setCount(3));
+    game->passTurn(); // first end step -> extra end step
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(pool(), 0);
+    ASSERT_TRUE(caster->getCounters().value(green)->setCount(2));
+    game->passTurn(); // extra end step -> second extra end step
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(pool(), 0);
+}
+
+// Two copies queued after the postcombat main phase: the first extra combat still returns to its own Main 2 before the
+// second one begins (the chain does not drop FollowedBy).
+TEST_F(T8782Test, TwoQueuedExtraCombatsKeepTheirFollowingMain)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    game->setActivePhase(kMain2);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 2);
+    game->setActivePhase(kMain2 + 1); // leaving Main 2: the first extra combat begins
+    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    game->setActivePhase(8 + 1); // leaving its end of combat: the main phase that follows, not the second combat
+    EXPECT_EQ(game->getActivePhase(), kMain2);
+    game->setActivePhase(kMain2 + 1); // leaving that main phase: the second extra combat
+    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+}
+
+// EndTurn (CR 723) during the end step goes to cleanup: no extra end step, and the queued one is dropped.
+TEST_F(T8782Test, EndTurnDuringTheEndStepGivesNoExtraEndStep)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    game->endTurnToCleanup();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// A duty made in the first end step is kept for the extra end step that actually begins; the step's bookkeeping starts
+// over only then.
+TEST_F(T8782Test, DutyMadeInTheFirstEndStepWaitsForTheExtraOne)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    EndStepDuty duty;
+    duty.playerId = active;
+    duty.creatorId = active;
+    game->addEndStepDuty(duty);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    ASSERT_TRUE(game->getEndStepDuties().first().madeInEndStep);
+    game->passTurn();
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    // The extra end step began: the duty was due in it and has run.
+    EXPECT_EQ(game->getEndStepDuties().size(), 0);
+}
+
+// An extra end step that a skip takes away never begins: the duty made in the first end step is not due early and
+// is not lost, and the turn passes on.
+TEST_F(T8782Test, SkippedExtraEndStepKeepsTheFirstEndStepsDuty)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    EndStepDuty duty;
+    duty.playerId = active;
+    duty.creatorId = active;
+    game->addEndStepDuty(duty);
+    game->addPhaseSkip(active, 10, 10, Server_Game::PhaseSkipSpan::NextOneThisTurn);
+    game->passTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
 }
