@@ -56,6 +56,7 @@ struct CostModifier
         Active,     ///< `Player.Active`: whoever is the active player
         NotActive,  ///< `Player.!Active`: whoever is not the active player
         Remembered, ///< `Player.IsRemembered`: a player the hosting effect remembers (Will Kenrith, Academy Loremaster)
+        EnchantedBy, ///< `Player.EnchantedBy`: the player the static's Aura source enchants (Curse of Silence)
         Other,      ///< anything else, kept in activatorText
     };
 
@@ -94,8 +95,11 @@ struct CostModifier
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
         SharedTypesExiled,   ///< `Count$TypesSharedWith ValidExile Card.ExiledWithSource`: card types the spell being
                              ///< priced shares with the cards exiled with the static's source
+        TargetedObjects,         ///< `TargetedObjects$Amount`: targets of the spell being priced (needs Relative$)
+        TargetedObjectsDistinct, ///< `TargetedObjectsDistinct$Amount`: different objects it targets (needs Relative$)
     };
     Tally tally = Tally::None;
+    int tallyOffset = 0;    ///< `/Minus.N`: added to the tally before it is clamped at 0 (target counts only)
     int tallyTimes = 1;     ///< a `/Twice` or `/Times.N` suffix
     QStringList tallyZones; ///< `Battlefield`, `Graveyard`, `Exile`, `Hand`; at least one of the last two
     ValidSelector tallySelector;
@@ -136,6 +140,8 @@ struct CostModifier
     /// enchanting a player). It is a player word, not a card selector, so the server matches it against the arrows'
     /// player targets instead of ValidSelector.
     bool validTargetEnchantedPlayer = false;
+    /// `ValidTarget$ You,...`: the target may be the static's controller (a player word, matched on player arrows).
+    bool validTargetController = false;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 
