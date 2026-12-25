@@ -65,6 +65,9 @@ struct TriggerEventRecord
     int amount = -1;
     /// Scry events: cards put on the bottom of the library (TriggerCount$ScryBottom); -1 when not applicable.
     int scryBottom = -1;
+    /// Die triggers: the highest result of the roll (TriggerCountMax$Result). Z: n/a (on the offer token); R: no; U:
+    /// yes (whole record).
+    int rollHighest = -1;
     /// ImmediateTrigger RememberSVarAmount$: the number the SVar held, read by the reflex chain as a remembered
     /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
     /// TriggerAmount$ fills (TriggerCount$Amount).

@@ -149,6 +149,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
     record.scryBottom = event.scryBottom;
+    record.rollHighest = event.rollHighest;
     record.opponentsAttacked = opponentsAttacked;
     record.attackers = attackers;
     record.matchedAttackers = matchedAttackers;
