@@ -401,7 +401,7 @@ private:
 /// Writes the given before-values back in place. Validates first: nothing changes unless every card, zone and player
 /// is there to write to.
 bool writeBack(Server_Game *game,
-               QHash<Server_Card *, Server_CardState> cards,
+               const QHash<Server_Card *, Server_CardState> &changed,
                QMap<ZoneKey, CardZoneState> zones,
                QMap<int, PlayerDelta> players,
                const QHash<const Server_Card *, ZoneKey> &places,
@@ -410,6 +410,13 @@ bool writeBack(Server_Game *game,
     SnapshotRegistry &registry = game->snapshotRegistry();
     const QSet<Server_Card *> live = liveCards(game);
     const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
+    const CardsMadeAgain madeAgain(game, live, toRetire);
+    QHash<Server_Card *, Server_CardState> cards;
+    for (auto it = changed.constBegin(); it != changed.constEnd(); ++it) {
+        // #3671: what a token was before goes to the one in its place now.
+        Server_Card *again = it.value().zone ? madeAgain.current(it.key(), it.value().zone) : nullptr;
+        cards.insert(again ? again : it.key(), it.value());
+    }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         if (!live.contains(it.key()) && !registry.isParked(it.key())) {
             qWarning() << "writeBack: card" << it.value().id << "is neither in play nor parked";
@@ -434,7 +441,6 @@ bool writeBack(Server_Game *game,
         }
     }
     // #3674: the zones, attachments and arrows name cards too, and those may be gone.
-    const CardsMadeAgain madeAgain(game, live, toRetire);
     const auto nowOf = [&](Server_Card *card, const Server_CardZone *zone) {
         return cards.contains(card) ? card : madeAgain.current(card, zone);
     };
