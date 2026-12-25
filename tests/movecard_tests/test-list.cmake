@@ -53,6 +53,7 @@ set(MOVECARD_STANDARD_TESTS
   attack_restrict_test
   attacked_target_list_test
   attackers_declared_aura_test
+  attackers_this_turn_test
   attacks_player_test
   attacks_triggers_test
   aura_enchant_only_test
