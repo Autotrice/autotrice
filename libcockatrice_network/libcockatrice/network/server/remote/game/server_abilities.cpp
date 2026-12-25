@@ -608,8 +608,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // `Player.EnchantedController`: the controller of the permanent this one is attached to.
         const Server_Card *host = source->getParentCard();
         const bool hostControlled = host && host->getZone() && host->getZone()->getPlayer() == player;
-        if (!restriction.activatorAllows(
-                controller == player, player->getGame()->getActivePlayer() == player->getPlayerId(), hostControlled)) {
+        // `Player.Owner`: the player who owns this permanent, whoever controls it now.
+        const bool isOwner = source->getOwnerPlayerId() == player->getPlayerId();
+        if (!restriction.activatorAllows(controller == player,
+                                         player->getGame()->getActivePlayer() == player->getPlayerId(), hostControlled,
+                                         isOwner)) {
             return refused(result,
                            controller == player
                                ? QStringLiteral("%1 can't be activated by its controller now").arg(source->getName())
