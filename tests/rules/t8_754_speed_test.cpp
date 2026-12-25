@@ -46,3 +46,11 @@ TEST(T8_754Speed, PlayerGatesAndIncreaseAreSupported)
     const QStringList r = reasons(text);
     EXPECT_TRUE(r.isEmpty()) << r.join(QLatin1Char(' ')).toStdString();
 }
+
+// The handler resolves only Defined$ players and never reads a chosen target, so a targeted form stays manual.
+TEST(T8_754Speed, TargetedFormStaysManual)
+{
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:1\nTypes:Instant\nA:SP$ ChangeSpeed | Mode$ Increase | ValidTgts$ Player\n");
+    EXPECT_FALSE(reasons(text).isEmpty());
+}

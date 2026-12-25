@@ -73,7 +73,7 @@ bool readsUngated(const ScriptAbility &store, const QString &name, const QMap<QS
 // game/effects/change_speed_handler.cpp. Defined$ is read like any player word by the shared resolver.
 QStringList checkChangeSpeed(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"Mode", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
     if (mode != QLatin1String("Increase") && mode != QLatin1String("Decrease")) {
