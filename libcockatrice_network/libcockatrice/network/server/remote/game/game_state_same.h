@@ -183,6 +183,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.escapeCast, b.escapeCast) &&
            same(a.enteredCastFrom, b.enteredCastFrom) && same(a.castModes, b.castModes) &&
            same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
+           same(a.announcedNumber, b.announcedNumber) && same(a.announcedCounts, b.announcedCounts) &&
            same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
            same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
            same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&

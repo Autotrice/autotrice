@@ -548,6 +548,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
+        if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
+            !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
+            board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER
+        }
+        if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+            board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST
+        }
         if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
             board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
         }
