@@ -3827,7 +3827,7 @@ bool nameTokenAgain(Server_Game *game, const ResolveUndoStep &step, RememberedOb
             continue;
         }
         Server_AbstractPlayer *player = game->getPlayers().value(snap.playerId, nullptr);
-        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         // It is back under the id it had (effectsupport::recreateToken).
         if (Server_Card *card = table ? table->getCard(snap.cardId) : nullptr) {
             object = recordObject(card);
