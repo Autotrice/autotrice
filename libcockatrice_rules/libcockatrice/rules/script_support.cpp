@@ -1480,6 +1480,7 @@ static bool guardedWhenReached(const CardFace &face,
     }
     const QString condition = conditionTextOf(ability);
     ScriptAbility current = ability;
+    bool rememberedBetween = false; // a link after the guarded one remembers cards too
     for (int depth = 0; depth < 16; ++depth) {
         const QString sub = current.param(QStringLiteral("SubAbility")).trimmed();
         if (sub.isEmpty()) {
@@ -1489,10 +1490,13 @@ static bool guardedWhenReached(const CardFace &face,
         if (!current.isValid()) {
             return false;
         }
+        const bool tailRemembers = linkfacts::Writes::remembersCards(current);
         if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current) ||
-            linkfacts::Writes::rememberedTail(ability, current)) {
+            linkfacts::Writes::rememberedTail(ability, current, rememberedBetween)) {
+            rememberedBetween = rememberedBetween || tailRemembers;
             continue;
         }
+        rememberedBetween = rememberedBetween || tailRemembers;
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
         bool standsAlone = !conditionTextOf(current).isEmpty();
         for (const char *key : {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "ScryNum",

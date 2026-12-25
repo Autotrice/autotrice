@@ -8980,6 +8980,9 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::AmountReader late;
         QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
+    // T8-667: the verdict of the last guarded link, shared with a `Defined$ Remembered` tail that moves what it remembered.
+    guardedeffect::Reader lastGuard;
+    int lastGuardIndex = -1;
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
             // The link's redirected cards leave with the link, under its condition; those of other links stay last.
@@ -10262,6 +10265,39 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (!gate.isEmpty()) {
             return gate;
         }
+        // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a skipped
+        // guard moves nothing, so the tail (planned from the same remembered cards) must not run either (T8-667).
+        guardedeffect::Reader sharedGuard;
+        if (guardCheckSvar || guardGate) {
+            const guardedeffect::Reader checkReader = armGuard ? armGuard
+                                                      : guardCheckSvar
+                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
+                                                          : guardedeffect::Reader();
+            const guardedeffect::Reader gateReaderNow =
+                guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
+            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
+            // condition is reported by that step only.
+            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            sharedGuard = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+                if (*measured) {
+                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
+                                                                     : guardedeffect::Verdict::Skip;
+                }
+                // the condition of the link itself first, then its gate (the gate reads the board as it is then)
+                guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
+                if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
+                    verdict = gateReaderNow(ges);
+                }
+                *measured = verdict;
+                return verdict;
+            };
+            lastGuard = sharedGuard;
+            lastGuardIndex = linkIndex;
+        } else if (lastGuard && lastGuardIndex >= 0 &&
+                   guardedeffect::rememberedTailOf(supportedLinks, lastGuardIndex, linkIndex)) {
+            sharedGuard = lastGuard;
+            guardCheckSvar = true;
+        }
         if (tokenImprintPending && readsImprinted(link)) {
             // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
             // and this link is planned before that. The pause above is where they become readable; without one (an
@@ -10489,28 +10525,7 @@ QString runResolveSegment(SegmentContext &seg,
             pendingGuard.from = int(steps.size());
             pendingGuard.otherRedirects = std::exchange(redirectedSteps, {});
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
-            const guardedeffect::Reader checkReader = armGuard ? armGuard
-                                                      : guardCheckSvar
-                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
-                                                          : guardedeffect::Reader();
-            const guardedeffect::Reader gateReaderNow =
-                guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
-            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
-            // condition is reported by that step only.
-            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
-            pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
-                if (*measured) {
-                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
-                                                                     : guardedeffect::Verdict::Skip;
-                }
-                // the condition of the link itself first, then its gate (the gate reads the board as it is then)
-                guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
-                if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
-                    verdict = gateReaderNow(ges);
-                }
-                *measured = verdict;
-                return verdict;
-            };
+            pendingGuard.reader = sharedGuard;
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
             const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
@@ -10628,16 +10643,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
-                if (guardCheckSvar) {
-                    plan.effects = {std::make_shared<GuardedEffect>(
-                        armGuard ? armGuard : guardedeffect::checkSvarReader(link, handlerContext), plan.effects,
-                        caster->getPlayerId(), nameOf(card), what, game)};
-                }
-                if (guardGate) {
-                    plan.effects = {
-                        std::make_shared<GuardedEffect>(guardedeffect::gateReader(linkGates, linkIndex, handlerContext),
-                                                        plan.effects, caster->getPlayerId(), nameOf(card), what, game)};
-                }
+                plan.effects = {std::make_shared<GuardedEffect>(sharedGuard, plan.effects, caster->getPlayerId(),
+                                                                nameOf(card), what, game)};
             }
             for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
                 Step step{Step::Handler, {}, 0};

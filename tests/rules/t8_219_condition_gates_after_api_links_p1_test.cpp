@@ -244,11 +244,12 @@ TEST(T8_219ConditionGates, ACastFromExileCountIsFixedAtCast)
         << reasonsFor(card("Ultimate Magic: Meteor")).join(' ').toStdString();
 }
 
-// A count of the damage this turn is not fixed: the earlier DealDamage changes it, and the ChangeZone that reads it
-// can't be guarded (it remembers what it moved), so it stays manual.
-TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageStaysManual)
+// A count of the damage this turn is not fixed: the earlier DealDamage changes it. The ChangeZone that reads it
+// remembers what it moved, but its only tail returns exactly those cards (T8-667), so the resolver reads the count
+// when the step runs and the tail follows the same verdict.
+TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageIsReadWhenTheStepRuns)
 {
-    EXPECT_TRUE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
+    EXPECT_FALSE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
         << reasonsFor(card("Chandra, Fire of Kaladesh")).join(' ').toStdString();
 }
 

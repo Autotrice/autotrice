@@ -250,6 +250,8 @@ TEST_F(ReadAfterEarlierEffectTest, TheSourceStaysWhenTheGraveyardIsTooSmallAfter
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 4) << "two milled onto two";
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
     ASSERT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    // The return tail is skipped with the exile: it must not re-enter the source (which would untap it).
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().first(), card);
 }
 
 TEST_F(ReadAfterEarlierEffectTest, TheSourceIsBackOnTheBattlefieldWhenTheMillFillsTheGraveyard)

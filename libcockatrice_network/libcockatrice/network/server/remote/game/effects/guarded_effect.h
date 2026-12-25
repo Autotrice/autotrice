@@ -227,6 +227,17 @@ inline bool standsAlone(const rules::ScriptAbility &link)
     return true;
 }
 
+/// T8-667: true when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
+/// remembers cards too. The resolver runs such a tail under the guard's own verdict (server_card_effects.cpp).
+inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links, int guarded, int tail)
+{
+    bool elsewhere = false;
+    for (int i = 0; i < tail; ++i) {
+        elsewhere = elsewhere || (i != guarded && rules::linkfacts::Writes::remembersCards(links.at(i)));
+    }
+    return rules::linkfacts::Writes::rememberedTail(links.at(guarded), links.at(tail), elsewhere);
+}
+
 /// True when every link after @p index is either one that changes nothing a condition can read, a guarded link with
 /// the very same condition, or a guarded link with a gate and literal amounts of its own (H8), so that skipping this
 /// step cannot leave a later step working from a result that never happened (rule 4 of the design).
@@ -239,8 +250,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (rules::linkfacts::Writes::tailNeutral(next) ||
-            rules::linkfacts::Writes::independentTail(links.at(index), next) ||
-            rules::linkfacts::Writes::rememberedTail(links.at(index), next)) {
+            rules::linkfacts::Writes::independentTail(links.at(index), next) || rememberedTailOf(links, index, later)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
