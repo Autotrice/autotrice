@@ -607,6 +607,37 @@ bool parseEnterGrantBranch(const ScriptAbility &branch)
     return false;
 }
 
+/// t8-638: `ReplaceWith$ <AB$ StoreSVar | Cost$ Mandatory PayLife<X> | ... >` (Minion of the Wastes, Nameless Race,
+/// Phyrexian Processor). CardScript::parse has pointed the stored SVar at the permanent's chosen number; any other
+/// shape isn't claimed.
+bool parsePayLife(const CardFace &face,
+                  const ScriptAbility &line,
+                  const ScriptAbility &body,
+                  ReplacementSpec::EnterPrompt &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    static const QSet<QString> bodyKeys = {"Cost", "SVar", "Type", "Expression", "XMax"};
+    const auto is = [](const ScriptAbility &a, const char *key, const char *value) {
+        return a.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    const QString stored = body.param(QStringLiteral("SVar")).trimmed();
+    if (body.kind != QLatin1String("AB") || !onlyKeys(line, lineKeys) || !onlyKeys(body, bodyKeys) ||
+        !is(line, "ValidCard", "Card.Self") || !is(line, "ReplacementResult", "Updated") ||
+        !is(body, "Cost", "Mandatory PayLife<X>") || !is(body, "Type", "Calculate") || !is(body, "Expression", "X") ||
+        face.svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid") ||
+        face.svars.value(stored).trimmed() != QLatin1String("Count$ChosenNumber")) {
+        return false;
+    }
+    out.kind = ReplacementSpec::EnterPrompt::Kind::PayLife;
+    out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    out.payLifeMax = body.param(QStringLiteral("XMax")).trimmed();
+    if (body.has(QStringLiteral("XMax")) && !CountExpr::parseAmount(out.payLifeMax, face.svars).isSupported()) {
+        out.reasons.append(QStringLiteral("etbpaylife:xmax"));
+    }
+    return true;
+}
+
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
@@ -618,6 +649,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (!svar.isEmpty() && body.isValid() && body.api == QLatin1String("StoreSVar") &&
+        !line.has(QStringLiteral("Layer"))) {
+        return parsePayLife(face, line, body, out);
+    }
     if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
     }
