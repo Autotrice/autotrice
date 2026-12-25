@@ -67,7 +67,8 @@ TEST(T5EffectStaticContinuous, PlayerKeywordStaticsAreSupported)
 {
     // server_cant_target.cpp playerKeywordRefusal reads these from an Effect's statics.
     for (const char *keyword : {"Hexproof", "Shroud", "Protection:Card.Black:black", "Protection:Creature:creatures",
-                                "Protection:Player.Opponent:opponents"}) {
+                                "Protection:Player.Opponent:opponents",
+                                "Protection from everything"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
         EXPECT_TRUE(spec.supported()) << keyword << ' ' << joined(spec).toStdString();
@@ -76,7 +77,7 @@ TEST(T5EffectStaticContinuous, PlayerKeywordStaticsAreSupported)
 
 TEST(T5EffectStaticContinuous, ProtectionFormsThePlayerReaderCannotTakeStayManual)
 {
-    for (const char *keyword : {"Protection from everything", "Protection:Card.ChosenColor:chosen color"}) {
+    for (const char *keyword : {"Protection:Card.ChosenColor:chosen color"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
         EXPECT_FALSE(spec.supported()) << keyword;
@@ -86,8 +87,8 @@ TEST(T5EffectStaticContinuous, ProtectionFormsThePlayerReaderCannotTakeStayManua
 
 TEST(T5EffectStaticContinuous, KeywordsWithNoEffectReaderStayManual)
 {
-    // UntapAdjust and CantSearchLibrary are read from a permanent's static, not from an Effect's; Piracy has no server
-    // reader at all.
+    // EffectStaticSpec refuses UntapAdjust and CantSearchLibrary on an Effect's line (the search restriction is read
+    // elsewhere); Piracy has no server reader at all.
     for (const char *keyword : {"UntapAdjust:Permanent:2", "Piracy", "CantSearchLibrary"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));

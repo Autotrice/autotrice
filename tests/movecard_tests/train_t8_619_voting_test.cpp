@@ -75,5 +75,5 @@ TEST(T8_619Voting, OnlyAVoteTriggerReadsWhoVotedDifferently)
     EXPECT_TRUE(vote.isEmpty()) << vote.join(", ").toStdString();
     const QStringList enters = faceReasons(
         card.arg(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self")));
-    EXPECT_FALSE(enters.isEmpty());
+    EXPECT_TRUE(enters.contains(QStringLiteral("defined:LoseLife.TriggeredOpponentVotedDiff"))) << enters.join(", ").toStdString();
 }
