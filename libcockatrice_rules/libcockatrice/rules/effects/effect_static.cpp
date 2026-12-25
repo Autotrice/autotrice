@@ -2198,13 +2198,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                             !mentionsRemembered && trigger.param(QStringLiteral("Static")) == QLatin1String("True");
                         refused = refused ||
                                   trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
-                                  (!excludesRemembered && (spec.rememberObjects == QLatin1String("Self") ||
-                                                           (spec.imprintObjects == QLatin1String("Self") &&
-                                                            !staticSourceLeaves) ||
-                                                           ((link.has(QStringLiteral("ExileOnMoved")) ||
-                                                             link.has(QStringLiteral("ForgetOnMoved"))) &&
-                                                            (link.has(QStringLiteral("StaticAbilities")) ||
-                                                             link.has(QStringLiteral("ReplacementEffects"))))));
+                                  (!excludesRemembered &&
+                                   (spec.rememberObjects == QLatin1String("Self") ||
+                                    (spec.imprintObjects == QLatin1String("Self") && !staticSourceLeaves) ||
+                                    ((link.has(QStringLiteral("ExileOnMoved")) ||
+                                      link.has(QStringLiteral("ForgetOnMoved"))) &&
+                                     (link.has(QStringLiteral("StaticAbilities")) ||
+                                      link.has(QStringLiteral("ReplacementEffects"))))));
                         spec.watchesLeaving = spec.watchesLeaving || !excludesRemembered;
                     }
                 }

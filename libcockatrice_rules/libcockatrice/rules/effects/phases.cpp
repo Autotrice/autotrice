@@ -73,8 +73,8 @@ bool isPhasingSwap(const ScriptAbility &ability)
 
 QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts",    "TargetMin",         "TargetMax",        "Defined",
-                                          "AllValid",     "PhaseInOrOut",      "AnyNumber",        "RememberAffected",
+    static const QSet<QString> allowed = {"ValidTgts",      "TargetMin",         "TargetMax", "Defined",
+                                          "AllValid",       "PhaseInOrOut",      "AnyNumber", "RememberAffected",
                                           "RememberValids", "WontPhaseInNormal", "Tapped"};
     // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
     // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as

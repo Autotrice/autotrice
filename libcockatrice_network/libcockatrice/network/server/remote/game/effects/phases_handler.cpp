@@ -684,8 +684,8 @@ public:
             ctx.remembered->produced = true;
         }
         if (!kept.isEmpty() || !returning.isEmpty()) {
-            out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning,
-                                                              flag("WontPhaseInNormal"), flag("Tapped")));
+            out.effects.append(
+                std::make_shared<PhasesEffect>(ctx.game, kept, returning, flag("WontPhaseInNormal"), flag("Tapped")));
         }
         return {};
     }

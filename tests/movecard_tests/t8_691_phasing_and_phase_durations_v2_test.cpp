@@ -1,5 +1,6 @@
 /** @file t8_691_phasing_and_phase_durations_v2_test.cpp
- *  @brief "Phases out until this leaves": WontPhaseInNormal$, PhaseInOrOut$ on remembered cards and ForgetOnPhasedIn$. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief "Phases out until this leaves": WontPhaseInNormal$, PhaseInOrOut$ on remembered cards and ForgetOnPhasedIn$.
+ * Real Forge scripts need FORGE_CARDSFOLDER.
  */
 
 #include "game/effect_handler.h"
@@ -19,21 +20,21 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -267,7 +268,8 @@ protected:
     }
 };
 
-Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
+Response::ResponseCode
+setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
 {
     Command_SetCardAttr cmd;
     cmd.set_zone(ZoneNames::TABLE);
