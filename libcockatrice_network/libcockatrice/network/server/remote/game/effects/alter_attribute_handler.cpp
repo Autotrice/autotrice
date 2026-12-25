@@ -130,8 +130,11 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = card->getZone();
-        auto *owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!owner || card->isCommander()) {
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        // The commander belongs to the card's owner (a stolen permanent sits on the controller's battlefield); a
+        // token ceases to exist when it leaves, so it can never be one.
+        Server_Player *owner = holder ? effectsupport::cardOwner(holder->getGame(), card, holder) : nullptr;
+        if (!owner || card->isCommander() || card->getDestroyOnZoneChange()) {
             return;
         }
         owner->registerCommander(card, &ges, owner->getGame() && owner->getGame()->getGameStarted());

@@ -381,4 +381,50 @@ TEST_F(CommanderAttrTest, NoCommanderRulesStaysManual)
     EXPECT_FALSE(bear->isCommander());
 }
 
+TEST_F(CommanderAttrTest, StolenPermanentBecomesItsOwnersCommander)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Server_Player *other = players[1];
+    Server_Card *bear = put(other, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CardToMove cardToMove;
+    cardToMove.set_card_id(bear->getId());
+    GameEventStorage stealEvents;
+    ASSERT_EQ(other->moveCard(stealEvents, zone(other, ZoneNames::TABLE), {&cardToMove}, zone(p, ZoneNames::TABLE), 0,
+                              0),
+              Response::RespOk);
+    Server_Card *stolen = nullptr;
+    for (Server_Card *c : zone(p, ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == "Test Bear") {
+            stolen = c;
+        }
+    }
+    ASSERT_NE(stolen, nullptr);
+    CAST(spell, "Test Crown", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_TRUE(other->ownsCommander(stolen));
+    EXPECT_FALSE(p->ownsCommander(stolen));
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_FALSE(other->ownsCommander(stolen));
+    EXPECT_FALSE(stolen->isCommander());
+}
+
+TEST_F(CommanderAttrTest, TokenIsNeverRegistered)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    bear->setDestroyOnZoneChange(true);
+    CAST(spell, "Test Crown", p);
+    GameEventStorage ges;
+    resolve(p, spell, ges);
+    EXPECT_FALSE(bear->isCommander());
+    EXPECT_FALSE(p->ownsCommander(bear));
+    EXPECT_TRUE(p->getCommanders().isEmpty());
+}
+
 } // namespace
