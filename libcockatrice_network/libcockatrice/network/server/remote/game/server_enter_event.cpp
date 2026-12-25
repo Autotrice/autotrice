@@ -3406,7 +3406,7 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
                     cantAttachCovers(game, library, card, host)) {
                     continue;
                 }
-                pending.spec.options.append({QStringLiteral("c%1").arg(host->getId()), effecthandlers::nameOf(host),
+                pending.spec.options.append({effectsupport::cardOptionKey(host), effecthandlers::nameOf(host),
                                              p->getPlayerId(), ZoneNames::TABLE, host->getId()});
             }
         }

@@ -953,7 +953,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         prompt.text = QStringLiteral("Populate: choose a creature token you control to copy");
         for (const Server_Card *card : candidates) {
             PromptOption o;
-            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.key = effectsupport::cardOptionKey(card);
             o.label = card->getName();
             o.playerId = ctx.caster->getPlayerId();
             o.zoneName = ZoneNames::TABLE;
@@ -966,7 +966,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         }
         copied = nullptr;
         for (Server_Card *card : candidates) {
-            if (!keys.isEmpty() && keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+            if (!keys.isEmpty() && keys.first() == effectsupport::cardOptionKey(card)) {
                 copied = card;
             }
         }
@@ -1388,7 +1388,7 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     prompt.text = QStringLiteral("Choose a permanent to copy");
     for (const Server_Card *card : candidates) {
         PromptOption o;
-        o.key = QStringLiteral("c%1").arg(card->getId());
+        o.key = effectsupport::cardOptionKey(card);
         o.label = card->getName();
         o.playerId = card->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1404,7 +1404,7 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     Server_Card *copied = nullptr;
     for (Server_Card *card : candidates) {
-        if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
             copied = card;
         }
     }
@@ -1516,7 +1516,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(becomer));
     for (const Server_Card *card : candidates) {
         PromptOption o;
-        o.key = QStringLiteral("c%1").arg(card->getId());
+        o.key = effectsupport::cardOptionKey(card);
         o.label = card->getName();
         o.playerId = card->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1536,7 +1536,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
         return QStringLiteral("no permanent was chosen for %1 to copy; copy by hand").arg(nameOf(becomer));
     }
     for (Server_Card *card : candidates) {
-        if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
             copied = card;
         }
     }
@@ -2157,7 +2157,7 @@ public:
             prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
             for (const Server_Card *card : candidates) {
                 PromptOption o;
-                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.key = effectsupport::cardOptionKey(card);
                 o.label = card->getName();
                 o.playerId = card->getZone()->getPlayer()->getPlayerId();
                 o.zoneName = ZoneNames::TABLE;
@@ -2172,7 +2172,7 @@ public:
                 return {}; // "you may": declined
             }
             for (Server_Card *card : candidates) {
-                if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                if (keys.first() == effectsupport::cardOptionKey(card)) {
                     copied = card;
                 }
             }
