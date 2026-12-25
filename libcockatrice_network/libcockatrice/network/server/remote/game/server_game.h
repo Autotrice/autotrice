@@ -79,6 +79,7 @@ class Server_GameLifecycleStrategy;
 class Server_MatchResultStrategy;
 enum class DutyMoment;
 struct CombatAdvance;
+struct EffectsBeforeDeaths;
 struct EffectStatic;
 struct EndOfTurnBuff;
 #include "game_config.h"
@@ -1151,6 +1152,15 @@ public:
     void clearDepartedTriggerBuffs();
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
+    /// #3563: what an undo of deaths may have to put back, as it is now.
+    std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
+    /// Keeps the buffs and duties of @p before that ended with the permanents @p steps moved in those steps.
+    void keepEffectsEndedWith(QList<ResolveUndoStep> &steps, const EffectsBeforeDeaths &before);
+    /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
+    /// actions after the command; settleEffectsOfDeal then keeps them in its record, or makes its undo refuse.
+    void watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before);
+    void settleEffectsOfDeal();
+    std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeal; ///< between those two
     /// #3229: why undoing @p deaths, the state-based actions after a step change, would not bring back every temporary
     /// effect of @p buffs and @p effects, what ran before them (empty: it does).
     QString endedForGoodWith(const ResolveRecord &deaths,

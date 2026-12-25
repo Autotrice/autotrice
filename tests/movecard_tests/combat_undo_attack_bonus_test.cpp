@@ -5,10 +5,12 @@
  */
 
 #include "game/game_config.h"
+#include "game/remembered_object.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -18,6 +20,7 @@
 
 #include <QList>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -371,6 +374,26 @@ protected:
         cmd->set_target_card_id(target->getId());
         EXPECT_EQ(send(players[0], command), Response::RespOk);
         return spell;
+    }
+
+    /// An effect of @p source that lasts until @p watched leaves the battlefield; its id.
+    int addWatchingEffect(Server_Card *source, Server_Card *watched)
+    {
+        EffectStatic effect;
+        effect.controllerId = players[0]->getPlayerId();
+        effect.sourcePlayerId = players[0]->getPlayerId();
+        effect.sourceCardId = source->getId();
+        effect.sourceCard = source;
+        effect.remembers = true;
+        effect.remembered = {recordObject(watched)};
+        effect.exileOnMoved = true;
+        return game->addEffectStatic(effect);
+    }
+
+    bool effectRuns(int id) const
+    {
+        const QList<EffectStatic> &effects = game->getEffectStatics();
+        return std::any_of(effects.cbegin(), effects.cend(), [id](const EffectStatic &each) { return each.id == id; });
     }
 
     /// Player 0 makes a 2/2 Test Bear token.
@@ -797,6 +820,141 @@ TEST_F(CombatUndoAttackBonusTest, DeathThatEndedAnotherCreaturesEffectRefuses)
     game->addEotBuffs({mustBlock});
     attackAndBlock(attacker, put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// The pump ended with the creature, so undoing the damage that killed it has to put the pump back too.
+TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureTheDamageKilledComesBack)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(attacker->getPT(), "5/5");
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+// The same for a token, which comes back as a new object, with both kinds of pump.
+TEST_F(CombatUndoAttackBonusTest, PumpsOfATokenTheDamageKilledComeBack)
+{
+    startGame();
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    attackAndBlock(token, put(players[1], "Test Ogre"));
+    ASSERT_EQ(resolve(players[0], castOn(token)), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(token, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(token->getPT(), "8/5");
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_ATTACKING_AGAIN(bear, "8/5");
+        ASSERT_EQ(game->getEotBuffs().size(), 2);
+        EXPECT_EQ(game->getEotBuffs().at(0).sourceName, "Test Charge") << "in the order they were made";
+        EXPECT_EQ(game->getEotBuffs().at(1).sourceName, "Test Growth");
+    }
+}
+
+// An effect that ends when the creature it watches leaves runs again, and what was to happen at the end step is due.
+TEST_F(CombatUndoAttackBonusTest, EffectAndDutyOfACreatureTheDamageKilledComeBack)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Squirrel");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    const int effectId = addWatchingEffect(source, attacker);
+    EndStepDuty duty;
+    duty.playerId = players[0]->getPlayerId();
+    duty.cardId = attacker->getId();
+    duty.card = attacker;
+    duty.source = "Test Growth";
+    game->addEndStepDuty(duty);
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_TRUE(effectRuns(effectId));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_FALSE(effectRuns(effectId));
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    EXPECT_TRUE(effectRuns(effectId));
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().card, bear);
+    // It still watches the same creature.
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_FALSE(effectRuns(effectId));
+}
+
+// Another creature's effect names the one the damage killed. It can't be made whole again, so the undo refuses.
+TEST_F(CombatUndoAttackBonusTest, DamageThatEndedAnotherCreaturesEffectRefuses)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    const Server_Card *squirrel = put(players[1], "Test Squirrel");
+    EndOfTurnBuff mustBlock;
+    mustBlock.targetPlayerId = players[1]->getPlayerId();
+    mustBlock.targetCardId = squirrel->getId();
+    mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
+    mustBlock.mustBlockAttackerCardId = attacker->getId();
+    game->addEotBuffs({mustBlock});
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// An effect names a token that dies as the attack bonus ends. The token would come back as a new object the effect
+// doesn't know, so the undo refuses.
+TEST_F(CombatUndoAttackBonusTest, DeathOfATokenThatAnEffectNamesRefuses)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Banner");
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    addWatchingEffect(source, token);
+    attackAndBlock(token, put(players[1], "Test Bear"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// The same when the damage itself kills it.
+TEST_F(CombatUndoAttackBonusTest, DamageThatKilledATokenAnEffectNamesRefuses)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Banner");
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    addWatchingEffect(source, token);
+    attackAndBlock(token, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();

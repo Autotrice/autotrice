@@ -3278,6 +3278,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
 
+    const std::shared_ptr<EffectsBeforeDeaths> effectsAtStart = game->effectsBeforeDeaths();
     // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
     QList<TriggerEvent> damageEvents; // Mode$ DamageDone triggers: facts are captured before anything dies
     auto noteDamage = [&](const Server_Card *source, Server_Player *controller, Server_Player *victim,
@@ -3852,6 +3853,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters
     }
+    // #3563: what ends with the creatures that die here comes back with them.
+    const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
+    const int firstDeath = int(record.steps.size());
     // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
     const QList<QPair<int, int>> died =
         creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
@@ -3874,6 +3878,24 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    if (int(record.steps.size()) > firstDeath) {
+        ResolveRecord deaths;
+        deaths.steps = record.steps.mid(firstDeath);
+        game->keepEffectsEndedWith(deaths.steps, *effectsBefore);
+        record.undoBlockedBy = game->endedForGoodWith(deaths, effectsBefore->buffs, {});
+        record.steps = record.steps.mid(0, firstDeath) + deaths.steps;
+    }
+    // What a replacement of the damage moved is not a death: the undo refuses when an effect ended with it.
+    QList<ResolveUndoStep> moved = record.steps.mid(0, firstDeath);
+    moved.removeIf([](const ResolveUndoStep &step) { return step.kind != ResolveUndoStep::LeaveBattlefield; });
+    game->keepEffectsEndedWith(moved, *effectsAtStart);
+    if (std::any_of(moved.cbegin(), moved.cend(), [](const ResolveUndoStep &step) {
+            return !step.buffsEnded.isEmpty() || step.data.contains(QStringLiteral("duties"));
+        })) {
+        record.undoBlockedBy =
+            QStringLiteral("an effect that ended with a creature the damage moved can't be put back exactly");
+    }
+
     QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
     if (info.step == 1) {
         for (const auto &key : info.firstStrikers) {
@@ -3886,6 +3908,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     state.setDamageStep(info.step);
     combat::sendChanged(game, ges);
     game->pushResolveRecord(record);
+    if (int(record.steps.size()) > firstDeath) {
+        game->watchEffectsOfDeal(effectsBefore);
+    }
     if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE + 1);
     }
@@ -4260,9 +4285,9 @@ void noteExpired(Server_Game *game,
 
 bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
 {
-    if (record.kind == ResolveRecord::Snapshot || !record.advance || !record.advance->finished ||
-        !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() || !deaths.noSpell ||
-        !deaths.members.empty() || !deaths.endedEffects.empty()) {
+    if (record.kind == ResolveRecord::Snapshot || !record.undoBlockedBy.isEmpty() || !record.advance ||
+        !record.advance->finished || !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() ||
+        !deaths.noSpell || !deaths.members.empty() || !deaths.endedEffects.empty()) {
         return false;
     }
     // Only what the undo of the record takes back the same way as the undo of the state-based actions.
@@ -4424,6 +4449,9 @@ int milledCardRef(const Server_CardZone *holder, int id)
 
 QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
+    if (!record.undoBlockedBy.isEmpty()) {
+        return record.undoBlockedBy;
+    }
     CombatState &state = game->getCombat();
     const CombatAdvance *advance = record.advance.get();
     if (advance) {
@@ -4652,6 +4680,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
         }
     }
+    game->restoreEndedEffects(record, nullptr);
     // Creatures that died come back into the combat where they were.
     if (advance) {
         combatadvance::putDiedBack(game, *advance, restored, ges);

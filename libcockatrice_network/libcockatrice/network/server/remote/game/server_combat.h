@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <memory>
 
@@ -289,6 +290,16 @@ struct PhaseSkipState
     int span = 0;
     bool live = true;
     bool used = false;
+};
+
+/// The temporary effects and end-step duties as they are before creatures die, for an undo that brings those back
+/// (Server_Game::effectsBeforeDeaths).
+struct EffectsBeforeDeaths
+{
+    QList<EndOfTurnBuff> buffs;
+    QList<EffectStatic> effects;
+    QList<QVariantMap> duties; ///< as the "duties" of a LeaveBattlefield step
+    int recordId = -1;         ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main

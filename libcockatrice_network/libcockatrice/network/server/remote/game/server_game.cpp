@@ -3793,6 +3793,81 @@ void keepEndedBuffs(QList<ResolveUndoStep> &steps, QList<EndOfTurnBuff> &work)
 }
 } // namespace
 
+std::shared_ptr<EffectsBeforeDeaths> Server_Game::effectsBeforeDeaths()
+{
+    auto before = std::make_shared<EffectsBeforeDeaths>();
+    before->buffs = getEotBuffs();
+    before->effects = rules->effectStatics;
+    for (const EndStepDuty &duty : std::as_const(rules->endStepDuties)) {
+        Server_Player *controller = nullptr;
+        if (const Server_Card *card = endStepDutyCard(duty, &controller)) {
+            before->duties.append(QVariantMap{{QStringLiteral("player"), controller->getPlayerId()},
+                                              {QStringLiteral("card"), card->getId()},
+                                              {QStringLiteral("action"), duty.action},
+                                              {QStringLiteral("condition"), duty.condition},
+                                              {QStringLiteral("conditionPlayer"), duty.conditionSourcePlayerId},
+                                              {QStringLiteral("conditionCard"), duty.conditionSourceCardId},
+                                              {QStringLiteral("conditionZc"), duty.conditionSourceZoneChanges},
+                                              {QStringLiteral("source"), duty.source},
+                                              {QStringLiteral("creator"), duty.creatorId},
+                                              {QStringLiteral("made"), duty.madeInEndStep}});
+        }
+    }
+    return before;
+}
+
+void Server_Game::keepEffectsEndedWith(QList<ResolveUndoStep> &steps, const EffectsBeforeDeaths &before)
+{
+    for (ResolveUndoStep &step : steps) {
+        QVariantList duties;
+        for (const QVariantMap &duty : before.duties) {
+            const ResolveSnapshotCard *snap =
+                leftIn(step, duty.value(QStringLiteral("player")).toInt(), duty.value(QStringLiteral("card")).toInt());
+            // The exile of an unearthed card is kept in departedUnearths, and finds the card again by itself.
+            if (snap &&
+                (snap->wasToken || duty.value(QStringLiteral("source")).toString() != QLatin1String(UNEARTH_DUTY))) {
+                duties.append(duty);
+            }
+        }
+        if (!duties.isEmpty()) {
+            step.data.insert(QStringLiteral("duties"), duties);
+        }
+    }
+    QList<EndOfTurnBuff> work = before.buffs;
+    keepEndedBuffs(steps, work);
+}
+
+void Server_Game::watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before)
+{
+    before->recordId = lastResolveRecord().id;
+    effectsBeforeDeal = before;
+}
+
+void Server_Game::settleEffectsOfDeal()
+{
+    const auto before = std::exchange(effectsBeforeDeal, {});
+    const int index = before ? findResolveRecord(before->recordId) : -1;
+    if (index < 0) {
+        return;
+    }
+    ResolveRecord &record = rules->resolveHistory[index];
+    for (const EffectStatic &effect : std::as_const(before->effects)) {
+        const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                                         [&effect](const EffectStatic &now) { return now.id == effect.id; });
+        const bool kept = std::any_of(record.endedEffects.cbegin(), record.endedEffects.cend(),
+                                      [&effect](const auto &ended) { return ended->id == effect.id; });
+        // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
+        const bool hasSource =
+            !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
+        if (!running && !kept && hasSource) {
+            record.endedEffects.push_back(std::make_shared<const EffectStatic>(effect));
+        }
+    }
+    if (record.undoBlockedBy.isEmpty()) {
+        record.undoBlockedBy = endedForGoodWith(record, {}, before->effects);
+    }
+}
+
 void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
 {
     if (!automateCardEffects || !gameStarted || rules->pendingResolve) {
@@ -3815,45 +3890,12 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     const std::shared_ptr<const rules::TurnHistory> historyBefore = getTurnHistory();
     recomputeStatics(ges);
     // What ends with a creature that dies now: its undo has to put that back too.
-    const QList<EndOfTurnBuff> buffsBefore = getEotBuffs();
-    const QList<EffectStatic> effectsBefore = rules->effectStatics;
-    QList<QVariantMap> dutiesBefore;
-    for (const EndStepDuty &duty : std::as_const(rules->endStepDuties)) {
-        Server_Player *controller = nullptr;
-        if (const Server_Card *card = endStepDutyCard(duty, &controller)) {
-            dutiesBefore.append(QVariantMap{{QStringLiteral("player"), controller->getPlayerId()},
-                                            {QStringLiteral("card"), card->getId()},
-                                            {QStringLiteral("action"), duty.action},
-                                            {QStringLiteral("condition"), duty.condition},
-                                            {QStringLiteral("conditionPlayer"), duty.conditionSourcePlayerId},
-                                            {QStringLiteral("conditionCard"), duty.conditionSourceCardId},
-                                            {QStringLiteral("conditionZc"), duty.conditionSourceZoneChanges},
-                                            {QStringLiteral("source"), duty.source},
-                                            {QStringLiteral("creator"), duty.creatorId},
-                                            {QStringLiteral("made"), duty.madeInEndStep}});
-        }
-    }
+    const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = effectsBeforeDeaths();
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
         ResolveRecord &record = rules->resolveHistory.last();
-        for (ResolveUndoStep &step : record.steps) {
-            QVariantList duties;
-            for (const QVariantMap &duty : std::as_const(dutiesBefore)) {
-                const ResolveSnapshotCard *snap = leftIn(step, duty.value(QStringLiteral("player")).toInt(),
-                                                         duty.value(QStringLiteral("card")).toInt());
-                // The exile of an unearthed card is kept in departedUnearths, and finds the card again by itself.
-                if (snap && (snap->wasToken ||
-                             duty.value(QStringLiteral("source")).toString() != QLatin1String(UNEARTH_DUTY))) {
-                    duties.append(duty);
-                }
-            }
-            if (!duties.isEmpty()) {
-                step.data.insert(QStringLiteral("duties"), duties);
-            }
-        }
-        QList<EndOfTurnBuff> work = buffsBefore;
-        keepEndedBuffs(record.steps, work);
-        record.undoBlockedBy = endedForGoodWith(record, buffsBefore, effectsBefore);
+        keepEffectsEndedWith(record.steps, *effectsBefore);
+        record.undoBlockedBy = endedForGoodWith(record, effectsBefore->buffs, effectsBefore->effects);
         // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
         rules->resolveHistory.last().turnHistoryBefore = historyBefore;
         // The triggers these deaths offered are withdrawn when the deaths are undone.
@@ -3874,7 +3916,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
             const std::shared_ptr<CombatAdvance> advance = before.advance;
             // One undo now takes back the end of combat too, so an effect that ended with it on a creature that died
             // right after comes back with that creature, and the others go by their place without those.
-            QList<EndOfTurnBuff> work = buffsBefore;
+            QList<EndOfTurnBuff> work = effectsBefore->buffs;
             for (int i = int(advance->buffs.size()) - 1; i >= 0; --i) {
                 work.insert(qBound(0, advance->buffs.at(i).index, int(work.size())), advance->buffs.at(i).buff);
             }
