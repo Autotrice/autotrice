@@ -44,7 +44,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // standalone test: it owns the one definition of `rng`
 
 namespace
@@ -294,7 +293,6 @@ protected:
 #define CAST(spell, name, p)                                                                                           \
     Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
     ASSERT_NE(spell, nullptr)
-
 
 int counterCount(Server_Player *p)
 {
