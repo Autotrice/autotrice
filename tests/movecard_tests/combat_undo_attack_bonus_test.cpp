@@ -119,6 +119,7 @@ const char *kScripts[][2] = {
              "TriggerDescription$ At the beginning of your postcombat main phase, you gain 1 life.\n"
              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
                "Duration$ UntilEndOfCombat\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"
@@ -703,6 +704,35 @@ TEST_F(CombatUndoAttackBonusTest, NumbersTheServerCantWorkOutInCombatRefuse)
     EXPECT_TRUE(reason.contains("can't work out again")) << reason.toStdString();
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(bear->getPT(), "5/5");
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// A pump until end of turn goes with a creature that dies, and the undo can't give it back: the death stays its own
+// record, and the damage before it is refused once the death is undone (nothing changes then).
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesWithAPumpOfTheTurnIsNotJoinedAndTheDamageIsRefused)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(bear, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(bear->getPT(), "6/6");
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(ogre, bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 5/5 with 5 damage";
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "only the death";
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    const int graveCards = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_FALSE(reason.isEmpty());
+    EXPECT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), graveCards);
     EXPECT_EQ(game->getActivePhase(), kMainTwo);
 }
 

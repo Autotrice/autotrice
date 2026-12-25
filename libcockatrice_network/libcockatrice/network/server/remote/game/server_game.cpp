@@ -3765,6 +3765,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     const QList<QPair<int, int>> offersBefore = offersOnStacks();
     const int resolvesBefore = rules->resolvesRecorded;
     const std::shared_ptr<const rules::TurnHistory> historyBefore = getTurnHistory();
+    const int eotBuffsBefore = int(rules->eotBuffs.size());
     recomputeStatics(ges);
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
@@ -3784,7 +3785,8 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     if (rules->resolvesRecorded == resolvesBefore + 1 && size >= 2) {
         const ResolveRecord deaths = rules->resolveHistory.at(size - 1);
         const ResolveRecord &before = rules->resolveHistory.at(size - 2);
-        if (combatadvance::canJoin(before, deaths)) {
+        // A creature that died takes its until-end-of-turn pumps with it, and the undo can't give them back.
+        if (rules->eotBuffs.size() >= eotBuffsBefore && combatadvance::canJoin(before, deaths)) {
             const std::shared_ptr<CombatAdvance> advance = before.advance;
             rules->resolveHistory.removeLast();
             --rules->resolveDepth;

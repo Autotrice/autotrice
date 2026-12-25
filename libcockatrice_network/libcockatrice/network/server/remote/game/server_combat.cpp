@@ -4240,7 +4240,18 @@ bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
     }
     // Only what the undo of the record takes back the same way as the undo of the state-based actions.
     const bool isDeal = record.kind == ResolveRecord::CombatDamage;
-    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(), [isDeal](const ResolveUndoStep &step) {
+    // A token comes back under a new id, so a pump that ended with the combat can't be put back on it.
+    const auto pumpedToken = [&record](const ResolveSnapshotCard &snap) {
+        return snap.wasToken && std::any_of(record.advance->buffs.cbegin(), record.advance->buffs.cend(),
+                                            [&snap](const CombatAdvance::ExpiredBuff &expired) {
+                                                return expired.buff.targetPlayerId == snap.playerId &&
+                                                       expired.buff.targetCardId == snap.cardId;
+                                            });
+    };
+    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(), [isDeal, &pumpedToken](const ResolveUndoStep &step) {
+        if (std::any_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(), pumpedToken)) {
+            return false;
+        }
         // A token, a stolen card or one from a library comes back under a new id, which the earlier steps of a resolve
         // don't know.
         return step.kind == ResolveUndoStep::LeaveBattlefield &&
