@@ -4791,6 +4791,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 self(self, next, depth + 1);
             }
         };
+        // ChoosePlayer's ChooseSubAbility$ / CantChooseSubAbility$: the SVar to run right after the pick, before the
+        // link's own SubAbility$.
+        QString choosePlayerBranch;
         if (stoppedExpand) {
             chain.append(rawLink);
             followSubAbility(rawLink);
@@ -6352,9 +6355,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            }
                            QList<Target> bidTargets;
                            QStringList bidDropped;
-                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
-                                                                  bidArrows, bidTargets, bidDropped,
-                                                                  targetZonesOf(link), true);
+                           const QString bidWhy =
+                               readLinkTargets(library, caster, card, sourcePermanent, link, bidArrows, bidTargets,
+                                               bidDropped, targetZonesOf(link), true);
                            return bidWhy.isEmpty() && bidTargets.isEmpty();
                        }(),
                        halted, prompts.refusal)) {
@@ -6402,12 +6405,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                      QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
             }
-            if (spec.options.isEmpty()) {
+            const bool nobodyToChoose = spec.options.isEmpty() && link.has(QStringLiteral("CantChooseSubAbility"));
+            if (nobodyToChoose) {
+                choosePlayerBranch = link.param(QStringLiteral("CantChooseSubAbility")).trimmed();
+            } else if (spec.options.isEmpty()) {
                 halted = true;
                 prompts.refusal = QStringLiteral("there is no player to choose");
                 return;
+            } else if (link.has(QStringLiteral("ChooseSubAbility"))) {
+                choosePlayerBranch = link.param(QStringLiteral("ChooseSubAbility")).trimmed();
             }
-            if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+            if (nobodyToChoose) {
+                // nobody is picked; the CantChooseSubAbility$ branch runs instead
+            } else if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
                 // RANDOM-PICKS: the server picks one of the choosable players itself, nobody is asked.
                 if (!rng) {
                     halted = true;
@@ -6424,9 +6434,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
-            playerWasChosen = true;
-            playerPickedHere = true;
-            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+            if (!nobodyToChoose) {
+                playerWasChosen = true;
+                playerPickedHere = true;
+            }
+            if (!nobodyToChoose && link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
                 // CHOICES-PLAYER: the chosen player joins the resolve's remembered players, so a later
                 // `Choices$ Player.!IsRemembered`, `Player.IsRemembered` or `Defined$ Remembered` reads it.
                 expansionRemembered.players.append(chosenPlayer);
@@ -7138,6 +7150,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!stopChain) {
             const int owner = int(chain.size()) - 1;
             const int firstSub = int(chain.size());
+            if (!choosePlayerBranch.isEmpty() && !halted) {
+                const rules::ScriptAbility branch =
+                    rules::ScriptAbility::parse(expandFace->svars.value(choosePlayerBranch));
+                if (branch.isValid()) {
+                    self(self, branch, depth + 1);
+                } else {
+                    skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(choosePlayerBranch));
+                }
+            }
             followSubAbility(link);
             if (deferSubs && chain.size() > firstSub) {
                 unlessSubRanges.append({owner, firstSub, int(chain.size()) - firstSub});

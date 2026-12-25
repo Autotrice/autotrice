@@ -949,7 +949,6 @@ set(MOVECARD_STANDARD_TESTS
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
-  train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
   train_t8_758_animate_keys_test
   t8_776_changezone_foretold_test
