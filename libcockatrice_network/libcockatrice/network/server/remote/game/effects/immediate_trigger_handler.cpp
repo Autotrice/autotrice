@@ -800,9 +800,9 @@ public:
 
         // CR 603.12a: the reflexive trigger triggers once for each time its event happened, which TriggerAmount$
         // counts. A chain that reads that number (`TriggerCount$Amount`) gets the one trigger carrying it.
-        const int offers = triggerAmount.isEmpty()                  ? 1
+        const int offers = triggerAmount.isEmpty()                 ? 1
                            : readsEventAmount(execute, *ctx.svars) ? qMin(1, eventAmount)
-                                                                    : eventAmount;
+                                                                   : eventAmount;
         for (int i = 0; i < offers; ++i) {
             makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
         }

@@ -134,7 +134,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-
 class T8674Test : public ::testing::Test
 {
 protected:
