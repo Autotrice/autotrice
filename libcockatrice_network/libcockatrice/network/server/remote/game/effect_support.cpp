@@ -3715,7 +3715,8 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         }
     }
     if (p.sharesColorWithSource) {
-        if (!source || !victimCard) {
+        // "by another creature": a creature never shares colors with itself for this purpose.
+        if (!source || !victimCard || source == victimCard) {
             return false;
         }
         const rules::CardFacts sf = serverrules::factsOf(library, source, sourceControllerId == holderId, false, false);
