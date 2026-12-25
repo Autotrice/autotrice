@@ -140,7 +140,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -158,7 +158,7 @@ protected:
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
                           .commanderRules = false,
-                          .automateCardEffects = true};
+                          .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {
@@ -331,6 +331,22 @@ TEST_F(StoriedLatchTest, AGameWithoutALatchStaysUnknown)
     scalars.enduringStoryTracked = false;
     gamestate::restoreGameScalars(game, scalars);
     EXPECT_EQ(game->hasEnduringStory(0), std::nullopt);
+}
+
+TEST_F(StoriedLatchTest, ASkippedCheckMakesAMissingLatchUnknownButKeepsASetOne)
+{
+    startGame(false);
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE);
+    GameEventStorage ges;
+    game->applyAdvisorySbas(ges); // automation is off: the check is skipped, nothing was learned
+    EXPECT_EQ(game->hasEnduringStory(0), std::nullopt) << "not \"no\": the server did not look";
+    EXPECT_EQ(game->hasEnduringStory(1), std::nullopt);
+    gamestate::GameScalars scalars = gamestate::captureGameScalars(game);
+    scalars.enduringStory.insert(2); // a latch seen earlier stays true
+    gamestate::restoreGameScalars(game, scalars);
+    EXPECT_EQ(game->hasEnduringStory(2), std::optional<bool>(true));
 }
 
 TEST_F(StoriedLatchTest, UndoPutsTheLatchBack)

@@ -3345,10 +3345,13 @@ Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
 {
     if (!automateCardEffects || !gameStarted) {
+        if (gameStarted && !afterUndo) {
+            enduringStoryTracked = false; // a check was skipped: a player without the latch is Unknown, not "no"
+        }
         return;
     }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-        if (!afterUndo && enduringStoryTracked) {
+        if (!afterUndo) {
             // Storied: three or more artifacts, legendaries and/or Sagas a player controls give them an enduring
             // story for the rest of the game. An undo restores the latch with the rest of the scalars.
             for (Server_AbstractPlayer *player : getPlayers()) {
@@ -3357,9 +3360,14 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                     continue;
                 }
                 int story = 0;
+                bool unreadable = false;
                 for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown()) {
+                        continue;
+                    }
                     const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
-                    if (card->getFaceDown() || !facts.typesKnown) {
+                    if (!facts.typesKnown) {
+                        unreadable = true; // the count may be short: "no" would be a guess
                         continue;
                     }
                     story += facts.types.contains(QLatin1String("Artifact")) ||
@@ -3370,6 +3378,8 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                 }
                 if (story >= 3) {
                     enduringStory.insert(player->getPlayerId());
+                } else if (unreadable) {
+                    enduringStoryTracked = false;
                 }
             }
         }

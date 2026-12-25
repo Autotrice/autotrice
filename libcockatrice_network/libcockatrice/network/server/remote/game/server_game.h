@@ -1085,10 +1085,13 @@ public:
     /// Storied: whether @p playerId has an enduring story; unset when this game does not track it.
     std::optional<bool> hasEnduringStory(int playerId) const
     {
+        if (enduringStory.contains(playerId)) {
+            return true; // a latch that was seen is true whether or not later checks were skipped
+        }
         if (!enduringStoryTracked) {
             return std::nullopt;
         }
-        return enduringStory.contains(playerId);
+        return false;
     }
     void setDayTime(DayTime value)
     {
