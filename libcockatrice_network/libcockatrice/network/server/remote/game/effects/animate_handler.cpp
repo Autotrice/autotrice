@@ -497,6 +497,7 @@ public:
         buff.addKeywords = spec.keywords;
         buff.enchantKeywords = spec.enchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
+        buff.cantHaveKeywords = spec.cantHaveKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
         // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
