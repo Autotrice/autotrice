@@ -772,6 +772,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
     out.bestow = line.param(QStringLiteral("Bestow")).trimmed() == QLatin1String("True");
+    out.warp = line.param(QStringLiteral("Warp")).trimmed() == QLatin1String("True");
     out.prototype = line.param(QStringLiteral("Prototype")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
@@ -785,12 +786,36 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         }
     }
     out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
-    static const QStringList known = {
-        "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
-        "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
-        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
-        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "Bestow",      "Prototype",       "CastMode",     "CastFace",     "ManaRestriction"};
+    static const QStringList known = {"Mode",
+                                      "ValidSA",
+                                      "ValidCard",
+                                      "ValidPlayer",
+                                      "Cost",
+                                      "EffectZone",
+                                      "Description",
+                                      "IsPresent",
+                                      "PresentCompare",
+                                      "PresentZone",
+                                      "Condition",
+                                      "CheckSVar",
+                                      "SVarCompare",
+                                      "CheckSecondSVar",
+                                      "SecondSVarCompare",
+                                      "Evoke",
+                                      "Emerge",
+                                      "Blitz",
+                                      "Overload",
+                                      "Awaken",
+                                      "StackDescription",
+                                      "Dash",
+                                      "Impending",
+                                      "Mutate",
+                                      "Bestow",
+                                      "Prototype",
+                                      "Warp",
+                                      "CastMode",
+                                      "CastFace",
+                                      "ManaRestriction"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -884,6 +909,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     if (mode == QLatin1String("Bestow")) {
         return bestow;
     }
+    if (mode == QLatin1String("Warp")) {
+        return warp;
+    }
     if (mode == QLatin1String("Prototype")) {
         return prototype;
     }
@@ -925,7 +953,8 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             alt.castBack = true;
             alt.castMode =
                 spec.kind == AltCastSpec::Disturb ? QStringLiteral("Disturb") : QStringLiteral("MoreThanMeetsTheEye");
-            alt.effectZone = spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
+            alt.effectZone =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).

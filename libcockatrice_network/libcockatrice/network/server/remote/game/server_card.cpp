@@ -261,6 +261,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         dashed = false;
         impended = false;
         bestowed = false;
+        warped = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -309,6 +310,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         dashed = false;
         impended = false;
         bestowed = false;
+        warped = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -326,10 +328,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
-        renowned = false;      // KW-RENOWN: nor renowned
-        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
-        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;    // KW-RENOWN: nor renowned
+        enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
         tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed

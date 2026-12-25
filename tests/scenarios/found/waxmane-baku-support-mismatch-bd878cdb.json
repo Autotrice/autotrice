@@ -1,0 +1,157 @@
+{
+    "cards": [
+        "Forest",
+        "Waxmane Baku",
+        "Plains",
+        "Mountain",
+        "Swamp",
+        "Island"
+    ],
+    "name": "waxmane-baku-support-mismatch-bd878cdb",
+    "origin": "found by sim_runner --probe-card \"Waxmane Baku\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Waxmane Baku code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Waxmane Baku",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Waxmane Baku"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Waxmane Baku",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Waxmane Baku",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            },
+            "x": 1
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        }
+    ]
+}

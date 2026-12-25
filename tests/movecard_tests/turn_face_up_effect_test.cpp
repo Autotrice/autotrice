@@ -284,6 +284,27 @@ TEST_F(TurnFaceUpEffectTest, ATargetTurnsFaceUpOffersTheTriggerAndUndoHidesIt)
     EXPECT_TRUE(wall->getFaceDown());
 }
 
+TEST_F(TurnFaceUpEffectTest, UndoGivesBackTheFaceDownTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *wall = faceDownWall(p);
+    EndOfTurnBuff types;
+    types.targetPlayerId = p->getPlayerId();
+    types.targetCardId = wall->getId();
+    types.addTypes = QStringList{QStringLiteral("Artifact")};
+    types.whileFaceDown = true;
+    types.duration = serverrules::Duration::permanent();
+    game->addEotBuffs({types});
+    ASSERT_EQ(castAt(p, "Test Unmask", wall), Response::RespOk);
+    ASSERT_FALSE(wall->getFaceDown());
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the types describe the face-down permanent only";
+    ASSERT_EQ(send(p, Command_UndoResolve()), Response::RespOk);
+    ASSERT_TRUE(wall->getFaceDown());
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().first() == types);
+}
+
 TEST_F(TurnFaceUpEffectTest, AnOpponentsFaceDownCreatureTurnsUpUnderItsController)
 {
     startGame();

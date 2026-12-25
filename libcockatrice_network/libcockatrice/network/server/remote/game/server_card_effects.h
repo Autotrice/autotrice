@@ -43,6 +43,9 @@ namespace rules
 class CardScriptLibrary;
 }
 
+struct ControlEffect;
+struct EffectStatic;
+
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
 {
@@ -98,6 +101,8 @@ struct ResolveSnapshotCard
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
+    /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
+    std::shared_ptr<const QList<ControlEffect>> controlEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -112,6 +117,8 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
+    bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
     /// count here, and @ref targetCard holds the card itself; Server_Game::recomputeStatics keeps the buff while it is
     /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a
@@ -330,6 +337,7 @@ struct EndOfTurnBuff
                allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
                revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
+               whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
                keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
@@ -411,6 +419,7 @@ struct ResolveUndoStep
     QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
     QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded
     QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
+    QList<EndOfTurnBuff> endedBuffs; ///< Handler "SetState": the face-down types that ended as it turned face up
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
     ResolveSnapshotCard countered;
@@ -538,6 +547,9 @@ struct ResolveRecord
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).
     QList<RegenFollowUp> regenFollowUps;
+    /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
+    /// the returned card.
+    std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

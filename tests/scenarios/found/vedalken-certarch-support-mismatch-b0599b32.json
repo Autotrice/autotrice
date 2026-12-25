@@ -1,0 +1,134 @@
+{
+    "cards": [
+        "Island",
+        "Forest",
+        "Plains",
+        "Vedalken Certarch",
+        "Swamp",
+        "Mountain"
+    ],
+    "name": "vedalken-certarch-support-mismatch-b0599b32",
+    "origin": "found by sim_runner --probe-card \"Vedalken Certarch\" --policy first --seed 1: support_mismatch (ability 0 \"T\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Vedalken Certarch"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Vedalken Certarch",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Vedalken Certarch",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1
+            }
+        },
+        {
+            "card": "Vedalken Certarch",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Vedalken Certarch",
+            "do": "resolve"
+        },
+        {
+            "card": "Vedalken Certarch",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "b0599b32 support_mismatch (Vedalken Certarch): ability \"T\" refused, code"
+}

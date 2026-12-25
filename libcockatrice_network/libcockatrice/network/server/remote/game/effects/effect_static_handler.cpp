@@ -469,6 +469,7 @@ private:
                 g.ignoreType = m.spec.ignoreType;
                 g.exileAfter = m.spec.exileAfter;
                 g.withFlash = m.spec.withFlash;
+                g.laterTurnOnly = m.spec.laterTurn;
                 g.gate = m.gate;
                 if (m.whileControlled) {
                     g.sourceCardId = m.whileControlled->getId();
@@ -852,7 +853,8 @@ public:
             entry.hostZoneChanges = source->getZoneChanges();
         }
         // #3083: a copy of a spell stops existing once it has resolved, so its effect keeps what it reads of it.
-        if (source && source == ctx.spell && source->getDestroyOnZoneChange()) {
+        // #3403: so does the effect of a token's ability, unless it is tied to the token (CR 113.7a, 611.2).
+        if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {
             spellCopy = serverrules::snapshotSpellCopy(source);
         }
         if (spellCopy) {

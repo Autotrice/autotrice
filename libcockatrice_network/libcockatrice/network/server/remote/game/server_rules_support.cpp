@@ -529,6 +529,23 @@ bool mergeCardInto(Server_Game *game,
 namespace
 {
 
+/// SHARES-OWNER: the owner of @p card for `sharesOwnerWith TriggeredCard`: its zone's player when it sits in an owner's
+/// zone (graveyard, hand, library, exile), the recorded owner on the battlefield; -1 when neither is read.
+int ownerIdOfCard(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return -1;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+        return card->getOwnerPlayerId();
+    }
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return -1;
+    }
+    return zone->getPlayer()->getPlayerId();
+}
+
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
 /// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
 /// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
@@ -1739,12 +1756,20 @@ void fillCombatRelations(rules::CardFacts &facts,
             const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
             const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
             bool dealt = false;
+            bool dealtOpp = false;
             for (const rules::TurnDamageEvent &event : history->damageEvents) {
-                if (event.recipientPlayerId == youPlayer->getPlayerId() && event.amount > 0 &&
-                    event.source == cardKey) {
-                    dealt = true;
-                    break;
+                if (event.amount <= 0 || event.source != cardKey || event.recipientPlayerId < 0) {
+                    continue;
                 }
+                if (event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealt = true;
+                } else {
+                    dealtOpp = true;
+                }
+            }
+            if (dealtOpp || !history->damageTruncated) {
+                facts.dealtDamageToOppKnown = true;
+                facts.dealtDamageToOpp = dealtOpp;
             }
             if (dealt || !history->damageTruncated) {
                 facts.dealtDamageToYouKnown = true;
@@ -2995,6 +3020,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.dashed = card->isDashed();
         facts.impendedKnown = true;
         facts.impended = card->isImpended();
+        facts.warpedKnown = true;
+        facts.warped = card->isWarped();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -3490,6 +3517,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
                     facts.tributeDeclinedKnown = true;
                     facts.tributeDeclined = card->isTributeDeclined();
+                    facts.hasDevouredKnown = card->getDevoured().has_value();
+                    facts.hasDevoured = card->getDevoured().has_value() && !card->getDevoured()->isEmpty();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
@@ -3872,6 +3901,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                 : QList<Server_Card *>{},
                                 facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
                 triggeredCardFilled = true;
+                facts.triggeredCardOwnerId = ownerIdOfCard(refs->triggered);
             }
             // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
             // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
@@ -4002,6 +4032,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 buildSetRef(triggerCards, mutableObjects.triggeredCardsRefCache);
             }
             if (!triggeredCardFilled) {
+                facts.triggeredCardOwnerId = ownerIdOfCard(objects->triggeredCard);
                 facts.triggeredCardNames = mutableObjects.triggeredCardRefCache.names;
                 facts.triggeredCardTypeRef = mutableObjects.triggeredCardRefCache.types;
                 facts.triggeredCardColorRef = mutableObjects.triggeredCardColorRefCache;

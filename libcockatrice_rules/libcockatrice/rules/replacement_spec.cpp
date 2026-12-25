@@ -4524,7 +4524,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
             if (spec.origins.isEmpty() && !body.fromZone.isEmpty()) {
                 spec.origins = {body.fromZone};
             }
-            if (body.supported()) {
+            // `Card.Self` entering the battlefield: the server looks for these lines on permanents already there, so
+            // "exile it instead" about the entering card itself is never applied. It stays manual.
+            const bool ownEntering =
+                body.selfOnly && line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+            if (body.supported() && !ownEntering) {
                 spec.kind = MoveBodyLine;
             }
         } else if (parseRememberedCounters(face, line, spec.rememberedCounters)) {

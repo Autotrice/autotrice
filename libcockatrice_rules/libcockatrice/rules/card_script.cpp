@@ -924,6 +924,48 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-WARP: `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
+    // The permanent is exiled at the beginning of the next end step, and its owner may cast it from exile on a later
+    // turn. The cost is the generic AlternativeCost static (marked Warp$, hand, or the graveyard through a Warp
+    // permission), the payment records it on the card, and the exile is offered only for a warped card
+    // (`Card.Self+warped`), so a flickered permanent (a new object) is not exiled. The exile finds the card by what the
+    // delayed trigger remembered, then grants the cast through a stored play permission that lasts while the card stays
+    // in exile and is listed only from a later turn
+    // (`MayPlayLaterTurn$`), so a card another effect exiled has none.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Warp:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand,Graveyard | Warp$ True")
+                    .arg(keyword.mid(5).trimmed())));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+warped | "
+                "Execute$ WarpSchedule | TriggerDescription$ Warp (Exile it at the beginning of the next end step, "
+                "then you may cast it from exile on a later turn.)")));
+            face.svars.insert(QStringLiteral("WarpSchedule"),
+                              QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                             "RememberObjects$ Self | Execute$ WarpExile | TriggerDescription$ "
+                                             "Exile it."));
+            face.svars.insert(
+                QStringLiteral("WarpExile"),
+                QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | "
+                               "Destination$ Exile | RememberChanged$ True | ForgetOtherRemembered$ True | "
+                               "SubAbility$ WarpLater"));
+            face.svars.insert(QStringLiteral("WarpLater"),
+                              QStringLiteral("DB$ Effect | StaticAbilities$ WarpPlay | RememberObjects$ Remembered | "
+                                             "Duration$ Permanent | ForgetOnMoved$ Exile | SubAbility$ WarpClean"));
+            face.svars.insert(
+                QStringLiteral("WarpPlay"),
+                QStringLiteral("Mode$ Continuous | MayPlay$ True | MayPlayPlayer$ CardOwner | MayPlayLaterTurn$ True | "
+                               "Affected$ Card.IsRemembered | AffectedZone$ Exile | Description$ You "
+                               "may cast it from exile on a later turn."));
+            face.svars.insert(QStringLiteral("WarpClean"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            break;
+        }
+    }
     // KW-PROTOTYPE (CR 702.160): `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
     // of its mana cost; the permanent then has that mana cost (so its colour and mana value) and that power and
     // toughness (CR 718.3b). The cost is the generic AlternativeCost static (marked Prototype$, hand only) and the

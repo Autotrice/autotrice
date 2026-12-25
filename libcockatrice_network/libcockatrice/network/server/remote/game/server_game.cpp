@@ -3096,6 +3096,11 @@ bool Server_Game::delayedOfferPending(int effectId) const
     return false;
 }
 
+namespace
+{
+int lastRecordIndex(const QList<ResolveRecord> &history);
+}
+
 void Server_Game::pruneEffectStatics()
 {
     const rules::CardScriptLibrary *library =
@@ -3149,6 +3154,10 @@ void Server_Game::pruneEffectStatics()
                 continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
             }
             if (entry.exileOnMoved) {
+                const int last = undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
+                if (last >= 0) {
+                    rules->resolveHistory[last].endedEffects.push_back(std::make_shared<const EffectStatic>(entry));
+                }
                 rules->effectStatics.removeAt(i);
                 ended = true;
                 break;
@@ -3423,7 +3432,7 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.preventAmount > 0 &&
             (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
-            (!source || preventShieldFrom(buff, source))) {
+            (source ? preventShieldFrom(buff, source) : !(buff.preventAnyVictim && buff.preventsOnlyFromSource()))) {
             total += buff.preventAmount;
         }
     }
@@ -3938,9 +3947,21 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
             if (targetCard) {
                 if (targetCard->getZone() != nullptr && targetCard->getZone()->getPlayer() == player) {
                     toDelete.append(arrow);
+                    // The target leaves with its controller: the stack object remembers it had one (CR 608.2b).
+                    Server_Card *start = arrow->getStartCard();
+                    if (start && start != targetCard && arrow->countsWhenTargetLeaves() && start->getZone() &&
+                        start->getZone()->getName() == ZoneNames::STACK) {
+                        start->setVanishedTargets(start->getVanishedTargets() + 1);
+                    }
                 }
             } else if (arrow->getTargetItem() == player) {
                 toDelete.append(arrow);
+                // The targeted player leaves the game: the stack object remembers it had that target (CR 608.2b).
+                Server_Card *start = arrow->getStartCard();
+                if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
+                    start->getZone()->getName() == ZoneNames::STACK) {
+                    start->setVanishedTargets(start->getVanishedTargets() + 1);
+                }
             }
 
             // Don't use else here! It has to happen regardless of whether targetCard == 0.
@@ -4702,9 +4723,11 @@ void Server_Game::untapActivePlayer()
             candidates.append(card);
         }
     }
+    GameEventStorage ges;
+    // Before the scope closes the entry of the turn that ended: a number that changed with it belongs to that entry.
+    effectsupport::refreshOfferNames(this, ges);
     undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Untap step"),
                                  undoentries::ScopeKind::Pacing);
-    GameEventStorage ges;
     serverUntapTurn = -1; // the helper below must not see last turn's kept set
     serverUntapKeptTapped.clear();
     if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
@@ -8414,6 +8437,33 @@ bool Server_Game::removeControlEffect(int effectId)
     return false;
 }
 
+void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects)
+{
+    for (ControlEffect entry : effects) {
+        removeControlEffect(entry.effectId);
+        entry.subject = card;
+        entry.subjectZoneChanges = card->getZoneChanges();
+        rules->controlEffects.append(entry);
+    }
+    // The undo goes back to a moment when these effects were running, so a source that is on a battlefield is the one
+    // they were tied to, even if it left and returned with a new zone-change count.
+    for (ControlEffect &entry : rules->controlEffects) {
+        if (!entry.whileSource) {
+            continue;
+        }
+        const bool restoredNow = entry.subject == card;
+        for (Server_Player *player : serverrules::livePlayers(this)) {
+            for (const Server_Card *source : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+                if ((restoredNow || source == card) &&
+                    reinterpret_cast<quintptr>(source) == entry.duration.sourceKey &&
+                    source->getName() == entry.sourceName) {
+                    entry.duration.sourceZoneChanges = source->getZoneChanges();
+                }
+            }
+        }
+    }
+}
+
 void Server_Game::syncStaticControlEffects(const QList<ControlEffect> &activeAuras)
 {
     QList<ControlEffect> next;
@@ -8828,6 +8878,43 @@ int Server_Game::getStopsNotifiedThisTurn() const
 void Server_Game::insertEffectStaticAt(int index, const EffectStatic &entry)
 {
     rules->effectStatics.insert(qBound(0, index, int(rules->effectStatics.size())), entry);
+}
+
+void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack)
+{
+    for (const auto &ended : record.endedEffects) {
+        EffectStatic entry = *ended;
+        bool whole = true;
+        for (RememberedObject &object : entry.remembered) {
+            if (serverrules::rememberedObjectPresent(this, object)) {
+                continue;
+            }
+            // The card came back to the zone it was watched in, with a new zone-change count.
+            const Server_Card *card = serverrules::rememberedCard(this, object);
+            if (!card && record.spellWasToken && spellBack && object.cardId == record.spellCardId &&
+                object.zone == QLatin1String(ZoneNames::STACK)) {
+                card = spellBack; // a copy of a spell is made again as a new object
+                object.card = spellBack;
+                if (object.recorded) {
+                    object.object = spellBack;
+                }
+            }
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (!zone || zone->getName() != object.zone) {
+                whole = false;
+                break;
+            }
+            object.cardId = card->getId();
+            if (object.zoneChanges >= 0) {
+                object.zoneChanges = card->getZoneChanges();
+            }
+        }
+        const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                                         [&entry](const EffectStatic &other) { return other.id == entry.id; });
+        if (whole && !running) {
+            rules->effectStatics.append(entry);
+        }
+    }
 }
 
 void Server_Game::insertEotBuffAt(int index, const EndOfTurnBuff &buff)

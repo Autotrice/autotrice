@@ -2346,6 +2346,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     value = listProp(QList<CardFacts>{*board.targetedCard}, node);
                 } else if (board.chainTargetsKnown) {
                     value = listProp(QList<CardFacts>{}, node); // the chain's target was a spell: no permanent
+                } else if (board.targetPlayerId && node.listProp == QLatin1String("Valid")) {
+                    value = listProp(QList<CardFacts>{}, node); // the target is a player: no card matches
                 }
             }
             break;
@@ -2957,6 +2959,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     int sum = 0;
                     for (int id : board.opponentIds) {
                         sum += taken(id);
+                    }
+                    value = sum;
+                } else if (node.listName == QLatin1String("RegisteredOppTotal")) {
+                    // Registered opponents include those who lost or conceded earlier this turn: they have no seat
+                    // in opponentIds, but the history still holds the damage they were dealt.
+                    int sum = 0;
+                    for (auto it = board.turnHistory->damageTaken.cbegin(); it != board.turnHistory->damageTaken.cend();
+                         ++it) {
+                        if (it.key() != board.viewerId) {
+                            sum += taken(it.key());
+                        }
                     }
                     value = sum;
                 } else if (node.listName == QLatin1String("MaxOpp") || node.listName == QLatin1String("MaxAny")) {
@@ -4399,6 +4412,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("TargetedPlayer$DamageThisTurn")) {
         node->kind = Node::HistoryDamageTaken;
         node->listName = head.startsWith(QLatin1String("Targeted")) ? QStringLiteral("Target") : QStringLiteral("You");
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountRegisteredOpponents$NonCombatDamageDealtThisTurn")) {
+        // Damage your opponents were dealt this turn by anything but combat (Chandra's Incinerator): the total.
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("RegisteredOppTotal");
+        node->listProp = QStringLiteral("NonCombat");
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$DamageToOppsThisTurn")) {

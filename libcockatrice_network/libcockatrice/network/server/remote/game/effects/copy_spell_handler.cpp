@@ -213,6 +213,7 @@ public:
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());
             copy->setPrototyped(original->isPrototyped());
+            copy->setWarped(original->isWarped());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
             copy->setOverloaded(original->isOverloaded());
