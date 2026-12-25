@@ -60,7 +60,8 @@ TEST(EffectMemoryRememberedP3, ReflectorMageTargetedAndOwnerIsRead)
 {
     const QStringList reasons = faceReasons(QStringLiteral(
         "Name:Test Mage\nManaCost:1 W U\nTypes:Creature Human Wizard\nPT:2/3\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChangeZone\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+        "TrigChangeZone\n"
         "SVar:TrigChangeZone:DB$ ChangeZone | ValidTgts$ Creature.OppCtrl | Origin$ Battlefield | "
         "Destination$ Hand | SubAbility$ DBEffect\n"
         "SVar:DBEffect:DB$ Effect | RememberObjects$ Targeted & TargetedOwner | StaticAbilities$ CantCast | "
