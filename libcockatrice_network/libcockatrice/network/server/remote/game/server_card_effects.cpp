@@ -15006,6 +15006,12 @@ QString runResolveSegment(SegmentContext &seg,
                 if (step.blockIn) {
                     undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat()); // undo puts it back
                 }
+                // Working out a token's facts reads the whole board, so tokens made together have it done once. Not for
+                // tokens that enter tapped, attacking or with counters: that may read the turn history in between.
+                std::optional<Server_Game::TokenFactsBatch> factsTogether;
+                if (!step.tapped && !step.attackIn && step.tokenCounterType.isEmpty()) {
+                    factsTogether.emplace(game);
+                }
                 for (const auto &[name, amount] : step.tokens) {
                     const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
                     for (int i = 0; i < amount; ++i) {
@@ -15066,6 +15072,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                 }
+                factsTogether.reset();
                 if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
                     // TOKEN-BLOCKING: each new token blocks the named attacker; the block triggers are offered after.
                     CombatState &combatState = game->getCombat();
