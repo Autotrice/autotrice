@@ -19,6 +19,8 @@
 //  - `CounterType$ EachFromSource | EachFromSource$ <card>`: as many counters of each kind as that card has (its last
 //    known counters once it has left).
 //  - `CounterType$ ExistingCounter | EachExistingCounter$ True`: one counter of each kind the subject already has.
+//  - `CounterNumPerDefined$ X`: each subject gets its own amount, X worked out with that subject as the source
+//    (`Count$CardToughness`, `Count$CardNumColors`). One plain counter kind; no other amount or pick form.
 //  - `ChoiceTitle$`: the text of the Choices$ question.
 //  - `RememberCards$ True | RememberPut$ True`: the permanents the counters go on are remembered for the later links of
 //    the resolve (`Defined$ Remembered`); RememberPut$ only those that actually got counters.
@@ -60,7 +62,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
         "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
         "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
+        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser", "CounterNumPerDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -85,6 +87,22 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
         if (ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum"))) {
             reasons.append(QStringLiteral("param:PutCounter.%1-with-CounterType").arg(key));
+        }
+    }
+    if (ability.has(QStringLiteral("CounterNumPerDefined"))) {
+        // Forge reads the amount per defined object; it replaces CounterNum$ and fits only a plain single kind.
+        const QString per = ability.param(QStringLiteral("CounterNumPerDefined")).trimmed();
+        bool perInt = false;
+        per.toInt(&perInt);
+        if (!perInt && !(svars && CountExpr::parseAmount(per, *svars).isSupported())) {
+            reasons.append(QStringLiteral("expr:PutCounter.CounterNumPerDefined"));
+        }
+        if (ability.has(QStringLiteral("CounterNum")) || adapt || monstrosity || bolster ||
+            ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("CounterTypes")) ||
+            ability.has(QStringLiteral("EachFromSource")) || ability.has(QStringLiteral("EachExistingCounter")) ||
+            ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("DividedAsYouChoose")) ||
+            isListOfKinds(ability) || !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty()) {
+            reasons.append(QStringLiteral("param:PutCounter.CounterNumPerDefined-with-form"));
         }
     }
     const bool kindSet = ability.has(QStringLiteral("CounterTypes"));
@@ -315,7 +333,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("UpTo")) ||
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
-               ability.has(QStringLiteral("EachExistingCounter")) || targetsPlayerForCounters(ability);
+               ability.has(QStringLiteral("EachExistingCounter")) || ability.has(QStringLiteral("CounterNumPerDefined")) ||
+               targetsPlayerForCounters(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }
