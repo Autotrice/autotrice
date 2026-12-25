@@ -665,6 +665,19 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             if (own.countersKnown) {
                 board.sourceCounters = own.counters;
             }
+            {
+                // "Opponents attacked this combat" (Nemesis Phoenix): the distinct other players the activator's live
+                // attacks aim at, a planeswalker or battle counting for its controller. Read from the combat, not the
+                // turn's history, which spans every combat and misses creatures put onto the battlefield attacking.
+                QSet<int> defenders;
+                for (const CombatAttack &attack : player->getGame()->getCombat().getAttacks()) {
+                    if (attack.attackerPlayerId == player->getPlayerId() &&
+                        attack.defenderPlayerId != player->getPlayerId()) {
+                        defenders.insert(attack.defenderPlayerId);
+                    }
+                }
+                board.triggerOpponentsAttackedCount = int(defenders.size());
+            }
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
                 return refused(
                     result,
