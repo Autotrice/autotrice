@@ -241,9 +241,43 @@ QString counterNameFor(QChar letter)
     }
 }
 
-/// ALT-COST-OTHERS: the `Mode$ AlternativeCost | ValidSA$ Spell` statics of face-up battlefield permanents that let
-/// @p caster pay another cost for @p spell (Fist of Suns, Rooftop Storm, Runeforge Champion). A line whose spell
-/// filter does not match this spell is left out; a source that lost its abilities gives nothing.
+/// ALT-COST-OTHERS: the cost @p line (on @p face) lets the caster pay for @p spell instead of its mana cost, or nothing
+/// when it is not a cost for other spells or its spell filter does not match this one.
+std::optional<rules::AlternativeCostStatic> grantedAltCost(const rules::CardScriptLibrary &library,
+                                                           const rules::ScriptAbility &line,
+                                                           const rules::CardFace &face,
+                                                           const Server_Card *spell)
+{
+    if (line.api != QLatin1String("AlternativeCost") || line.kind != QLatin1String("Mode")) {
+        return std::nullopt;
+    }
+    rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
+    const QString effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
+    if (!alt.valid || !alt.forOtherSpells ||
+        !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) ||
+        (line.has(QStringLiteral("EffectZone")) && effectZone != QLatin1String("Battlefield"))) {
+        return std::nullopt;
+    }
+    const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
+    rules::Match holds =
+        alt.validCardSelector.source.isEmpty() ? rules::Match::Yes : alt.validCardSelector.matches(spellFacts);
+    if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
+        rules::SpellAbilityFacts saFacts;
+        saFacts.isSpell = true;
+        saFacts.spell = spellFacts;
+        holds = alt.saSelector.matches(saFacts);
+    }
+    if (holds != rules::Match::Yes) { // No, or Unknown (not scripted): not granted
+        return std::nullopt;
+    }
+    alt.effectZone = QStringLiteral("All"); // the spell's own zone is what the cast cares about
+    return alt;
+}
+
+/// ALT-COST-OTHERS: the `Mode$ AlternativeCost | ValidSA$ Spell` statics that let @p caster pay another cost for
+/// @p spell: those of face-up battlefield permanents (Fist of Suns, Rooftop Storm, Runeforge Champion) and of a
+/// "next spell you cast" effect bound to this spell (Marshland Bloodcaster). A source permanent that lost its abilities
+/// gives nothing.
 QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
                                                        const rules::CardScriptLibrary &library,
                                                        const Server_Player *caster,
@@ -267,38 +301,23 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : face->statics) {
-                if (line.api != QLatin1String("AlternativeCost") || line.kind != QLatin1String("Mode")) {
-                    continue;
-                }
-                rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face->svars);
-                const QString effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
-                if (!alt.valid || !alt.forOtherSpells ||
-                    !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) ||
-                    (line.has(QStringLiteral("EffectZone")) && effectZone != QLatin1String("Battlefield"))) {
-                    continue;
-                }
                 // `ValidPlayer$ You` is the source's controller; no ValidPlayer names every player.
                 if (line.has(QStringLiteral("ValidPlayer")) && owner != caster) {
                     continue;
                 }
-                if (abilityLossOf(game, library, card).kind != AbilityLossKind::None) {
-                    continue;
+                const auto alt = grantedAltCost(library, line, *face, spell);
+                if (alt && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+                    result.append(*alt);
                 }
-                const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
-                rules::Match holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes
-                                                                            : alt.validCardSelector.matches(spellFacts);
-                if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
-                    rules::SpellAbilityFacts saFacts;
-                    saFacts.isSpell = true;
-                    saFacts.spell = spellFacts;
-                    holds = alt.saSelector.matches(saFacts);
-                }
-                if (holds != rules::Match::Yes) { // No, or Unknown (not scripted): not granted
-                    continue;
-                }
-                alt.effectZone = QStringLiteral("All"); // the spell's own zone is what the cast cares about
-                result.append(alt);
             }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::scopedEffectStaticSources(game, library)) {
+        if (effect.scopedTo != spell || effect.controller != caster || !effect.face) {
+            continue;
+        }
+        if (const auto alt = grantedAltCost(library, effect.ability, *effect.face, spell)) {
+            result.append(*alt);
         }
     }
     return result;
@@ -6480,6 +6499,31 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
         }
         cost = chosen->cost;
+        if (chosen->lifeEqualsManaValue) {
+            // The mana cost is not paid, so an X in it is 0 (CR 107.3b), also in the mana value paid as life.
+            const bool manaCostHasX = rules::ManaCost::parse(spellFace->manaCost).xCount() > 0;
+            const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
+            if (manaCostHasX && request.hasX && request.x != 0) {
+                return refusedPayment(result, QStringLiteral("X must be 0 when the mana cost isn't paid"));
+            }
+            if (!spellFacts.cmcKnown) {
+                return refusedPayment(result, QStringLiteral("alt-cost: the spell's mana value isn't known: pay by "
+                                                             "hand"));
+            }
+            if (spellFacts.cmc > 0) {
+                rules::CostPart life;
+                life.kind = QStringLiteral("PayLife");
+                life.amount = spellFacts.cmc;
+                life.amountText = QString::number(life.amount);
+                life.raw = QStringLiteral("PayLife<%1>").arg(life.amount);
+                cost.parts.append(life);
+                cost.empty = false;
+            }
+            if (manaCostHasX) {
+                result.xValue = 0;
+                result.xCharged = true;
+            }
+        }
         if (cost.mana.xCount() > 0 && !request.hasX) {
             // X-PAID: an X in the alternative cost needs the payer's X (the announced one when the printed cost has X).
             return refusedPayment(result,
