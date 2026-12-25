@@ -185,6 +185,8 @@ struct EndOfTurnBuff
     int preventSourceZoneChanges = -1;
     /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
     bool preventOnce = false;
+    /// `CombatDamage$ True`: the shield stops combat damage only (Server_Game::combatDamageStep).
+    bool preventCombatOnly = false;
     /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
     /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
     bool preventAnyVictim = false;
@@ -320,8 +322,8 @@ struct EndOfTurnBuff
                untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
                preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
                preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&

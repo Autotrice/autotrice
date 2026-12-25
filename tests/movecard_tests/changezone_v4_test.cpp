@@ -548,7 +548,7 @@ TEST_F(ChangeZoneV4Test, HelpingHandReturnsTheCardTappedAndUndoPutsItBack)
     }
 }
 
-TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresIt)
+TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresTheOrder)
 {
     startGame();
     if (deglamer.isEmpty()) {
@@ -557,7 +557,8 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresIt)
     Server_Card *rock = put(players[1], QStringLiteral("Test Rock"), ZoneNames::TABLE); // the opponent's artifact
     ASSERT_NE(rock, nullptr);
     Server_CardZone *library = players[1]->getZones().value(ZoneNames::DECK);
-    const int before = library->getCards().size();
+    const QList<Server_Card *> order = library->getCards();
+    const int before = order.size();
     const int draws = testRng.calls;
     ASSERT_EQ(castAt(players[0], QStringLiteral("Deglamer"), rock), Response::RespOk);
     EXPECT_EQ(library->getCards().size(), before + 1) << "the owner's library got the artifact";
@@ -568,8 +569,10 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresIt)
     EXPECT_GE(rocks, 1);
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
     // The Shuffle handler keeps the order it replaced (#1830), so the undo restores it and takes the artifact back out.
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk) << "the shuffle's old order is kept, so it can be undone";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << "undo restores the order the shuffle replaced";
     EXPECT_EQ(library->getCards().size(), before) << "undo takes the artifact back out of the library";
+    EXPECT_EQ(library->getCards(), order);
+    EXPECT_NE(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Test Rock")), nullptr);
 }
 
 // Q6b: RememberChanged / ForgetChanged / Imprint / AtRandom / Transformed / Attacking / ChooseFromDefined, the server
