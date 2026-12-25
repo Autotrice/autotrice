@@ -45,6 +45,8 @@ TEST(T8105, CantSacrificeOfOtherCardsStaysManual)
 {
     EXPECT_TRUE(grantRefused(reasonsOf("SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac",
                                        "SVar:SCantSac:Mode$ CantSacrifice | ValidCause$ Triggered.YouCtrl\n")));
+    EXPECT_TRUE(grantRefused(reasonsOf("SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac",
+                                       "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl\n")));
 }
 
 TEST(T8105, ConditionedAndLandPlayGrantsStayManual)

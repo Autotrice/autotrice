@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -308,6 +309,7 @@ bool cardMatches(Server_Game *game,
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
             if (cf.nameKnown) {
@@ -425,7 +427,8 @@ QString activationRefusal(Server_Game *game,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
-                          bool manaAbilityTaps)
+                          bool manaAbilityTaps,
+                          const rules::CardFace *face)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -440,7 +443,8 @@ QString activationRefusal(Server_Game *game,
         }
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
-    const bool isMana = !ability || ability->api == QLatin1String("Mana");
+    static const rules::CardFace noFace;
+    const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
     const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
     const bool isPowerUp =
         ability &&

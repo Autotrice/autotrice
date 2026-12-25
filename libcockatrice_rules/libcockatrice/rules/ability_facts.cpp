@@ -136,6 +136,12 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
 }
 } // namespace
 
+bool isManaAbility(const CardFace &face, const ScriptAbility &line)
+{
+    return (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) &&
+           !isLoyaltyAbility(line) && !manaReachOf(face, line).targets;
+}
+
 KeywordAbility keywordAbility(const QString &keyword)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
@@ -434,6 +440,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
     });
     askingLines += asks ? 1 : 0;
     hasOther = hasOther || !asks || askingLines > 1;
+    hasExhaust = hasExhaust || line.param(QStringLiteral("Exhaust")).trimmed() == QLatin1String("True");
     if (Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
         hasTap = true;
     } else {
@@ -492,6 +499,7 @@ void AbilityFacts::dropActivated()
     askingLines = 0;
     hasTap = false;
     hasNonTap = false;
+    hasExhaust = false;
     activatedKnown = false;
 }
 

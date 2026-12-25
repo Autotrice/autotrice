@@ -28,6 +28,15 @@ issue should carry exactly one of them, plus a type label.
 Other labels (`player-report`, `gap-report`, `needs-triage`, `unautomated`, `web-ui`, `accessibility`, …) describe
 where an issue came from or what it touches, and sit alongside these.
 
+## Found in feature or Forge implementation work
+
+An issue that comes out of reviewing feature work or missing Forge implementation gets `p3:low` and
+`post-implementation`. That code is still changing, so many of these get overtaken. Once the bulk of it is done, go
+through the label again: close what no longer applies and give the rest its real priority.
+
+Normal priority stays for a broken build or tests on `develop`, crashes and stuck games, hidden information shown to
+other players, engine bugs that can hit any game, and anything a player reported.
+
 ## Labelling untagged work
 
 Any agent that finds an open issue with no priority label, or with neither `bug` nor `enhancement`, assesses it and

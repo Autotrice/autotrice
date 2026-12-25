@@ -81,8 +81,10 @@ TEST(T6ContGainsAbilitiesOfTest, GainsFormsTheServerDoesNotRunStillNameTheirKey)
     // #2494 reads GainsTriggerAbsOf$, so it is no longer one of these.
     EXPECT_TRUE(
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature")).isEmpty());
-    for (const char *rest : {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-                             "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature"}) {
+    // GainsAbilitiesLimitPerTurn$ N is read (the activate path counts it), so it is no longer one of these.
+    EXPECT_TRUE(
+        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1")).isEmpty());
+    for (const char *rest : {"GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature"}) {
         const QStringList reasons = reasonsOf(kGains + QLatin1String(rest));
         EXPECT_TRUE(hasGainsKeyReason(reasons)) << rest << " -> " << reasons.join(',').toStdString();
         EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.GainsAbilitiesOf")))

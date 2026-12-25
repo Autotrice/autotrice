@@ -401,6 +401,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             // host is resolved through the shared Defined resolver when the token is made, so any form it reads (and
             // that names cards, not only players) is accepted; a form with several hosts is refused at resolve.
             const QString form = value == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value;
+            // t8-683: a Curse token enters attached to the player an attack is aimed at (`TriggeredDefendingPlayer`).
+            // The player is the one host; the server checks the token enchants a player when it is made.
+            if (PlayerSpec::parse(form).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
+                effect.attachedTo = form;
+                effect.attachedToPlayer = true;
+                continue;
+            }
             const DefinedSpec spec = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
             const bool namesOne = spec.kind == Kind::Self || spec.kind == Kind::Targeted ||

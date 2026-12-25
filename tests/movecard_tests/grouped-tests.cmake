@@ -426,6 +426,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     x_paid_undo_redo_test
     zero_amount_looks_test
+    t8_672_replicating_terror_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test
@@ -605,7 +606,9 @@ set(MOVECARD_GROUPED_TESTS
     vote_counts_test
     w23_8_storesvar_test
     zone_all_exile_test
+    t8_630_zone_move_selection_options_test
     zone_all_hand_test
+    zone_all_multi_origin_test
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test

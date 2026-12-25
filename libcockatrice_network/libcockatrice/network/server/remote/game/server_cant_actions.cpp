@@ -435,6 +435,32 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
     return !stopped;
 }
 
+bool canBecomeMonarch(const Server_Player *player)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *) {
+                  const rules::CantBecomeMonarchStatic spec = rules::CantBecomeMonarchStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.affects(controller == player) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
 bool legendRuleApplies(const Server_Card *card)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
