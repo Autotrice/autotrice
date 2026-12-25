@@ -233,7 +233,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // AG1: `Secondary$ True` is a text marker on any P/T static.
         const bool marker = key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True");
         // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
-        const bool gate = StaticCondition::isGateKey(key);
+        const bool gate = StaticCondition::isGateKey(key, ability);
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();

@@ -170,6 +170,12 @@ const char *kScripts[][2] = {
      "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
      "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
      "SVar:Y:Remembered$Valid Card\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // T8-384: nothing remembered matches, so the false arm (a registered family) runs.
+    {"falsearm", "Name:Test False Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                 "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                 "BranchConditionSVar$ X | TrueSubAbility$ DBGain | FalseSubAbility$ DBTap\n"
+                 "SVar:X:Remembered$Valid Planeswalker\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature\n"
+                 "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     // T8-384: an arm that asks (a Scry) would prompt for a step the gate may skip, so the Branch stays manual.
     {"scryarm", "Name:Test Scry Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                 "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
@@ -209,11 +215,12 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fork",       "Test Fork Two",      "Test Fork Two",     "Test Late",
-                             "Test Nested",     "Test Aim",           "Test Aim",          "Test Legend",
-                             "Test Wiped",      "Test Pause",         "Test Wurm",         "Test Stadium",
-                             "Test Dig Branch", "Test Dig Cleanup",   "Test Cleanup Tail", "Test Cleanup Amount",
-                             "Test Scry Arm",   "Test Bounce Branch", "Test Turn Gate",    "Test Svar Gate"}) {
+    for (const char *name : {"Test Fork",       "Test Fork Two",    "Test Fork Two",      "Test Late",
+                             "Test Nested",     "Test Aim",         "Test Aim",           "Test Legend",
+                             "Test Wiped",      "Test Pause",       "Test Wurm",          "Test Stadium",
+                             "Test Dig Branch", "Test Dig Cleanup", "Test Cleanup Tail",  "Test Cleanup Amount",
+                             "Test False Arm",  "Test Scry Arm",    "Test Bounce Branch", "Test Turn Gate",
+                             "Test Svar Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -659,6 +666,21 @@ TEST_F(BranchTest, ArmAmountReadsTheRememberedCardsAfterACleanup)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 1) << "one card was remembered";
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// T8-384: the gate fails, so only the false arm's handler effect runs, and undo takes it back.
+TEST_F(BranchTest, FalseHandlerArmRunsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test False Arm", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "the true arm is skipped";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
 }
 
 // T8-384: an arm that asks the player something is not planned ahead of its gate.

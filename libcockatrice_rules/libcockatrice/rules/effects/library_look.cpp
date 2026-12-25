@@ -28,6 +28,19 @@ bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
            (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
 }
 
+bool digExilesEveryLookedCard(const ScriptAbility &ability)
+{
+    QString filter = ability.param(QStringLiteral("ChangeValid")).trimmed();
+    if (filter.isEmpty()) {
+        filter = ability.param(QStringLiteral("ChangeType")).trimmed();
+    }
+    return ability.api == QLatin1String("Dig") &&
+           ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") &&
+           (filter.isEmpty() || filter == QLatin1String("Card")) &&
+           ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") &&
+           ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True");
+}
+
 bool scryAsksEachPlayer(const ScriptAbility &ability)
 {
     if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
@@ -42,6 +55,13 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
 
 namespace
 {
+
+/// The `Attacking$` value of a Dig that enters the picked creature attacking the trigger's defending player (or a
+/// planeswalker they control). The server and script_support read the same literal.
+QString digAttackingDefenderForm()
+{
+    return QStringLiteral("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+}
 
 /// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
 constexpr int kMaxLook = 20;
@@ -215,7 +235,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
         digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggerAmount() ||
         digNum.usesTriggeredCard()) {
-        checkCount(ability, QStringLiteral("DigNum"), reasons);
+        // A RepeatEach pass writes its computed count here as a plain number, 0 included.
+        bool isCount = false;
+        const int count = ability.param(QStringLiteral("DigNum")).trimmed().toInt(&isCount);
+        if (!digExilesEveryLookedCard(ability) || !isCount || count < 0) {
+            checkCount(ability, QStringLiteral("DigNum"), reasons);
+        }
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
     // number, or an amount the server computes (X, Count$...), says how many.
@@ -317,7 +342,15 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // the source is a spell (no permanent to keep them on).
     flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
-    flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Hans
+    // Eriksson) enters attacking the player the trigger's event defended; script_support judges the trigger scope.
+    if (ability.param(QStringLiteral("Attacking")).trimmed() == digAttackingDefenderForm()) {
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
+    } else {
+        flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    }
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
@@ -385,7 +418,11 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     asDig.api = QStringLiteral("Dig");
     asDig.params.clear();
     for (const auto &pair : ability.params) {
-        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone")) {
+        // T8-293: `ChooseAmount$ 1` is how many of the picked cards go to ChosenZone$; the literal 1 is the one-card
+        // form, read only with ChosenZone$ (the resolver ignores ChooseAmount$ and takes up to one per kind otherwise).
+        const bool oneChosen = pair.first == QLatin1String("ChooseAmount") &&
+                               pair.second.trimmed() == QLatin1String("1") && ability.has(QStringLiteral("ChosenZone"));
+        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") && !oneChosen) {
             asDig.params.append(pair);
         }
     }
@@ -449,7 +486,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     };
     dig.checkWithSvars = checkDig;
     dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
-    dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
+    dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
     digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {

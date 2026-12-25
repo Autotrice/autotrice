@@ -126,6 +126,15 @@ TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
     }
 }
 
+TEST(T5GrantsAnimateSpec, TriggerEffectZoneIsReadAsTheZoneWithoutTriggerZones)
+{
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | EffectZone$ %1 | Execute$ D\n"
+                            "SVar:D:DB$ GainLife | LifeAmount$ 1";
+    EXPECT_TRUE(supported(grant, trigger.arg("Battlefield")));
+    EXPECT_TRUE(reasons(grant, trigger.arg("Command")).contains("grants:Triggers.zone:Command"));
+}
+
 TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
 {
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",

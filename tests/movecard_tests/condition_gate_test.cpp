@@ -693,31 +693,20 @@ TEST_F(ConditionGateTest, ATargetConditionAfterACounterThatOvershootsDrawsNothin
     EXPECT_EQ(handSize(players[0]), hand2);
 }
 
-// The step-time guard would read the bounced creature in its owner's hand, not as it last was on the battlefield
-// (CR 608.2h), so this form is refused with a coverage reason and nothing changes.
-TEST_F(ConditionGateTest, ATargetConditionAfterABounceStaysManualAndChangesNothing)
+// The gate reads the bounced creature as it last was on the battlefield (CR 608.2h), not the card in hand.
+TEST_F(ConditionGateTest, ATargetConditionAfterABounceReadsTheLastKnownCreature)
 {
-    const auto found = server.library.find(QStringLiteral("Test Bounce"));
-    ASSERT_NE(found.script, nullptr);
-    QStringList reasons;
-    for (const rules::CardFace &face : found.script->faces) {
-        for (const auto &ability : rules::checkSupport(face).abilities) {
-            reasons += ability.reasons;
-        }
-    }
-    EXPECT_TRUE(reasons.contains("condition:after-changezone")) << reasons.join(' ').toStdString();
-
     startGame();
     Server_Card *faerie = put(players[1], "Test Faerie", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Bounce", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, faerie), Response::RespOk);
     const int hand = handSize(players[0]);
-    const int theirs = handSize(players[1]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Faerie"), 0);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Faerie"), 1);
-    EXPECT_EQ(handSize(players[1]), theirs);
     EXPECT_EQ(handSize(players[0]), hand);
 }
 

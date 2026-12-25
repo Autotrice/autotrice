@@ -91,7 +91,7 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first)) {
+            !StaticCondition::isGateKey(param.first, ability)) {
             hasDisallowedParam = true;
             break;
         }

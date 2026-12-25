@@ -103,7 +103,7 @@ Response::ResponseCode refuse(Server_Game *game,
     event.set_notice_type(Event_GameLogNotice::SHORTCUT_REFUSED);
     event.set_card_name(name.toStdString());
     event.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(event, who->getPlayerId());
+    game->enqueueRefusal(event, who->getPlayerId(), nullptr, ges);
     return code;
 }
 

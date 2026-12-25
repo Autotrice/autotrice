@@ -254,6 +254,10 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         const QString resolved = rules::resolveChosenTypeProtection(keyword, line.source->getChosenType());
         return {resolved.isEmpty() ? unknownProtection : resolved};
     }
+    if (rules::isChosenPlayerProtection(keyword)) {
+        const int chosen = ownPermanentLine ? line.source->getChosenPlayerId() : -1;
+        return {chosen >= 0 ? rules::playerProtectionKeyword(chosen) : unknownProtection};
+    }
     if (rules::isChosenTypeLandwalk(keyword)) {
         if (ownPermanentLine) {
             const QString chosen = line.source->getChosenType().trimmed();
@@ -517,6 +521,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
         }
     };
+    // CR 613.7: remember the newest Layer 6 timestamp each keyword was granted at (0: unknown timestamp).
+    const auto noteGrant = [&result](const QString &keyword, quint64 timestamp) {
+        const auto it = result.keywordTimestamps.find(keyword);
+        if (it == result.keywordTimestamps.end()) {
+            result.keywordTimestamps.insert(keyword, timestamp);
+        } else if (timestamp > it.value()) {
+            it.value() = timestamp;
+        }
+    };
     const auto markUncertainProtection = [&] {
         if (!result.keywords.contains(unknownProtection)) {
             result.keywords.append(unknownProtection);
@@ -535,7 +548,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     if (loss.kind == AbilityLossKind::None) {
-        result.keywords = card->getCopyMods().addKeywords; // ETB-CLONE-MODS: a copy's "except it has haste"
+        // ETB-CLONE-MODS: a copy's "except it has haste" applies in Layer 1 (CR 707.9b, 613.1a), so it carries no
+        // Layer 6 timestamp: any RemoveKeyword$ static takes it (CR 613.1f), as an ability loss strips it.
+        result.keywords = card->getCopyMods().addKeywords;
     }
     // KW-SUSPEND (CR 702.62e): a creature cast with suspend has haste while the player who cast it controls it.
     if (card->getSuspendCastBy() >= 0) {
@@ -543,8 +558,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
             zone->getPlayer()->getPlayerId() == card->getSuspendCastBy()) {
             const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
-            if (survival == GrantedSurvival::Survives && !result.keywords.contains(QStringLiteral("Haste"))) {
-                result.keywords.append(QStringLiteral("Haste"));
+            if (survival == GrantedSurvival::Survives) {
+                if (!result.keywords.contains(QStringLiteral("Haste"))) {
+                    result.keywords.append(QStringLiteral("Haste"));
+                }
+                noteGrant(QStringLiteral("Haste"), card->getTimestamp());
             } else if (survival == GrantedSurvival::Unknown) {
                 result.unknown = true;
                 addUncertain({QStringLiteral("Haste")});
@@ -554,8 +572,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     // KW-RIOT: a creature that entered with haste by its choice keeps it, whoever controls it.
     if (card->hasEnterHaste()) {
         const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
-        if (survival == GrantedSurvival::Survives && !result.keywords.contains(QStringLiteral("Haste"))) {
-            result.keywords.append(QStringLiteral("Haste"));
+        if (survival == GrantedSurvival::Survives) {
+            if (!result.keywords.contains(QStringLiteral("Haste"))) {
+                result.keywords.append(QStringLiteral("Haste"));
+            }
+            noteGrant(QStringLiteral("Haste"), card->getTimestamp());
         } else if (survival == GrantedSurvival::Unknown) {
             result.unknown = true;
             addUncertain({QStringLiteral("Haste")});
@@ -569,6 +590,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 if (!result.keywords.contains(kw)) {
                     result.keywords.append(kw);
                 }
+                noteGrant(kw, 0); // counters carry no timestamp
             }
         } else {
             // Keyword counters carry no timestamp, so survival under removal is unknown.
@@ -628,8 +650,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         entry.allLiteral = !grant.keywords.isEmpty() && !grant.hasTopCard && !grant.shared;
                         for (const QString &kw : grant.keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
-                                rules::isChosenTypeLandwalk(kw) || rules::isYourBasicLandwalk(kw) ||
-                                rules::isVariableWard(kw, face->svars)) {
+                                rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
+                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars)) {
                                 entry.allLiteral = false;
                                 break;
                             }
@@ -710,11 +732,12 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     // KEYWORD-FACTS: a grant whose selector or gate reads a keyword waits for the second pass (see below).
     struct Deferred
     {
-        QStringList reads; ///< keywords its selector tests
-        QStringList adds;  ///< keywords it gave this card
-        QStringList given; ///< all keywords this grant could give
-        bool mayAffect;    ///< another grant's keyword could make it reach this card
-        bool mayProtect;   ///< it gives protection, and another grant's keyword could make it reach this card
+        QStringList reads;     ///< keywords its selector tests
+        QStringList adds;      ///< keywords it gave this card
+        QStringList given;     ///< all keywords this grant could give
+        quint64 timestamp = 0; ///< the grant line's Layer 6 timestamp
+        bool mayAffect;        ///< another grant's keyword could make it reach this card
+        bool mayProtect;       ///< it gives protection, and another grant's keyword could make it reach this card
     };
     QList<Deferred> deferred;
     QStringList named; ///< every keyword some keyword static grants, whoever it reaches
@@ -856,8 +879,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 }
             }
             const bool mayProtect = anyProtection(given) && mayAffect;
-            deferred.append(
-                {selectorReads, match == rules::Match::Yes ? given : QStringList(), given, mayAffect, mayProtect});
+            deferred.append({selectorReads, match == rules::Match::Yes ? given : QStringList(), given, line.timestamp,
+                             mayAffect, mayProtect});
         } else if (match == rules::Match::Yes) {
             bool givenUnknown = false;
             const QStringList given = resolveGiven(line, grant.keywords, givenUnknown);
@@ -869,6 +892,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 }
+                noteGrant(keyword, line.timestamp);
             }
         }
     };
@@ -906,7 +930,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     grantedSurvives(loss, entry.timestamp) == GrantedSurvival::Survives) {
                     bool allPresent = true;
                     for (const QString &kw : entry.grant.keywords) {
-                        if (!result.keywords.contains(kw)) {
+                        // A newer grant of a keyword already present still moves its Layer 6 timestamp (CR 613.7).
+                        if (!result.keywords.contains(kw) || entry.timestamp > result.keywordTimestamps.value(kw, 0)) {
                             allPresent = false;
                             break;
                         }
@@ -963,6 +988,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 }
+                noteGrant(keyword, grant.timestamp);
             }
         }
         if (orderedProtection) {
@@ -1152,9 +1178,13 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
-                } else if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
+                } else if (keyword.startsWith(QLatin1String("Affinity")) ||
+                           keyword.trimmed() == QLatin1String("Undaunted")) {
                     // CR 702.41b / 702.125b: repeats are cumulative; the list names each keyword once
                     result.repeated = true;
+                }
+                if (line.timestamp > result.keywordTimestamps.value(keyword, 0)) {
+                    result.keywordTimestamps.insert(keyword, line.timestamp);
                 }
             }
         }

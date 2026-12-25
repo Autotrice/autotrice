@@ -92,6 +92,11 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
+        /// players of the trigger that spawned a reflexive trigger (-1 outside one).
+        int spawnerTarget = -1;
+        int spawnerDefender = -1;
+        int spawnerPlayer = -1;
     };
     OwnedByIds ownedBy;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
@@ -190,6 +195,14 @@ struct CardFacts
     /// computes); controlledByRememberedPlayer is then whether this card's controller is one of those players.
     bool rememberedPlayerKnown = false;
     bool controlledByRememberedPlayer = false;
+    /// `ControlledBy RememberedController`: the controller of the cards an earlier link remembered. Known only when
+    /// every remembered card sits on a battlefield (a card that left has no controller to read);
+    /// controlledByRememberedController is then whether this card's controller is that one player.
+    bool rememberedControllerKnown = false;
+    bool controlledByRememberedController = false;
+    /// `ControlledBy TriggeredAttackingPlayer`: the controller of the attacker an attack trigger carries.
+    bool triggeredAttackerKnown = false;
+    bool controlledByTriggeredAttacker = false;
     /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
     bool modifiedKnown = false;
     bool modified = false;
@@ -206,6 +219,9 @@ struct CardFacts
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
+    /// t8-697: the printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
+    bool baseLoyaltyKnown = false;
+    int baseLoyalty = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
@@ -258,6 +274,10 @@ struct CardFacts
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;
+    /// `TopGraveyardCreature`: the card is the topmost creature card of its graveyard (noncreature cards above it
+    /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
+    bool topCreatureKnown = false;
+    bool isTopCreatureOfZone = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -269,6 +289,12 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
+    bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
+    
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYouLkiKnown = false;
+    bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
@@ -276,6 +302,9 @@ struct CardFacts
     struct CombatRefs
     {
         bool attackingDefenderKnown = false;
+        /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
+        bool attackingPlayerKnown = false;
+        bool attackingPlayer = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -303,6 +332,10 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
+        /// defender). Known only where a caller read both the remembered cards and the combat state.
+        bool rememberedDefenderCtrlKnown = false;
+        bool rememberedDefenderCtrl = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -319,6 +352,9 @@ struct CardFacts
     bool kicked = false;
     /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
     int timesKicked = 0;
+    /// `extraCostRepeated`: an optional additional cost that is no kicker was paid (Squad, Offspring; CR 702.33d).
+    bool extraCostRepeatedKnown = false;
+    bool extraCostRepeated = false;
     /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
     /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
     bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
@@ -345,6 +381,9 @@ struct CardFacts
     /// KW-DASH: `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
     bool dashedKnown = false;
     bool dashed = false;
+    /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
+    bool impendedKnown = false;
+    bool impended = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -429,6 +468,13 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
+    /// unless the server filled it from its per-card exiler record.
+    bool exiledByYouKnown = false;
+    bool exiledByYou = false;
+    /// `surveilledThisTurn`: a Surveil put the card into the graveyard this turn.
+    bool surveilledKnown = false;
+    bool surveilledThisTurn = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -445,6 +491,10 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
@@ -608,6 +658,8 @@ struct CardFacts
     bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
+    /// `hasAbility Activated.Exhaust`: an exhaust ability (`Exhaust$ True`) among the activated ones.
+    bool hasExhaustAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;

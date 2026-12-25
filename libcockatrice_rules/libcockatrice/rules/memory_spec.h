@@ -60,7 +60,8 @@ bool linkMovesRememberedTargets(const ScriptAbility &ability);
 
 /// T8-384: whether a Branch arm's @p link asks the player something or works on hidden cards (a pick, a choice, a
 /// look at the library), so a gated arm - planned before its condition is read - would prompt for a step that may
-/// then be skipped. The parser and the server both refuse such arms.
+/// then be skipped. Any registered family not known to plan without a prompt counts. The parser and the server both
+/// refuse such arms.
 bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 
 /// T8-384: whether the SVar text @p text, or any SVar it names (followed through operands, to a bounded depth), reads

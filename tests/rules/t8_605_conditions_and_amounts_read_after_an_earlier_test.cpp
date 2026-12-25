@@ -43,9 +43,9 @@ TEST(T8605AfterEarlierTest, FblthpShapeIsReadable)
     EXPECT_TRUE(reasons.isEmpty());
 }
 
-// A tail that reads the guarded link's remembered cards is not independent of it (rule 4): it stays manual until the
-// tail can inherit the guard (Jace, Vryn's Prodigy).
-TEST(T8605AfterEarlierTest, ATailThatReadsTheGuardedLinksRememberedCardsStaysManual)
+// A tail that reads the guarded link's remembered cards is not independent of it (rule 4), but one that only moves
+// them does nothing when the guard skips the link (t8-667, Jace, Vryn's Prodigy); see t8_667's rules test.
+TEST(T8605AfterEarlierTest, ATailThatOnlyMovesTheGuardedLinksRememberedCardsIsRead)
 {
     const QStringList jace = triggerReasons(
         "Name:Jace\nManaCost:1 U\nTypes:Legendary Creature Human Wizard\nPT:0/2\n"
@@ -57,7 +57,7 @@ TEST(T8605AfterEarlierTest, ATailThatReadsTheGuardedLinksRememberedCardsStaysMan
         "Transformed$ True | ForgetOtherRemembered$ True | SubAbility$ DBCleanup\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
         "SVar:X:Count$ValidGraveyard Card.YouOwn\n");
-    EXPECT_TRUE(jace.contains(QStringLiteral("A:0=condition:after-draw"))) << jace.join(' ').toStdString();
+    EXPECT_FALSE(jace.contains(QStringLiteral("A:0=condition:after-draw"))) << jace.join(' ').toStdString();
 }
 
 // Review: an ungated tail whose selector or amount reads what the guarded link wrote is not independent.

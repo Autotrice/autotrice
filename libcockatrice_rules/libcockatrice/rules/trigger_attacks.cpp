@@ -205,7 +205,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
     // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
     spec.attackers = ValidSelector::parse(valid, false, false, true);
-    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
+    // IsGoaded is filled for Attacks and AttackersDeclared alike: the declared facts come from the same
+    // factsOf fill (server_combat.cpp), after the goad buff or static is in place.
+    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported, true);
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
         spec.unsupported.append(prefix + targetKey);

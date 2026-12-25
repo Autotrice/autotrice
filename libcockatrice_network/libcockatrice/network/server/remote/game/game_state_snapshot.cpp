@@ -305,17 +305,26 @@ void addCard(GameStateSnapshot &snapshot, Server_Card *card)
     const Server_CardState state = card->captureAll();
     snapshot.cards.insert(card, state);
     addCard(snapshot, state.stashedCard);
+    for (Server_Card *merged : state.mergedCards) {
+        addCard(snapshot, merged);
+    }
 }
 
-/// The cards that exist in the game's zones now, with the cards stashed behind them.
+/// The cards that exist in the game's zones now, with the cards stashed behind or merged into them.
 QSet<Server_Card *> liveCards(const Server_Game *game)
 {
     QSet<Server_Card *> live;
     for (const Server_AbstractPlayer *player : game->getPlayers()) {
         for (const Server_CardZone *zone : player->getZones()) {
             for (Server_Card *card : zone->getCards()) {
-                for (Server_Card *c = card; c && !live.contains(c); c = Access::stashOf(c)) {
-                    live.insert(c);
+                QList<Server_Card *> pending{card};
+                while (!pending.isEmpty()) {
+                    Server_Card *c = pending.takeLast();
+                    if (c && !live.contains(c)) {
+                        live.insert(c);
+                        pending.append(Access::stashOf(c));
+                        pending.append(c->getMergedCards());
+                    }
                 }
             }
         }
@@ -358,6 +367,12 @@ bool writeBack(Server_Game *game,
             qWarning() << "writeBack: the card stashed behind card" << it.value().id << "is gone";
             return false;
         }
+        for (Server_Card *merged : it.value().mergedCards) {
+            if (!cards.contains(merged) && !live.contains(merged) && !registry.isParked(merged)) {
+                qWarning() << "writeBack: a card merged into card" << it.value().id << "is gone";
+                return false;
+            }
+        }
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         if (!all.contains(it.key().first) || !all.value(it.key().first)->getZones().contains(it.key().second)) {
@@ -377,6 +392,9 @@ bool writeBack(Server_Game *game,
         // A parked stash goes back behind its card: the card owns it again, so the registry must let go of it.
         if (it.value().stashedCard) {
             registry.unpark(it.value().stashedCard);
+        }
+        for (Server_Card *merged : it.value().mergedCards) {
+            registry.unpark(merged);
         }
         it.key()->restoreAll(it.value());
     }
@@ -409,6 +427,7 @@ bool writeBack(Server_Game *game,
     // retired card's to delete: let go of it first, or ~Server_Card would free it (#2143).
     for (Server_Card *card : toRetire) {
         card->takeStashedCard();
+        card->takeMergedCards();
     }
     for (Server_Card *card : toRetire) {
         registry.retire(card, false);
@@ -570,6 +589,9 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
         if (it.value().stashedCard) {
             out.insert(it.value().stashedCard);
         }
+        for (Server_Card *merged : it.value().mergedCards) {
+            out.insert(merged);
+        }
     }
     return out;
 }
@@ -643,6 +665,11 @@ void SnapshotRegistry::retire(Server_Card *card, bool neighboursLive)
     // release() would free with it (#2143). Restoring the parked card puts the stash pointer back (restoreAll).
     if (Server_Card *stash = card->takeStashedCard()) {
         retire(stash, false);
+    }
+    // The same for the cards merged into it, which ~Server_Card would free too.
+    const QList<Server_Card *> mergedInto = card->takeMergedCards();
+    for (Server_Card *merged : mergedInto) {
+        retire(merged, false);
     }
     if (isReferenced(card)) {
         gamestate::Access::unlink(card, neighboursLive);

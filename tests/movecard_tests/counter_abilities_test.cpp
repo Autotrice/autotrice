@@ -138,6 +138,14 @@ const char *kScripts[][2] = {
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\n"
               "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"
               "A:SP$ GainLife | LifeAmount$ 1\n"},
+    {"meddling", "Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | SubAbility$ DBDisCard | "
+                 "RememberSplicedOntoCounteredSpell$ True\n"
+                 "SVar:DBDisCard:DB$ Discard | Defined$ TargetedController | "
+                 "DiscardValid$ Card.sharesNameWith Remembered | Mode$ RevealDiscardAll | SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Artifact\n"
+               "R:Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"saga", "Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
              "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 4\n"},
@@ -148,7 +156,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Sink", "Test Snuff", "Test Stifle", "Test Ruin", "Test Scrap", "Test Seer",
-                             "Test Idol", "Test Limiter", "Test Decay", "Test Insight", "Test Short Saga"}) {
+                             "Test Idol", "Test Limiter", "Test Decay", "Test Insight", "Test Short Saga", "Test Meddling", "Test Warden"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -563,6 +571,18 @@ TEST_F(CounterAbilitiesTest, MixedFormHonoursCantBeCounteredForSpellsOnly)
     ASSERT_EQ(arrowCmd(players[0], ruin2, players[2], token), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], ruin2), Response::RespOk);
     EXPECT_FALSE(onStack(players[2], token));
+}
+
+TEST_F(CounterAbilitiesTest, RememberSplicedOntoAnUncounterableSpellStillResolves)
+{
+    startGame();
+    // Nothing is spliced onto an uncounterable target either: the follow-up discard matches nothing, not refuses.
+    place(players[1], "Test Warden", ZoneNames::TABLE); // its controller's spells can't be countered
+    Server_Card *insight = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *meddling = place(players[0], "Test Meddling", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], meddling, players[1], insight), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[0], meddling), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], insight)) << "can't be countered";
 }
 
 TEST_F(CounterAbilitiesTest, ValidTgtsIsJudgedOnTheSourceOfTheAbility)

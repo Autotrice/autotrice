@@ -142,6 +142,23 @@ TEST(T8_384ConditionGatesBranchesP1, ArmsThatAskOrLookAtTheLibraryStayManual)
     EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ Scry | ScryNum$ 1"))));
     EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ Surveil | Amount$ 1"))));
     EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ ChooseType | Defined$ You | Type$ Creature"))));
+    // Families not named as prompt-free count as asking.
+    for (const char *arm :
+         {"DB$ TwoPiles | Defined$ You", "DB$ Learn", "DB$ Discover | Num$ 3", "DB$ Mana | Produced$ Any"}) {
+        EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm(arm)))) << arm;
+    }
+}
+
+TEST(T8_384ConditionGatesBranchesP1, ArmsThatPickOrOrderOrImprintStayManual)
+{
+    for (const char *arm :
+         {"DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1",
+          "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | Chooser$ Opponent",
+          "DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Library | ChangeType$ Creature | LibraryPosition$ 0",
+          "DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | Imprint$ True",
+          "DB$ Cleanup | ClearImprinted$ True"}) {
+        EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm(arm)))) << arm;
+    }
 }
 
 TEST(T8_384ConditionGatesBranchesP1, ConditionReadingChosenStateTwoSVarsDeepStaysManual)
