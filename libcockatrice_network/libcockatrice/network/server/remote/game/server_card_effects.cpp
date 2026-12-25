@@ -2407,6 +2407,59 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
+/// One targeted link of a spell, as MUST-TARGET reads it.
+struct MustTargetLink
+{
+    const rules::ScriptAbility *link = nullptr;
+    QStringList otherZones;
+    int max = 1; ///< most targets the link may take; a link that can take none offers nothing
+};
+
+/// MUST-TARGET: the refusal when @p chosen (every target the spell's @p links took, together) include none of what a
+/// `Mode$ MustTarget` static demands although a legal target of that kind exists on the battlefield (601.2c: the
+/// requirement is on the whole set of targets, not on each link). Counter links and links aimed at other zones can't
+/// offer a battlefield permanent and are left out.
+QString mustTargetRefusal(const rules::CardScriptLibrary &library,
+                          Server_Player *caster,
+                          const Server_Card *spell,
+                          const Server_Card *source,
+                          const QList<MustTargetLink> &links,
+                          const QList<Target> &chosen,
+                          bool allowX,
+                          std::optional<int> xValue)
+{
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    // An empty @p chosen is judged too: an "up to N" link (`TargetMin$ 0`) that took nothing must still have taken a
+    // legal Flagbearer (601.2c).
+    for (const serverrules::MustTargetRule &rule : serverrules::mustTargetRules(game, library, caster, spell)) {
+        bool satisfied = false;
+        for (const Target &target : chosen) {
+            satisfied = satisfied || (target.card && serverrules::mustTargetMatches(library, rule, target.card));
+        }
+        if (satisfied) {
+            continue;
+        }
+        for (const MustTargetLink &each : links) {
+            if (!each.link || each.max <= 0 || each.link->api == QLatin1String("Counter") ||
+                !each.link->has(QStringLiteral("ValidTgts")) ||
+                (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
+                continue;
+            }
+            QList<Target> legal;
+            bool unknownSeen = false;
+            collectLegalTargets(library, caster, spell, source, *each.link, each.otherZones, livePlayers(game), allowX,
+                                xValue, legal, unknownSeen);
+            for (const Target &candidate : legal) {
+                if (candidate.card && serverrules::mustTargetMatches(library, rule, candidate.card)) {
+                    return QStringLiteral("%1 requires you to choose %2 as a target if able")
+                        .arg(nameOf(rule.host), nameOf(candidate.card));
+                }
+            }
+        }
+    }
+    return {};
+}
+
 /// T8-RADIANCE: `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
 /// that shares a colour with one of them. The spread permanents are not targeted (hexproof and protection don't stop
 /// them), so only the selector and the colours are read. Returns a refusal when a colour or a match can't be told.
@@ -7949,6 +8002,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     fizzled = true;
                 }
             }
+            // MUST-TARGET (601.2c): judged once on every target the spell took, however they were chosen. A target
+            // that was dropped as illegal since leaves the question open (608.2b), so nothing is refused then.
+            if (!fizzled && droppedTargets.isEmpty()) {
+                QList<MustTargetLink> mustLinks;
+                QList<Target> mustChosen;
+                for (const LinkRange &range : ranges) {
+                    mustLinks.append({&supportedLinks.at(range.index), range.otherZones, range.max});
+                    mustChosen.append(linkTargets.value(range.index));
+                }
+                if (const QString reason = mustTargetRefusal(library, caster, card, sourcePermanent, mustLinks,
+                                                             mustChosen, allowX, targetX);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
         }
     }
 
@@ -13277,7 +13345,59 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool divided =
                     api == QLatin1String("PutCounter") && link.has(QStringLiteral("DividedAsYouChoose"));
                 QList<int> split;
-                if (divided) {
+                if (divided && link.param(QStringLiteral("DividedUpTo")).trimmed() == QLatin1String("True")) {
+                    // DividedUpTo$ True: "distribute up to that many". The caster picks how many go on each target,
+                    // at least 1 each (CR 601.2d), up to the total together, through one PickAmounts prompt.
+                    int total = 0;
+                    if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total,
+                                                 QStringLiteral("0")) ||
+                        total < 0) {
+                        return QStringLiteral("this spell has no divided amount the server can read");
+                    }
+                    for (const Target &each : allTargets) {
+                        if (!each.card) {
+                            return QStringLiteral("this spell targets a card, not a player");
+                        }
+                    }
+                    if (total > 0 && allTargets.size() > total) {
+                        // CR 601.2d: every chosen target gets at least 1 of the divided counters.
+                        return QStringLiteral(
+                                   "%1 targets share only %2 counters, but each needs at least 1; resolve it by hand")
+                            .arg(allTargets.size())
+                            .arg(total);
+                    }
+                    if (total > 0 && !allTargets.isEmpty()) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickAmounts;
+                        spec.min = int(allTargets.size());
+                        spec.max = total;
+                        spec.text =
+                            QStringLiteral("Distribute up to %1 %2 counters among the targets").arg(total).arg(type);
+                        for (int i = 0; i < allTargets.size(); ++i) {
+                            PromptOption o;
+                            o.key = QStringLiteral("c%1").arg(allTargets[i].card->getId());
+                            o.label = allTargets[i].card->getName();
+                            o.playerId = allTargets[i].controller ? allTargets[i].controller->getPlayerId() : -1;
+                            o.zoneName = allTargets[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : allTargets[i].zone;
+                            o.cardId = allTargets[i].card->getId();
+                            o.max = total - int(allTargets.size()) + 1;
+                            o.minAmount = 1;
+                            o.suggested = total / allTargets.size() + (i < total % allTargets.size() ? 1 : 0);
+                            spec.options.append(o);
+                        }
+                        QStringList amounts;
+                        if (!ask(spec, amounts)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        for (const QString &each : amounts) {
+                            split.append(each.toInt());
+                        }
+                    } else {
+                        for (int i = 0; i < allTargets.size(); ++i) {
+                            split.append(0);
+                        }
+                    }
+                } else if (divided) {
                     int total = 0;
                     if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
                         total <= 0) {
@@ -13302,6 +13422,9 @@ QString runResolveSegment(SegmentContext &seg,
                     const Target &each = allTargets[i];
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
+                    }
+                    if (divided && i < split.size() && split[i] <= 0) {
+                        continue; // DividedUpTo$ with a total of 0: nothing to put
                     }
                     reason = addCounters(each.card, each.controller, divided && i < split.size() ? split[i] : 0);
                     if (!reason.isEmpty()) {
@@ -13493,6 +13616,43 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral(
                     "the source of the token's memory is not on the battlefield; create the tokens by hand");
             }
+            // TokenTypes$ ChosenType / TokenColors$ ChosenColor: the host's own choice, read now. With none made (or an
+            // unreadable colour) the token would be the wrong thing, so the link stays manual.
+            QString chosenTokenType;
+            QString chosenTokenColor;
+            if (tokenPlan.chosenType) {
+                chosenTokenType = sourcePermanent ? sourcePermanent->getChosenType().trimmed() : QString();
+                if (chosenTokenType.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the source has no chosen creature type"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the source has no chosen creature type; create the tokens by hand");
+                }
+            }
+            if (tokenPlan.chosenColor) {
+                const QString stored = sourcePermanent ? sourcePermanent->getChosenColor().trimmed() : QString();
+                static const QMap<QString, QString> letters = {{QStringLiteral("white"), QStringLiteral("w")},
+                                                               {QStringLiteral("blue"), QStringLiteral("u")},
+                                                               {QStringLiteral("black"), QStringLiteral("b")},
+                                                               {QStringLiteral("red"), QStringLiteral("r")},
+                                                               {QStringLiteral("green"), QStringLiteral("g")}};
+                QStringList found;
+                bool readable = !stored.isEmpty();
+                for (const QString &part : stored.split(QLatin1Char(','))) {
+                    const QString letter = letters.value(part.trimmed().toLower());
+                    readable = readable && !letter.isEmpty();
+                    if (!letter.isEmpty() && !found.contains(letter)) {
+                        found.append(letter);
+                    }
+                }
+                if (!readable) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the source has no readable chosen colour"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the source has no readable chosen colour; create the tokens by hand");
+                }
+                chosenTokenColor = found.size() == 1 ? found.first() : QStringLiteral("m");
+            }
             int batchSum = 0;
             for (const auto &made : tokenPlan.tokens) {
                 batchSum += made.second;
@@ -13513,7 +13673,8 @@ QString runResolveSegment(SegmentContext &seg,
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
                         plannedTokenFacts.append(effectsupport::plannedTokenFacts(
-                            library, made.first, tokenOwner == caster, perOwnerPlan.tapped, perOwnerPlan.pt));
+                            library, made.first, tokenOwner == caster, perOwnerPlan.tapped, perOwnerPlan.pt,
+                            chosenTokenType, chosenTokenColor));
                     }
                 }
                 Step step{Step::CreateTokens, {}, 0};
@@ -13522,6 +13683,8 @@ QString runResolveSegment(SegmentContext &seg,
                 step.tokenGroup = nextTokenGroup++;
                 step.imprintOnSource = imprintTokens;
                 step.rememberSourceOnTokens = rememberSource;
+                step.tokenChosenType = chosenTokenType;
+                step.tokenChosenColor = chosenTokenColor;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
@@ -13698,6 +13861,8 @@ QString runResolveSegment(SegmentContext &seg,
                         enterItem.displayName = label;
                         enterItem.token = true;
                         enterItem.effectTapped = perOwnerPlan.tapped;
+                        enterItem.tokenChosenType = chosenTokenType;
+                        enterItem.tokenChosenColor = chosenTokenColor;
                         tokenEnterItems.append(enterItem);
                     }
                 }
@@ -14793,9 +14958,18 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int i = 0; i < amount; ++i) {
                         int x = table->getFreeGridColumn(-1, look.row, look.name, false);
                         x = qMax(0, x);
+                        QString tokenName = look.name;
+                        QString tokenTypes = look.types;
+                        if (!step.tokenChosenType.isEmpty()) {
+                            // The chosen creature type joins the script's type line ("Creature" -> "Creature Elf").
+                            tokenTypes = (tokenTypes.isEmpty() ? QStringLiteral("Creature") : tokenTypes) +
+                                         QLatin1Char(' ') + step.tokenChosenType;
+                            tokenName = step.tokenChosenType + QStringLiteral(" Token");
+                        }
                         Server_Card *token = owner->createTokenCard(
-                            table, {look.name, QString(), name, look.types}, x, look.row, look.annotation, true, ges,
-                            false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
+                            table, {tokenName, QString(), name, tokenTypes}, x, look.row, look.annotation, true, ges,
+                            false, step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
+                            step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
                         }

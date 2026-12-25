@@ -3323,7 +3323,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         qint64 sum = 0;
         for (int i = 0; i < cmd.amount_size(); ++i) {
             const qint32 amount = cmd.amount(i);
-            if (amount < 0 || amount > pending.spec.options[i].max) {
+            if (amount < pending.spec.options[i].minAmount || amount > pending.spec.options[i].max) {
                 return Response::RespContextError;
             }
             sum += amount;
