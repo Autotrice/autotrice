@@ -4415,6 +4415,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
                 if (!refusal.isEmpty()) {
                     card->setBestowed(true);
+                    serverrules::invalidateActiveEvalCache(game);
                 } else if (recordOut) {
                     recordOut->spellBestowed = true;
                 }
