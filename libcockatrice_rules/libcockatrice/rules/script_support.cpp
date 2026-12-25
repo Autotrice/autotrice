@@ -4842,12 +4842,15 @@ void checkChain(const CardFace &face,
             (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
             !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
             conditionTextOf(ability).isEmpty() &&
-            // These route to CounterDefinedHandler (a Step::Handler, not a NamedCounter), so no
-            // planned power delta is reported for them.
-            !ability.has(QStringLiteral("RememberPut")) && !ability.has(QStringLiteral("RememberCards")) &&
-            !ability.has(QStringLiteral("Choices")) && !ability.has(QStringLiteral("Bolster")) &&
-            !ability.has(QStringLiteral("Adapt")) && !ability.has(QStringLiteral("Monstrosity")) &&
-            !ability.has(QStringLiteral("CounterTypes")) && !ability.has(QStringLiteral("EachFromSource"));
+            // Only the plain shape: anything else may route to CounterDefinedHandler (a Step::Handler, not a
+            // NamedCounter), which plans no power delta.
+            std::all_of(ability.params.cbegin(), ability.params.cend(), [](const QPair<QString, QString> &pair) {
+                static const QSet<QString> plain{
+                    QStringLiteral("Defined"),          QStringLiteral("CounterType"),
+                    QStringLiteral("CounterNum"),       QStringLiteral("SubAbility"),
+                    QStringLiteral("SpellDescription"), QStringLiteral("StackDescription")};
+                return plain.contains(pair.first);
+            });
     }
     flow.writes.add(ability);
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {

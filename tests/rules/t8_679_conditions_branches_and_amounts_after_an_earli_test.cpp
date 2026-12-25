@@ -51,8 +51,10 @@ TEST(T8679AmountsAfterAnEarlierEffect, AnotherCounterKindStaysManual)
 // A PutCounter the counter-defined handler runs plans no named counter, so the power amount stays manual.
 TEST(T8679AmountsAfterAnEarlierEffect, AHandlerRoutedPutCounterStaysManual)
 {
-    for (const char *extra : {"RememberPut$ True", "RememberCards$ True", "Bolster$ 1", "Adapt$ 1", "Monstrosity$ 1",
-                              "CounterTypes$ P1P1,M1M1", "EachFromSource$ Self"}) {
+    for (const char *extra :
+         {"RememberPut$ True", "RememberCards$ True", "Bolster$ 1", "Adapt$ 1", "Monstrosity$ 1",
+          "CounterTypes$ P1P1,M1M1", "EachFromSource$ Self", "UpTo$ True", "RememberAmount$ True",
+          "MaxFromEffect$ True", "EachExistingCounter$ True", "RandomType$ True", "CounterNumPerDefined$ Self"}) {
         QString text = QString::fromLatin1(kMaestro);
         text.replace(QStringLiteral("CounterNum$ 1 |"),
                      QStringLiteral("CounterNum$ 1 | ") + QString::fromLatin1(extra) + QStringLiteral(" |"));
