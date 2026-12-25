@@ -46,6 +46,7 @@ class CardScriptLibrary;
 
 struct ControlEffect;
 struct EffectStatic;
+struct LeftEffects;
 
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
@@ -57,6 +58,8 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
+    const Server_Card *tokenObject = nullptr;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -105,6 +108,8 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
     /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
     std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    /// #3563: the temporary effects and duties that go with it (left_effects.h).
+    std::shared_ptr<const LeftEffects> leftEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -426,10 +431,6 @@ struct ResolveUndoStep
     int designation = 0;       ///< Designation: a Command_SetDesignation::Designation value
     int previousHolder = -1;   ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
-    /// LeaveBattlefield, for deaths right after a step change (#3229): the temporary effects on those permanents that
-    /// ended with them, in the order they were taken off Server_Game::getEotBuffs(), each with its place there then.
-    /// Undo puts them back in reverse.
-    QList<QPair<int, EndOfTurnBuff>> buffsEnded;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
     QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded

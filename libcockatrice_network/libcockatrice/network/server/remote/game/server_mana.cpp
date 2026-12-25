@@ -241,6 +241,69 @@ QString counterNameFor(QChar letter)
     }
 }
 
+/// ALT-COST-OTHERS: the `Mode$ AlternativeCost | ValidSA$ Spell` statics of face-up battlefield permanents that let
+/// @p caster pay another cost for @p spell (Fist of Suns, Rooftop Storm, Runeforge Champion). A line whose spell
+/// filter does not match this spell is left out; a source that lost its abilities gives nothing.
+QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
+                                                       const rules::CardScriptLibrary &library,
+                                                       const Server_Player *caster,
+                                                       const Server_Card *spell)
+{
+    QList<rules::AlternativeCostStatic> result;
+    if (!game || !caster || !spell) {
+        return result;
+    }
+    for (Server_Player *owner : serverrules::livePlayers(game)) {
+        Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                if (line.api != QLatin1String("AlternativeCost") || line.kind != QLatin1String("Mode")) {
+                    continue;
+                }
+                rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face->svars);
+                const QString effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
+                if (!alt.valid || !alt.forOtherSpells ||
+                    !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) ||
+                    (line.has(QStringLiteral("EffectZone")) && effectZone != QLatin1String("Battlefield"))) {
+                    continue;
+                }
+                // `ValidPlayer$ You` is the source's controller; no ValidPlayer names every player.
+                if (line.has(QStringLiteral("ValidPlayer")) && owner != caster) {
+                    continue;
+                }
+                if (abilityLossOf(game, library, card).kind != AbilityLossKind::None) {
+                    continue;
+                }
+                const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
+                rules::Match holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes
+                                                                            : alt.validCardSelector.matches(spellFacts);
+                if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
+                    rules::SpellAbilityFacts saFacts;
+                    saFacts.isSpell = true;
+                    saFacts.spell = spellFacts;
+                    holds = alt.saSelector.matches(saFacts);
+                }
+                if (holds != rules::Match::Yes) { // No, or Unknown (not scripted): not granted
+                    continue;
+                }
+                alt.effectZone = QStringLiteral("All"); // the spell's own zone is what the cast cares about
+                result.append(alt);
+            }
+        }
+    }
+    return result;
+}
+
 /// A face-up permanent whose statics can change what a land taps for (Blood Moon, Urborg, Chromatic Lantern ...).
 /// The server does not compute those, so it refuses to guess while one is out.
 QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -3618,11 +3681,6 @@ QString ManaTapper::undo(
         }
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
             const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
-            QList<EndOfTurnBuff> pruned = it->addedBuffs;
-            for (EndOfTurnBuff &buff : pruned) {
-                buff.targetCardId = ids.value({buff.targetPlayerId, buff.targetCardId}, buff.targetCardId);
-            }
-            game->addEotBuffs(pruned);
             for (auto idIt = ids.cbegin(); idIt != ids.cend(); ++idIt) {
                 restoredIds.insert(idIt.key(), idIt.value());
             }
@@ -5415,13 +5473,6 @@ void applyAltPicks(Server_Game *game,
                                                  player->getPlayerId(), card->getId(), attached->isBestowed()});
             }
         }
-        // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them
-        // back.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
-                step.addedBuffs.append(buff);
-            }
-        }
         rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
         if (card->getFaceDown()) {
             sacFacts.typesKnown = false;
@@ -6254,6 +6305,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             alt.effectZone = QStringLiteral("Graveyard");
             alt.cost = granted.cost;
             alts.append(alt);
+        }
+        // ALT-COST-OTHERS: a permanent that lets its controller pay another cost for spells (Fist of Suns). The request
+        // only says "an alternative cost", so one beside the spell's own alternative costs can't be told apart.
+        if (const QList<rules::AlternativeCostStatic> granted = grantedAltCostsFor(game, *library, player, spell);
+            !granted.isEmpty()) {
+            if (!alts.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                  QStringLiteral("a granted alternative cost beside the spell's own: the payer can't "
+                                                 "pick which"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("alt-cost: a granted alternative cost and the spell's "
+                                                             "own are both possible: pay by hand"));
+            }
+            // Several sources (Fist of Suns + Rooftop Storm), or one whose cost can't be read (Dream Halls): which
+            // one the payer means is not known, and an unreadable one can't be paid.
+            if (granted.size() > 1 || !granted.first().isSupported()) {
+                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                  QStringLiteral("several granted alternative costs, or one that can't be read"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("alt-cost: several granted alternative costs or one "
+                                                             "that isn't automated: pay by hand"));
+            }
+            alts = granted;
         }
         const QString castFrom = spell->getCastFromZone();
         const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);

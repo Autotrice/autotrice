@@ -4608,6 +4608,56 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.exileChoice) {
+                            std::optional<QList<Server_Card *>> candidates =
+                                enterExileCandidates(library, spec, controller);
+                            if (!candidates) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the server can't tell which cards can be exiled"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            // A card another entry of this batch already takes is no longer on offer.
+                            for (const EnterPlan &other : outPlans) {
+                                candidates->removeAll(qobject_cast<Server_Card *>(other.exileChosen.data()));
+                            }
+                            Server_Card *chosen = candidates->value(0, nullptr);
+                            if (candidates->size() > 1) {
+                                PromptSpec pspec;
+                                pspec.kind = PromptSpec::PickCards;
+                                pspec.responderId = controller->getPlayerId();
+                                pspec.min = 1;
+                                pspec.max = 1;
+                                pspec.text = QStringLiteral("Choose a card to exile as %1 enters").arg(cardLabel);
+                                for (Server_Card *each : *candidates) {
+                                    pspec.options.append({effectsupport::cardOptionKey(each),
+                                                          effecthandlers::nameOf(each), each->getId()});
+                                }
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                chosen = nullptr;
+                                for (Server_Card *each : *candidates) {
+                                    if (effectsupport::cardOptionKey(each) == keys.value(0)) {
+                                        chosen = each;
+                                    }
+                                }
+                                if (!chosen) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            plan.exileAsItEnters = true;
+                            plan.exileChosen = chosen;
+                            plan.exileChosenZoneChanges = chosen ? chosen->getZoneChanges() : -1;
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         const QStringList creatureTypes = library.creatureTypes();
                         const QStringList landTypes = library.landTypes();
                         const rules::ChooseSpec choose =
@@ -4968,6 +5018,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
                 }
             }
+        }
+
+        if (plan.exileAsItEnters) {
+            auto *chosen = qobject_cast<Server_Card *>(plan.exileChosen.data());
+            if (chosen && chosen->getZoneChanges() != plan.exileChosenZoneChanges) {
+                chosen = nullptr; // it left the graveyard meanwhile: a new object
+            }
+            exileAsEntered(game, controller, card, chosen, ges, undoSteps);
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {

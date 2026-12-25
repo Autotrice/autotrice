@@ -1183,6 +1183,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;

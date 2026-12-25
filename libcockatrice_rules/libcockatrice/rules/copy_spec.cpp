@@ -1200,7 +1200,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     for (const QString &keyword : face.keywords) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
         if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
-            parts.value(1).trimmed() != QLatin1String("Copy")) {
+            parts.value(1).trimmed() != QLatin1String("Copy") ||
+            EtbChooseSpec::parseLine(keyword, face).exileChoice) { // Living Lore's exile copies nothing
             continue;
         }
         if (out.present) {

@@ -6,6 +6,7 @@
 #include "effects/exiled_with.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "left_effects.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -2073,6 +2074,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.destinationZone = destinationZone;
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
+    snap.tokenObject = snap.wasToken ? card : nullptr;
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
@@ -2134,6 +2136,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         if (!kept.isEmpty()) {
             snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
         }
+        snap.leftEffects = zone->getPlayer()->getGame()->effectsLeavingWith(card, controllerId);
     }
     return snap;
 }
