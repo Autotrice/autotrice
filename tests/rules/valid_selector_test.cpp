@@ -294,12 +294,18 @@ TEST(ValidSelectorState, TopOfZoneProps)
     c.zoneName = "grave";
     EXPECT_EQ(test("Creature.TopLibrary", c), Match::No); // a firm No outside the library
     EXPECT_EQ(test("Creature.TopGraveyard", c), Match::Yes);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::Unknown); // creature order not read
+    c.topCreatureKnown = true;
+    c.isTopCreatureOfZone = true;
     EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::Yes);
     CardFacts land = c;
     land.types = {"Land"};
-    EXPECT_EQ(test("Card.TopGraveyardCreature", land), Match::No); // top, but not a creature
+    EXPECT_EQ(test("Card.TopGraveyardCreature", land), Match::No); // not a creature
+    // A creature below noncreature cards is still the topmost creature card.
     c.isTopOfZone = false;
     EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::Yes);
+    c.isTopCreatureOfZone = false;
     EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::No);
     c.zoneName = "hand";
     EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);

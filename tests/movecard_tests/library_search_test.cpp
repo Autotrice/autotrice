@@ -469,6 +469,25 @@ bool hasShuffle(const GameEventStorage &ges)
     return false;
 }
 
+TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+
+    const Event_PromptRequest full = requestOf(ges);
+    const Event_PromptRequest stripped = requestOf(ges, true);
+    ASSERT_GT(full.prompt().options_size(), 0);
+    EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
+    EXPECT_EQ(full.prompt().max(), 1);
+
+    // The other players get the question, but not how many matching cards are hidden in the library (#3131).
+    EXPECT_EQ(stripped.prompt().options_size(), 0);
+    EXPECT_FALSE(stripped.prompt().has_total());
+    EXPECT_FALSE(stripped.prompt().has_max());
+}
+
 TEST_F(LibrarySearchTest, SupportCheck)
 {
     using rules::checkAbilityLink;

@@ -150,15 +150,14 @@ TEST(T5StaticAltCost, GraveyardCastShapeIsRead)
     EXPECT_EQ(parsed.picks[0].count, 4);
 }
 
-TEST(T5StaticAltCost, ShapesNeedingAnotherSeamStayManual)
+TEST(T5StaticAltCost, AManaSourceRestrictionIsRead)
 {
-    // Security Rhox: "spend only mana produced by Treasures" is a mana-source restriction, not a cost shape.
+    // Security Rhox: "spend only mana produced by Treasures" is carried as a spend rule on the mana's sources.
     const AlternativeCostStatic rhox = alt(
         QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R G | ManaRestriction$ "
                        "Treasure"));
-    EXPECT_FALSE(rhox.isSupported());
-    EXPECT_TRUE(rhox.reasons.contains(QStringLiteral("param:ManaRestriction")))
-        << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.isSupported()) << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.manaRestriction.present);
 }
 
 TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)

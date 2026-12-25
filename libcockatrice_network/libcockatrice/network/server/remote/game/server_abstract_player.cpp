@@ -751,6 +751,35 @@ static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int pl
     ges.enqueueGameEvent(notice, playerId);
 }
 
+/// KW-DASH: a spell with dash is about to enter and the server didn't see what was paid for it (paid by hand).
+/// Its player is told to run the dash riders if it was dashed.
+static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isDashed() || spell->getAltCostPaid() >= 0) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Dash:"));
+                         });
+    if (!printed) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:dash-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the dash cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
+                      "the beginning of the next end step");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -885,6 +914,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     auto moveOne = [&](const MoveCardStruct &card) {
         if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
             noteUnknownBlitz(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+            noteUnknownDash(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
         }
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);
@@ -1092,6 +1122,14 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->getOfferedTriggerSource()->unexhaust(card);
             }
         }
+        // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
+        // resolve is undone: any other move from the battlefield to the stack makes a new object (CR 400.7).
+        if ((startzone->getName() == ZoneNames::STACK &&
+             (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
+            (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
+             game->isUndoingResolve())) {
+            game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+        }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
@@ -1194,6 +1232,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setId(targetzone->getPlayer()->newCardId());
         }
         targetzone->insertCard(card, newX, yCoord);
+        if (!keepsArrows && startzone->getName() != targetzone->getName() &&
+            targetzone->getName() == ZoneNames::EXILE) {
+            card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
+        }
+        if (startzone != targetzone) {
+            game->settleStackBuffs(card);
+        }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         const CardToMove *toMove = cardStruct.cardToMove;
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {

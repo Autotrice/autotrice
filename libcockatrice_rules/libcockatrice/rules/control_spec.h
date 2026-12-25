@@ -98,6 +98,9 @@ struct ControlSpec
     QString allValid;
     ValidSelector allSelector;
     bool toOwner = false;
+    /// `ChangeController$ Random` (Scrambleverse): each matching permanent goes to a player drawn at random for that
+    /// permanent alone, so one resolve can scatter them over every seat.
+    bool randomPlayer = false;
 
     bool untap = false;      ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords; ///< `AddKWs$ Haste & Flying`, one entry per keyword
@@ -156,6 +159,7 @@ struct ControlSpellSpec
     QString newController = QStringLiteral("You"); ///< `NewController$`
     bool remember = false;                         ///< `Remember$ True`
     bool rememberTargets = false;                  ///< `RememberTargets$ True`
+    QString targetValidTargeting;                  ///< `TargetValidTargeting$`: what the spell's own target must be
     int targetMin = -1;                            ///< `TargetMin$`, -1 when absent
     int targetMax = -1;                            ///< `TargetMax$`, -1 when absent
     QStringList reasons;                           ///< why the server can't act on this line; empty when it can

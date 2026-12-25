@@ -94,7 +94,8 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
     }
     for (const Server_Player *player : players) {
         for (const Server_Card *perm : serverrules::permanentsOf(player)) {
-            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0 ||
+                perm->hasEnterHaste()) {
                 return true;
             }
             for (const QString &type : perm->getCounterTypes()) {

@@ -120,7 +120,8 @@ struct PlayPermissionStatic
  * (`MayLookAt$ Player`) is not: the server cannot turn a face-down card face up for everyone from a static.
  *
  * For the battlefield, a private look at face-down permanents is read (the card is sent to the looker with its
- * face). The hand is not read: it is a hidden zone the server sends only to its owner.
+ * face). A shared hand reveal (`AffectedZone$ Hand | MayLookAt$ Player`, every hand or `Card.OppOwn`) is read: the
+ * server reveals those hands to everyone. A private look at a hand is not read.
  *
  * Lines that also carry `MayPlay$` are read here for their look part; PlayPermissionStatic reads the play part.
  */
@@ -145,6 +146,14 @@ struct LookTopStatic
     ValidSelector battlefieldSelector;
     /// The selector of an Exile look, read as a whole.
     ValidSelector exileSelector;
+    /// Whose hands a shared `AffectedZone$ Hand` reveal shows (Revelation: every hand; Telepathy: the opponents').
+    enum class HandScope
+    {
+        None,
+        All,       ///< no Affected$: every player's hand
+        Opponents, ///< `Affected$ Card.OppOwn`: the controller's opponents' hands
+    };
+    HandScope handScope = HandScope::None;
     QStringList reasons;
 
     /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Library`); a list names each of its words.

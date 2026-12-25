@@ -92,6 +92,9 @@ const char *kScripts[][2] = {
                    "ReplaceWith$ DBRegeneration | Description$ If CARDNAME would be destroyed, regenerate it.\n"
                    "SVar:DBRegeneration:DB$ Regeneration | Defined$ ReplacedCard\n"},
     {"Test Doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"Test Doom Exile", "Name:Test Doom Exile\nManaCost:1 B\nTypes:Instant\n"
+                        "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBExile\n"
+                        "SVar:DBExile:DB$ ChangeZone | Defined$ Targeted | Origin$ Battlefield | Destination$ Exile\n"},
     {"Test Doom Plain", "Name:Test Doom Plain\nManaCost:1 B\nTypes:Instant\n"
                         "A:SP$ Destroy | ValidTgts$ Creature | NoRegen$ True\n"},
     {"Test Blast",
@@ -315,6 +318,53 @@ TEST_F(DestroyAndCounterReplacementsTest, LethalDamageRegeneratesIt)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_EQ(troll->getDamage(), 0);
     EXPECT_TRUE(troll->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(troll->getTapped());
+    EXPECT_EQ(troll->getDamage(), 0);
+}
+
+// #2861: a permanent that left and came back is a new object (CR 400.7), so undo leaves it as it is.
+TEST_F(DestroyAndCounterReplacementsTest, UndoLeavesARegeneratedPermanentThatLeftAndReturnedAlone)
+{
+    startGame();
+    Server_Card *troll = put(players[1], "Test Troll", ZoneNames::TABLE);
+    ASSERT_NE(troll, nullptr);
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom, troll), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], doom, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(troll->getTapped());
+    for (const auto &[from, to] :
+         {std::pair{ZoneNames::TABLE, ZoneNames::EXILE}, std::pair{ZoneNames::EXILE, ZoneNames::TABLE}}) {
+        Server_CardZone *start = players[1]->getZones().value(from);
+        CardToMove move;
+        move.set_card_id(start->getCards().last()->getId());
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[1]->moveCard(moveGes, start, {&move}, players[1]->getZones().value(to), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *returned = players[1]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(returned->getName(), QString("Test Troll"));
+    returned->setTapped(true);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
+    EXPECT_TRUE(returned->getTapped()) << "the tap of the new object is not undone";
+}
+
+// #2861: the same spell exiles what it regenerated; that is undone first, so it doesn't stop the undo.
+TEST_F(DestroyAndCounterReplacementsTest, UndoWorksWhenTheSameSpellThenExilesTheRegeneratedPermanent)
+{
+    startGame();
+    Server_Card *troll = put(players[1], "Test Troll", ZoneNames::TABLE);
+    ASSERT_NE(troll, nullptr);
+    Server_Card *spell = put(players[0], "Test Doom Exile", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, troll), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[1], ZoneNames::EXILE, "Test Troll"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
+    EXPECT_FALSE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().last()->getTapped());
 }
 
 TEST_F(DestroyAndCounterReplacementsTest, AnIntrinsicRegenerationKeepsAShield)
