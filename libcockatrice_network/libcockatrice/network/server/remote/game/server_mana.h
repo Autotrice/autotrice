@@ -240,6 +240,11 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
+    /// something: it is then left on the stack as `riderTokenId` for its controller to resolve.
+    QString riderFace;
+    bool riderAsks = false;
+    int riderTokenId = -1;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
