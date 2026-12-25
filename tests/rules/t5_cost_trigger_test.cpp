@@ -180,11 +180,9 @@ TEST(T5CostTrigger, ExiledMoveToGraveKeepsOnlyTheOpponentExilePick)
     // so that form stays manual with its own reason instead of paying the opponent-exile pick.
     EXPECT_TRUE(specOf("ExiledMoveToGrave<1/Card.OppOwn/card>").isSupported());
     const QString exiledWith = QStringLiteral("ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
-    const UnlessSpec source = specOf(exiledWith);
-    EXPECT_FALSE(source.isSupported());
-    EXPECT_FALSE(costSupported(kEnters, exiledWith));
-    EXPECT_TRUE(
-        costReasons(kEnters, exiledWith).join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:") + exiledWith));
+    // t8-764: the cards exiled with the source are read from the server's exiled-with record instead.
+    EXPECT_TRUE(specOf(exiledWith).isSupported());
+    EXPECT_TRUE(costSupported(kEnters, exiledWith));
 }
 
 TEST(T5CostTrigger, TriggeredSourcesAreReturnedOrSacrificed)
