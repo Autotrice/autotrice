@@ -3873,6 +3873,39 @@ std::optional<int> costTally(const rules::CostModifier &mod,
         }
         return count;
     }
+    if (mod.tally == rules::CostModifier::Tally::SharedTypesExiled) {
+        // Cemetery Prowler: the card types the spell shares with the cards exiled with the source. A card with no
+        // readable types, or a face-down one, can't be compared, so the price stays manual.
+        static const QSet<QString> coreTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
+                                                "Instant",  "Kindred", "Land",     "Planeswalker",
+                                                "Sorcery",  "Tribal",  "Dungeon"};
+        const rules::CardFacts own = serverrules::factsOf(library, spell, true, false, false, source);
+        // A type-changing static leaves printed types unreliable, so that too is priced by hand.
+        if (!own.typesKnown || spell->getFaceDown() ||
+            serverrules::anyTypeChangingStatic(serverrules::livePlayers(game), library)) {
+            return std::nullopt;
+        }
+        QSet<QString> exiledTypes;
+        for (const Server_Card *card : serverrules::exiledWithHost(game, source)) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, source);
+            if (!facts.typesKnown || card->getFaceDown()) {
+                return std::nullopt;
+            }
+            for (const QString &word : facts.types) {
+                if (coreTypes.contains(word)) {
+                    exiledTypes.insert(word == QLatin1String("Tribal") ? QStringLiteral("Kindred") : word);
+                }
+            }
+        }
+        QSet<QString> ownTypes; // each type counts once; Tribal is Kindred's old name
+        for (const QString &word : own.types) {
+            if (coreTypes.contains(word)) {
+                ownTypes.insert(word == QLatin1String("Tribal") ? QStringLiteral("Kindred") : word);
+            }
+        }
+        total += static_cast<int>(ownTypes.intersect(exiledTypes).size());
+        return total;
+    }
     bool unknown = false;
     auto count = [&](const rules::CardFacts &facts) {
         const rules::Match match = mod.tallySelector.matches(facts);
@@ -3983,7 +4016,8 @@ void considerCostStatic(CostChanges &out,
                         bool fromEffect = false,
                         std::optional<int> chosenNumber = std::nullopt,
                         const CastFacts &castFacts = {},
-                        const QList<int> *rememberedPlayers = nullptr)
+                        const QList<int> *rememberedPlayers = nullptr,
+                        const QList<const Server_Card *> *rememberedCards = nullptr)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -4119,7 +4153,11 @@ void considerCostStatic(CostChanges &out,
         const QString pricedZoneName =
             pricedZone ? pricedZone->getName()
                        : QString::fromLatin1(forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK);
-        if (!zoneListHas(mod.affectedZone, pricedZoneName)) {
+        // `Spell.MayPlaySource`: `AffectedZone$` names where the spell was cast from, not the stack it is paid on.
+        const bool fromPermittedZone = !forAbility && spell && mod.validSpell == QLatin1String("Spell.MayPlaySource") &&
+                                       !spell->getCastFromZone().isEmpty() &&
+                                       zoneListHas(mod.affectedZone, spell->getCastFromZone());
+        if (!zoneListHas(mod.affectedZone, pricedZoneName) && !fromPermittedZone) {
             return;
         }
     }
@@ -4157,6 +4195,11 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    if (rememberedCards) {
+        // `Card.IsRemembered` (an Effect's static): the spell is one of the cards the effect remembers.
+        facts.rememberedKnown = true;
+        facts.isRemembered = rememberedCards->contains(spell);
+    }
     // A commander's owner is tracked, so `Card.IsCommander+YouOwn` can be answered.
     for (const Server_Player *owner : serverrules::livePlayers(game)) {
         if (owner->ownsCommander(spell)) {
@@ -4460,11 +4503,10 @@ CostChanges costChanges(Server_Game *game,
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
             // in the plan and no longer make the cost uncertain.
-            const bool optional = costKeyword == QLatin1String("Kicker") ||
-                                  costKeyword == QLatin1String("Multikicker") ||
-                                  costKeyword == QLatin1String("RepeatedCost") ||
-                                  costKeyword == QLatin1String("Squad") || costKeyword == QLatin1String("Offspring") ||
-                                  costKeyword == QLatin1String("Buyback");
+            const bool optional =
+                costKeyword == QLatin1String("Kicker") || costKeyword == QLatin1String("Multikicker") ||
+                costKeyword == QLatin1String("RepeatedCost") || costKeyword == QLatin1String("Squad") ||
+                costKeyword == QLatin1String("Offspring") || costKeyword == QLatin1String("Buyback");
             // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
             // cost uncertain. One it can't read stays a stop (the card is manual).
             const bool readableExtraCost = costKeyword == QLatin1String("AlternateAdditionalCost") &&
@@ -4562,9 +4604,16 @@ CostChanges costChanges(Server_Game *game,
             !effect.controller) {
             continue;
         }
+        // A remembered card being cast is on the stack by now: it is in the second list.
+        const QList<const Server_Card *> known = effect.remembered + effect.rememberedCast;
+        // An Effect's own static sees its own grant as `Spell.MayPlaySource`: that grant has no source permanent.
+        CastFacts effectFacts = castFacts;
+        if (subject && game->getPlayBook().castThroughEffectOf(subject, effect.card)) {
+            effectFacts.modes.insert(QStringLiteral("MayPlaySource"));
+        }
         considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
-                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts,
-                           &effect.rememberedPlayers);
+                           effect.controller, subject, caster, true, effect.chosenNumber, effectFacts,
+                           &effect.rememberedPlayers, effect.remembers ? &known : nullptr);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (forSpell) {
@@ -4573,9 +4622,11 @@ CostChanges costChanges(Server_Game *game,
                 !effect.face || !effect.controller) {
                 continue;
             }
+            // A remembered card being cast is on the stack by now: it is in the second list.
+            const QList<const Server_Card *> known = effect.remembered + effect.rememberedCast;
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts, &effect.rememberedPlayers);
+                               castFacts, &effect.rememberedPlayers, effect.remembers ? &known : nullptr);
         }
     }
     return out;

@@ -782,6 +782,29 @@ private:
     // Object state, not CardRulesState: a snapshot must not copy the owning pointers.
     QList<Server_Card *> mergedCards;
     int mergedTop = 0;
+
+public:
+    /// KW-MUTATE leaving (CR 730.3): when a merged permanent leaves the battlefield every component goes to the same
+    /// zone as its own card; this remembers them so the undo of that leave merges them back. Object state (not
+    /// CardRulesState): it must survive resetOnZoneChange. Valid only while the host's zoneChanges is hostChanges + 1.
+    struct DepartedMerge
+    {
+        int hostChanges = -1;
+        int ownerId = -1; ///< the player whose zone took the components
+        QString zone;
+        int oldTop = 0;
+        QList<int> oldIds; ///< each component's id while merged, oldest first
+        QList<int> newIds; ///< the id it has in the zone
+
+        bool operator==(const DepartedMerge &o) const
+        {
+            return hostChanges == o.hostChanges && ownerId == o.ownerId && zone == o.zone && oldTop == o.oldTop &&
+                   oldIds == o.oldIds && newIds == o.newIds;
+        }
+    };
+    DepartedMerge departedMerge;
+
+private:
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;

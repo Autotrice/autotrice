@@ -426,6 +426,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     x_paid_undo_redo_test
     zero_amount_looks_test
+    t8_672_replicating_terror_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test

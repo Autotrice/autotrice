@@ -2668,6 +2668,18 @@ bool pausableChain(const rules::CardFace &face,
             links.append(link);
         }
     }
+    // T8-678: a Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
+    // those links read straight down, every one but the last running through (the parser's headCharm flow).
+    if (first.api == QLatin1String("Charm")) {
+        for (int i = 0; i + 1 < links.size(); ++i) {
+            // the Charm's own marker links (CharmMemory) stay in the list ahead of its modes' links
+            if (links.at(i).api != QLatin1String("Charm") && links.at(i).api != QLatin1String("CharmMemory") &&
+                !rules::plainBeforePause(links.at(i).api)) {
+                return false;
+            }
+        }
+        return !links.isEmpty();
+    }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
         if (rules::isOptionalRepeat(step)) {
