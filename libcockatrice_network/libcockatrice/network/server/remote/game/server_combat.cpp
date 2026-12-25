@@ -1413,6 +1413,13 @@ static void offerAttackTriggers(Server_Game *game,
             events.append(event);
         }
     }
+    // Before the offers: a trigger may ask how many creatures attacked this turn. A creature put onto the battlefield
+    // attacking has no Attacks event, so it isn't counted (CR 508.4).
+    for (const TriggerEvent &event : std::as_const(events)) {
+        if (event.kind == rules::TriggerSpec::Event::Attacks) {
+            game->noteAttackDeclared(event);
+        }
+    }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
     offerAttackCosts(game, events, ges,
