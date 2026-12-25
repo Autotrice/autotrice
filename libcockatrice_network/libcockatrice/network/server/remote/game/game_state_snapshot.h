@@ -53,6 +53,7 @@ struct Access
     static PlayerState capturePlayer(const Server_AbstractPlayer &player);
     static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
+    static void dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards);
     static void restoreScalars(Server_Player &player, const PlayerScalars &state);
     static void restoreCounters(Server_Player &player, const QList<CounterValue> &counters);
     static void restoreMana(Server_Player &player, const ManaState &state);
@@ -239,6 +240,7 @@ struct GameStateDelta
     QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
+    QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
     std::optional<GameScalars> game;           ///< the before-values when they changed
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
 
