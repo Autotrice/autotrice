@@ -149,9 +149,9 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
-            "Amount",         "MayChooseTarget",      "TargetType",   "NonLegendary", "RememberNewCard",
-            "RememberCopies", "TargetValidTargeting", "AddTypes",     "SetPower",     "SetToughness",
-            "SetColor",       "CopyForEachCanTarget", "DefinedTarget"};
+            "Amount",         "MayChooseTarget",      "TargetType",    "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",      "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget", "DefinedTarget", "CantCopy"};
         if (common.contains(key)) {
             return true;
         }
@@ -709,6 +709,11 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("CantCopy")) {
+            // "This ability can't be copied": a flag on the line itself. The copy handler leaves such a line out of
+            // the stack objects it copies (copy_spell_handler); the line's own resolve is unchanged.
+            bool flag = false;
+            boolFlag(key, value, flag);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
         } else if (key == QLatin1String("RememberNewCard")) {

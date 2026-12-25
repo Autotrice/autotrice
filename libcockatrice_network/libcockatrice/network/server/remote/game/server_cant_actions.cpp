@@ -12,6 +12,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -478,6 +479,24 @@ bool canBeCopied(const Server_Card *card)
     Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
     if (!controller) {
         return true;
+    }
+    // CantCopy$ True on the activated or triggered line this stack object stands for: "this ability can't be copied".
+    if (card->isOfferedTrigger()) {
+        const Server_Card *source = card->getOfferedTriggerSource();
+        const rules::CardFace *sourceFace = source ? faceOf(*library, source) : nullptr;
+        if (sourceFace) {
+            rules::ScriptAbility line;
+            bool found = false;
+            if (card->isOfferedAbility()) {
+                found = rules::AttachSpec::activatedAbility(*sourceFace, card->getOfferedAbility(), line);
+            } else if (card->getOfferedTrigger() >= 0 && card->getOfferedTrigger() < sourceFace->triggers.size()) {
+                line = sourceFace->triggers[card->getOfferedTrigger()];
+                found = true;
+            }
+            if (found && line.param(QStringLiteral("CantCopy")).trimmed() == QLatin1String("True")) {
+                return false;
+            }
+        }
     }
     const QList<Server_Player *> players = livePlayers(game);
     for (const rules::ScriptAbility &ability : face->statics) {
