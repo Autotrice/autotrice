@@ -522,6 +522,7 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     card->moveToThread(owner->thread());
     card->setActiveFace(copy->getActiveFace());
     card->setColor(copy->getColor());
+    card->setTokenScript(copy->getTokenScript());
     card->setCopyOf(copy->getCopyOf());
     card->setCopyMods(copy->getCopyMods());
     card->setChosenType(copy->getChosenType());

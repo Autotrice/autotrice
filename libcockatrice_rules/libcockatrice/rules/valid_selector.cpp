@@ -1151,6 +1151,7 @@ enum class SharesKind
     SharesColor,
     SharesLandType,
     SharesCMC,
+    SharesOwner,
 };
 
 /// The reference words every shares-with test reads: the card sets the facts carry for a name and a type test
@@ -1289,6 +1290,13 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             return false;
         }
         kind = SharesKind::DoesNotShareName;
+        return true;
+    }
+    // SHARES-OWNER: the card has the same owner as the card that set the trigger off (`sharesOwnerWith
+    // TriggeredCard`, Reincarnation). Only that reference carries an owner in the facts.
+    if (prop == QLatin1String("sharesOwnerWith TriggeredCard")) {
+        kind = SharesKind::SharesOwner;
+        ref = QStringLiteral("TriggeredCard");
         return true;
     }
     if (prop == QLatin1String("sharesCreatureTypeWith")) {
@@ -1683,6 +1691,16 @@ Match matchSharesTypeOf(const CardFacts &card, const QString &ref, const QString
         }
     }
     return Match::No;
+}
+
+/// SHARES-OWNER: the card's owner against the owner of the card that set the offered trigger off. Unknown where
+/// either id was not read, never "no".
+Match matchSharesOwner(const CardFacts &card)
+{
+    if (card.ownerId < 0 || card.triggeredCardOwnerId < 0) {
+        return Match::Unknown;
+    }
+    return card.ownerId == card.triggeredCardOwnerId ? Match::Yes : Match::No;
 }
 
 Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
@@ -4154,9 +4172,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                                                      : Match::No;
         } else if (prop == QLatin1String("attackingYou") || prop == QLatin1String("!attackingYou")) {
             const bool at = card.attackingYou && !(card.attackingYouIsDirect && card.attackingYourPermanent);
-            m = !card.attackingYouKnown                        ? Match::Unknown
+            m = !card.attackingYouKnown                    ? Match::Unknown
                 : at == !prop.startsWith(QLatin1Char('!')) ? Match::Yes
-                                                             : Match::No;
+                                                           : Match::No;
         } else if (prop == QLatin1String("!attacking")) {
             // The negation of the plain property: a card that is not attacking, never "everything" when unread.
             m = card.attacking ? Match::No : Match::Yes;
@@ -4726,6 +4744,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                     : sk == SharesKind::SharesColor         ? matchSharesColor(card, sref)
                     : sk == SharesKind::SharesLandType      ? matchSharesLandType(card, sref)
                     : sk == SharesKind::SharesCMC           ? matchSharesCMC(card, sref)
+                    : sk == SharesKind::SharesOwner         ? matchSharesOwner(card)
                                                             : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                 m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
