@@ -416,6 +416,9 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
+               (line.api == QLatin1String("ManaReflected") &&
+                line.param(QStringLiteral("Valid")).trimmed() == QLatin1String("Defined.ExiledWith")) ||
                // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
                line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
@@ -2084,7 +2087,10 @@ public:
         // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
         // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
         // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
-        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // A library search makes the same choice itself (planLibrarySearch).
+        const bool searchesLibrary =
+            spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
+        if (!searchesLibrary && !spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
             if (!ctx.targeted || spec.origins.size() != 1 ||
                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
                 return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
@@ -4338,7 +4344,14 @@ private:
                 }
             }
         }
-        const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+        // `AnyNumber$ True`: the chooser takes none up to all of the candidates (up to ChangeNum$ when it is given);
+        // never forced.
+        const bool anyNumber = link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+        if (anyNumber && !link.has(QStringLiteral("ChangeNum"))) {
+            wanted = int(candidates.size());
+        }
+        const bool mustChoose = !anyNumber &&
+                                link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;

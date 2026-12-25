@@ -27,6 +27,7 @@ struct ProtectionSpec
     bool unreadable = false; ///< a Protection line parse() can't read (allIn only): matches() answers Unknown
     ValidSelector selector;  ///< the quality, for colour and ValidCard forms
     QString quality;         ///< the quality as written
+    int playerId = -1;       ///< protection from everything this player controls (`Player.PlayerUID_<id>`)
     /// Trailing exceptions (`Protection:<quality>:<text>:<exception>[,<exception>]`): a source one of these
     /// matches is not stopped ("this effect doesn't remove ..."). Only the quality's protection is affected.
     QList<ValidSelector> exceptions;

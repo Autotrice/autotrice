@@ -2807,6 +2807,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
+                // leaves the answer unknown.
+                facts.topCreatureKnown = true;
+                for (const Server_Card *above : zoneCards) {
+                    const rules::CardFace *aboveFace = faceOf(library, above);
+                    if (!aboveFace) {
+                        facts.topCreatureKnown = false;
+                        break;
+                    }
+                    if (aboveFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                            .contains(QStringLiteral("Creature"))) {
+                        facts.isTopCreatureOfZone = above == card;
+                        break;
+                    }
+                }
             }
             // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
             if (!zoneCards.isEmpty() && (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {

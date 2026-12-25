@@ -78,7 +78,7 @@ void emitPreMoveRefusal(Server_Game *game,
     eventNotice.set_card_name(card->getName().toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
-    ges.enqueueGameEvent(eventNotice, controller->getPlayerId());
+    game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
 }
 
 struct ExistingLossResult

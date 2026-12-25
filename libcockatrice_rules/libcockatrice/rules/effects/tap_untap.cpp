@@ -67,7 +67,7 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
 QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> read = {"CardChoices",  "AnyNumber",      "ChoiceAmount", "ChoiceExactly",
-                                       "ChoicePrompt", "RememberTapped", "Defined"};
+                                       "ChoicePrompt", "RememberTapped", "Defined",      "Tapper"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &p) { return read.contains(p.first); });
     QStringList reasons = checkLinkParams(rest, {}, playerChosen, svars);
@@ -77,6 +77,14 @@ QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, c
     const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (who != QLatin1String("You") && !isRememberedPlayer(who)) {
         reasons.append(QStringLiteral("param:Tap.Defined"));
+    }
+    // Tapper$ names the same one player who picks and taps (a RepeatEach pass's player), and agrees with Defined$.
+    if (ability.has(QStringLiteral("Tapper"))) {
+        const QString tapper = ability.param(QStringLiteral("Tapper")).trimmed();
+        if ((tapper != QLatin1String("You") && !isRememberedPlayer(tapper)) ||
+            (ability.has(QStringLiteral("Defined")) && tapper != who)) {
+            reasons.append(QStringLiteral("param:Tap.Tapper"));
+        }
     }
     const QString choices = ability.param(QStringLiteral("CardChoices")).trimmed();
     const ValidSelector selector = ValidSelector::parse(choices);

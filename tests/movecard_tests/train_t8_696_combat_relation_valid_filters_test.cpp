@@ -60,9 +60,8 @@ TEST(CombatRelationValidFilters, HolgaAttackingPlayerRepeat)
                   "SVar:TrigRepeat:DB$ RepeatEach | RepeatCards$ Creature.attacking Player | RepeatSubAbility$ DBPump\n"
                   "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
                   "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered");
-    // `attacking Player` is read now; the per-iteration defender count (DefenderCtrlForRemembered) is the one that
-    // still keeps Holga manual.
-    EXPECT_EQ(r.join(",").toStdString(), "valid:DefenderCtrlForRemembered");
+    // `attacking Player` and the per-pass defender count (DefenderCtrlForRemembered) are both read.
+    EXPECT_EQ(r.join(",").toStdString(), "");
 }
 
 TEST(CombatRelationValidFilters, MirrorMatchAttackingFilterAndVengefulAncestor)

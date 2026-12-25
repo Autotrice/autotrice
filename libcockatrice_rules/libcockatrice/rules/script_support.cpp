@@ -129,9 +129,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Counters a spell, activated ability or triggered ability on the stack (TargetType$ words Spell, Activated,
-        // Triggered); remembered counters and so on are refused. RememberSplicedOntoCounteredSpell$ True: this server
-        // has no splice onto Arcane, so nothing is ever spliced and the remembered set is the empty one (Minamo's
-        // Meddling). UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
+        // Triggered); remembered counters and so on are refused. RememberSplicedOntoCounteredSpell$ True: the
+        // cards spliced onto the spell (Minamo's Meddling). UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not
+        // here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
           "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
@@ -682,11 +682,60 @@ static bool actorParamSupported(const ScriptAbility &ability,
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (key == QLatin1String("Placer") && (spec.kind == PlayerSpec::Kind::IsRemembered || isRememberedPlayer(who)) &&
+        !spec.negated) {
+        // PLACER-REMEMBERED: inside a RepeatEach over players, `Placer$ Player.IsRemembered` (or the pass's own
+        // player) is the one player the pass frames; the server resolves it from the pass's remembered player and
+        // refuses at resolve when that is not exactly one.
+        return true;
+    }
     // Several players (each player taps/flips their own) or a remembered set (the chain must have produced it) is
     // not the one actor the server acts as.
     if (spec.kind == PlayerSpec::Kind::Each || spec.kind == PlayerSpec::Kind::Opponents ||
         spec.kind == PlayerSpec::Kind::RememberedPlayers || isRememberedPlayer(who)) {
         return false;
+    }
+    // PLACER: the placement is attributed to one player, so a form that can name several players (or none), a set a
+    // chain produced, or the caster plus another player stays manual here instead of being refused when the card is
+    // played.
+    if (key == QLatin1String("Placer")) {
+        switch (spec.kind) {
+            case PlayerSpec::Kind::TargetedAndYou:
+            case PlayerSpec::Kind::ChosenAndYou:
+            case PlayerSpec::Kind::NotTargetedPlayer:
+            case PlayerSpec::Kind::NonTargetedController:
+            case PlayerSpec::Kind::OpponentOf:
+            case PlayerSpec::Kind::Combined:
+            case PlayerSpec::Kind::TriggeredTargets:
+            case PlayerSpec::Kind::TriggeredCardOpponent:
+            case PlayerSpec::Kind::NonTriggeredCardController:
+            case PlayerSpec::Kind::NonTriggeredCardOwner:
+            case PlayerSpec::Kind::OppNonTriggeredTarget:
+            case PlayerSpec::Kind::IsRemembered:
+            case PlayerSpec::Kind::RememberedOwner:
+            case PlayerSpec::Kind::RememberedController:
+            case PlayerSpec::Kind::ImprintedController:
+            case PlayerSpec::Kind::ImprintedOwner:
+            case PlayerSpec::Kind::ChosenCardController:
+            case PlayerSpec::Kind::HighestLife:
+            case PlayerSpec::Kind::LostLifeThisTurn:
+            case PlayerSpec::Kind::TappedLandForManaThisTurn:
+            case PlayerSpec::Kind::AttackedBySourceThisTurn:
+            case PlayerSpec::Kind::LifeEquals:
+            case PlayerSpec::Kind::MoreLandsThanYou:
+            case PlayerSpec::Kind::MoreLifeThanYou:
+            case PlayerSpec::Kind::IsCorrupted:
+            case PlayerSpec::Kind::AtMaxSpeed:
+            case PlayerSpec::Kind::NotAtMaxSpeed:
+            case PlayerSpec::Kind::ControlsCreature:
+            case PlayerSpec::Kind::ControlsPermanent:
+            case PlayerSpec::Kind::MostOfType:
+            case PlayerSpec::Kind::MostCardsInHand:
+            case PlayerSpec::Kind::HandCount:
+                return false;
+            default:
+                break;
+        }
     }
     if (definedPlayerSupported(who, triggerScope)) {
         return true;
@@ -4095,6 +4144,14 @@ static bool damageMayHitPlayers(const ScriptAbility &ability)
            kind != Kind::TriggeredTarget;
 }
 
+/// An "as it enters, choose a player" line keeps the player on the permanent, so the card's later abilities read
+/// `Defined$ ChosenPlayer` without an earlier ChoosePlayer link of their own chain.
+static bool entersChoosingPlayer(const CardFace &face)
+{
+    const EtbChooseSpec spec = EtbChooseSpec::parse(face);
+    return spec.present && spec.playerChoice && spec.unsupported.isEmpty();
+}
+
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
 /// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
 /// (server_mana.cpp, abilityPicked).
@@ -4466,6 +4523,9 @@ void checkChain(const CardFace &face,
             }
             if (gate.returned && !flow.returnRecorded) {
                 reasons.append(QStringLiteral("defined:Returned"));
+            }
+            if (gate.discarded && !flow.discardRecorded) {
+                reasons.append(QStringLiteral("defined:Discarded"));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers && !readsStoredMemory(face)) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
@@ -6000,13 +6060,14 @@ bool staticLineRuns(const CardFace &face,
     }
     QStringList chainReasons;
     int targeted = 0;
-    bool playerChosen = false;
+    const bool enteredChoosing = entersChoosingPlayer(face);
+    bool playerChosen = enteredChoosing;
     ChainFlow flow;
     flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
-    return chainReasons.isEmpty() && targeted == 0 && !playerChosen;
+    return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
@@ -6028,7 +6089,8 @@ void checkTrigger(const CardFace &face,
     // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
     // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
     // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
-    if (spec.spellFilter.usesX() && (effectHosted || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
+    if (spec.spellFilter.usesX() &&
+        ((effectHosted && !delayed) || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
         const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
         if (!reasons.contains(reason)) {
@@ -6137,7 +6199,11 @@ void checkTrigger(const CardFace &face,
     if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
         // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a
         // chain.
-        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        if (effect.isValid() && effect.api == QLatin1String("RepeatEach")) {
+            // The reflected mana once per card (manaBonuses reads the repeat); any other repeated effect is not mana.
+            effect = ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+        }
         if (!effect.isValid() ||
             (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||
             effect.kind == QLatin1String("Mode")) {
@@ -6186,7 +6252,7 @@ void checkTrigger(const CardFace &face,
         }
     }
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     // ... or a player, read by a player effect (Draw). The carried form isn't known here; the resolve reads it
@@ -7110,7 +7176,7 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
 {
     QStringList reasons;
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a host that keeps cards: the chain reads them as an earlier link's
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
@@ -7121,7 +7187,7 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
 {
     QStringList reasons;
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     checkChain(face, ability, reasons, targeted, playerChosen, flow, 0, triggerScope);
     return attributedZoneReasons(reasons);
@@ -8794,7 +8860,7 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("A:%1").arg(i);
         entry.api = a.api;
         int targeted = 0;
-        bool playerChosen = false;
+        bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
         flow.sacRecorded = costRecordsSacrifice(a);
         flow.returnRecorded = costRecordsReturn(a);

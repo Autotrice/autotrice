@@ -69,7 +69,8 @@ bool RulesAccess::sameCombat(const CombatState &a, const CombatState &b)
            a.tappedByDeclare_ == b.tappedByDeclare_ && rsame(a.issues_, b.issues_) &&
            a.attackOffers_ == b.attackOffers_ && a.blockOffers_ == b.blockOffers_ &&
            a.effectBlockedOffered_ == b.effectBlockedOffered_ &&
-           a.effectBlockPairsOffered_ == b.effectBlockPairsOffered_ && a.ninjutsuDefenders_ == b.ninjutsuDefenders_;
+           a.effectBlockPairsOffered_ == b.effectBlockPairsOffered_ && a.putBlockingPairs_ == b.putBlockingPairs_ &&
+           a.ninjutsuDefenders_ == b.ninjutsuDefenders_;
 }
 
 bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b)

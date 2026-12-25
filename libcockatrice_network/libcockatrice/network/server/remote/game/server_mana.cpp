@@ -539,16 +539,19 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     }
     if (ability.reflectExiledWith) {
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
-        // Offerings). A record is the host's, so a host that left and came back (another zone-change count) is skipped.
+        // Offerings). A record is this card's (ids repeat between players and change with the controller), so one
+        // that left and came back (another zone-change count) is skipped. An unstamped record compares the id too.
         if (!self) {
             known = false;
             return QString();
         }
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || entry.sourceCardId != self->getId()) {
+            if (!entry.exiledWith || entry.sourceCard != self) {
                 continue;
             }
-            if (entry.sourceZoneChanges >= 0 && self->getZoneChanges() != entry.sourceZoneChanges) {
+            const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()
+                                                                 : entry.sourceCardId == self->getId();
+            if (!sameObject) {
                 continue;
             }
             for (const RememberedObject &object : entry.remembered) {
@@ -840,7 +843,41 @@ QString bonusLetters(Server_Game *game,
                 }
             }
             if (bonus.reflectProduced) {
-                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                int times = 1;
+                if (bonus.repeatEach) {
+                    // RepeatEach: one reflected mana per matching card, read with the tapped permanent as
+                    // `TriggeredCard` ("for each other land you control with the same name").
+                    times = 0;
+                    const serverrules::RefCardsScope refs(nullptr, false, tapped, true);
+                    for (Server_Player *owner : players) {
+                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
+                            if (!serverrules::exists(other) || (bonus.repeatExcludesTapped && other == tapped)) {
+                                continue;
+                            }
+                            const rules::Match counted = bonus.repeatSelector.matches(
+                                serverrules::factsOf(library, other, owner == holder, source == other,
+                                                     source->getParentCard() == other, source));
+                            if (counted == rules::Match::Unknown) {
+                                unreadable = source->getName();
+                                times = -1;
+                                break;
+                            }
+                            if (counted == rules::Match::Yes) {
+                                ++times;
+                            }
+                        }
+                        if (times < 0) {
+                            break;
+                        }
+                    }
+                    if (times < 0) {
+                        continue;
+                    }
+                }
+                for (int i = 0; i < times; ++i) {
+                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                }
                 continue;
             }
             if (bonus.anyColor) {

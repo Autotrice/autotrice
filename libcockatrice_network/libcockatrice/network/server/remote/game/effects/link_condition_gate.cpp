@@ -534,6 +534,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         named.parentTarget = false;
         named.sacrificed = false;
         named.returned = false;
+        named.discarded = false;
         named.lki = false;
         QList<Server_Card *> cards;
         bool remembered = false;
@@ -615,6 +616,29 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.rememberedKnown = true;
             facts.isRemembered = true;
         }
+        if (ctx.remembered) {
+            // `IsImprinted` / `SharesCMCWith Imprinted`: what this resolve imprinted (a DigUntil, or the card a
+            // RepeatEach pass is on) beside what the source keeps, as definedCards reads `Imprinted`.
+            QList<Server_Card *> imprinted = ctx.remembered->imprinted;
+            if (ctx.sourcePermanent) {
+                imprinted += ctx.sourcePermanent->getImprintedCards();
+            }
+            facts.imprintedKnown = true;
+            facts.isImprinted = imprinted.contains(card);
+            rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
+            values.known = true;
+            for (const Server_Card *each : imprinted) {
+                if (!serverrules::exists(each)) {
+                    continue;
+                }
+                const rules::CardFacts other = serverrules::factsOf(*ctx.library, each, false);
+                if (!other.cmcKnown) {
+                    values.known = false;
+                } else if (!values.values.contains(other.cmc)) {
+                    values.values.append(other.cmc);
+                }
+            }
+        }
         const rules::Match m = sel.matches(facts);
         if (m == rules::Match::Unknown) {
             return false;
@@ -651,27 +675,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        if (gate.sacrificed) {
-            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid. Not recorded (a cost the
-            // picker didn't take, a payment by hand): manual, never false.
-            if (!ctx.spell || !ctx.spell->getPaidSacrificed()) {
+        if (gate.sacrificed || gate.returned || gate.discarded) {
+            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
+            // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
+            // manual, never false.
+            if (!ctx.spell || (gate.returned && !ctx.spell->isOfferedAbility())) {
                 return manual;
             }
-            for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
-                const rules::Match m = sel.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    return manual;
-                }
-                if (m == rules::Match::Yes) {
-                    ++into;
-                }
-            }
-        } else if (gate.returned) {
-            // COST-PAID-LKI: the same for a card returned to hand as the cost (`ConditionDefined$ Returned`).
-            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidReturned()) {
+            const std::optional<QList<rules::CardFacts>> &paid = gate.sacrificed ? ctx.spell->getPaidSacrificed()
+                                                                 : gate.returned ? ctx.spell->getPaidReturned()
+                                                                                 : ctx.spell->getPaidDiscarded();
+            if (!paid) {
                 return manual;
             }
-            for (const rules::CardFacts &facts : *ctx.spell->getPaidReturned()) {
+            for (const rules::CardFacts &facts : *paid) {
                 const rules::Match m = sel.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return manual;

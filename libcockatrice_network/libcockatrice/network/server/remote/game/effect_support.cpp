@@ -10,6 +10,7 @@
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -121,6 +122,32 @@ void applyRememberedFacts(rules::CardFacts &facts,
         }
     }
     applyRememberedPlayers(facts, remembered, controller);
+}
+
+/// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks. The attack's defender is
+/// read from the combat state for each remembered card still on a battlefield; a remembered card the combat can't
+/// place leaves the answer Unknown, never a guess.
+void applyRememberedDefenderFacts(rules::CardFacts &facts,
+                                  const RememberedCards *remembered,
+                                  const CombatState &combat,
+                                  int controllerId)
+{
+    if (!remembered || !remembered->produced || remembered->cards.isEmpty()) {
+        return; // no memory: the property stays unanswerable, never "every card"
+    }
+    bool allReadable = true;
+    bool defenderCtrl = false;
+    for (const Server_Card *card : remembered->cards) {
+        if (!card || !card->getZone() || !card->getZone()->getPlayer() ||
+            card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            allReadable = false;
+            continue;
+        }
+        const CombatAttack *attack = combat.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId());
+        defenderCtrl = defenderCtrl || (attack && attack->defenderPlayerId == controllerId);
+    }
+    facts.combat.rememberedDefenderCtrlKnown = defenderCtrl || allReadable;
+    facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
 } // namespace
@@ -463,6 +490,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         facts.topOfZoneKnown = false;
         facts.isTopOfZone = false;
+        facts.topCreatureKnown = false;
+        facts.isTopCreatureOfZone = false;
         facts.bottomOfZoneKnown = false;
         facts.isBottomOfZone = false;
         if (incoming.contains(card)) {
@@ -593,6 +622,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr,
                     ctx.game->getCombat(), nullptr,
                     ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
+                applyRememberedDefenderFacts(facts, ctx.remembered, ctx.game->getCombat(), player->getPlayerId());
             }
             board.battlefield.append(facts);
             board.battlefieldControllers.append(player->getPlayerId());
@@ -3689,7 +3719,8 @@ bool effectPreventsDamage(Server_Game *game,
                 return true;
             }
         }
-        const rules::Match colored = serverrules::playerProtectedFrom(game, library, victim, source);
+        const rules::Match colored =
+            serverrules::playerProtectedFrom(game, library, victim, source, sourceControllerId);
         if (colored == rules::Match::Yes) {
             if (effectName) {
                 *effectName = QStringLiteral("protection");

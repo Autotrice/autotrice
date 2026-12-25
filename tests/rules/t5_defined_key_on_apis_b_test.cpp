@@ -149,9 +149,13 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                       "DB$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ TriggeredPlayer | "
                       "Origin$ Hand | Destination$ Library | LibraryPosition$ -1")
                     .contains("param:ChangeZoneAll.DefinedPlayer"));
-    // AddOrRemoveCounter moves counters between permanents; a player counter is not read.
+    // AddOrRemoveCounter's DefinedPlayer$ is who decides: the player the trigger names (#3200), not a remembered one.
+    EXPECT_FALSE(chain("LifeGained | ValidPlayer$ You",
+                       "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                       "CounterType$ DOOM | CounterNum$ 1")
+                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ Remembered | "
                       "CounterType$ DOOM | CounterNum$ 1")
                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
     // A move that takes another card with its targets reads `Self` and `ParentTarget` (#2795: Don & Leo, Problem

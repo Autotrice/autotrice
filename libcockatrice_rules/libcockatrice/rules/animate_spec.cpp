@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "animate_spec.h"
 
+#include "ability_facts.h"
 #include "ability_grant.h"
 #include "attach_spec.h"
 #include "combat_restriction.h"
@@ -133,14 +134,13 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         // ANIM-EXILE (t8-507): a trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
         // and a battlefield grant keeps its own zone. Any other zone is still refused: the server offers a granted
         // trigger only for a card on the battlefield or in exile.
-        const QString triggerZones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+        const QStringList triggerZones = triggerZoneNames(trigger);
         bool zonesReadable = true;
-        for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString zone = raw.trimmed();
+        for (const QString &zone : triggerZones) {
             zonesReadable = zonesReadable && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
         }
         if (!zonesReadable) {
-            refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones);
+            refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones.join(QLatin1Char(',')));
         }
         for (const QString &reason : checkTriggerLine(scratch, trigger)) {
             refuse(spec, reason);
@@ -219,7 +219,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.unparsed"));
             continue;
         }
-        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
+        if (isManaAbility(scratch, line)) {
             // GRANTED-MANA: the mana path reads a buff's mana lines like a static's AddAbility$ ones; a rider, a
             // condition or a limit it can't place on the receiver stays manual.
             const ManaAbility mana = parseGrantedMana(scratch, line, name);
@@ -275,7 +275,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        const QStringList why = checkAbilityChain(scratch, line);
+        const QStringList why = checkGrantedChain(scratch, line);
         for (const QString &reason : why) {
             refuse(spec, reason);
         }
@@ -1078,9 +1078,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                     CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
         }
         if (!plain) {
-            refuse(spec, attributedParamReason(
-                             ability.api, QStringLiteral("param:") +
-                                              (spec.zoneHand ? QStringLiteral("Zone") : QStringLiteral("Duration"))));
+            refuse(spec, spec.zoneHand ? attributedParamReason(ability.api, QStringLiteral("param:Zone"))
+                                       : QStringLiteral("duration:Perpetual"));
         }
     }
     if (isAnimateAll && spec.staticsNameSvars) {
