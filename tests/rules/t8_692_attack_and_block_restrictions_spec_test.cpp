@@ -3,11 +3,11 @@
  *  @ingroup Tests
  */
 #include <gtest/gtest.h>
-#include <optional>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
+#include <optional>
 
 using namespace rules;
 

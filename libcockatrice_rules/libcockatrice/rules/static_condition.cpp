@@ -562,10 +562,10 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
-                                          "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious",
-                                          "ExtraTurn"};
+        static const QStringList known = {"PlayerTurn",      "NotPlayerTurn", "Threshold",     "Hellbent",
+                                          "Metalcraft",      "Delirium",      "Monarch",       "FatefulHour",
+                                          "Blessing",        "MaxSpeed",      "EnduringStory", "MostLife",
+                                          "MostCardsInHand", "Night",         "Ferocious",     "ExtraTurn"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
