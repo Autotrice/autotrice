@@ -4685,6 +4685,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             gateContext.svars = &expandedSvars;
             gateContext.sourcePermanent = sourcePermanent;
             gateContext.players = players;
+            gateContext.plannedAscend = spellAscends;
             int left = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
                 halted = true;
@@ -4967,6 +4968,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         gateContext.svars = &expandedSvars;
                         gateContext.sourcePermanent = sourcePermanent;
                         gateContext.players = players;
+                        gateContext.plannedAscend = spellAscends;
                         int left = 0;
                         if (effectsupport::amountOf(each, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
                             const std::optional<bool> holds = guardedeffect::svarGateResult(each, left, gateContext);
