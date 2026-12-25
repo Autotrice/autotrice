@@ -123,14 +123,16 @@ const char *kScripts[][2] = {
              "K:MustBeBlockedBy Creature.Dalek\nK:MustBeBlockedBy Creature.Bear\n"},
     {"bait", "Name:Test Bait\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
              "S:Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"},
+    {"sweeper", "Name:Test Sweeper\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                "K:MustBeBlockedByAll:Creature.Dalek:All Daleks able to block CARDNAME do so.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Dalek", "Test Dalek", "Test Hunter", "Test Bat", "Test Twin", "Test Bait"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Dalek", "Test Dalek", "Test Hunter", "Test Bat",
+                             "Test Twin", "Test Bait", "Test Sweeper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -339,4 +341,22 @@ TEST_F(RestrictionTest, BlockingAMustBeBlockedByAttackerExcusesTheSoleCreatureFr
     Server_Card *bait = put(players[0], "Test Bait");
     Server_Card *dalek = put(players[1], "Test Dalek");
     EXPECT_TRUE(issues({attack(hunter, 0, 1, {{1, dalek}}), attack(bait, 0, 1)}, true).isEmpty());
+}
+
+TEST_F(RestrictionTest, BlockingAMustBeBlockedByAllAttackerExcusesTheCreatureFromAMustBeBlockedByOne)
+{
+    startGame();
+    Server_Card *hunter = put(players[0], "Test Hunter");
+    Server_Card *sweeper = put(players[0], "Test Sweeper");
+    Server_Card *dalek = put(players[1], "Test Dalek");
+    EXPECT_TRUE(issues({attack(hunter, 0, 1), attack(sweeper, 0, 1, {{1, dalek}})}, true).isEmpty());
+}
+
+TEST_F(RestrictionTest, BlockingAMustBeBlockedByAttackerExcusesTheCreatureFromAMustBeBlockedByAllOne)
+{
+    startGame();
+    Server_Card *hunter = put(players[0], "Test Hunter");
+    Server_Card *sweeper = put(players[0], "Test Sweeper");
+    Server_Card *dalek = put(players[1], "Test Dalek");
+    EXPECT_TRUE(issues({attack(hunter, 0, 1, {{1, dalek}}), attack(sweeper, 0, 1)}, true).isEmpty());
 }

@@ -2060,11 +2060,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     // A creature blocking another attacker with a blocking requirement is excused.
                     bool excused = false;
                     for (const CombatAttack &other : attacks) {
-                        excused =
-                            excused || (&other != &attack &&
-                                        (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
-                                         mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId})) &&
-                                        other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                        excused = excused ||
+                                  (&other != &attack &&
+                                   (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                    mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                    filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                   other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                     }
                     anyAble =
                         anyAble ||
@@ -2097,7 +2098,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 for (const CombatAttack &other : attacks) {
                     const QPair<int, int> otherKey{other.attackerPlayerId, other.attackerCardId};
                     excused = excused || (&other != &attack &&
-                                          (required.contains(otherKey) || filteredAllMustBlock.contains(otherKey)) &&
+                                          (required.contains(otherKey) || filteredAllMustBlock.contains(otherKey) ||
+                                           mustBeBlockedBy.contains(otherKey)) &&
                                           other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                 }
                 if (excused) {
