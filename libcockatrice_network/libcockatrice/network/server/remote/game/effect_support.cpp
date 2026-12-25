@@ -818,6 +818,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
+               ctx.sourcePermanent->getTimesKicked() >= 0) {
+        board.timesKicked = ctx.sourcePermanent->getTimesKicked(); // Squad: the count kept on the permanent
     }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).

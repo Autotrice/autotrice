@@ -3622,6 +3622,8 @@ const QStringList kCostKeywords = {
     QStringLiteral("Affinity"),
     QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"),
+    QStringLiteral("Squad"),
+    QStringLiteral("Offspring"),
     QStringLiteral("Buyback"),
     QStringLiteral("Flashback"),
     QStringLiteral("Escape"),
@@ -4421,6 +4423,7 @@ CostChanges costChanges(Server_Game *game,
             // in the plan and no longer make the cost uncertain.
             const bool optional = costKeyword == QLatin1String("Kicker") ||
                                   costKeyword == QLatin1String("Multikicker") ||
+                                  costKeyword == QLatin1String("Squad") || costKeyword == QLatin1String("Offspring") ||
                                   costKeyword == QLatin1String("Buyback");
             // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
             // cost uncertain. One it can't read stays a stop (the card is manual).
@@ -6743,7 +6746,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         for (const QString &line : spellFace->keywords) {
                             const QString word = line.trimmed();
                             kickerLine = kickerLine || word.startsWith(QLatin1String("Kicker")) ||
-                                         word.startsWith(QLatin1String("Multikicker"));
+                                         word.startsWith(QLatin1String("Multikicker")) ||
+                                         word.startsWith(QLatin1String("Squad")) ||
+                                         word.startsWith(QLatin1String("Offspring"));
                         }
                         purpose.facts.kickedKnown = !kickerLine;
                     }
