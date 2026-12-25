@@ -5202,6 +5202,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // The cost, recomputed from the card on every call.
     rules::Cost cost;
     QStringList costProblems;
+    std::optional<rules::SpendSourceRule> altSourceRule; ///< the chosen alternative cost's `ManaRestriction$`
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
@@ -5846,6 +5847,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
+        if (chosen->manaRestriction.present) {
+            altSourceRule = chosen->manaRestriction;
+        }
         emergeAsked = chosen->emerge;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
@@ -6725,6 +6729,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // spell that has a kicker is unknown: the payer may still kick.
                 purpose.facts.kickedKnown = false;
                 purpose.facts.kicked = false;
+                if (altSourceRule) {
+                    purpose.sourceRules.append(*altSourceRule);
+                }
                 if (spellFace) {
                     // ManaRestriction: the spell's own rule on what produced the mana that pays for it.
                     for (const rules::ScriptAbility &line : spellFace->statics) {
