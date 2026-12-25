@@ -4562,7 +4562,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         re->set_x_paid(result.xValue);
     }
     if (result.kickCharged) {
-        re->set_kicks_paid(result.kicksValue);
+        re->set_kicks_paid(result.repeatedCostCharged ? result.repeatedCostValue : result.kicksValue);
     }
     if (result.buybackCharged) {
         re->set_buyback_paid(true);

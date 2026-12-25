@@ -50,6 +50,8 @@ struct AltCastSpec
         Escape,      ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
         Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
+        RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
+                      ///< additional cost, any number of times, that is not kicker
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
         Replicate,   ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
         Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost

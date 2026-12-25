@@ -3536,6 +3536,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.kickRecorded) {
                     spell->setTimesReplicated(-1);
+                    spell->setTimesCostRepeated(-1);
                     spell->setKickerPaid(-1, false);
                 }
                 if (record.giftRecorded) {
@@ -3622,6 +3623,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Affinity"),
     QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"),
+    QStringLiteral("RepeatedCost"),
     QStringLiteral("Buyback"),
     QStringLiteral("Flashback"),
     QStringLiteral("Escape"),
@@ -4421,6 +4423,7 @@ CostChanges costChanges(Server_Game *game,
             // in the plan and no longer make the cost uncertain.
             const bool optional = costKeyword == QLatin1String("Kicker") ||
                                   costKeyword == QLatin1String("Multikicker") ||
+                                  costKeyword == QLatin1String("RepeatedCost") ||
                                   costKeyword == QLatin1String("Buyback");
             // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
             // cost uncertain. One it can't read stays a stop (the card is manual).
@@ -6531,11 +6534,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Buyback);
             const rules::AltCastSpec replicate =
                 rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Replicate);
+            const rules::AltCastSpec repeated =
+                rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::RepeatedCost);
             bool unreadableKicker = false;
             for (const QString &line : spellFace->keywords) {
                 const rules::AltCastSpec any = rules::AltCastSpec::parse(line);
                 if ((any.kind == rules::AltCastSpec::Kicker || any.kind == rules::AltCastSpec::Multikicker ||
-                     any.kind == rules::AltCastSpec::Buyback || any.kind == rules::AltCastSpec::Replicate) &&
+                     any.kind == rules::AltCastSpec::Buyback || any.kind == rules::AltCastSpec::Replicate ||
+                     any.kind == rules::AltCastSpec::RepeatedCost) &&
                     !any.isSupported()) {
                     unreadableKicker = true;
                 }
@@ -6548,6 +6554,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             constexpr int kMaxKicks = 1000;
             int kicks = 0;
             int replicates = -1; // REPLICATE: the count of a spell whose optional cost is Replicate, never a kick
+            int repeats = -1;    // PSEUDO-KICKER: the count of a repeated additional cost, never a kick
             if (ok && request.hasKicks) {
                 if (request.kicks >= 0 && request.kicks <= kMaxKicks &&
                     replicate.kind == rules::AltCastSpec::Replicate && multi.kind != rules::AltCastSpec::Multikicker &&
@@ -6563,6 +6570,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 } else if (request.kicks > kMaxKicks) {
                     ok = false;
                     result.issues << QStringLiteral("kicks must be at most %1").arg(kMaxKicks);
+                } else if (repeated.kind == rules::AltCastSpec::RepeatedCost) {
+                    // The same announced count, recorded as its own number; `kicks` stays 0 (not a kicked spell).
+                    repeats = request.kicks;
+                    if (repeats > 0) {
+                        extra = extra.plus(repeated.cost, repeats);
+                    }
                 } else if (request.kicks == 0) {
                     kicks = 0;
                 } else if (multi.kind == rules::AltCastSpec::Multikicker) {
@@ -6598,6 +6611,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 result.kicksValue = kicks;
                 result.replicateCharged = replicates >= 0;
                 result.replicatesValue = qMax(0, replicates);
+                result.repeatedCostCharged = repeats >= 0;
+                result.repeatedCostValue = qMax(0, repeats);
                 result.buybackCharged = request.buyback;
             } else {
                 costProblems << QStringLiteral("cost:kicker");
@@ -7510,6 +7525,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (result.replicateCharged) {
         spell->setTimesReplicated(result.replicatesValue);
+        record.kickRecorded = true; // undone with the kick count
+    }
+    if (result.repeatedCostCharged) {
+        spell->setTimesCostRepeated(result.repeatedCostValue);
         record.kickRecorded = true; // undone with the kick count
     }
     if (loyaltySource) {

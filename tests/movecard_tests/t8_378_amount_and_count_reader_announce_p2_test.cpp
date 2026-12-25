@@ -1,6 +1,7 @@
 /** @file t8_378_amount_and_count_reader_announce_p2_test.cpp
  *  @brief PSEUDO-KICKER: "you may pay {cost} any number of times" (RaiseCost with Amount$ <Number$0 SVar> and
- *         Announce$) is a multikicker; the paid times are read by the effect. Scripts are made-up cards.
+ *         Announce$) is an additional cost paid any number of times, not kicker (CR 702.33); the paid times are read
+ *         by the effect. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -98,12 +99,18 @@ const char *kScripts[][2] = {
               "A:SP$ GainLife | LifeAmount$ SVar$X/Times.3 | Announce$ PseudoKicker | SpellDescription$ You gain 3 "
               "life plus 3 for each additional.\n"
               "SVar:X:SVar$PseudoKicker/Plus.1\nSVar:PseudoKicker:Number$0\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Creature Lizard\nPT:1/1\n"
+                "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidSA$ Spell.Kicked | TriggerZones$ Battlefield | Execute$ TrigGain | "
+                "TriggerDescription$ Whenever you cast a kicked spell, you gain 1 life.\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"kicked", "Name:Test Kicked\nManaCost:G\nTypes:Sorcery\nK:Kicker:1 G\n"
+               "A:SP$ GainLife | LifeAmount$ 1 | SpellDescription$ You gain 1 life.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taste", "Test Taste"}) {
+    for (const char *name : {"Test Taste", "Test Taste", "Test Watcher", "Test Kicked"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -332,6 +339,16 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static bool hasOfferedTrigger(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -352,7 +369,9 @@ TEST_F(T8378PseudoKickerTest, PaidTwiceChargesTheCostTwiceAndGainsMore)
     Paid paid = pay(p, spell, ges, Pay{.kicks = 2});
     ASSERT_TRUE(paid.response.paid());
     EXPECT_EQ(pool(p, "g"), 0) << "{3}{G} plus two {1}{G}";
-    EXPECT_EQ(spell->getTimesKicked(), 2);
+    EXPECT_EQ(spell->getTimesCostRepeated(), 2);
+    EXPECT_EQ(spell->getTimesKicked(), 0) << "not a kicked spell (CR 702.33)";
+    EXPECT_EQ(paid.response.kicks_paid(), 2);
     const int life = p->getLifeTotal();
     GameEventStorage resolveEvents;
     ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
@@ -385,6 +404,71 @@ TEST_F(T8378PseudoKickerTest, UndoRefundsTheExtraPayments)
     GameEventStorage undo;
     EXPECT_EQ(undoMana(p, undo), Response::RespOk);
     EXPECT_EQ(pool(p, "g"), 8);
+    EXPECT_EQ(spell->getTimesCostRepeated(), -1);
+    EXPECT_EQ(spell->getTimesKicked(), -1);
+    GameEventStorage again;
+    ASSERT_TRUE(pay(p, spell, again, Pay{.kicks = 0}).response.paid());
+    EXPECT_EQ(spell->getTimesCostRepeated(), 0);
+    EXPECT_EQ(pool(p, "g"), 4);
+}
+
+TEST_F(T8378PseudoKickerTest, ExtraPaymentDoesNotOfferAKickedSpellTrigger)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Watcher"), nullptr);
+    CAST(spell, "Test Taste", p);
+    setPool(p, "g", 8);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 1}).response.paid());
+    EXPECT_FALSE(hasOfferedTrigger(p));
+}
+
+// Control for the test above: the same watcher does see a spell that really is kicked.
+TEST_F(T8378PseudoKickerTest, KickedSpellOffersTheTrigger)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Watcher"), nullptr);
+    CAST(spell, "Test Kicked", p);
+    setPool(p, "g", 3);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 1}).response.paid());
+    EXPECT_TRUE(hasOfferedTrigger(p));
+}
+
+TEST_F(T8378PseudoKickerTest, WithoutACountThePaymentIsNotGuessed)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Taste", p);
+    setPool(p, "g", 8);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges).response.paid());
+    EXPECT_EQ(pool(p, "g"), 8);
+    EXPECT_EQ(spell->getTimesCostRepeated(), -1);
+}
+
+TEST(T8378PseudoKickerParse, OnlyAFixedManaCostThatWorksEverywhereIsRewritten)
+{
+    const auto parsed = [](const char *cost, const char *effectZone) {
+        const QString script =
+            QStringLiteral("Name:Test Parse\nManaCost:G\nTypes:Sorcery\n"
+                           "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Cost$ %1 | Amount$ N%2\n"
+                           "A:SP$ GainLife | LifeAmount$ N | Announce$ N\nSVar:N:Number$0\n")
+                .arg(QLatin1String(cost), QLatin1String(effectZone));
+        return rules::CardScript::parse(script).faces.at(0);
+    };
+    const rules::CardFace good = parsed("1 G", " | EffectZone$ All");
+    EXPECT_TRUE(good.keywords.contains(QStringLiteral("RepeatedCost:1 G")));
+    EXPECT_TRUE(good.statics.isEmpty());
+    for (const auto &[cost, zoneText] : {std::pair{"X", " | EffectZone$ All"}, std::pair{"0", " | EffectZone$ All"},
+                                         std::pair{"PayLife<1>", " | EffectZone$ All"},
+                                         std::pair{"1 G", " | EffectZone$ Battlefield"}, std::pair{"1 G", ""}}) {
+        const rules::CardFace left = parsed(cost, zoneText);
+        EXPECT_TRUE(left.keywords.isEmpty()) << cost << zoneText;
+        EXPECT_EQ(left.statics.size(), 1) << cost << zoneText;
+    }
 }
 
 } // namespace

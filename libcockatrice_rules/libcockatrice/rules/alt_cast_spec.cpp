@@ -98,6 +98,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         maxFields = 3;
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
+    } else if (name == QLatin1String("RepeatedCost")) {
+        spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
     } else if (name == QLatin1String("Replicate")) {
         spec.kind = Replicate; // REPLICATE: Multikicker's count, kept apart from the kick count
     } else if (name == QLatin1String("Buyback")) {
@@ -193,6 +195,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // REPLICATE: only a mana cost is charged n times; another part (PayEnergy, a tap or discard pick) stays manual.
     if (spec.kind == Replicate && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("replicate:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
+    if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.

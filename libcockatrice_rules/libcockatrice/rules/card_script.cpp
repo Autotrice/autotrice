@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "card_script.h"
 
+#include "alt_cast_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "count_expr.h"
@@ -1019,10 +1020,10 @@ CardScript CardScript::parse(const QString &text)
     }
     // PSEUDO-KICKER: "as an additional cost to cast this spell, you may pay <cost> any number of times" is written as a
     // self `Mode$ RaiseCost | Type$ Spell | Cost$ <cost> | Amount$ N` static plus `Announce$ N` on the one spell line,
-    // with `SVar:N:Number$0` as the placeholder the announce fills. This is not a kicker card (CR 702.33), but it
-    // behaves like a multikicker (CR 702.33c): the same optional cost, paid any number of
-    // times, counted by the payer. Written as `K:Multikicker:<cost>` with N read as `Count$TimesKicked`; the Announce$ the multikicker now answers is dropped. A shape this can't write is left as it
-    // was (the Announce$ then stays unreadable).
+    // with `SVar:N:Number$0` as the placeholder the announce fills. It is not kicker (CR 702.33), so the spell must
+    // never count as kicked. Written as `K:RepeatedCost:<cost>` (the payer charges it the announced number of times)
+    // with N read as `Count$TimesCostRepeated`; the Announce$ the payment now answers is dropped. A shape this can't
+    // write is left as it was (the Announce$ then stays unreadable).
     for (CardFace &face : script.faces) {
         int spellIndex = -1;
         int spells = 0;
@@ -1034,8 +1035,10 @@ CardScript CardScript::parse(const QString &text)
         }
         bool hasKicker = false;
         for (const QString &other : std::as_const(face.keywords)) {
+            // The payer announces one count, so a face that already has a counted cost is left alone.
             hasKicker = hasKicker || other.startsWith(QLatin1String("Kicker:")) ||
-                        other.startsWith(QLatin1String("Multikicker:"));
+                        other.startsWith(QLatin1String("Multikicker:")) ||
+                        other.startsWith(QLatin1String("Replicate:"));
         }
         if (spells != 1 || hasKicker) {
             continue;
@@ -1063,7 +1066,12 @@ CardScript CardScript::parse(const QString &text)
                                                QStringLiteral("Type"),       QStringLiteral("Cost"),
                                                QStringLiteral("Amount"),     QStringLiteral("EffectZone"),
                                                QStringLiteral("Description")};
-        bool plain = !cost.isEmpty() && !cost.contains(QLatin1Char('<')) && !cost.contains(QLatin1Char(':')) &&
+        // Only a fixed, non-zero mana cost the payer can charge n times, on a static with `EffectZone$ All`.
+        const QString keyword = QStringLiteral("RepeatedCost:") + cost;
+        const AltCastSpec repeated = AltCastSpec::parse(keyword);
+        bool plain = !cost.contains(QLatin1Char(':')) && repeated.isSupported() && repeated.cost.mana.manaValue() > 0 &&
+                     repeated.cost.mana.xCount() == 0 && !repeated.cost.tap && !repeated.cost.untap &&
+                     raise.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
                      raise.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
                      raise.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell");
         for (const auto &pair : raise.params) {
@@ -1073,8 +1081,8 @@ CardScript CardScript::parse(const QString &text)
             continue;
         }
         face.statics.removeAt(staticIndex);
-        face.keywords.append(QStringLiteral("Multikicker:") + cost);
-        face.svars[name] = QStringLiteral("Count$TimesKicked");
+        face.keywords.append(keyword);
+        face.svars[name] = QStringLiteral("Count$TimesCostRepeated");
         auto &params = face.abilities[spellIndex].params;
         for (qsizetype i = params.size() - 1; i >= 0; --i) {
             if (params.at(i).first == QLatin1String("Announce")) {

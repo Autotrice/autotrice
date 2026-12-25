@@ -204,6 +204,7 @@ public:
             // the chosen modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
+            copy->setTimesCostRepeated(original->getTimesCostRepeated());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());

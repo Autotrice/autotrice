@@ -100,6 +100,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
+    /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
+    std::optional<int> timesCostRepeated;
     /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
