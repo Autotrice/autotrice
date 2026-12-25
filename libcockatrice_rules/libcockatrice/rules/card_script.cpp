@@ -908,6 +908,26 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
+    // KW-PROTOTYPE (CR 702.160): `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
+    // of its mana cost; the permanent then has that mana cost (so its colour and mana value) and that power and
+    // toughness (CR 718.3b). The cost is the generic AlternativeCost static (marked Prototype$, hand only) and the
+    // payment records it on the card; the server reads the prototype values from the keyword while it is recorded.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Prototype:"))) {
+                continue;
+            }
+            const QStringList fields = keyword.split(QLatin1Char(':'));
+            if (fields.size() != 4) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Prototype$ True | Description$ Prototype %1")
+                    .arg(fields.at(1).trimmed())));
+            break;
+        }
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in
@@ -1239,7 +1259,7 @@ CardScript CardScript::parse(const QString &text)
                 }
                 alternatives.append(type == QLatin1String("Creature")
                                         ? QStringLiteral("Creature.Other+YouCtrl")
-                                        : QStringLiteral("Creature.%1+Other+YouCtrl").arg(type));
+                                        : QStringLiteral("Permanent.%1+Other+YouCtrl").arg(type));
             }
             if (!valid) {
                 continue;
@@ -1693,9 +1713,9 @@ CardScript CardScript::parse(const QString &text)
                                                 "TriggerDescription$ Replicate")));
     }
     // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
-    // records the count as the kick count, which stays on the permanent), and "when this creature enters, if its
-    // squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base 1/1). The
-    // trigger needs a recorded payment: a token copy or a blinked object has none, so it never fires again.
+    // records the count as timesCostRepeated, never as a kick; it stays on the permanent), and "when this creature
+    // enters, if its squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base
+    // 1/1). The trigger needs a recorded payment: a token copy or a blinked object has none, so it never fires again.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString line = keyword.trimmed();
@@ -1709,14 +1729,14 @@ CardScript CardScript::parse(const QString &text)
             }
             if (squad) {
                 face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ SquadCount"));
-                face.svars.insert(QStringLiteral("SquadCount"), QStringLiteral("Count$TimesKicked"));
+                face.svars.insert(QStringLiteral("SquadCount"), QStringLiteral("Count$TimesCostRepeated"));
             } else {
                 face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | "
                                                        "SetPower$ 1 | SetToughness$ 1"));
             }
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
-                               "Card.Self+kicked | Execute$ %1 | TriggerDescription$ %2")
+                               "Card.Self+extraCostRepeated | Execute$ %1 | TriggerDescription$ %2")
                     .arg(copy, squad ? QStringLiteral("Squad") : QStringLiteral("Offspring"))));
             break;
         }

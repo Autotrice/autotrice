@@ -163,6 +163,7 @@ struct ManaRecord
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
     bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
     /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
@@ -505,6 +506,7 @@ struct CostPayResult
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
+    bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
@@ -559,6 +561,9 @@ public:
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
     static rules::ManaConversion
     unlessConversion(Server_Game *game, const rules::CardScriptLibrary *library, Server_Player *payer);
+    /// Tells the players when @p spell, cast by an effect without paying its mana cost, still costs mana because of a
+    /// minimum (Trinisphere) or an increase (Thalia): the effect charged nothing, so they pay it by hand.
+    void noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const;
     /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
     /// All six pool counters as a ManaPool, restricted mana included.

@@ -309,6 +309,7 @@ bool cardMatches(Server_Game *game,
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
             if (cf.nameKnown) {

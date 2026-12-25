@@ -228,6 +228,20 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
+{
+    FaceChoice choice;
+    if (!spell || index < 0 || index >= spell->getSplicedCardNames().size()) {
+        return choice;
+    }
+    const auto found = library.find(spell->getSplicedCardNames().at(index));
+    if (found) {
+        choice.script = found.script;
+        choice.face = found.face;
+    }
+    return choice;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -528,6 +542,50 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
 
 } // namespace
 
+namespace
+{
+
+/// The face @p printed has when it is cast for its `Prototype:<cost>:<P>:<T>` keyword: that mana cost (its colour and
+/// mana value follow), that P/T, and its own colour indicator dropped. A face with no such keyword is returned as is.
+const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
+{
+    QStringList fields;
+    for (const QString &keyword : printed->keywords) {
+        if (keyword.startsWith(QLatin1String("Prototype:"))) {
+            fields = keyword.split(QLatin1Char(':'));
+            break;
+        }
+    }
+    if (fields.size() != 4) {
+        return printed;
+    }
+    struct Entry
+    {
+        rules::CardFace source;
+        rules::CardFace out;
+    };
+    static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
+    auto it = cache.find(printed);
+    if (it != cache.end()) {
+        const rules::CardFace &src = it->second.source;
+        if (src.name == printed->name && src.manaCost == printed->manaCost && src.pt == printed->pt &&
+            src.colors == printed->colors && src.keywords == printed->keywords && src.types == printed->types &&
+            src.loyalty == printed->loyalty && src.oracle == printed->oracle &&
+            src.copyFaceFrom == printed->copyFaceFrom && src.svars == printed->svars &&
+            src.unknownKeys == printed->unknownKeys && src.prepareSpell == printed->prepareSpell) {
+            return &it->second.out;
+        }
+        cache.erase(it);
+    }
+    Entry entry{*printed, *printed};
+    entry.out.manaCost = fields.at(1).trimmed();
+    entry.out.pt = QStringLiteral("%1/%2").arg(fields.at(2).trimmed(), fields.at(3).trimmed());
+    entry.out.colors.clear();
+    return &cache.emplace(printed, std::move(entry)).first->second.out;
+}
+
+} // namespace
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
@@ -559,13 +617,25 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         }
         const rules::CardFace *copied = &lookup.script->faces[lookup.face];
         const QString &granted = card->getCopyMods().grantedAbility;
+        // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
+        // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
+        // something has its own cast state, which says nothing about what it copied.
+        if (card->isPrototyped() && card->getDestroyOnZoneChange()) {
+            copied = prototypeFaceFor(copied);
+        }
         return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
     }
     const FaceChoice choice = chooseFace(library, card);
-    return store(choice ? &choice.script->faces[choice.face] : nullptr);
+    if (!choice) {
+        return store(nullptr);
+    }
+    const rules::CardFace *chosen = &choice.script->faces[choice.face];
+    // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
+    // copiable values; everything else is the printed face.
+    return store(card->isPrototyped() ? prototypeFaceFor(chosen) : chosen);
 }
 
 namespace
@@ -1624,6 +1694,7 @@ void fillCombatRelations(rules::CardFacts &facts,
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
+        facts.attackingYourPermanent = attackingYou && attack->defenderCardId >= 0;
     }
     // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
     // A truncated history may have lost events, so it answers only where a hit was already found.
@@ -2881,6 +2952,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
         // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
@@ -3221,6 +3294,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
                         ++facts.devotionBonus;
                     }
+                }
+            }
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense in
+            // face->loyalty, which reads as 0 here.
+            if (bool loyaltyOk = false; true) {
+                const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
+                const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
+                if (!isPlaneswalker || face->loyalty.trimmed().isEmpty()) {
+                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                } else if (loyaltyOk) {
+                    facts.baseLoyaltyKnown = true;
+                    facts.baseLoyalty = loyalty;
                 }
             }
             facts.keywordsKnown = true;
@@ -5337,6 +5422,17 @@ rules::Match gateConditionHolds(Server_Game *game,
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {
         board.attackedPlayerIds = context->attackedPlayerIds;
+    }
+    if (context && context->attackerControllerId >= 0) {
+        board.triggeredAttackerControllerId = context->attackerControllerId;
+        // An `IsPresent$` gate matches the board facts themselves (a `Count$Valid` gate stamps its own copies).
+        // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+        for (qsizetype i = 0; i < board.battlefield.size() && i < board.battlefieldControllers.size(); ++i) {
+            rules::CardFacts &facts = board.battlefield[i];
+            facts.attackingYouIsDirect = true;
+            facts.triggeredAttackerKnown = true;
+            facts.controlledByTriggeredAttacker = board.battlefieldControllers[i] == context->attackerControllerId;
+        }
     }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
