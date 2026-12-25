@@ -55,6 +55,7 @@ stands for that card's id), `pay_cost`, `x`; `pay_cost` takes `payment {w,u,b,r,
 Emitted scenarios are shrunk (`sim_runner --no-shrink` turns it off): setup entries, steps and unused `cards` are removed one at a
 time, by spawning `scenario_runner` (`--scenario-runner <exe>`, default `../scenarios/scenario_runner.exe` beside sim_runner), and a
 removal stays only if the failing verb and the normalized error are unchanged (at most 200 runs). `shrunk_from` holds the counts before.
+Steps with an `expect`, `snapshot` and `assert_reconnect_parity` are never removed.
 
 An `activate` with `pay_cost` first checks the server's payment: if the ability's notice says "cost not paid" (pool short, choice needed), the step fails
 with `payment failed: ...` before any other expectation, so a shrinker cannot drop the mana sources. `tap_for_mana` with a bare card name

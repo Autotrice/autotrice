@@ -634,6 +634,24 @@ struct Result
 const char *kPhaseNames[] = {"untap",   "upkeep",         "draw",   "main1", "begin_combat", "declare_attackers",
                              "declare_blockers", "combat_damage", "end_combat", "main2", "end"};
 
+/// Index in @p steps of the step that raised the finding described by @p detail.
+int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
+{
+    int step = int(steps.size()) - 1;
+    if (detail.startsWith("RESOLVE_REFUSED")) { // noted after the fact: the step is the last resolve
+        while (step > 0 && !steps[step]["do"].toString().startsWith("resolve")) {
+            --step;
+        }
+    } else if (detail.startsWith("unpaid")) { // cast() undoes the mana after the refusal: the step is the payment
+        for (int i = step; i >= 0; --i) {
+            if (steps[i]["do"].toString() == "pay_cost") {
+                return i;
+            }
+        }
+    }
+    return step;
+}
+
 /// One simulated game. Everything the bot does is a GameCommand sent through Server_Player::processGameCommand.
 class Sim
 {
@@ -1547,13 +1565,7 @@ private:
     {
         if (finding.isEmpty()) {
             finding = outcome + "|" + detail;
-            int step = int(result.probeSteps.size()) - 1;
-            if (detail.startsWith("RESOLVE_REFUSED")) { // noted after the fact: the step is the last resolve
-                while (step > 0 && !result.probeSteps[step]["do"].toString().startsWith("resolve")) {
-                    --step;
-                }
-            }
-            result.findingStep = step;
+            result.findingStep = findingStepFor(result.probeSteps, detail);
         }
     }
 
@@ -4187,6 +4199,9 @@ bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
             if (verb == "tap_for_mana" || verb == "pay_cost" || verb == "set_counter" || verb == "create_arrow" || (verb == "undo" && steps[i].toObject()["what"].toString() == "mana")) {
                 continue; // the payment and the counters the probe set are part of the state, not noise
             }
+            if (steps[i].toObject().contains("expect") || verb == "snapshot" || verb == "assert_reconnect_parity") {
+                continue; // what the scenario checks, and the snapshot a check compares with
+            }
             steps.removeAt(i);
             QJsonObject cand = o;
             cand["steps"] = steps;
@@ -4501,6 +4516,33 @@ TEST_P(PodTest, Suite3ProbeUndoTierB)
     opt.probeUndo = true;
     const Result r = runPod(opt, "B");
     EXPECT_TRUE(r.error.isEmpty()) << r.error.toStdString() << "\nbundle: " << r.bundleDir.toStdString();
+}
+
+TEST(ShrinkerTest, FindingStepOfUnpaidSpellIsItsPayment)
+{
+    const QList<QJsonObject> steps{{{"do", "move"}}, {{"do", "tap_for_mana"}}, {{"do", "pay_cost"}}, {{"do", "undo"}, {"what", "mana"}}};
+    EXPECT_EQ(findingStepFor(steps, "unpaid: PAY_REFUSED: Shock code 3 "), 2);
+}
+
+/// An earlier step fails, so dropping a later one leaves the failure as it was; a step that checks something must stay.
+TEST(ShrinkerTest, KeepsStepsThatCheckSomething)
+{
+    if (!QFileInfo::exists(g_scenarioRunner)) {
+        GTEST_SKIP() << "scenario_runner is not built";
+    }
+    const QString cards = g_cards;
+    g_cards = QString(COCKATRICE_SOURCE_DIR) + "/tests/sim/fixtures/cardsfolder";
+    const QJsonObject setup{{"active", "A"}, {"phase", "main1"}, {"A", QJsonObject{}}, {"B", QJsonObject{}}};
+    const QJsonObject failing{{"do", "set_phase"}, {"phase", "main1"}, {"expect", QJsonObject{{"life", QJsonObject{{"A", 1}}}}}};
+    const QJsonObject noise{{"do", "set_phase"}, {"phase", "main1"}};
+    const QJsonObject check{{"do", "set_phase"}, {"phase", "main1"}, {"expect", QJsonObject{{"invariants", true}}}};
+    const QJsonObject parity{{"do", "assert_reconnect_parity"}};
+    QJsonObject o{{"name", "shrink-keeps-checks"}, {"cards", QJsonArray{}}, {"setup", setup},
+                  {"steps", QJsonArray{failing, noise, check, parity}}};
+    int attempts = 0;
+    EXPECT_TRUE(shrinkScenario(o, "none", 50, &attempts));
+    EXPECT_EQ(o["steps"].toArray(), (QJsonArray{failing, check, parity}));
+    g_cards = cards;
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, PodTest, ::testing::Values(quint64(1), quint64(2), quint64(3)));
