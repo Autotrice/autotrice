@@ -334,7 +334,8 @@ TEST(RepeatPlayersReaderSupportTest, YourTeamIsTheCasterAloneAndLeavesTheCoverag
 {
     // Azra Bladeseeker: no teams in the engine, so the caster's team is the caster.
     const QStringList reasons = faceReasons(
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExploration\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+        "TrigExploration\n"
         "SVar:TrigExploration:DB$ RepeatEach | RepeatPlayers$ Player.YourTeam | RepeatSubAbility$ DBDiscardToDraw\n"
         "SVar:DBDiscardToDraw:DB$ Draw | Defined$ Player.IsRemembered | UnlessCost$ Discard<1/Card> | "
         "UnlessPayer$ Player.IsRemembered | UnlessSwitched$ True\n");
