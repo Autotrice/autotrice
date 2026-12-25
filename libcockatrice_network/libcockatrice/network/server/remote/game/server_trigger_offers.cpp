@@ -1312,8 +1312,8 @@ void offerTriggers(Server_Game *game,
             rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
             names.known = remembersKnown || !held.isEmpty();
             for (const Server_Card *exiled : held) {
-                const rules::CardFacts cf = serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false,
-                                                                 false, false);
+                const rules::CardFacts cf =
+                    serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
                 if (cf.nameKnown) {
                     if (!names.names.contains(cf.name)) {
                         names.names.append(cf.name);

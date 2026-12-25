@@ -101,11 +101,10 @@ const char *kScripts[][2] = {
      "T:Mode$ SpellCast | ValidCard$ Card.sharesNameWith Remembered.ExiledWithSource | TriggerZones$ Battlefield | "
      "Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    {"test prejudice",
-     "Name:Test Prejudice\nManaCost:1 U\nTypes:Enchantment\n"
-     "T:Mode$ SpellCast | ValidCard$ Creature.OppCtrl+!SharesColorWith Valid Creature.YouCtrl | "
-     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
-     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"test prejudice", "Name:Test Prejudice\nManaCost:1 U\nTypes:Enchantment\n"
+                       "T:Mode$ SpellCast | ValidCard$ Creature.OppCtrl+!SharesColorWith Valid Creature.YouCtrl | "
+                       "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                       "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
