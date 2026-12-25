@@ -14591,10 +14591,10 @@ QString runResolveSegment(SegmentContext &seg,
                     // S5c: a damage step is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
                     // ValidCause$: a LoseLife step (not damage) names the controller of the spell or ability.
                     {
-                        const Server_Game::LifeLossCauseScope cause(
-                            game, step.amount < 0 && !step.dealsDamage && !step.noLossCause && caster
-                                      ? caster->getPlayerId()
-                                      : -1);
+                        const Server_Game::LifeLossCauseScope cause(game, step.amount < 0 && !step.dealsDamage &&
+                                                                                  !step.noLossCause && caster
+                                                                              ? caster->getPlayerId()
+                                                                              : -1);
                         mutators::changeLife(p, ges, step.amount, nullptr, step.dealsDamage);
                     }
                     const int delta = p->getLifeTotal() - before;

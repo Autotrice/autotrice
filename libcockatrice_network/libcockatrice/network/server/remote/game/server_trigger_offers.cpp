@@ -3000,8 +3000,8 @@ void offerTriggers(Server_Game *game,
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
             watcher.card->getActivationCount(
-                rules::TriggerSpec::resolvedKey(
-                    face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger) : c.trigger),
+                rules::TriggerSpec::resolvedKey(face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger)
+                                                     : c.trigger),
                 turnEpoch) >= resolvedLimit;
         bool ownToken = false;
         if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
