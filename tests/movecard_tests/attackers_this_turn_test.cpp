@@ -24,12 +24,16 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -104,6 +108,8 @@ const char *kScripts[][2] = {
                "CheckSVar$ RaidTest | Execute$ TrigDrain | TriggerDescription$ Drain.\n"
                "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"
                "SVar:RaidTest:Count$AttackersDeclared\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
@@ -221,6 +227,7 @@ protected:
     }
 
     static constexpr int kDeclareAttackers = 5;
+    static constexpr int kDeclareBlockers = 6;
     static constexpr int kMainTwo = 9;
     static constexpr int kEndStep = 10;
 
@@ -297,18 +304,29 @@ protected:
     /// Evaluates a Forge count from @p player's side, with @p source as its source card.
     std::optional<int> count(const Server_Player *player, const QString &text, const Server_Card *source = nullptr)
     {
+        return countFor(player, text,
+                        source ? std::make_optional(qMakePair(quintptr(source), source->getZoneChanges()))
+                               : std::nullopt);
+    }
+
+    /// The same with the source given as identity and zone-change count, for one that may have left since.
+    std::optional<int>
+    countFor(const Server_Player *player, const QString &text, const std::optional<QPair<quintptr, int>> &source)
+    {
         const rules::CountExpr parsed = rules::CountExpr::parse(text, {});
         EXPECT_TRUE(parsed.isSupported()) << text.toStdString();
         rules::BoardView board;
         board.turnHistory = game->getTurnHistory();
         board.viewerId = player->getPlayerId();
+        board.registeredPlayerIds = QList<int>();
         for (const Server_Player *each : players) {
+            board.registeredPlayerIds->append(each->getPlayerId());
             if (each != player) {
                 board.opponentIds.append(each->getPlayerId());
             }
         }
         if (source) {
-            board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+            board.sourceKey = *source;
         }
         return parsed.evaluate(board);
     }
@@ -466,6 +484,76 @@ TEST_F(AttackersThisTurnTest, UndoingTheConfirmationForgetsTheAttackers)
     EXPECT_EQ(attacked(), 0);
     ASSERT_EQ(confirm(), Response::RespOk);
     EXPECT_EQ(attacked(), 1);
+}
+
+// A payment has its own undo, which can come after the attackers were unconfirmed. It doesn't declare them again.
+TEST_F(AttackersThisTurnTest, UndoingAPaymentDoesNotBringUnconfirmedAttackersBack)
+{
+    startGame();
+    const Server_Card *altar = put(players[0], "Test Altar");
+    const Server_Card *bear = put(players[0], "Test Bear");
+    const Server_Card *squirrel = put(players[0], "Test Squirrel");
+    const Server_Card *guard = put(players[0], "Test Guard");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(), Response::RespOk);
+    GameCommand pay;
+    auto *tap = pay.MutableExtension(Command_TapForMana::ext);
+    tap->set_card_id(altar->getId());
+    tap->set_ability_index(0);
+    tap->set_sacrifice_card_id(squirrel->getId());
+    ASSERT_EQ(send(players[0], pay), Response::RespOk);
+    ASSERT_EQ(confirm(true), Response::RespOk);
+    GameCommand takeBack;
+    takeBack.MutableExtension(Command_UndoMana::ext);
+    ASSERT_EQ(send(players[0], takeBack), Response::RespOk);
+    EXPECT_EQ(attacked(), 0);
+    GameCommand remove;
+    auto *cmd = remove.MutableExtension(Command_DeclareAttacker::ext);
+    cmd->set_card_id(bear->getId());
+    cmd->set_remove(true);
+    ASSERT_EQ(send(players[0], remove), Response::RespOk);
+    ASSERT_EQ(attack(guard), Response::RespOk);
+    ASSERT_EQ(confirm(), Response::RespOk);
+    EXPECT_EQ(attacked(), 1);
+    EXPECT_EQ(count(players[0], "Count$CardNumAttacksThisTurn", bear), 0);
+}
+
+// The bear attacks player 1 and is blocked, the squirrel attacks player 2 and is not.
+TEST_F(AttackersThisTurnTest, OnlyTheUnblockedAttackerDealtCombatDamageToAPlayer)
+{
+    startGame();
+    const Server_Card *bear = put(players[0], "Test Bear");
+    const Server_Card *squirrel = put(players[0], "Test Squirrel");
+    const Server_Card *guard = put(players[1], "Test Guard");
+    const QString damaged = "PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self GE1";
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(attack(squirrel, 2), Response::RespOk);
+    ASSERT_EQ(confirm(), Response::RespOk);
+    goTo(kDeclareBlockers);
+    GameCommand block;
+    auto *cmd = block.MutableExtension(Command_DeclareBlocker::ext);
+    cmd->set_card_id(guard->getId());
+    cmd->set_attacker_player_id(players[0]->getPlayerId());
+    cmd->set_attacker_card_id(bear->getId());
+    ASSERT_EQ(send(players[1], block), Response::RespOk);
+    for (int seat : {1, 2}) {
+        GameCommand locked;
+        locked.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(send(players[seat], locked), Response::RespOk);
+    }
+    const QPair<quintptr, int> bearKey(quintptr(bear), bear->getZoneChanges());
+    const QPair<quintptr, int> squirrelKey(quintptr(squirrel), squirrel->getZoneChanges());
+    EXPECT_EQ(countFor(players[0], damaged, bearKey), 0);
+    EXPECT_EQ(countFor(players[0], damaged, squirrelKey), 0) << "no damage yet";
+    GameCommand deal;
+    deal.MutableExtension(Command_DealCombatDamage::ext)->set_preview(false);
+    ASSERT_EQ(send(players[0], deal), Response::RespOk);
+    ASSERT_EQ(life(players[1]), 40);
+    ASSERT_EQ(life(players[2]), 39);
+    EXPECT_EQ(countFor(players[0], damaged, bearKey), 0) << "blocked";
+    EXPECT_EQ(countFor(players[0], damaged, squirrelKey), 1);
 }
 
 TEST_F(AttackersThisTurnTest, SecondCombatOfTheTurnCountsAgain)

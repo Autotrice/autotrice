@@ -8292,7 +8292,9 @@ void Server_Game::popResolveRecord()
         // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
         const ResolveRecord &last = rules->resolveHistory.last();
         if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
-            rules->turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            restored->keepAttackersOf(*rules->turnHistory);
+            rules->turnHistory = std::move(restored);
         }
         const bool isRecord = last.kind != ResolveRecord::Snapshot;
         releaseEntry(last);
@@ -8651,7 +8653,12 @@ int Server_Game::getTurnHistoryEpoch() const
 void Server_Game::restoreTurnHistory(const std::shared_ptr<const rules::TurnHistory> &snapshot, int epoch)
 {
     if (snapshot && epoch == rules->turnHistoryEpoch) {
-        rules->turnHistory = std::make_shared<rules::TurnHistory>(*snapshot);
+        auto restored = std::make_shared<rules::TurnHistory>(*snapshot);
+        // A payment can be undone after a later combat began and its attackers were confirmed or unconfirmed.
+        restored->keepAttackersOf(*rules->turnHistory);
+        restored->combatsBegun = rules->turnHistory->combatsBegun;
+        restored->combatLog = rules->turnHistory->combatLog;
+        rules->turnHistory = std::move(restored);
     }
     rules->enterPrompts.dropUndone(this);
 }

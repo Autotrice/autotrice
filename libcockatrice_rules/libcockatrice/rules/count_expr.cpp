@@ -1586,24 +1586,29 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
         if (!board.turnHistory) {
             return std::nullopt;
         }
+        // "Being attacked": the attackers of the combat going on, not of an earlier one this turn.
         for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId == id) {
+            if (attacker.combat == board.turnHistory->combatsBegun && attacker.defenderId == id) {
                 return true;
             }
         }
         return false;
     }
     if (test == QLatin1String("wasDealtCombatDamageThisTurnBy")) {
-        if (!board.turnHistory || !board.sourceKey || board.turnHistory->attackersTruncated) {
+        if (!board.turnHistory || !board.sourceKey || board.turnHistory->damageTruncated) {
             return std::nullopt;
         }
+        // Each source counts once, however often it hit.
         int hits = 0;
-        for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId != id) {
+        QSet<QPair<quintptr, int>> seen;
+        for (const TurnDamageEvent &damage : board.turnHistory->damageEvents) {
+            if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != id ||
+                seen.contains(damage.source)) {
                 continue;
             }
-            CardFacts facts = attacker.facts;
-            facts.isSource = attacker.card == *board.sourceKey;
+            seen.insert(damage.source);
+            CardFacts facts = damage.sourceFacts;
+            facts.isSource = damage.source == *board.sourceKey;
             const Match m = node.selector.matches(facts);
             if (m == Match::Unknown) {
                 return std::nullopt;
