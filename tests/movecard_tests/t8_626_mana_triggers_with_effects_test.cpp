@@ -359,6 +359,38 @@ TEST(T8_626_ManaTriggerParse, ARepeatedEffectThatIsNotManaStaysManual)
     EXPECT_TRUE(any);
 }
 
+namespace
+{
+QList<rules::ManaBonus> reflectedBonuses(const char *validCard, const char *repeatCards, const char *defined)
+{
+    const QString text = QStringLiteral("Name:T\nTypes:Enchantment\n"
+                                        "T:Mode$ TapsForMana | ValidCard$ ") +
+                         QString::fromLatin1(validCard) +
+                         QStringLiteral(" | Execute$ R | Static$ True\nSVar:R:DB$ RepeatEach | RepeatCards$ ") +
+                         QString::fromLatin1(repeatCards) +
+                         QStringLiteral(" | RepeatSubAbility$ D\nSVar:D:DB$ ManaReflected | ColorOrType$ Type | "
+                                        "ReflectProperty$ Produced | Defined$ ") +
+                         QString::fromLatin1(defined) + QLatin1Char('\n');
+    return rules::manaBonuses(rules::CardScript::parse(text).faces[0]);
+}
+} // namespace
+
+TEST(T8_626_ManaTriggerParse, DefinedYouNeedsYouCtrlOnEveryAlternative)
+{
+    const char *rep = "Land.YouCtrl";
+    EXPECT_TRUE(reflectedBonuses("Land.YouCtrl", rep, "You")[0].unsupported.isEmpty());
+    EXPECT_FALSE(reflectedBonuses("Land.!YouCtrl", rep, "You")[0].unsupported.isEmpty());
+    EXPECT_FALSE(reflectedBonuses("Land.YouCtrl,Artifact.OppCtrl", rep, "You")[0].unsupported.isEmpty());
+}
+
+TEST(T8_626_ManaTriggerParse, TriggeredCardExclusionIsReadOnlyAsASingleTrailingSuffix)
+{
+    const char *vc = "Land.YouCtrl";
+    EXPECT_TRUE(reflectedBonuses(vc, "Land.YouCtrl+!TriggeredCard", "You")[0].unsupported.isEmpty());
+    EXPECT_FALSE(reflectedBonuses(vc, "Land.!TriggeredCard+YouCtrl", "You")[0].unsupported.isEmpty());
+    EXPECT_FALSE(reflectedBonuses(vc, "Land.YouCtrl+!TriggeredCard,Artifact.YouCtrl", "You")[0].unsupported.isEmpty());
+}
+
 /// One reflected mana per OTHER land you control with the tapped land's name; undo takes it back.
 TEST_F(ManaTest, SasayasEssenceAddsOneReflectedManaPerOtherLandOfTheSameName)
 {

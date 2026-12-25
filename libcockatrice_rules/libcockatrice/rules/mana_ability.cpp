@@ -19,6 +19,22 @@ namespace
 const QString kColors = QStringLiteral("WUBRG");
 const QString kSymbols = QStringLiteral("WUBRGC");
 
+/// True when every comma alternative of @p valid carries the plain `YouCtrl` property (not `!YouCtrl`, not absent).
+bool everyAlternativeYouCtrl(const QString &valid)
+{
+    const QStringList alternatives = valid.trimmed().split(QLatin1Char(','));
+    for (const QString &alternative : alternatives) {
+        bool found = false;
+        for (const QString &part : alternative.split(QRegularExpression(QStringLiteral("[.+]")))) {
+            found = found || part.trimmed() == QLatin1String("YouCtrl");
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return !valid.trimmed().isEmpty();
+}
+
 bool allSymbols(const QStringList &tokens)
 {
     if (tokens.isEmpty()) {
@@ -1500,8 +1516,7 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
             if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
                 !(defined == QLatin1String("You") &&
-                  (bonus.activatorYou ||
-                   trigger.param(QStringLiteral("ValidCard")).contains(QLatin1String("YouCtrl"))))) {
+                  (bonus.activatorYou || everyAlternativeYouCtrl(trigger.param(QStringLiteral("ValidCard")))))) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
             bonus.reflectProduced = true;
@@ -1515,9 +1530,17 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
                 }
                 QString cards = repeat.param(QStringLiteral("RepeatCards")).trimmed();
                 const QString exclusion = QStringLiteral("+!TriggeredCard");
-                if (cards.contains(exclusion)) {
-                    cards.remove(exclusion);
-                    bonus.repeatExcludesTapped = true;
+                // Only a single selector's `+!TriggeredCard` property is read; the exclusion is one flag for the whole
+                // selector, and the server has no triggered-card scope for any other spelling of the negation.
+                if (!cards.contains(QLatin1Char(','))) {
+                    const int at = cards.indexOf(exclusion);
+                    if (at > 0) {
+                        cards.remove(at, exclusion.size());
+                        bonus.repeatExcludesTapped = true;
+                    }
+                }
+                if (cards.contains(QLatin1String("!TriggeredCard"))) {
+                    bonus.unsupported << QStringLiteral("valid:") + cards;
                 }
                 bonus.repeatEach = true;
                 bonus.repeatSelector = ValidSelector::parse(cards);
