@@ -743,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_666_piles_over_valid_cards_test
   t8_673_announced_choices_on_cast_test
   t8_705_static_modifiers_test
+  t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -765,7 +766,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_239_spellcast_share_refs_gameplay_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
+  t8_350_condition_gates_smaller_keys_p4_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
+  t8_308_zone_words_on_statics_and_effects_zone_p4_test
   t8_158_rest_of_effect_options_5_small_new_test
   t8_157_rest_of_persist_chosen_player_on_permanent_test
   t8_209_triggered_attackers_blockers_and_attacked_play_test
@@ -793,6 +796,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_375_effect_memory_remembered_and_imprinted_rememb_p3_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   t8_378_amount_and_count_reader_announce_p2_test
+  t8_324_amount_and_count_reader_count_forms_part_p3_test
+  t8_325_amount_and_count_reader_count_forms_part_p4_test
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
   t8_401_acting_player_reader_controlledby_ownedby_p2_test
   t8_401_spawner_defending_player_runtime_test
@@ -862,6 +867,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  t8_552_encore_test
   train_t8_578_bestow_unattached_becomes_a_creature_test
   train_t8_591_sub_abilities_that_run_only_if_the_test
   train_t8_508_new_names_from_effects_plus_the_copy_test
@@ -910,6 +916,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_588_damage_replacement_bodies_test
   train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
+  t8_298_dealdamage_rememberamount_server_test
   t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
   train_t8_600_phasing_and_play_from_elsewhere_filters_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
@@ -930,11 +937,13 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_611_remembered_objects_across_a_chain_test
   train_t8_627_damage_replacement_bodies_test
   train_t8_631_random_order_shuffle_and_face_down_moves_test
+  t8_621_player_readers_and_player_counts_test
   t8_626_mana_triggers_with_effects_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  train_t8_648_untap_replacements_that_remove_counters_test
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
@@ -1209,6 +1218,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   two_piles_zones_test
   undauntedkw_test
+  undo_dropped_remembered_test
   undo_fidelity_test
   undo_rewind_vote_test
   undo_rewind_resync_test

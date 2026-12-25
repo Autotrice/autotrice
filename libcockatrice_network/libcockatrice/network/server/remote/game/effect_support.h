@@ -730,6 +730,20 @@ DamageBodyHit damageBody(Server_Game *game,
 QList<std::pair<int, int>>
 untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
+/// REPL-UNTAP-COUNTER: a tapped permanent of the active player that a supported
+/// `Event$ Untap | ReplaceWith$ <DB$ RemoveCounter | Defined$ ReplacedCard>` line (printed or granted;
+/// rules::ReplacementSpec::UntapCounterRemoval) takes counters off in the untap step instead of untapping it.
+struct UntapCounterTake
+{
+    int cardId = -1;
+    QString counterType;
+    int amount = 0; ///< 0: every counter of that kind
+    bool untapIfRemoved = false;
+};
+/// The permanents (of @p activePlayerId's table) whose untap such a line replaces. Empty with card effects off.
+QList<UntapCounterTake>
+untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
+
 /// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
 struct DamageTokenPrevention
 {
