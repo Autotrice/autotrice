@@ -131,6 +131,7 @@ const char *kScripts[][2] = {
                "S:Mode$ ReduceCost | ValidCard$ Aura | Type$ Spell | Activator$ You | Amount$ 1\n"},
     {"crypt", "Name:Test Crypt\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ B | RestrictValid$ Spell.Creature\n"},
+    {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"},
     {"murder", "Name:Test Murder\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
@@ -138,7 +139,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Eidolon", "Test Eidolon", "Test Bear", "Test Bear", "Test Murder", "Test Warden",
-                             "Test Herald", "Test Crypt"}) {
+                             "Test Herald", "Test Crypt", "Test Blade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -406,6 +407,45 @@ TEST_F(BestowUnattachedTest, BestowedMarkLeftOnAnUnattachedPermanentEndsAndUndoR
     EXPECT_TRUE(card->isBestowed());
     EXPECT_EQ(card->getParentCard(), nullptr);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+    const rules::CardFace *restored = serverrules::faceOf(server.library, card);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_TRUE(restored->types.contains(QStringLiteral("Aura")));
+    EXPECT_FALSE(restored->types.contains(QStringLiteral("Creature")));
+}
+
+// Regression: undoing the equip of an unattached Equipment has no "beforeCard" and must still detach it.
+TEST_F(BestowUnattachedTest, UndoingTheEquipOfAnUnattachedEquipmentDetachesIt)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(blade, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameCommand activate;
+    auto *act = activate.MutableExtension(Command_ActivateAbility::ext);
+    act->set_card_id(blade->getId());
+    act->set_ability_index(0);
+    ASSERT_EQ(send(players[0], activate), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameCommand arrow;
+    auto *arr = arrow.MutableExtension(Command_CreateArrow::ext);
+    arr->set_start_player_id(players[0]->getPlayerId());
+    arr->set_start_zone(ZoneNames::STACK);
+    arr->set_start_card_id(token->getId());
+    arr->set_target_player_id(players[0]->getPlayerId());
+    arr->set_target_zone(ZoneNames::TABLE);
+    arr->set_target_card_id(bear->getId());
+    ASSERT_EQ(send(players[0], arrow), Response::RespOk);
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(token->getId());
+    ASSERT_EQ(send(players[0], resolve), Response::RespOk);
+    ASSERT_EQ(blade->getParentCard(), bear);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
 }
 
 } // namespace
