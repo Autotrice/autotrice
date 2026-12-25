@@ -110,7 +110,7 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     // DamageSource$: only the source itself, the attached/triggered permanents, an earlier target or the link's own.
     EXPECT_TRUE(spell("DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredSource", "")
                     .contains("param:DealDamage.DamageSource"));
-    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Remembered")
+    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted")
                     .contains("param:DamageAll.DamageSource"));
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.

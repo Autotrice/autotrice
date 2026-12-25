@@ -632,6 +632,20 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                             : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
             false);
     }
+    if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
+        ability.param(QStringLiteral("ActivationZone")).contains(QLatin1String("Graveyard"))) {
+        // CR 702.97a (Scavenge), 702.184a (Renew) and the like: "Activate only as a sorcery" from the graveyard. The
+        // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
+        const Server_Game *game = player->getGame();
+        const int phase = game->getActivePhase();
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+            !game->getStackOrder().isEmpty()) {
+            return refused(result,
+                           QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
+                               .arg(source->getName()),
+                           false);
+        }
+    }
     if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(),
                                                                  source, &ability, false, &face);
         !forbidden.isEmpty()) {

@@ -530,6 +530,9 @@ struct CardRulesState
     /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
     /// end-step sacrifice riders run. Z, R, U as evoked.
     bool blitzed = false;
+    /// KW-PROTOTYPE, server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
+    /// battlefield its mana cost, colour and P/T are the prototype's (CR 718.3b). Z, R, U as evoked.
+    bool prototyped = false;
     /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
     /// apply. Z, R, U as evoked.
     bool dashed = false;
@@ -1483,6 +1486,14 @@ public:
     bool isBlitzed() const
     {
         return rules.blitzed;
+    }
+    bool isPrototyped() const
+    {
+        return rules.prototyped;
+    }
+    void setPrototyped(bool value)
+    {
+        rules.prototyped = value;
     }
     bool isDashed() const
     {

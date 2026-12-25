@@ -149,7 +149,8 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.eventBlockers, b.eventBlockers) && same(a.eventBlockerZoneChanges, b.eventBlockerZoneChanges) &&
            same(a.eventSources, b.eventSources) && same(a.eventSourceZoneChanges, b.eventSourceZoneChanges) &&
            same(a.eventTargets, b.eventTargets) && same(a.eventTargetZoneChanges, b.eventTargetZoneChanges) &&
-           same(a.eventTargetPlayers, b.eventTargetPlayers);
+           same(a.eventTargetPlayers, b.eventTargetPlayers) && same(a.produced, b.produced) &&
+           same(a.producedKnown, b.producedKnown);
 }
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
@@ -192,8 +193,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.exiledByPlayerId, b.exiledByPlayerId) && same(a.surveilledEpoch, b.surveilledEpoch) &&
            same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.dashed, b.dashed) && same(a.impended, b.impended) && same(a.overloaded, b.overloaded) &&
-           same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
+           same(a.dashed, b.dashed) && same(a.impended, b.impended) && same(a.prototyped, b.prototyped) &&
+           same(a.overloaded, b.overloaded) && same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
            same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
            same(a.paidReturned, b.paidReturned) && same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
            same(a.paidTappedObjects, b.paidTappedObjects) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&

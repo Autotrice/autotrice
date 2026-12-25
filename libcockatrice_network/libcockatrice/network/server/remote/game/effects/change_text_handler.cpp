@@ -172,6 +172,9 @@ public:
         if (chosenWord(to)) {
             QStringList others = words;
             others.removeAll(from);
+            for (const QString &forbidden : link.param(QStringLiteral("ForbiddenNewTypes")).split(QLatin1Char(','))) {
+                others.removeAll(forbidden.trimmed());
+            }
             QStringList keys;
             if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word that replaces %3")
                                         .arg(nameOf(target), kind, from),
