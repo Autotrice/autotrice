@@ -9076,6 +9076,8 @@ QString runResolveSegment(SegmentContext &seg,
     };
     QList<Server_Card *> damagedByLink; // DR2g: the permanents the current DealDamage / DamageAll link really damages
     QList<Server_Player *> damagedPlayersByLink; // the players the same link really damages (RememberDamaged)
+    int damageDealtByLink = 0;       // the damage the same link really deals, after prevention (RememberAmount)
+    bool rememberAmountLink = false; // the current link has RememberAmount$: a redirect body's damage is not counted
     // EXCESS-DAMAGE: the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
     // damage beyond lethal for later links, `excessDamageTo` sends it to the damaged permanent's controller instead,
     // and the totals are written once the link's targets are dealt with.
@@ -9242,6 +9244,7 @@ QString runResolveSegment(SegmentContext &seg,
                     step.dealsDamage = true;
                     step.damageAmount = amount;
                     steps.append(step);
+                    damageDealtByLink += amount;
                     // The counters, not marked damage, decide lethality (the toughness already counts them), so the
                     // card joins the lethal pass without planned damage.
                     if (!damageOrder.contains(permanent)) {
@@ -9258,6 +9261,7 @@ QString runResolveSegment(SegmentContext &seg,
                     damageController.insert(permanent, battlefield);
                 }
                 plannedDamage[permanent] += amount;
+                damageDealtByLink += amount;
                 if (!damagedByLink.contains(permanent)) {
                     damagedByLink.append(permanent);
                 }
@@ -9271,6 +9275,7 @@ QString runResolveSegment(SegmentContext &seg,
             return QString();
         }
         if (loyaltyCounterOf(library, permanent, counterId)) {
+            damageDealtByLink += amount;
             if (amount > 0 && !damagedByLink.contains(permanent)) {
                 damagedByLink.append(permanent);
             }
@@ -9322,6 +9327,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.damageAmount = hurt;
                 nameEventSource(step);
                 steps.append(step);
+                damageDealtByLink += hurt;
                 if (!damagedPlayersByLink.contains(p)) {
                     damagedPlayersByLink.append(p);
                 }
@@ -9332,6 +9338,7 @@ QString runResolveSegment(SegmentContext &seg,
         hurtStep.dealsDamage = true;
         nameEventSource(hurtStep);
         steps.append(hurtStep);
+        damageDealtByLink += hurt * static_cast<int>(to.size());
         for (Server_Player *p : to) {
             if (!damagedPlayersByLink.contains(p)) {
                 damagedPlayersByLink.append(p);
@@ -9379,6 +9386,10 @@ QString runResolveSegment(SegmentContext &seg,
                 permanent, amount, false, effectDamageSource, linkRetired());
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
+            }
+            if (body.applied && rememberAmountLink) {
+                return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be remembered; "
+                                      "resolve it by hand");
             }
             if (body.applied) {
                 for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
@@ -12935,6 +12946,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             damagedByLink.clear();
             damagedPlayersByLink.clear();
+            damageDealtByLink = 0;
+            rememberAmountLink = link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True");
             // EXCESS-DAMAGE: this link's own excess settings (each link starts clean).
             excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
             excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
@@ -12968,6 +12981,10 @@ QString runResolveSegment(SegmentContext &seg,
                             nullptr, hurtAmount, false, effectDamageSource, linkRetired());
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
+                        }
+                        if (body.applied && rememberAmountLink) {
+                            return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be "
+                                                  "remembered; resolve it by hand");
                         }
                         if (body.applied) {
                             for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
@@ -13245,6 +13262,12 @@ QString runResolveSegment(SegmentContext &seg,
                 return dying;
             }
             resolvearms::rememberDamaged(armContext, link, damagedByLink, damagedPlayersByLink);
+            if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                // RememberAmount$ True: the damage this link really dealt is the remembered number
+                // (`Count$RememberedNumber`), a known 0 when prevention left nothing.
+                remembered.produced = true;
+                remembered.amount = remembered.amount.value_or(0) + damageDealtByLink;
+            }
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
