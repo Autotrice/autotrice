@@ -11891,7 +11891,8 @@ QString runResolveSegment(SegmentContext &seg,
                     handlerContext);
             }
         }
-        const bool countsTargetedPlayers = handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
+        const bool countsTargetedPlayers =
+            handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
         if (targeted && allTargets.size() > 1 && !countsTargetedPlayers &&
             !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")

@@ -71,8 +71,7 @@ bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString
     if (!spec.isSupported() || spec.players == TargetSpec::None || spec.hasCards) {
         return false;
     }
-    static const QRegularExpression counted(
-        QStringLiteral("^Count\\$Valid [A-Za-z]+\\.TargetedPlayerCtrl$"));
+    static const QRegularExpression counted(QStringLiteral("^Count\\$Valid [A-Za-z]+\\.TargetedPlayerCtrl$"));
     return counted.match(svars.value(ability.param(QStringLiteral("TokenAmount")).trimmed()).trimmed()).hasMatch();
 }
 

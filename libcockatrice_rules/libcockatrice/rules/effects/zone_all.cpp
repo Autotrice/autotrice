@@ -158,8 +158,7 @@ bool changeTypeNamesTargetedCard(const QString &changeType)
 {
     for (const QString &alt : changeType.split(QLatin1Char(','))) {
         const QString trimmed = alt.trimmed();
-        if (trimmed != QLatin1String("TargetedCard.Self") &&
-            !trimmed.endsWith(QLatin1String(".AttachedTo Targeted")) &&
+        if (trimmed != QLatin1String("TargetedCard.Self") && !trimmed.endsWith(QLatin1String(".AttachedTo Targeted")) &&
             !trimmed.endsWith(QLatin1String("+AttachedTo Targeted"))) {
             return false;
         }
@@ -366,15 +365,15 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
                          targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
-        cardTargeted = target.players == TargetSpec::None && target.hasCards && target.isSupported() &&
-                       !ability.has(QStringLiteral("TargetMin")) && !ability.has(QStringLiteral("TargetMax")) &&
-                       !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Shuffle")) &&
-                       spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Battlefield &&
-                       spec.hasDestination &&
-                       (spec.destination == ZoneMoveSpec::Zone::Hand ||
-                        spec.destination == ZoneMoveSpec::Zone::Graveyard ||
-                        spec.destination == ZoneMoveSpec::Zone::Exile) &&
-                       changeTypeNamesTargetedCard(spec.changeType);
+        cardTargeted =
+            target.players == TargetSpec::None && target.hasCards && target.isSupported() &&
+            !ability.has(QStringLiteral("TargetMin")) && !ability.has(QStringLiteral("TargetMax")) &&
+            !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Shuffle")) &&
+            spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Battlefield &&
+            spec.hasDestination &&
+            (spec.destination == ZoneMoveSpec::Zone::Hand || spec.destination == ZoneMoveSpec::Zone::Graveyard ||
+             spec.destination == ZoneMoveSpec::Zone::Exile) &&
+            changeTypeNamesTargetedCard(spec.changeType);
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :
