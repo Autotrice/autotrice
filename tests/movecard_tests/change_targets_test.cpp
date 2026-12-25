@@ -157,6 +157,8 @@ const char *kScripts[][2] = {
                   "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | RandomTarget$ True\n"},
     {"narrow", "Name:Test Narrow\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | ChangeSingleTarget$ True\n"},
+    {"boltbender", "Name:Test Boltbender\nManaCost:U U\nTypes:Instant\n"
+                   "A:SP$ ChangeTargets | Defined$ ValidStack SpellAbility | TargetType$ Spell | Optional$ True\n"},
     {"mirror", "Name:Test Mirror\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChangeTargets | Cost$ T | TargetType$ Spell.singleTarget+IsTargeting You | ValidTgts$ Card | "
                "TargetRestriction$ Player | ChangeSingleTarget$ True\n"},
@@ -169,7 +171,7 @@ std::string makeDeck()
          {"Test Bolt",       "Test Deflect", "Test Redirect",    "Test Magnet", "Test Magnetizer", "Test Bear",
           "Test Rebound",    "Test Pest",    "Test Relic",       "Test Relic",  "Test Relic",      "Test Swat",
           "Test Swat",       "Test Pinger",  "Test Flametongue", "Test Bounce", "Test Chef",       "Test Meddle",
-          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror"}) {
+          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror", "Test Bolt",       "Test Boltbender"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1197,6 +1199,53 @@ TEST_F(ChangeTargetsTest, DefinedRememberedChangesTheRememberedSpell)
     ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+}
+
+// Boltbender: `Defined$ ValidStack SpellAbility | Optional$ True` asks one optional pick per arrow of every other
+// object on the stack (no separate yes / no), so one spell can be redirected while another keeps its target.
+TEST_F(ChangeTargetsTest, ValidStackRedirectsSomeOtherSpellsAndLeavesOthersAlone)
+{
+    startGame();
+    Server_Card *boltA = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *boltB = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *bender = place(players[0], "Test Boltbender", ZoneNames::HAND);
+    ASSERT_TRUE(boltA && boltB && bender);
+    ASSERT_EQ(moveCmd(players[0], {boltA}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], boltA, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {boltB}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], boltB, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {bender}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], bender), Response::RespOk);
+    int picks = 0;
+    while (game->getPendingResolve() != nullptr && picks < 4) {
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        ASSERT_EQ(spec.kind, PromptSpec::PickPlayer) << "the pick itself is the only question, not a yes / no first";
+        EXPECT_EQ(spec.min, 0) << "any number of the other spells may be left alone";
+        Command_PromptResponse answer;
+        answer.set_prompt_id(game->getPendingResolve()->promptId);
+        if (picks == 0) { // the newest spell on the stack is asked first
+            int index = -1;
+            for (int i = 0; i < spec.options.size(); ++i) {
+                if (spec.options[i].playerId == players[2]->getPlayerId()) {
+                    index = i;
+                }
+            }
+            ASSERT_GE(index, 0);
+            answer.add_option(unsigned(index));
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        ++picks;
+    }
+    EXPECT_EQ(picks, 2) << "one pick per other spell";
+    ASSERT_EQ(arrowsFrom(players[0], boltA).size(), 1);
+    ASSERT_EQ(arrowsFrom(players[0], boltB).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], boltA).first()->getTargetItem(), players[1]) << "kept";
+    EXPECT_EQ(arrowsFrom(players[0], boltB).first()->getTargetItem(), players[2]) << "redirected";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], boltB).first()->getTargetItem(), players[1]);
 }
 
 TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)

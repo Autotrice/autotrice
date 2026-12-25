@@ -1385,6 +1385,18 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff: {
+            // A Vote trigger's lists, recorded when the offer was made for its controller; either may be empty.
+            if (!offer) {
+                break;
+            }
+            const TriggerEventRecord &event = offer->getOfferedEvent();
+            for (const int id : spec.kind == Kind::TriggeredOpponentVotedSame ? event.votedSame : event.votedDiff) {
+                byId(id);
+            }
+            return {};
+        }
         case Kind::TriggeredSourceController:
             // The controller recorded when the damage was dealt (or the targeting spell cast), never the source's
             // current one: it may have died or changed hands since.
@@ -1956,7 +1968,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             int highest = 0;
             bool any = false;
             for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded() && inBase(p) && (!any || p->getLifeTotal() > highest)) {
+                if (p && !p->getConceded() && inBase(p) &&
+                    (!any || (spec.lowestLife ? p->getLifeTotal() < highest : p->getLifeTotal() > highest))) {
                     highest = p->getLifeTotal();
                     any = true;
                 }

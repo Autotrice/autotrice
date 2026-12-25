@@ -43,6 +43,7 @@ struct ManaReplacement
     QString own;    ///< the ability's own mana after the replacement
     QString bonus;  ///< the bonus mana (a suffix of the produced string) after it
     QString refuse; ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
@@ -53,7 +54,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount);
+                                std::optional<int> amount,
+                                int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
 /// such a source). @p amount: how much it makes, nullopt when unknown.
@@ -240,6 +242,14 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
+    /// something: it is then left on the stack as `riderTokenId` for its controller to resolve.
+    QString riderFace;
+    bool riderAsks = false;
+    int riderTokenId = -1;
+    /// The waiting rider's question has been put to its controller (a scry shows the top card) and the rider has not
+    /// finished resolving since, so the mana can't be undone: cancelling the question doesn't unsee the cards.
+    bool riderAsked = false;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
@@ -555,6 +565,7 @@ struct CostPayResult
         bool players = false;  ///< pick an opponent, not cards
         bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
         bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
+        bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
         int count = 1;
         QString text;
         QList<AltPickOption> options;

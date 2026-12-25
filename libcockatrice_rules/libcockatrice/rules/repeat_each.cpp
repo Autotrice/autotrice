@@ -962,6 +962,11 @@ bool remembersOnlyBy(const QList<ScriptAbility> &earlier, const QSet<QString> &p
                 value.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
+            // Forgetting the imprinted cards only narrows the set (Creeping Dread drops its controller's discard).
+            if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
+                value.trimmed() == QLatin1String("Imprinted")) {
+                continue;
+            }
             if (!producers.contains(link.api + QLatin1Char('.') + key)) {
                 return false;
             }
@@ -1222,6 +1227,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
+    } else if (players == QLatin1String("You")) {
+        plan.who = Who::You;
     } else if (players == QLatin1String("OppNonDefendingPlayer")) {
         // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
         // trigger event (server_card_effects.cpp); the support check only has to know the form.
@@ -1280,6 +1287,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // as `DefinedCards$ Remembered` with each pass's card imprinted.
         if (link.param(QStringLiteral("AmountFromVotes")).trimmed() == QLatin1String("True") &&
             plan.over == Over::DefinedCards && plan.fromRemembered && !plan.directRemembered && plan.useImprinted) {
+            plan.amountFromVotes = true;
+        } else if (link.param(QStringLiteral("AmountFromVotes")).trimmed() == QLatin1String("True") &&
+                   plan.over == Over::Players) {
+            // VOTE-PLAYER: a loop over players reads how many votes each player got from an earlier vote over players.
             plan.amountFromVotes = true;
         } else {
             r << QStringLiteral("param:RepeatEach.AmountFromVotes");

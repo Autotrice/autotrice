@@ -171,7 +171,7 @@ public:
     static int idByName(const Server_Player *p, const QString &name)
     {
         for (const Server_Counter *counter : p->getCounters()) {
-            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
                 return counter->getId();
             }
         }
@@ -221,7 +221,7 @@ private:
             step.delta = change;
             undoSteps.append(step);
             if (Server_Game *game = p->getGame(); game && change < 0) {
-                game->notePlayerCountersRemoved(p->getPlayerId(), counter->getName().trimmed().toLower(), -change);
+                game->notePlayerCountersRemoved(p->getPlayerId(), rules::playerCounterKey(counter->getName()), -change);
             }
         }
     }

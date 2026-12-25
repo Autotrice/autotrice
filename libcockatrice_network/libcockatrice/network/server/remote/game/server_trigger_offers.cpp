@@ -81,6 +81,7 @@ struct Watcher
     QString zone = ZoneNames::TABLE;
     bool printedLost = false;
     bool lossUnknown = false;
+    int paidX = -1; ///< a spell's own trigger offered on its paid event: the X its offer carries
 };
 
 struct Candidate
@@ -381,6 +382,8 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
     appendUniqueObjects(record.eventTargets, record.eventTargetZoneChanges, extra.eventTargets,
                         extra.eventTargetZoneChanges);
     appendUniquePlayers(record.eventTargetPlayers, extra.eventTargetPlayers);
+    record.votedSame = extra.votedSame;
+    record.votedDiff = extra.votedDiff;
     return record;
 }
 
@@ -1380,6 +1383,14 @@ void offerTriggers(Server_Game *game,
         // Cellarspawn, Tokka & Rahzar), while CardPower/CardCounters above stay the watcher's.
         if (spell.card.cmcKnown) {
             board.sourceCard = spell.card;
+        }
+        // t8-742: the number the watcher kept as it entered; none chosen leaves the value unknown.
+        if (source) {
+            board.chosenNumber = source->getChosenNumber();
+        }
+        if (xVar == QLatin1String("ChosenNumber") && !face.svars.contains(xVar)) {
+            spell.card.xValue = board.chosenNumber;
+            return;
         }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
@@ -2641,6 +2652,32 @@ void offerTriggers(Server_Game *game,
                                        opponentsAttacked});
                     candidates.last().offerController =
                         offerController == watcher.controller ? nullptr : offerController;
+                    if (event.kind == rules::TriggerSpec::Event::Vote) {
+                        // Defined$ TriggeredOpponentVotedSame / Diff: the watcher's opponents who voted for a choice
+                        // its controller also voted for, and those who voted for none it did. Nothing without a vote
+                        // of the controller's own.
+                        const int me = watcher.controller->getPlayerId();
+                        QSet<QString> mine;
+                        for (int v = 0; v < event.voteVoters.size(); ++v) {
+                            if (event.voteVoters.at(v) == me) {
+                                mine.insert(event.voteChoices.at(v));
+                            }
+                        }
+                        if (!mine.isEmpty()) {
+                            for (int v = 0; v < event.voteVoters.size(); ++v) {
+                                const int voter = event.voteVoters.at(v);
+                                if (voter == me) {
+                                    continue;
+                                }
+                                QList<int> &into = mine.contains(event.voteChoices.at(v))
+                                                       ? candidates.last().extraObjects.votedSame
+                                                       : candidates.last().extraObjects.votedDiff;
+                                if (!into.contains(voter)) {
+                                    into.append(voter);
+                                }
+                            }
+                        }
+                    }
                     const int originalCandidate = int(candidates.size()) - 1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
@@ -2841,15 +2878,14 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || event.spellPaidEvent ||
-            !rule || !caster || caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) ||
-            event.faceDown) {
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || !rule || !caster ||
+            caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
             continue;
         }
         // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One
         // granted watcher per grantor, offered in the grantor's name (its face holds the trigger and `DB$ Cascade`).
         if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
-            spellCard && !event.faceDown && spellCard->getZone() &&
+            spellCard && !event.spellPaidEvent && !event.faceDown && spellCard->getZone() &&
             spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
             for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
                 const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
@@ -2890,19 +2926,31 @@ void offerTriggers(Server_Game *game,
         for (rules::SpellFacts &past : context.castHistory) {
             past.card.youControl = true;
         }
+        context.spellPaidEvent = event.spellPaidEvent;
         const Server_Card *selfSpell = qobject_cast<Server_Card *>(event.subject.data());
         for (int i = 0; i < prep.specs.size(); ++i) {
             const rules::TriggerSpec &spec = prep.specs[i];
+            // The paid event offers only the `if you do` triggers that wait for the X paid.
+            if (spec.paidXGate != event.spellPaidEvent) {
+                continue;
+            }
             // X binding (t8-191): a self-cast filter's SVar test reads the spell's own face.
             bindSpellX(context.spell, spec, *prep.face, selfSpell, caster);
             if (!spec.selfOnly || !spec.matches(event.kind) || spec.hasTargetsValid || !rule->matches(spec, context)) {
                 continue;
             }
-            if (spec.gate.conditional &&
-                serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, nullptr) == rules::Match::No) {
+            if (spec.paidXGate) {
+                // Never offered on a guess: an X the server didn't record leaves the trigger to the player.
+                if (!selfSpell || serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, selfSpell) !=
+                                      rules::Match::Yes) {
+                    continue;
+                }
+            } else if (spec.gate.conditional && serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster,
+                                                                            nullptr) == rules::Match::No) {
                 continue;
             }
             Watcher spellWatcher{nullptr, e, event.name, event.providerId, event.activeFace, caster};
+            spellWatcher.paidX = spec.paidXGate ? selfSpell->getXPaid() : -1;
             // The self watcher is the spell itself, so it sits on the stack: a line that names Stack watches from
             // there (a line with no TriggerZones keeps the battlefield default, which this watcher still answers).
             if (spec.watchZones.contains(QLatin1String(ZoneNames::STACK))) {
@@ -3291,6 +3339,8 @@ void offerTriggers(Server_Game *game,
             !fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
+        } else if (watcher.paidX >= 0) {
+            offer->setXPaid(watcher.paidX);
         }
         TriggerEventRecord record = recordFor(game, c, event);
         noteDepartedSource(record, watcher, c, event);
@@ -3476,7 +3526,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
-        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Shuffled,
+        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Vote, Event::Shuffled,
         // T5b handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,

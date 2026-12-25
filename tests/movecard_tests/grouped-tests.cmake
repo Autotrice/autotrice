@@ -377,8 +377,10 @@ set(MOVECARD_GROUPED_TESTS
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    t8_741_sel_cardfacts_predicates_test
     train_t8_712_cost_evidence_forage_test
     train_t8_758_animate_keys_test
+    t8_748_count_expr_set_forms_server_test
     t8_776_changezone_foretold_test
     train_t8_783_bid_life_test
     train_t8_795_player_keyword_grants_test

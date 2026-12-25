@@ -536,7 +536,7 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 
 bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller)
 {
-    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
+    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp", "Ninjutsu"};
     static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
     const int dot = term.indexOf(QLatin1Char('.'));
     const QString base = dot < 0 ? term : term.left(dot);
@@ -740,6 +740,16 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
         }
     }
+    // #2307: the X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
+    if (trigger.param(QStringLiteral("CheckSVar")).trimmed() == QLatin1String("CastSA>Count$xPaid")) {
+        if (spec.selfOnly && !spec.hasTargetsValid) {
+            spec.needsCostFacts = true;
+            spec.paidXGate = true;
+        } else {
+            // The gate reader drops a trigger-param: reason for CheckSVar$ once it parses, so name the count.
+            spec.unsupported.append(QStringLiteral("count:CastSA>xPaid"));
+        }
+    }
     // OrderDuplicates$ True: identical triggers from several copies go on the stack in stack order; nothing to judge.
     if (trigger.has(QStringLiteral("OrderDuplicates")) &&
         trigger.param(QStringLiteral("OrderDuplicates")).trimmed() != QLatin1String("True")) {
@@ -889,6 +899,15 @@ void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.saNamesSpell = anySpell;
     spec.saNamesAbility = anyAbility;
+    // Only the spell half judges whose turn it is, enchanted players and remembered players; an activation is matched
+    // on You / Opponent alone (activationMatches), so a trigger that hears abilities can't take those caster words.
+    const bool plainActivator = spec.activator == TriggerSpec::PlayerFilter::Any ||
+                                spec.activator == TriggerSpec::PlayerFilter::You ||
+                                spec.activator == TriggerSpec::PlayerFilter::Opponent;
+    if (anyAbility && (!plainActivator || spec.activatorActive || spec.activatorNotActive ||
+                       spec.activatorNotRemembered || spec.activatorEnchantedBy)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidActivatingPlayer"));
+    }
     if (control != 0) {
         const TriggerSpec::PlayerFilter controller =
             control > 0 ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;

@@ -25,6 +25,8 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
                              "PlayerTurn",  "OpponentTurn", "LifeAmount"};
     if (!all) {
         allowed.insert(QStringLiteral("ValidCause")); // judged per loss; a LifeLostAll batch keeps it manual
+    } else {
+        allowed.insert(QStringLiteral("ValidAmountEach")); // each player's own loss, judged like LifeAmount$
     }
     eventparams::checkParams(trigger, spec, mode, allowed);
     if (!all) {
@@ -34,16 +36,18 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
-    if (trigger.has(QStringLiteral("LifeAmount"))) {
-        // LifeAmount$ <compare>: how much life was lost, the amount the event carries. An SVar operand is not a
-        // number the event can settle, so it keeps the reason.
+    const QString amountKey = trigger.has(QStringLiteral("ValidAmountEach")) ? QStringLiteral("ValidAmountEach")
+                                                                             : QStringLiteral("LifeAmount");
+    if (trigger.has(amountKey)) {
+        // LifeAmount$ (LifeLostAll: ValidAmountEach$, each player's loss is its own event) <compare>: how much life was
+        // lost, the amount the event carries. An SVar operand is not a number the event can settle, so it keeps the
+        // reason.
         ConditionCompare compare;
-        if (ConditionCompare::parse(trigger.param(QStringLiteral("LifeAmount")).trimmed(), compare) &&
-            compare.operandSVar.isEmpty()) {
+        if (ConditionCompare::parse(trigger.param(amountKey).trimmed(), compare) && compare.operandSVar.isEmpty()) {
             spec.hasLifeAmount = true;
             spec.lifeAmount = compare;
         } else {
-            spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".LifeAmount"));
+            spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QLatin1Char('.') + amountKey);
         }
     }
     eventparams::parseTurnFilter(trigger, spec, mode);

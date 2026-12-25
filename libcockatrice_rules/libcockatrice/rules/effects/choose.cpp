@@ -24,6 +24,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <limits>
 
 namespace rules
 {
@@ -152,6 +153,11 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
+        // list is comma separated.
+        for (QString &option : spec.options) {
+            option.replace(QLatin1Char(';'), QLatin1Char(','));
+        }
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));
@@ -738,6 +744,38 @@ QStringList checkChooseLink(const ScriptAbility &link)
     return checkChoose(link, false, nullptr);
 }
 
+/// Another ChooseNumber on @p face than the entry one (@p svar): the kept number would go stale.
+static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
+{
+    const auto picksNumber = [](const ScriptAbility &a) { return a.api == QLatin1String("ChooseNumber"); };
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && picksNumber(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
+    }
+    if (std::any_of(face.abilities.cbegin(), face.abilities.cend(), picksNumber)) {
+        return true;
+    }
+    // The entry SVar run again from another line (a trigger's Execute$, a SubAbility$, ...) would name a second number.
+    const auto reusesSvar = [&svar](const ScriptAbility &a) {
+        return std::any_of(a.params.cbegin(), a.params.cend(), [&svar](const auto &param) {
+            const QStringList names = param.second.split(QLatin1Char(','));
+            return std::any_of(names.cbegin(), names.cend(), [&svar](const QString &n) { return n.trimmed() == svar; });
+        });
+    };
+    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.triggers, &face.statics, &face.replacements}) {
+        if (std::any_of(lines->cbegin(), lines->cend(), reusesSvar)) {
+            return true;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && reusesSvar(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
@@ -747,6 +785,38 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         return out;
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
+        static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
+                                              QStringLiteral("Max"),      QStringLiteral("ListTitle"),
+                                              QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
+                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        const auto flag = [&](const char *name) {
+            return link.param(QLatin1String(name)).trimmed() == QLatin1String("True");
+        };
+        // A secretly chosen number that would be revealed afterwards has no reveal step here.
+        if (parts.size() != 3 || (link.has(QStringLiteral("Secretly")) && !(flag("Secretly") && flag("KeepSecret"))) ||
+            (link.has(QStringLiteral("KeepSecret")) && !flag("KeepSecret")) ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
+        // The kept number is the one named on entry: a face that names another later stays manual.
+        if (!number.reasons.isEmpty() || choosesAnotherNumber(face, parts.value(2).trimmed())) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.numberChoice = true;
+        out.secretNumber = flag("KeepSecret");
+        out.number = number;
+        return out;
+    }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
          link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
@@ -1164,6 +1234,50 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         link.param(QStringLiteral("Secretly")).trimmed() != QLatin1String("True")) {
         spec.reasons.append(QStringLiteral("param:ChooseCard.Secretly"));
     }
+    // Picks constrained as a set. Each form is read only in the plain battlefield shape its cards use.
+    const auto flag = [&](const char *key) {
+        if (!link.has(QLatin1String(key))) {
+            return false;
+        }
+        if (link.param(QLatin1String(key)).trimmed() != QLatin1String("True")) {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.") + QLatin1String(key));
+            return false;
+        }
+        return true;
+    };
+    spec.controlAndNot = flag("ControlAndNot");
+    spec.eachDifferentPower = flag("EachDifferentPower");
+    spec.differentPowers = flag("WithDifferentPowers");
+    const bool plainPool = spec.zones == QStringList{QStringLiteral("Battlefield")} && spec.each.isEmpty() &&
+                           spec.greatest.isEmpty() && !randomPick && !fromDefined && !targetOnly && of.isEmpty() &&
+                           !link.has(QStringLiteral("ControlledByPlayer"));
+    const bool anyCount = link.has(QStringLiteral("Amount")) || link.has(QStringLiteral("MinAmount"));
+    if (spec.controlAndNot &&
+        !(plainPool && !spec.choices.isEmpty() && spec.mandatory && spec.amount == 1 && spec.amountExpr.isEmpty() &&
+          !link.has(QStringLiteral("MinAmount")) && !spec.eachDifferentPower && !spec.differentPowers)) {
+        spec.reasons.append(QStringLiteral("param:ChooseCard.ControlAndNot"));
+    }
+    if (spec.eachDifferentPower && !(plainPool && !spec.choices.isEmpty() && !anyCount && !spec.mandatory &&
+                                     spec.chooserDefined.isEmpty() && !spec.targetedChooser && !spec.differentPowers)) {
+        spec.reasons.append(QStringLiteral("param:ChooseCard.EachDifferentPower"));
+    }
+    if (spec.differentPowers && !(plainPool && !spec.mandatory && spec.minAmount <= 0)) {
+        spec.reasons.append(QStringLiteral("param:ChooseCard.WithDifferentPowers"));
+    }
+    if (link.has(QStringLiteral("WithTotalPower"))) {
+        // "Any number of creatures they control with total power N or less": Forge reads no Choices$ here.
+        bool number = false;
+        const int total = link.param(QStringLiteral("WithTotalPower")).trimmed().toInt(&number);
+        if (number && total >= 0 && plainPool && spec.choices.isEmpty() && !anyCount && !spec.mandatory &&
+            !spec.controlAndNot && !spec.eachDifferentPower && !spec.differentPowers) {
+            spec.maxTotalPower = total;
+            spec.choices = QStringLiteral("Creature");
+            spec.chooserCards = true;
+            spec.amount = std::numeric_limits<int>::max();
+        } else {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.WithTotalPower"));
+        }
+    }
     if (targetOnly) {
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const TargetCountBounds bounds = targetCountBounds(link);
@@ -1209,20 +1323,33 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> keys = {"Defined",          "ChoiceZone",
-                                       "Choices",          "Amount",
-                                       "MinAmount",        "Mandatory",
-                                       "ChoiceTitle",      "ValidTgts",
-                                       "ChooseEach",       "EachBasicType",
-                                       "RememberChosen",   "ImprintChosen",
+    static const QSet<QString> keys = {"Defined",
+                                       "ChoiceZone",
+                                       "Choices",
+                                       "Amount",
+                                       "MinAmount",
+                                       "Mandatory",
+                                       "ChoiceTitle",
+                                       "ValidTgts",
+                                       "ChooseEach",
+                                       "EachBasicType",
+                                       "RememberChosen",
+                                       "ImprintChosen",
                                        "Reveal",           // every zone read here is public
                                        "ChoiceController", // written by RepeatEachPlan
                                        "ChoiceOwner",      // written by RepeatEachPlan
                                        "ChoiceGreatest",   // written by RepeatEachPlan
-                                       "AILogic",          "ForgetOtherRemembered",
-                                       "ForgetChosen",     "ControlledByPlayer",
-                                       "AtRandom",         "Secretly",
-                                       "StartingWith"};
+                                       "AILogic",
+                                       "ForgetOtherRemembered",
+                                       "ForgetChosen",
+                                       "ControlledByPlayer",
+                                       "AtRandom",
+                                       "Secretly",
+                                       "StartingWith",
+                                       "ControlAndNot",
+                                       "EachDifferentPower",
+                                       "WithDifferentPowers",
+                                       "WithTotalPower"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
     if (!spec.definedCards.isEmpty()) {
