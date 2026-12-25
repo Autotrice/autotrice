@@ -92,6 +92,11 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wall", "Name:Test Wall\nManaCost:1 G\nTypes:Creature Wall\nPT:0/9\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:3 G\nTypes:Enchantment\nR:Event$ CreateToken | ActiveZones$ Battlefield | "
+                "ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken | EffectOnly$ True\n"
+                "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
+    {"anthem", "Name:Test Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"predation", "Name:Test Predation\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | "
                   "ChooseOrder$ True | UseImprinted$ True | RepeatSubAbility$ DBToken\n"
                   "SVar:DBToken:DB$ Token | TokenScript$ g_4_4_beast | TokenOwner$ You | RememberTokens$ True | "
@@ -106,7 +111,7 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Predation", "Test Wall"}) {
+    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -318,6 +323,34 @@ TEST_F(T8607Test, ALethallyDamagedCreatureDiesAndUndoBringsItBack)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, ATokenDoublerRefusesTheFightInsteadOfSkippingIt)
+{
+    startGame();
+    put(players[0], "Test Doubler");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << "the spell is refused, not half-resolved";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript)
+{
+    startGame();
+    put(players[0], "Test Anthem");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << "the spell is refused, not half-resolved";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 } // namespace

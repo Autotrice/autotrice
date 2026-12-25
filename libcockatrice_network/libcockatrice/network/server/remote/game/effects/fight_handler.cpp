@@ -299,6 +299,30 @@ public:
             return refuse(QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                               .arg(nameOf(target.card)));
         }
+        // A token doubler (Doubling Season, Parallel Lives) makes more than one token: the step would fight none.
+        const int group = ctx.remembered->pendingTokenGroups.first();
+        if (ctx.remembered->tokenGroupCounts.value(group, -1) != 1) {
+            return refuse(QStringLiteral("the pass makes more than one token (a token replacement applies); resolve "
+                                         "the fight by hand"));
+        }
+        // The token's power and toughness are read from its script; counters on entering or a power/toughness static
+        // on the battlefield would change them.
+        bool changesPt = ctx.remembered->tokenGroupsWithCounters.contains(group);
+        for (const Server_Player *player : ctx.players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
+                for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
+                        changesPt = changesPt || line.has(QString::fromLatin1(key));
+                    }
+                }
+            }
+        }
+        if (changesPt) {
+            return refuse(QStringLiteral("the new token's power or toughness would change on entering; resolve the "
+                                         "fight by hand"));
+        }
         const rules::CardFacts &token = ctx.plannedTokenFacts->last();
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster);
         int basePower = 0;
