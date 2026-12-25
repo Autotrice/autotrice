@@ -1654,6 +1654,8 @@ void offerTriggers(Server_Game *game,
                 const Server_Card *host = source ? source->getParentCard() : nullptr;
                 context.turnPlayerIsEnchanted =
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
+                context.turnPlayerIsChosen =
+                    source && event.turnPlayerId >= 0 && source->getChosenPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
                 // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's
@@ -3330,6 +3332,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // BecomesPlotted: the plot special action or an AlterAttribute marked a card plotted.
+        Event::BecomesPlotted,
         // GiveGift: the gift a spell promised at cast time is given during its resolve.
         Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a

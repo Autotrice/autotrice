@@ -55,8 +55,12 @@ TEST(T8_231CostActivator, StaticReasonsNoLongerNameTheActivator)
 TEST(T8_231CostActivator, OtherPlayerWordsStayManual)
 {
     const CostModifier m =
-        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Type$ Spell | Amount$ 1");
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Player.Chosen | Type$ Spell | Amount$ 1");
     EXPECT_EQ(m.activator, CostModifier::Activator::Other);
+    // The player the Aura enchants is read since #3454.
+    EXPECT_EQ(
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Type$ Spell | Amount$ 1").activator,
+        CostModifier::Activator::EnchantedBy);
 }
 
 namespace

@@ -127,6 +127,14 @@ const char *kScripts[][2] = {
      "Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Compare Y GE5.3.1\n"
      "SVar:Y:TriggeredCard$CastTotalManaSpent\n"},
+    // Molten-Core Maestro.
+    {"maestro", "Name:Test Maestro\nManaCost:1 R\nTypes:Creature Goblin Bard\nPT:2/2\n"
+                "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
+                "Battlefield | Execute$ TrigPutCounter\n"
+                "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                "SubAbility$ DBMana\n"
+                "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ Y | ConditionCheckSVar$ X | ConditionSVarCompare$ GE5\n"
+                "SVar:X:TriggeredCard$CastTotalManaSpent\nSVar:Y:Count$CardPower\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
@@ -135,7 +143,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Conduit", "Test Opus", "Test Bear", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -395,6 +403,41 @@ TEST_F(TriggeredManaSpentTest, AThresholdGateReadsKnownTotalsOnBothSides)
     ASSERT_EQ(moveCmd(players[0], big, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     big->setManaSpent({0, 0, 0, 1, 0, 4}); // five mana
     EXPECT_EQ(gained(), 3);
+}
+
+/// The +1/+1 counter goes on first, so the mana equals the power with it; undo takes back both.
+TEST_F(TriggeredManaSpentTest, ManaEqualToPowerCountsTheCounterPutFirst)
+{
+    startGame();
+    Server_Card *maestro = place(players[0], "Test Maestro", ZoneNames::TABLE);
+    const auto red = [this]() {
+        for (const Server_Counter *counter : players[0]->getCounters()) {
+            if (counter->getName() == QLatin1String("r")) {
+                return counter->getCount();
+            }
+        }
+        return -1;
+    };
+    Server_Card *small = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], small, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    small->setManaSpent({0, 0, 0, 1, 0, 3}); // four mana: the counter only
+    GameEventStorage first;
+    resolveOffer(first);
+    const int plus = maestro->counterIdForType(QStringLiteral("+1/+1"));
+    EXPECT_EQ(maestro->getCounter(plus), 1);
+    EXPECT_EQ(red(), 0);
+    Server_Card *big = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], big, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    big->setManaSpent({0, 0, 0, 1, 0, 4}); // five mana
+    GameEventStorage second;
+    resolveOffer(second);
+    EXPECT_EQ(maestro->getCounter(plus), 2);
+    EXPECT_EQ(red(), 4) << "a 2/2 with two counters, the second one put on by this trigger";
+    Command_UndoResolve undo;
+    GameEventStorage third;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, third), Response::RespOk);
+    EXPECT_EQ(maestro->getCounter(plus), 1);
+    EXPECT_EQ(red(), 0);
 }
 
 TEST_F(TriggeredManaSpentTest, AThresholdGateStaysManualWhenTheTotalIsUnknown)

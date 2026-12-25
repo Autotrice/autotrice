@@ -137,6 +137,9 @@ struct EndOfTurnBuff
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
     /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
+    /// `AnimateAll | CantHaveKeyword$`: keywords the permanent can't have while the buff stands; they go after every
+    /// grant whatever its timestamp (also listed in removeKeywords).
+    QStringList cantHaveKeywords;
     /// `Animate | RemoveAllAbilities$ True`: the permanent has no abilities while the buff stands (abilityLossOf reads
     /// it like a `RemoveAllAbilities$` static stamped with `timestamp`).
     bool removeAllAbilities = false;
@@ -313,17 +316,18 @@ struct EndOfTurnBuff
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
-               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
-               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
-               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
-               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
-               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
-               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
-               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
+               goadedBy == o.goadedBy && detainedBy == o.detainedBy && sameAttackerAs(o) &&
+               canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
+               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
+               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
+               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
@@ -357,6 +361,7 @@ struct ResolveDetachedAttachment
     int attachedCardId = -1;
     int parentPlayerId = -1;
     int parentCardId = -1;
+    bool bestowed = false; ///< KW-BESTOW: unattaching ends the bestow; undo marks it again
 };
 
 /// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
@@ -542,6 +547,7 @@ struct ResolveRecord
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
+    bool spellBestowed = false;   ///< KW-BESTOW: the spell was bestowed; undo marks it again
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
@@ -647,6 +653,9 @@ class Server_AbstractPlayer;
 /// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
 /// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
 /// can't read here (triggers, modal spells, split cards, unsupported links).
+/// KW-BESTOW: paying the bestow cost (or undoing it) changes what the spell is: judge its arrows again.
+void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell);
+
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,

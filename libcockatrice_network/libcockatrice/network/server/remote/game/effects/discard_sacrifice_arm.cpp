@@ -294,6 +294,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         affected = definedOrder;
     }
     for (Server_Player *p : affected) {
+        // CANT-ACTION: a `Mode$ CantDiscard` static names this player against the caster's effect, so nothing is
+        // discarded from them.
+        if (discard && !serverrules::canDiscard(p, caster)) {
+            continue;
+        }
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();

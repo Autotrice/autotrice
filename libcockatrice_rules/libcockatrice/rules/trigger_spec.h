@@ -138,6 +138,7 @@ struct TriggerSpec
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
+        BecomesPlotted,    ///< a card became plotted (CR 702.170; trigger_mode.cpp; the plotted card is the subject)
     };
     enum class PlayerFilter
     {
@@ -151,6 +152,7 @@ struct TriggerSpec
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
+        Chosen,                 ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
         CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
 
