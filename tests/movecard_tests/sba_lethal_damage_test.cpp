@@ -447,7 +447,8 @@ TEST_F(LethalTest, SeveralDieTogetherAsOneUndoUnitAndUndoRestoresDamage)
     ASSERT_TRUE(game->hasResolveHistory());
     EXPECT_EQ(game->lastResolveRecord().steps.size(), 1);
     GameEventStorage ges;
-    ASSERT_EQ(undo(players[1], ges), Response::RespOk); // the record belongs to the first creature's controller
+    // #3431: the record belongs to the player whose command it followed, so their undo asks nobody.
+    ASSERT_EQ(undo(players[0], ges), Response::RespOk);
     ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     Server_Card *back = zone(players[1], ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(back->getDamage(), 2);
@@ -684,9 +685,9 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Dirge"), 1);
 
     // The kill the lord's death caused is its own undo unit on top of the combat damage unit: one undo brings the
-    // bear back with its damage, and it is not killed again.
+    // bear back with its damage, and it is not killed again. Both units belong to the attacking player (#3431).
     GameEventStorage u;
-    ASSERT_EQ(undo(players[1], u), Response::RespOk);
+    ASSERT_EQ(undo(players[0], u), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Lord"), 1);
