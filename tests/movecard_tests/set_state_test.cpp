@@ -111,6 +111,8 @@ const char *kScripts[][2] = {
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"kamigawa", "Name:Test Budoka\nManaCost:1 G\nTypes:Creature Human Monk\nPT:1/1\n"
                  "AlternateMode:Flip\n\nALTERNATE\n\nName:Test Budoka Awake\nTypes:Creature Spirit\nPT:3/3\n"},
+    {"massturn", "Name:Test Mass Turn\nManaCost:1 G\nTypes:Instant\n"
+                 "A:SP$ SetState | Defined$ Valid Creature.Human | Mode$ Transform\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"meldleft", "Name:Test Meld Left\nManaCost:3\nTypes:Creature Angel\nPT:4/3\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
@@ -159,10 +161,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
-          "Test Cond Spell", "Test Gated Turn", "Test Villager", "Test Budoka", "Test Bear", "Test Meld Left",
-          "Test Meld Right", "Test Odd Half", "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
+    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell",
+                             "Test Face Up Spell", "Test Cond Spell", "Test Gated Turn", "Test Mass Turn",
+                             "Test Villager", "Test Budoka", "Test Bear", "Test Meld Left", "Test Meld Right",
+                             "Test Odd Half", "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -433,6 +435,29 @@ TEST_F(SetStateTest, ADefinedTargetedTransformTurnsTheEarlierLinksTargetAndUndoR
     EXPECT_EQ(villager->getActiveFace(), "Test Wolf");
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_NE(villager->getActiveFace(), "Test Wolf");
+}
+
+TEST_F(SetStateTest, AValidSelectorSetSkipsTokensFaceDownAndScriptlessPermanents)
+{
+    startGame();
+    // A lone matching token is skipped (CR 701.28c), not a refusal of the whole effect.
+    Server_Card *lone = put(players[1], "Test Villager", ZoneNames::TABLE);
+    lone->setDestroyOnZoneChange(true);
+    Server_Card *spell = put(players[0], "Test Mass Turn", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(lone->getActiveFace(), QString());
+
+    // Among several matches, the token and the face-down permanent are skipped and the real one turns.
+    Server_Card *token = put(players[1], "Test Villager", ZoneNames::TABLE);
+    token->setDestroyOnZoneChange(true);
+    Server_Card *down = put(players[1], "Test Villager", ZoneNames::TABLE);
+    down->setFaceDown(true);
+    Server_Card *real = put(players[1], "Test Villager", ZoneNames::TABLE);
+    spell = put(players[0], "Test Mass Turn", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(real->getActiveFace(), "Test Wolf");
+    EXPECT_EQ(token->getActiveFace(), QString());
+    EXPECT_EQ(down->getActiveFace(), QString());
 }
 
 TEST_F(SetStateTest, ACountGateRunsOrSkipsTheTransform)
