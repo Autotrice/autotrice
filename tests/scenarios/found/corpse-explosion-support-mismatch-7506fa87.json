@@ -1,0 +1,150 @@
+{
+    "cards": [
+        "Forest",
+        "Mountain",
+        "Plains",
+        "Corpse Explosion",
+        "Island",
+        "Swamp"
+    ],
+    "name": "corpse-explosion-support-mismatch-7506fa87",
+    "origin": "found by sim_runner --probe-card \"Corpse Explosion\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Corpse Explosion code 11: this spell has no damage amount the server can read)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Corpse Explosion"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 12
+    },
+    "steps": [
+        {
+            "card": "Corpse Explosion",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Corpse Explosion",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Corpse Explosion",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "7506fa87 support_mismatch (Corpse Explosion): RESOLVE_REFUSED: Corpse Explosion code : this spell has no damage amount the server can read"
+}

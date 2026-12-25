@@ -118,7 +118,8 @@ public:
     }
 };
 
-// Shahrazad (a subgame) and Word of Command (playing another player's card) keep unsupported shapes.
+// Chaos Warp, Teferi's Protection, Chandra's Ignition and Warp World are automated now; Shahrazad (a subgame) and
+// Word of Command (playing another player's card) keep unsupported shapes.
 const char *kRealCards[] = {"s/shahrazad.txt", "w/word_of_command.txt"};
 const char *kRealNames[] = {"Shahrazad", "Word of Command"}; // each still has an unsupported shape
 

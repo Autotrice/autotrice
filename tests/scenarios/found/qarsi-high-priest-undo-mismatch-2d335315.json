@@ -1,0 +1,155 @@
+{
+    "cards": [
+        "Forest",
+        "Mountain",
+        "Plains",
+        "Swamp",
+        "Qarsi High Priest",
+        "Island"
+    ],
+    "name": "qarsi-high-priest-undo-mismatch-2d335315",
+    "origin": "found by sim_runner --probe-card \"Qarsi High Priest\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Qarsi High Priest did not restore the state:\n  - (lost) A.deck#4 goo.gle/debugonly    id: 4 name: \"Forest\" tapped: false provider_)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Qarsi High Priest"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Qarsi High Priest",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Qarsi High Priest",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Qarsi High Priest",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Qarsi High Priest",
+            "do": "resolve"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Qarsi High Priest",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "2d335315 undo_mismatch (Fierce Invocation): undo probe: undo-resolve of Fierce Invocation did not restore the state: - (lost) A.deck id: name: \"Forest\" tapped: false provider_id: \"\" + (extra) ..."
+}

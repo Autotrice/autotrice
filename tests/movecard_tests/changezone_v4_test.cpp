@@ -568,7 +568,9 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresTheOrder
     }
     EXPECT_GE(rocks, 1);
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
+    // The Shuffle handler keeps the order it replaced (#1830), so the undo restores it and takes the artifact back out.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << "undo restores the order the shuffle replaced";
+    EXPECT_EQ(library->getCards().size(), before) << "undo takes the artifact back out of the library";
     EXPECT_EQ(library->getCards(), order);
     EXPECT_NE(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Test Rock")), nullptr);
 }

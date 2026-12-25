@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -78,7 +79,7 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    // Dream Halls grants its cost to other spells: it is read and supported, but is no cost of casting Dream Halls.
+    // Dream Halls grants its cost to other spells: the line parses, but the card stays manual (#2728).
     QFile halls(folder + QStringLiteral("/d/dream_halls.txt"));
     ASSERT_TRUE(halls.open(QIODevice::ReadOnly));
     const CardFace face = CardScript::parse(QString::fromUtf8(halls.readAll())).faces.value(0);
@@ -87,4 +88,10 @@ TEST(AltCostDiscardTapSpec, RealScripts)
     const AlternativeCostStatic granted = AlternativeCostStatic::parse(face.statics.first(), face.svars);
     EXPECT_TRUE(granted.forOtherSpells);
     EXPECT_TRUE(granted.isSupported()) << granted.reasons.join(",").toStdString();
+    const FaceSupport support = checkSupport(face);
+    QStringList reasons = support.vetoReasons;
+    for (const AbilitySupport &ability : support.abilities) {
+        reasons += ability.reasons;
+    }
+    EXPECT_TRUE(reasons.contains("static:AlternativeCost:other-spells")) << reasons.join(",").toStdString();
 }

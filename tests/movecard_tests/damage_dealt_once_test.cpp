@@ -21,6 +21,7 @@
 #include <QMap>
 #include <QProcessEnvironment>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -401,8 +402,14 @@ TEST_F(DamageDealtOnceTest, OneOfferPerSourceForAWatcherOfAllYourCreatures)
     ASSERT_EQ(deal(), Response::RespOk);
     // Offers of one watcher's one trigger share a token (G1a); each member keeps its own source's damage.
     const QList<Server_Card *> mine = offers(players[0]);
+    // G1a: the two sources' triggers share one offer token, one member per source.
     ASSERT_EQ(mine.size(), 1);
     ASSERT_EQ(mine[0]->getOfferCount(), 2);
+    int total = mine[0]->getOfferedEventAmount();
+    for (const OfferedMember &member : mine[0]->getOfferedQueue()) {
+        total += member.event.amount;
+    }
+    EXPECT_EQ(total, 6);
     const int life = players[0]->getLifeTotal();
     QList<int> gained;
     for (int i = 0; i < 2; ++i) {
