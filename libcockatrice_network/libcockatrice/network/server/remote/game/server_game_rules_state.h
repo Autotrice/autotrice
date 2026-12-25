@@ -122,6 +122,8 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
+    QList<std::shared_ptr<Server_Card>> keptSpellCopies;
     /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
     QStringList sentEffectLines;
     QList<ControlEffect> controlEffects;
@@ -137,6 +139,8 @@ struct Server_Game::RulesState
     int initiativeId = -1;
     QSet<int> pendingDesignations;
     QSet<int> citysBlessingHolders;
+    /// Bookkeeping `NoteCardsFor$` names: the players noted under each (`Player.NotedFor<name>`).
+    QHash<QString, QSet<int>> notedPlayers;
     bool endStepHandled = false;
     int handSizeHold = -1;       ///< the active player whose cleanup waits for a hand within the limit; -1 none
     int handSizeHoldLimit = -1;  ///< the limit the last HAND_SIZE_EXCEEDED named
@@ -173,6 +177,7 @@ struct Server_Game::RulesState
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
+    bool currentTurnIsExtra = false; ///< the turn in progress was added by an extra-turn effect
     bool startingExtraTurnSkipUntap = false;
     std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;

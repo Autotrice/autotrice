@@ -504,8 +504,12 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
                                                     "Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | "
                                                     "Mandatory$ True")),
               QStringList{});
+    // The top third of the library is read since #3115.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | "
+                                                    "Origin$ Library | Destination$ Hand | Hidden$ True")),
+              QStringList{});
     // Still manual: a ChooseFromDefined$ value the server can't read.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | "
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | "
                                                        "Origin$ Library | Destination$ Hand | Hidden$ True"))
                      .isEmpty());
 }

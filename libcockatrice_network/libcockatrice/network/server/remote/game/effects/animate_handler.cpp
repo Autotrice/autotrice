@@ -56,11 +56,13 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     }
     one.targetPlayerId = holder->getPlayerId();
     one.targetCardId = card->getId();
-    if (!onTable && !onStack) {
-        // The card object is the identity across the zones (a hidden zone's ids are positions), so the buff holds
-        // it and ends when its zone-change count moves on.
+    if (!onTable) {
+        // Spells on the stack and cards kept outside the battlefield hold the buff by object identity across zones.
+        // A stack spell also carries keptFromStack so it follows a permanent spell one zone change onto the
+        // battlefield (CR 400.7a), while exile buffs end as soon as they next change zones (CR 400.7).
         one.targetCard = card;
         one.keptOnZoneChanges = card->getZoneChanges();
+        one.keptFromStack = onStack;
     }
     return true;
 }
@@ -72,8 +74,11 @@ public:
                   const QList<EndOfTurnBuff> &_buffs,
                   Server_Card *_chooser = nullptr,
                   rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
-                  bool _chosenColor = false)
-        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot), chosenColor(_chosenColor)
+                  bool _chosenColor = false,
+                  QList<Server_Player *> _players = {},
+                  QList<QPair<Server_Card *, int>> _subjects = {})
+        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot), chosenColor(_chosenColor),
+          players(std::move(_players)), subjects(std::move(_subjects))
     {
     }
 
@@ -119,6 +124,7 @@ public:
                 }
             }
         }
+        followControlChanges();
         game->addEotBuffs(buffs);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -159,11 +165,30 @@ public:
     }
 
 private:
+    /// An earlier link may have moved a permanent to another controller (a GainControl), which gives it a new id:
+    /// the buff follows the same object. The pointer is only compared until found on a battlefield, and one that
+    /// changed zones is a new object (CR 400.7).
+    void followControlChanges()
+    {
+        for (int i = 0; i < buffs.size() && i < subjects.size(); ++i) {
+            const auto &[card, zoneChanges] = subjects.at(i);
+            for (Server_Player *player : players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (card && table && table->getCards().contains(card) && card->getZoneChanges() == zoneChanges) {
+                    buffs[i].targetPlayerId = player->getPlayerId();
+                    buffs[i].targetCardId = card->getId();
+                }
+            }
+        }
+    }
+
     Server_Game *game;
     QList<EndOfTurnBuff> buffs;
     Server_Card *chooser;
     rules::TokenEffect::EndStep atEot;
     bool chosenColor;
+    QList<Server_Player *> players;
+    QList<QPair<Server_Card *, int>> subjects; // per buff: the permanent it was planned for, or nullptr
 };
 
 /// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
@@ -328,7 +353,8 @@ public:
                 if (targetPlayer && p != targetPlayer) {
                     continue;
                 }
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
+                Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
@@ -337,10 +363,20 @@ public:
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                                              ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (spec.zoneHand) {
+                        facts.ownerKnown = true; // a hand belongs to its owner
+                        facts.youOwn = p == ctx.caster;
+                    }
                     if (targetPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
                     }
+                    // `ControlledBy RememberedController+!IsRemembered` (Craterous Stomp) reads the chain's memory.
+                    if (ctx.remembered && ctx.remembered->produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = ctx.remembered->cards.contains(permanent);
+                    }
+                    effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
                     const rules::Match m = spec.validCards.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));
@@ -349,6 +385,10 @@ public:
                         chosen.append({p, permanent});
                     }
                 }
+            }
+            if (chosen.isEmpty() && spec.zoneHand) {
+                out.counts = true;
+                return {}; // no card in hand matches: a normal no-op, not a refusal
             }
             if (chosen.isEmpty()) {
                 return QStringLiteral("no permanent matches; nothing to animate");
@@ -463,6 +503,7 @@ public:
         // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
+        buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent) {
@@ -660,16 +701,47 @@ public:
                 }
             }
         }
+        QList<Server_Card *> exiled;
+        QList<QPair<Server_Card *, int>> aimed; // per buff, for AnimateEffect
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
+            if (!spec.zoneHand && entry.second && entry.second->getZone() &&
+                entry.second->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                // An earlier step of this resolve may put it onto the battlefield (Anzrag's Rampage): it is found when
+                // the step runs, so the buff is tied to the object it is then.
+                exiled.append(entry.second);
+                continue;
+            }
+            if (spec.zoneHand) {
+                // The buff holds the card object through every zone (like a perpetual pump), so the id is not its key.
+                if (!entry.second || !entry.first) {
+                    continue;
+                }
+                one.duration = serverrules::Duration::perpetualOn(entry.second);
+                one.targetPlayerId = entry.first->getPlayerId();
+                one.targetCardId = EndOfTurnBuff::kOffBattlefield;
+                buffs.append(one);
+                aimed.append({nullptr, 0});
+                continue;
+            }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
             buffs.append(one);
+            const bool permanent = entry.second->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            aimed.append({permanent ? entry.second : nullptr, permanent ? entry.second->getZoneChanges() : 0});
+        }
+        if (!exiled.isEmpty()) {
+            out.effects.append(std::make_shared<AnimateRememberedEffect>(
+                ctx.game, ctx.players, exiled, buff, readsPermanent ? ctx.sourcePermanent : nullptr, false, spec.atEot,
+                spec.chosenColor && !spellColor, true));
+            if (buffs.isEmpty()) {
+                return {};
+            }
         }
         out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs,
                                                            readsPermanent ? ctx.sourcePermanent : nullptr, spec.atEot,
-                                                           spec.chosenColor && !spellColor));
+                                                           spec.chosenColor && !spellColor, ctx.players, aimed));
         return {};
     }
 

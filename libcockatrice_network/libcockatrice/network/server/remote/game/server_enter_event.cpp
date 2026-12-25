@@ -78,7 +78,7 @@ void emitPreMoveRefusal(Server_Game *game,
     eventNotice.set_card_name(card->getName().toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
-    ges.enqueueGameEvent(eventNotice, controller->getPlayerId());
+    game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
 }
 
 struct ExistingLossResult
@@ -90,8 +90,7 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
         return false;
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
@@ -237,6 +236,40 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
     return false;
 }
 
+/// A type line whose selector didn't match when its turn came in timestamp order.
+struct SkippedTypeLine
+{
+    rules::ValidSelector affected;
+    rules::CardFacts facts; ///< asked from the line's own source
+    bool removesLand = false;
+};
+
+/// A later line can change whether a skipped one applies (CR 613.8), which the timestamp-ordered pass doesn't apply.
+/// Matches the skipped lines again on the types as they are now, and marks the types uncertain only if one could apply.
+/// Returns whether it did.
+bool recheckSkippedTypeLines(const QList<SkippedTypeLine> &skipped,
+                             const QStringList &types,
+                             bool changeling,
+                             bool &typesUncertain,
+                             bool &intrinsicUncertain)
+{
+    const bool typesMutable = typesUncertain;
+    bool mayApply = false;
+    for (const SkippedTypeLine &line : skipped) {
+        rules::CardFacts facts = line.facts;
+        facts.types = types;
+        facts.changeling = changeling;
+        facts.typesMutable = typesMutable;
+        if (matchQuietly(line.affected, facts) == rules::Match::No) {
+            continue;
+        }
+        mayApply = true;
+        typesUncertain = true;
+        intrinsicUncertain = intrinsicUncertain || line.removesLand;
+    }
+    return mayApply;
+}
+
 struct ExistingTypesResult
 {
     QStringList types;
@@ -327,10 +360,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
     const QStringList baseTypes = res.types;
     const bool baseChangeling = res.changeling;
     QList<serverrules::TypeGrantStep> steps;
-    bool skippedPotentialDep = false;
-    qsizetype lastStepCountOnSkip = 0;
-    bool skippedRemoveLandDep = false;
-    qsizetype lastRemoveLandSkipSteps = 0;
+    QList<SkippedTypeLine> skippedLines;
 
     for (const TypeSrc &ts : sources) {
         bool removesLand = false;
@@ -374,14 +404,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             continue;
         }
         if (m == rules::Match::No) {
-            if (!skippedPotentialDep) {
-                skippedPotentialDep = true;
-                lastStepCountOnSkip = steps.size();
-            }
-            if (removesLand && !skippedRemoveLandDep) {
-                skippedRemoveLandDep = true;
-                lastRemoveLandSkipSteps = steps.size();
-            }
+            skippedLines.append({grant.affected, tfMutable, removesLand});
             continue;
         }
         if (grant.condition.conditional) {
@@ -405,26 +428,14 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
         } else if (grant.chosenType && grant.removal.any()) {
             continue;
         }
-        steps.append({gTypes, removesLand, grant.removal});
+        steps.append({gTypes, removesLand, grant.removal, grant.allCreatureTypes});
         res.types = baseTypes;
-        res.changeling = baseChangeling;
         bool loses = false;
         serverrules::applyTypeGrants(res.types, steps, &loses);
         res.losesIntrinsic = loses;
-        const bool hasCreature = res.types.contains(QLatin1String("Creature")) ||
-                                 res.types.contains(QLatin1String("Kindred")) ||
-                                 res.types.contains(QLatin1String("Tribal"));
-        for (const serverrules::TypeGrantStep &step : steps) {
-            if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreature)) {
-                res.changeling = false;
-            }
-        }
-    }
-    if (skippedPotentialDep && steps.size() > lastStepCountOnSkip) {
-        res.typesUncertain = true;
-        if (skippedRemoveLandDep && steps.size() > lastRemoveLandSkipSteps) {
-            res.intrinsicUncertain = true;
-        }
+        res.changeling = serverrules::changelingAfter(res.types, baseChangeling, steps);
+        // After every step: a type one line gives and a later one takes away still counts.
+        recheckSkippedTypeLines(skippedLines, res.types, res.changeling, res.typesUncertain, res.intrinsicUncertain);
     }
     return res;
 }
@@ -1338,6 +1349,10 @@ projectedFaceOf(const rules::CardScriptLibrary &library, const PreMoveEnterItem 
     if (!item.card) {
         return nullptr;
     }
+    if (plan.initialFace.isEmpty()) {
+        // What the card is now, so a prototyped spell or a copy of one enters as that (CR 614.12, 718.3b).
+        return serverrules::printedFaceOf(library, item.card);
+    }
     const serverrules::FaceChoice choice = serverrules::chooseFace(library, item.card, plan.initialFace);
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
@@ -1527,6 +1542,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.kickedKnown = item.card->getTimesKicked() >= 0;
         facts.kicked = item.card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, item.card->getTimesKicked());
+        facts.extraCostRepeatedKnown = item.card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = item.card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = item.card->isSolved();
         // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
@@ -1550,6 +1567,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.blitzed = item.card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = item.card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = item.card->isImpended();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1662,6 +1681,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.kickedKnown = card->getTimesKicked() >= 0;
     facts.kicked = card->getTimesKicked() > 0;
     facts.timesKicked = qMax(0, card->getTimesKicked());
+    facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+    facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
     facts.solvedKnown = true;
     facts.solved = card->isSolved();
     facts.evokedKnown = true;
@@ -1670,6 +1691,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.blitzed = card->isBlitzed();
     facts.dashedKnown = true;
     facts.dashed = card->isDashed();
+    facts.impendedKnown = true;
+    facts.impended = card->isImpended();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -1935,6 +1958,27 @@ QStringList canonicalLookaheadColors(QStringList colors)
     return colors;
 }
 
+/// CR 702.176a / 614.12: an impended permanent enters with its time counters, so the lookahead must already see them
+/// (its creature-type loss reads `counters_GE1_TIME`). applyEtbCounters adds them later; only the plain-count lines
+/// gated on `Card.Self+impended` are projected, and a type already present is left alone.
+void projectImpendedEtbCounters(rules::CardFacts &facts, const rules::CardFace *face)
+{
+    if (!face || !facts.impendedKnown || !facts.impended || !facts.countersKnown) {
+        return;
+    }
+    for (const QString &keyword : face->keywords) {
+        const rules::EtbCounter etb = rules::EtbCounter::parse(keyword, face->svars);
+        if (!etb.isValid() || etb.count <= 0 || !etb.countExpr.isEmpty() || !etb.checkSvar.isEmpty() ||
+            !etb.adamant.isEmpty() || !etb.selfProps.contains(QLatin1String("impended"))) {
+            continue;
+        }
+        const QString forge = etb.type.toUpper();
+        if (facts.counters.value(forge) == 0) {
+            facts.counters[forge] = etb.count;
+        }
+    }
+}
+
 EnterLookahead evaluateEnterLookahead(Server_Game *game,
                                       const rules::CardScriptLibrary &library,
                                       const Server_Player *controller,
@@ -1951,6 +1995,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     } else if (selfCard) {
         result.facts = baseBattlefieldFactsOf(library, selfCard, face);
     }
+    projectImpendedEtbCounters(result.facts, face);
     if (!game || !controller) {
         return result;
     }
@@ -2033,10 +2078,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         result.typesUncertain = true;
     }
     const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded);
-    bool skippedPotentialDep = false;
-    qsizetype lastStepCountOnSkip = 0;
-    bool skippedRemoveLandDep = false;
-    qsizetype lastRemoveLandSkipSteps = 0;
+    QList<SkippedTypeLine> skippedLines;
 
     for (const TypeSource &ts : typeSources) {
         for (const rules::ScriptAbility &ability : ts.face->statics) {
@@ -2096,14 +2138,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             if (m == rules::Match::No) {
-                if (!skippedPotentialDep) {
-                    skippedPotentialDep = true;
-                    lastStepCountOnSkip = grantSteps.size();
-                }
-                if (removesLand && !skippedRemoveLandDep) {
-                    skippedRemoveLandDep = true;
-                    lastRemoveLandSkipSteps = grantSteps.size();
-                }
+                skippedLines.append({grant.affected, matchFactsMutable, removesLand});
                 continue;
             }
             if (grant.condition.conditional) {
@@ -2144,32 +2179,19 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             } else if (grant.chosenType && grant.removal.any()) {
                 continue;
             }
-            grantSteps.append({types, removesLand, grant.removal});
+            grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
             result.facts.types = baseTypes;
-            result.facts.changeling = baseChangeling;
             bool loses = false;
             serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
-            const bool hasCreature = result.facts.types.contains(QLatin1String("Creature")) ||
-                                     result.facts.types.contains(QLatin1String("Kindred")) ||
-                                     result.facts.types.contains(QLatin1String("Tribal"));
-            for (const serverrules::TypeGrantStep &step : grantSteps) {
-                if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreature)) {
-                    result.facts.changeling = false;
-                }
-            }
+            result.facts.changeling = serverrules::changelingAfter(result.facts.types, baseChangeling, grantSteps);
             result.losesIntrinsic = loses;
+            if (recheckSkippedTypeLines(skippedLines, result.facts.types, result.facts.changeling,
+                                        result.typesUncertain, result.intrinsicLossUncertain) &&
+                result.uncertaintyReason.isEmpty()) {
+                result.uncertaintyReason = QStringLiteral("dependent type-changing static interaction is uncertain");
+            }
         }
     }
-    if (skippedPotentialDep && grantSteps.size() > lastStepCountOnSkip) {
-        result.typesUncertain = true;
-        if (skippedRemoveLandDep && grantSteps.size() > lastRemoveLandSkipSteps) {
-            result.intrinsicLossUncertain = true;
-        }
-        if (result.uncertaintyReason.isEmpty()) {
-            result.uncertaintyReason = QStringLiteral("dependent type-changing static interaction is uncertain");
-        }
-    }
-
     if (!preMoveItem && selfCard) {
         const Server_CardZone *zone = selfCard->getZone();
         if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
@@ -2298,7 +2320,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             QStringList why;
             const QString sel = rules::continuousAffectedSelector(ability, why);
             addAffected = rules::ValidSelector::parse(sel);
-            if (!why.isEmpty() || !addAffected.isSupported()) {
+            if (!why.isEmpty() || !addAffected.isSupported() || !rules::AffectedZones::parse(ability).isSupported()) {
                 noteColorUnknown(timestamp);
                 return;
             }
@@ -2937,40 +2959,6 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
         }
     }
     return candidates;
-}
-
-/// Whether a type line that works in several zones (`AffectedZone$ All`: Conspiracy, Maskwood Nexus) could apply to the
-/// entering permanent. evaluateEnterLookahead leaves those lines out, so its creature types can't be relied on then.
-/// Only for a @p lookahead whose types are otherwise certain: a line for lands doesn't count for a creature.
-bool typeLineInSeveralZonesMayApply(Server_Game *game,
-                                    const rules::CardScriptLibrary &library,
-                                    const EnterLookahead &lookahead,
-                                    const Server_Player *controller,
-                                    const Server_Card *entering,
-                                    const QSet<const Server_Card *> &excludedFromBoard)
-{
-    for (const Server_Player *player : serverrules::livePlayers(game)) {
-        for (const Server_Card *holder : serverrules::permanentsOf(player)) {
-            const rules::CardFace *face = excludedFromBoard.contains(holder) || holder->getFaceDown()
-                                              ? nullptr
-                                              : serverrules::printedFaceOf(library, holder);
-            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
-                if (!rules::changesTypes(ability) || hasBattlefieldEffectZone(ability) ||
-                    !rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
-                    continue;
-                }
-                const rules::CardFacts facts =
-                    holderFactsForLookahead(lookahead, library, controller, player, entering, holder);
-                QStringList why;
-                const rules::ValidSelector affected =
-                    rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
-                if (!why.isEmpty() || !affected.isSupported() || matchQuietly(affected, facts) != rules::Match::No) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
 }
 
 bool evaluatePreMoveTapAndUntap(Server_Game *game,
@@ -4671,9 +4659,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             {devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable,
                              devourWhat, QStringLiteral("enter-copy")});
                         break;
-                    } else if (devour.reveal && (lookahead.typesUncertain ||
-                                                 typeLineInSeveralZonesMayApply(game, library, lookahead, controller,
-                                                                                item.card, boardExcluded))) {
+                    } else if (devour.reveal && lookahead.typesUncertain) {
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append({QStringLiteral("its creature types are not known"), devourWhat,
@@ -4741,11 +4727,17 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     boardExcluded.insert(match);
                                 }
                             }
+                            // An empty answer is still recorded: the permanent devoured nothing.
+                            plan.devourChoices.append(choice);
                             if (!choice.targets.isEmpty()) {
-                                plan.devourChoices.append(choice);
                                 plan.effectCounters[QStringLiteral("+1/+1")] +=
                                     choice.targets.size() * choice.perCreature;
                             }
+                        } else {
+                            // Nothing to devour: still an answer ("devoured nothing"), not an unrecorded devour.
+                            EnterPlan::DevourChoice choice;
+                            choice.perCreature = devour.perCreature;
+                            plan.devourChoices.append(choice);
                         }
                     }
                 }
@@ -4952,6 +4944,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             if (leaving.isEmpty()) {
+                if (!card->getDevoured()) {
+                    card->setDevoured(QList<rules::CardFacts>{});
+                }
                 continue;
             }
             ResolveRecord devourRecord;
@@ -4966,10 +4961,12 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             int devoured = 0;
+            QList<rules::CardFacts> devouredFacts = card->getDevoured().value_or(QList<rules::CardFacts>{});
             for (int i = 0; i < moves.size(); ++i) {
                 const creaturedamage::ZeroToughnessMove &move = moves[i];
                 if (move.moved) {
                     ++devoured;
+                    devouredFacts.append(devouredCards[i].second);
                     // T5b keyword actions: each card really was sacrificed to the devour question.
                     Server_Card *moved = devouredCards[i].first.data();
                     TriggerEvent event;
@@ -4990,6 +4987,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                                        ges);
                 }
             }
+            card->setDevoured(devouredFacts);
             const QString type = QStringLiteral("+1/+1");
             const int amount =
                 effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,

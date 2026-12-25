@@ -199,7 +199,7 @@ QStringList parseParty(const QString &text, DamageParty &out, bool allowAttacked
         // had-to-attack) keeps its reason, as on every trigger selector (#2426).
         out.card = ValidSelector::parse(joined, false, false, true, false, true);
         unreadable.append(out.card.unsupported);
-        for (const QString &prop : eventparams::unfilledCombatProps(out.card)) {
+        for (const QString &prop : eventparams::unfilledCombatProps(out.card, true)) {
             if (!unreadable.contains(prop)) {
                 unreadable.append(prop);
             }

@@ -265,6 +265,10 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace = QString());
 
+/// True while @ref moveCards runs: the server moves the card to pay a cost or carry out an effect, not a player by
+/// hand.
+[[nodiscard]] bool serverIsMovingCards();
+
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
 inline int libraryIndexOf(int destinationX, int size)
@@ -330,6 +334,16 @@ struct EventGateResult
         return blockedBy == nullptr;
     }
 };
+
+/// REPL-STUN: the refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
+/// that could take a stun counter off a permanent while a face-up `StunRemovalPrevention` line is live (the server
+/// enforces those lines only at the untap step). Empty when the link's counter kind is certainly not stun or nothing
+/// blocks.
+QString stunRemovalRefusal(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const QList<Server_Player *> &players,
+                           const rules::ScriptAbility &link,
+                           const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
 /// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
@@ -761,6 +775,16 @@ void withdrawOffers(Server_Game *game,
 /// G1a: shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
+
+/// #3103: whether the trigger @p line of @p face is one its controller decides on creature by creature: an optional
+/// trigger on something entering the battlefield whose effect reads what entered ("you may discover X, where X is that
+/// creature's toughness"). Such triggers get an offer each, named after what entered.
+bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face);
+
+/// #3103: starts the text of every offer of a triggerNamesEntered() trigger with what entered and the number the
+/// effect reads from it ("Trigger: [Big Lizard, toughness 7] ..."), as they are now. Nothing for a token that stands
+/// for several. Run at the end of each command, so the number follows the board.
+void refreshOfferNames(Server_Game *game, GameEventStorage &ges);
 
 /// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
 /// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers

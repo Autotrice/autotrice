@@ -43,6 +43,9 @@ namespace rules
 class CardScriptLibrary;
 }
 
+struct ControlEffect;
+struct EffectStatic;
+
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
 {
@@ -98,6 +101,8 @@ struct ResolveSnapshotCard
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
+    /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
+    std::shared_ptr<const QList<ControlEffect>> controlEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -117,6 +122,9 @@ struct EndOfTurnBuff
     /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a
     /// battlefield or perpetual one).
     int keptOnZoneChanges = -1;
+    /// True when the buff started on a spell on the stack. It goes with the spell onto the battlefield (CR 400.7a,
+    /// keptOnZoneChanges then -1) and back if that resolve is undone; stays true there (Server_Game::holdStackBuffs).
+    bool keptFromStack = false;
     /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
     /// effect names it (-1: it never did).
     int recordedPlayerId = -1;
@@ -200,6 +208,9 @@ struct EndOfTurnBuff
     /// If the permanent would leave the battlefield by an automated move, it is exiled instead
     /// (effectsupport::exiledIfLeaves). Set by a ChangeZone StaticEffect$'s granted replacement.
     bool exileIfLeaves = false;
+    /// An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line (Glyph of
+    /// Delusion): the counter type that holds the permanent through its controller's untap step. Empty: none.
+    QString untapHeldCounter;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// t8-488: a shield from `Regenerate | RegenerationAbility$ <SVar>`: the follow-up's SVar name, the face it is
     /// read from, the player it works for and the card that holds the script (the source permanent, or the spell's
@@ -304,10 +315,11 @@ struct EndOfTurnBuff
                exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
                regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
                regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
-               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
@@ -323,7 +335,8 @@ struct EndOfTurnBuff
                allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
                revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               keptOnZoneChanges == o.keptOnZoneChanges;
+               // A spell's buff is kept or not as the card moves: the undo step must still name it.
+               keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
 };
 
@@ -416,6 +429,9 @@ struct ResolveUndoStep
     QVariantMap data;
     std::shared_ptr<CombatState>
         combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
+    /// CreateTokens: trigger offers (player id, card id of the stack token) made by the tokens' blocks; undo
+    /// removes the ones still on a stack.
+    QList<QPair<int, int>> blockOffers;
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -525,6 +541,9 @@ struct ResolveRecord
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).
     QList<RegenFollowUp> regenFollowUps;
+    /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
+    /// the returned card.
+    std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

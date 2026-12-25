@@ -160,7 +160,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
                              "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card",
-                             "Test Blim", "Test Ravager", "Test Excruciator", "Test Tithe"}) {
+                             "Test Blim", "Test Ravager", "Test Excruciator", "Test Tithe", "Test Deep Pick",
+                             "Test Deep Sift"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -272,6 +273,15 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    static QList<int> libraryIdsOf(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
     }
 
     static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
@@ -447,7 +457,7 @@ TEST_F(RepeatEachPlayerCountsTest, APlayerStatRoundedAThirdUpReadsEachPass)
 }
 
 // The library count reads the targeted player's library (Doomsday Excruciator): a 10-card library exiles 4.
-// Only the caster's pass is read here: the resolver refuses a second library look in the same resolve.
+// Only the caster's pass is read here.
 TEST_F(RepeatEachPlayerCountsTest, ALibraryCountReadsThePassPlayer)
 {
     startGame();
@@ -458,6 +468,64 @@ TEST_F(RepeatEachPlayerCountsTest, ALibraryCountReadsThePassPlayer)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::DECK), 6);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 4);
+}
+
+// #2725: "all but the bottom six" looks at far more cards than the server offers for a choice, but nothing is chosen,
+// so it runs on full libraries, and the undo puts every library back in its order.
+TEST_F(RepeatEachPlayerCountsTest, AllButTheBottomSixIsExiledFromFullLibraries)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Excruciator", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    QList<int> before[3];
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_GT(count(players[i], ZoneNames::DECK), 26);
+        before[i] = libraryIdsOf(players[i]);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(libraryIdsOf(players[i]), before[i].mid(before[i].size() - 6)) << i;
+        EXPECT_EQ(count(players[i], ZoneNames::EXILE), before[i].size() - 6) << i;
+        for (const Server_Card *card : zone(players[i], ZoneNames::EXILE)->getCards()) {
+            EXPECT_TRUE(card->getFaceDown());
+        }
+    }
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(libraryIdsOf(players[i]), before[i]) << i;
+        EXPECT_EQ(count(players[i], ZoneNames::EXILE), 0) << i;
+    }
+}
+
+TEST_F(RepeatEachPlayerCountsTest, ALibraryOfSixOrFewerKeepsEveryCard)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Excruciator", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    trimLibrary(players[0], 4);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), 4);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), 6);
+}
+
+// Past the cap a look that needs a choice (one card, or only some kinds) is still refused.
+TEST_F(RepeatEachPlayerCountsTest, ADeepLookThatNeedsAChoiceStaysManual)
+{
+    startGame();
+    for (const char *name : {"Test Deep Pick", "Test Deep Sift"}) {
+        const int deck = count(players[0], ZoneNames::DECK);
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK); // taken out of the library
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_GE(count(players[0], ZoneNames::DECK), deck - 1) << name;
+        EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0) << name;
+        move(players[0], spell, ZoneNames::STACK, ZoneNames::GRAVE);
+    }
 }
 
 TEST_F(RepeatEachPlayerCountsTest, AnUnknownCardMakesTheEffectManual)

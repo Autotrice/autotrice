@@ -2801,9 +2801,19 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
+        // t8-647: a once-only shield ends in the self-exile tail (Dark Sphere's "the next time ... prevent half"); the
+        // server retires the Effect after the first damage event the line changes, as it does for ReplaceEffect.
         static const QSet<QString> keys = {"Amount"};
-        if (!prevention || !onlyKeys(replace, keys)) {
+        static const QSet<QString> keysWithTail = {"Amount", "SubAbility"};
+        const bool shieldTail =
+            replace.has(QStringLiteral("SubAbility")) &&
+            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+        if (!prevention || !onlyKeys(replace, shieldTail ? keysWithTail : keys)) {
             return false;
+        }
+        if (shieldTail) {
+            out.filter.retiresEffect = true;
+            out.filter.permanentReasons.append(QStringLiteral("prevent:RetiresEffect"));
         }
         QString amountText = replace.param(QStringLiteral("Amount")).trimmed();
         if (!amountText.startsWith(QLatin1String("ReplaceCount$"))) {
@@ -3152,9 +3162,16 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("DealDamage")) {
         // Reflected damage goes to a player the planner can name; a creature's damage has its own replacement path.
-        static const QSet<QString> keys = {"Defined", "NumDmg", "SubAbility", "SpellDescription", "StackDescription"};
+        // t8-613: DamageSource$ EffectSource is the replacing Effect's own card (Deflecting Palm's damage comes from
+        // the spell, not from the source it prevented).
+        static const QSet<QString> keys = {"Defined",          "NumDmg",           "SubAbility",
+                                           "SpellDescription", "StackDescription", "DamageSource"};
         static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
                                           "Opponent", "Player"};
+        const QString damageSource = link.param(QStringLiteral("DamageSource")).trimmed();
+        if (!damageSource.isEmpty() && damageSource != QLatin1String("EffectSource")) {
+            return false;
+        }
         return onlyKeys(link, keys) && forms.contains(who) &&
                damageBodyAmountOk(face, link.param(QStringLiteral("NumDmg")), true);
     }
@@ -3257,9 +3274,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                damageBodyAmountOk(face, link.param(QStringLiteral("TokenAmount")), true);
     }
     if (link.api == QLatin1String("Dig")) {
-        static const QSet<QString> digKeys = {
-            "DigNum",          "ChangeNum",        "ChangeValid",      "Reveal",           "NoReveal",        "Defined",
-            "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription"};
+        static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",
+                                              "Reveal",           "NoReveal",         "Defined",
+                                              "DestinationZone",  "DestinationZone2", "LibraryPosition2",
+                                              "SpellDescription", "StackDescription", "SubAbility"};
         const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
         const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
         return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer", "ReplacedTarget"}) &&
@@ -3270,7 +3288,9 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                 damageBodyAmountOk(face, link.param(QStringLiteral("ChangeNum")), true)) &&
                (zone2.isEmpty() || zone2 == QLatin1String("Graveyard") || zone2 == QLatin1String("Library")) &&
                (pos2.isEmpty() || (pos2 == QLatin1String("-1") && zone2 != QLatin1String("Graveyard"))) &&
-               !link.has(QStringLiteral("SubAbility"));
+               // t8-613: only the Effect's self-exile tail may follow a dig (Bone Mask exiles what it digs).
+               (!link.has(QStringLiteral("SubAbility")) || isSelfExileTailLink(ScriptAbility::parse(face.svars.value(
+                                                               link.param(QStringLiteral("SubAbility")).trimmed()))));
     }
     return false;
 }
@@ -3294,6 +3314,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
+            // shield. Refuse when the entire chain is just the tail (no other step).
+            if (isSelfExileTailLink(link)) {
+                return count > 0;
+            }
             return true;
         }
         if (seen.contains(next)) {
@@ -3380,9 +3405,14 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
         (!effectHost && zones != QLatin1String("Battlefield")) || !r.has(QStringLiteral("ReplaceWith"))) {
         return false;
     }
+    // t8-613: a chosen source (`Card.ChosenCardStrict`) is a shield tied to the card a ChooseSource link picked; that
+    // shield carries no body, so a line with a body would run for every source. It stays manual.
+    if (r.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard"))) {
+        return false;
+    }
     const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
-    if (svar.isEmpty() || !body.isValid() || !damageChainOk(face, body)) {
+    if (svar.isEmpty() || !body.isValid()) {
         return false;
     }
     ScriptAbility filterLine = r;
@@ -3405,6 +3435,9 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
+    if (!damageChainOk(face, body)) {
+        return false;
+    }
     // A player or a card can be the damaged victim (a creature is a card).
     if (!f.permanentSupported() ||
         !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard)) {
@@ -3514,6 +3547,39 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
 {
     out = UntapBlock();
     return parseUntapBlock(line, out, true);
+}
+
+/// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+/// [| ActiveZones$ Battlefield]`: the matching permanents keep their stun counters. Only the stun counter is read: the
+/// untap step is the one removal the server runs itself.
+static bool parseStunRemovalBlock(const ScriptAbility &r, ReplacementSpec::StunRemovalBlock &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "ValidCounterType", "Layer", "ActiveZones", "Secondary"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RemoveCounter") ||
+        r.has(QStringLiteral("ReplaceWith")) || !keysRead ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+        r.param(QStringLiteral("ValidCounterType")).trimmed().compare(QLatin1String("STUN"), Qt::CaseInsensitive) !=
+            0) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject);
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    return !out.condition.conditional || out.condition.isSupported();
 }
 
 /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
@@ -3906,6 +3972,11 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     }
     for (const QString &part : r.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString text = part.trimmed();
+        if ((text == QLatin1String("Activated") || text == QLatin1String("Triggered")) && !out.hasValidCard &&
+            !out.hasValidCause) {
+            (text == QLatin1String("Activated") ? out.activated : out.triggered) = true;
+            continue;
+        }
         if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
             return false;
         }
@@ -3915,7 +3986,7 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
         }
         out.spells.append(selector);
     }
-    return !out.spells.isEmpty();
+    return !out.spells.isEmpty() || out.activated || out.triggered;
 }
 
 /// S5c: `Event$ <GameLoss|GameWin> | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$
@@ -4329,6 +4400,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    if (parseStunRemovalBlock(line, spec.stunRemovalBlock)) {
+        spec.kind = StunRemovalPrevention;
+        spec.events = RemoveCounterEvent;
+        return spec;
+    }
+
     if (parseTurnFaceUpBlock(line, spec.turnFaceUpBlock)) {
         spec.kind = TurnFaceUpPrevention;
         return spec;
@@ -4583,12 +4660,12 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 }
 
 /// C1-2: the link APIs a replacement run-chain body may run, keyed by the event that raises it. One row per event is
-/// the smaller key: a new SVar name on a known event needs no reader of its own. An event with no row runs the shared
-/// links only. Draw rows are the draw gate's set; DamageDone is listed for the label of a damage chain that fails
-/// (its links are judged by damageChainLinkOk).
+/// the smaller key: a new SVar name on a known event needs no reader of its own. An event has a row only when the
+/// server runs a body for it, so an event with no row takes nothing (#2391). Draw rows are the draw gate's set;
+/// DamageDone is listed for the label of a damage chain that fails (its links are judged by damageChainLinkOk).
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
-    static const QSet<QString> shared = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
+    static const QSet<QString> none;
     static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
                                            "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
     static const QHash<QString, QSet<QString>> table = {
@@ -4597,36 +4674,33 @@ const QSet<QString> &bodyAllowFor(const QString &event)
         {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
-    return row == table.constEnd() ? shared : row.value();
+    return row == table.constEnd() ? none : row.value();
 }
 
 bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
     // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
-    if (damageBody.api == DamageBody::Redirect) {
+    // The other bodies parseDamageBody read (C3b: mill, gain life, counters) are applied from damageBody too.
+    if (damageBody.api == DamageBody::Redirect || (kind == DamageBodyLine && damageBody.api != DamageBody::Chain)) {
         return true;
     }
     // t5b: a DamageDone run chain was already judged link by link when the line was parsed.
     if (damageBody.api == DamageBody::Chain) {
         return runChain && damageChainOk(face, runChain->body);
     }
-    if (!runChain) {
+    // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
+    // chain was judged above), so the line stays manual.
+    if (!runChain || !(events & DrawEvent)) {
         return false;
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
-    // `Number$` only as the whole-instruction minimum and is never asked as a "may". A non-draw event has no path
-    // that runs a bare draw body, so only the draw gate takes this shortcut.
-    const bool drawEvent = (events & DrawEvent) != 0;
+    // `Number$` only as the whole-instruction minimum and is never asked as a "may".
     if (runChain->body.api == QLatin1String("Draw")) {
-        if (drawEvent && !runChain->optional && runChain->optionalDecider.isEmpty() &&
-            parseDrawBody(face, runChain->body) &&
+        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
             (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
             return true;
         }
         // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
-        if (!drawEvent) {
-            return false;
-        }
         // #2301: the draw planner reads `Number$` only as GE2, and a body that parseDrawBody reads is drawn without a
         // "may" prompt; a line that is optional or has another `Number$` stays manual on this path too.
         if (runChain->optional || !runChain->optionalDecider.isEmpty() ||
@@ -4664,14 +4738,8 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        bool whoOk = false;
-        if (!(events & DrawEvent)) {
-            whoOk = who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("ReplacedPlayer");
-        } else if (isPlayerDefinedApi(link.api)) {
-            whoOk = drawChainPlayerOk(who);
-        } else {
-            whoOk = true; // a card word: checkAbilityLink judges it
-        }
+        // A card word is judged by checkAbilityLink.
+        const bool whoOk = !isPlayerDefinedApi(link.api) || drawChainPlayerOk(who);
         if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {

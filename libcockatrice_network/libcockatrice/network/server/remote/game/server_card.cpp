@@ -207,6 +207,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        exiledByPlayerId = -1; // EXILED-BY-YOU: a new object was exiled by nobody yet
+        surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
     }
@@ -246,6 +248,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -255,11 +259,16 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surged = false;
         blitzed = false;
         dashed = false;
+        impended = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -267,12 +276,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
@@ -284,6 +295,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -293,11 +306,16 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surged = false;
         blitzed = false;
         dashed = false;
+        impended = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -313,6 +331,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
