@@ -431,11 +431,14 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
            rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId);
 }
 
-/// EndStepDuty: every field (9).
+/// EndStepDuty: every field (13).
 inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
 {
     return rsame(a.playerId, b.playerId) && rsame(a.cardId, b.cardId) && rsame(a.card, b.card) &&
-           rsame(a.action, b.action) && rsame(a.madeInEndStep, b.madeInEndStep) && rsame(a.source, b.source) &&
+           rsame(a.action, b.action) && rsame(a.madeInEndStep, b.madeInEndStep) && rsame(a.condition, b.condition) &&
+           rsame(a.conditionSourcePlayerId, b.conditionSourcePlayerId) &&
+           rsame(a.conditionSourceCardId, b.conditionSourceCardId) &&
+           rsame(a.conditionSourceZoneChanges, b.conditionSourceZoneChanges) && rsame(a.source, b.source) &&
            rsame(a.creatorId, b.creatorId) && rsame(a.zoneChanges, b.zoneChanges) && rsame(a.object, b.object);
 }
 
