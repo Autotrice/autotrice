@@ -58,6 +58,10 @@ struct ManaAbility
     /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
     /// mana.
     QString riderSvar;
+    /// The face whose SVars hold `riderSvar` for a granted line (empty: the permanent's own face).
+    QString riderFace;
+    /// The rider asks its controller something (`DB$ Scry`), so it waits on the stack instead of resolving at once.
+    bool riderAsks = false;
     StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
     /// produces what @c upgraded says instead. Null for every other ability.

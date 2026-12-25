@@ -570,13 +570,26 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// MANA-SUB: true when the `SubAbility$` chain starting at SVar @p name is one the generic resolver runs at once with
 /// no questions asked: only effects with nothing to choose or target (they would have to be answered after the mana is
 /// already added), judged by the same checks as any ability chain.
+bool riderChainHas(const CardFace &face, const QString &name, const QString &text)
+{
+    QString next = name;
+    for (int depth = 0; depth <= 8 && face.svars.contains(next); ++depth) {
+        const QString link = face.svars.value(next);
+        if (link.contains(text)) {
+            return true;
+        }
+        next = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
     // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
     // withdraws them too.
-    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",       "DealDamage", "PutCounter",
-                                       "RemoveCounter",    "Mill",     "Poison",     "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger", "RollDice", "ChooseColor"};
+    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",        "DealDamage", "PutCounter",
+                                       "RemoveCounter",    "Mill",     "Poison",      "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger", "RollDice", "ChooseColor", "Scry"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
@@ -1010,6 +1023,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
             if (riderRunnable(face, name, shape.sacSelf)) {
                 mana.riderSvar = name;
+                mana.riderAsks = riderChainHas(face, name, QStringLiteral("DB$ Scry"));
             } else {
                 mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:SubAbility"));
             }
@@ -1067,8 +1081,13 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
         mana.unsupported << QStringLiteral("grant:Mana.cost");
         return mana;
     }
-    // The grantor's SVars hold the rider and the condition's measure; the server reads neither for a granted line.
-    if (!mana.riderSvar.isEmpty() || line.has(QStringLiteral("SubAbility"))) {
+    // A rider's chain is on the grantor's face, so the server resolves it there. A `SubAbility$` that is no runnable
+    // rider stays refused, and so does one that reads the granting card (`OriginalHost`), which a rider isn't given,
+    // or that leaves an `Effect` behind, whose statics would be looked up on the receiver's face.
+    if (!mana.riderSvar.isEmpty() && !riderChainHas(grantor, mana.riderSvar, QStringLiteral("OriginalHost")) &&
+        !riderChainHas(grantor, mana.riderSvar, QStringLiteral("DB$ Effect"))) {
+        mana.riderFace = grantor.name;
+    } else if (line.has(QStringLiteral("SubAbility"))) {
         mana.unsupported << QStringLiteral("grant:Mana.rider");
     }
     // A granted mana line is one tap with no targeting step: a line that targets cannot be answered.

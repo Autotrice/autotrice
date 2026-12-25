@@ -9711,7 +9711,11 @@ QString runResolveSegment(SegmentContext &seg,
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
     QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
     effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
+    QSet<const Server_Player *> libraryTouched; // libraries a replacement body may have changed
     handlerContext.plannedDrawn = &plannedDrawn;
+    handlerContext.libraryTaken = &milledSoFar;
+    handlerContext.libraryBodyRan = &libraryBodyRan;
+    handlerContext.libraryTouched = &libraryTouched;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
@@ -11319,7 +11323,15 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
-        if (seg.isResume && steps.isEmpty()) {
+        // REFLEX-BOUND: a step gated on what the guarded step remembered runs under that step's verdict; its gate is
+        // not measured here, where the memory is only the planned one.
+        const bool boundStep = rememberBound && guardedeffect::boundRememberedStep(linkGates.at(linkIndex));
+        if (boundStep) {
+            if (linkgate::check(linkGates, linkIndex, handlerContext) == linkgate::skip()) {
+                ++supportedEffects; // the step planned before it remembers nothing at all
+                continue;
+            }
+        } else if (seg.isResume && steps.isEmpty()) {
             const QString now = linkgate::measureNow(linkGates, linkIndex, handlerContext);
             if (now == linkgate::skip()) {
                 ++supportedEffects;
@@ -11816,7 +11828,7 @@ QString runResolveSegment(SegmentContext &seg,
                 };
                 plan.effects = {std::make_shared<GuardedEffect>(noted(sharedGuard), plan.effects, caster->getPlayerId(),
                                                                 nameOf(card), what, game)};
-            } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars)) {
+            } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
                 // REFLEX-BOUND: planned as if the guarded step ran (its memory is the planned one), put on the stack
                 // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
                 if (!remembered.produced) {
@@ -12082,6 +12094,12 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     libraryBodyRan.insert(p);
+                    for (auto *participant :
+                         game->getPlayers()) { // this path doesn't read whose libraries the body uses
+                        if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                            libraryTouched.insert(any);
+                        }
+                    }
                     QList<std::shared_ptr<PlannedEffect>> bodyEffects;
                     if (const QString reason = effecthandlers::planReplacementBody(request, bodyEffects);
                         !reason.isEmpty()) {

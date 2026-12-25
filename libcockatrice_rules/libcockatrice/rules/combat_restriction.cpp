@@ -755,6 +755,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.targetAttackedBySourceThisTurn = true;
                 continue;
             }
+            // "can't attack its owner": the owner only, so the owner's planeswalkers stay attackable.
+            if (part == QLatin1String("Player.CardOwner") && result.kind == CantAttack) {
+                result.defenderMask |= CardOwner;
+                continue;
+            }
             // A player the Effect stored: remembered (`RememberObjects$`) or chosen (`ChoosePlayer`). The server
             // compares the attacked player with it when the static is judged.
             if (part == QLatin1String("Player.IsRemembered") || part == QLatin1String("Player.Remembered") ||

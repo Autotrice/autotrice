@@ -152,6 +152,11 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
+        // list is comma separated.
+        for (QString &option : spec.options) {
+            option.replace(QLatin1Char(';'), QLatin1Char(','));
+        }
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));

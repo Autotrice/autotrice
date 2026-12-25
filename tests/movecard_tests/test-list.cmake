@@ -742,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
@@ -820,6 +821,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_491_combat_words_inside_card_loops_test
   train_t8_489_counters_on_players_gained_and_lost_test
   t8_133_acting_player_reader_placer_test
+  t8_134_rest_of_misfiled_or_unplaced_rules_in_test
   t8_518_acting_on_several_cards_at_once_test
   t8_602_choices_player_counts_and_mana_value_selectors_test
   train_t8_488_follow_up_when_a_regeneration_shield_is_test
@@ -957,6 +959,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
   t8_670_trigger_source_and_parameter_filters_test
+  t8_674_remembering_results_of_effects_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   train_t8_680_repeat_amounts_and_bodies_reading_the_last_test
   train_t8_672_make_card_effects_test
@@ -980,6 +983,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_726_static_damage_kind_test
   t8_727_sel_relation_words_test
   t8_729_static_cant_action_modes_test
+  t8_733_api_table_single_keys_test
   train_t8_734a_rem_memory_server_test
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
@@ -1007,6 +1011,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_776_changezone_foretold_test
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
+  t8_799_zone_origin_lists_and_command_test
+  train_t8_795_player_keyword_grants_test
   twisted_fates_test
   tap_untap_defined_test
   taps_mana_bonus_test
@@ -1136,6 +1142,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
   t8_140_granted_abilities_small_single_effect_pieces_2_test
   t8_147_key_triggerzones_trigger_zone_across_5_effects_test
+  t8_148_rest_of_misfiled_or_unplaced_rules_in_test
   train_t8_201_choices_spells_and_defined_choosers_test
   t8_204_repeat_loops_and_dice_remaining_options_test
   t8_202_choices_names_colours_types_sources_test

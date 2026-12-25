@@ -478,6 +478,20 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
+        if (isName && ctx.remembered && ctx.sourcePermanent && ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)) {
+            // An earlier link of this chain sacrifices the source, so there is no permanent left to keep the name on:
+            // it lasts for this resolve only, like a spell's name (The Heron Moon).
+            if (!rules::chosenNameSpellReaderReasons(link, svars).isEmpty()) {
+                return QStringLiteral(
+                    "a later part of this effect reads the chosen name in a way the server can't give "
+                    "it to; choose by hand");
+            }
+            if (randomName) {
+                out.effects.append(std::make_shared<RandomNameNotice>(source, controller, value));
+            }
+            out.counts = false;
+            return {};
+        }
         if (!isName && ctx.remembered && ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger()) {
             // G11: an offered trigger plans its later links before the choice is stored on the source, so they read
             // the planned type or colour the way a spell's links do. The source still keeps it (ChooseEffect below).

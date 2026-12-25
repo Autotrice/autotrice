@@ -111,6 +111,9 @@ struct BoardView
     /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
     /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
     std::optional<int> timesCostRepeated;
+    /// `Count$AnnouncedNumber.<i>`: the counts the caster announced while casting, in question order; an index past the
+    /// end (not asked, or a manual cast) is unknown, so the amount stays manual.
+    QList<int> announcedCounts;
     /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
