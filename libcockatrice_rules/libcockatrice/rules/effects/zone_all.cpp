@@ -200,10 +200,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     // takes the value from the selector. A name no selector test reads stays refused.
     if (ability.has(QStringLiteral("AbilityCount"))) {
         const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
-        static const QRegularExpression ident(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
-        const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)") + QRegularExpression::escape(var) +
-                                       QStringLiteral("(?![A-Za-z0-9_])"));
-        if (ident.match(var).hasMatch() && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
+        // Only X: the resolver (ZoneAllHandler::planMoveAll) and selectorXReadable evaluate SVar:X alone.
+        static const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)X(?![A-Za-z0-9_])"));
+        if (var == QLatin1String("X") && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
             allowedHere.insert(QStringLiteral("AbilityCount"));
         }
     }

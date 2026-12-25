@@ -342,6 +342,15 @@ TEST(T8757Support, AbilityCountNamingAnotherVariableStaysManual)
     EXPECT_FALSE(triggerSupported(text));
 }
 
+// The resolver evaluates SVar:X alone, so a selector test reading Y beside an unrelated SVar:X stays manual.
+TEST(T8757Support, AbilityCountYWithSelectorReadingYStaysManual)
+{
+    QString text = QString::fromUtf8(kScripts[3][1]);
+    text.replace(QStringLiteral("AbilityCount$ X"), QStringLiteral("AbilityCount$ Y"));
+    text.replace(QStringLiteral("toughnessLTX"), QStringLiteral("toughnessLTY"));
+    EXPECT_FALSE(triggerSupported(text));
+}
+
 TEST_F(T8757Test, ReturnsOnlyOpposingCreaturesWithLessToughnessThanTheExploited)
 {
     startGame();
