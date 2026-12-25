@@ -59,7 +59,9 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         if (!expr.isSupported()) {
             reasons.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("amount:PreventDamage")}
                                                       : expr.unsupported);
-        } else if (expr.usesTarget()) {
+        } else if (expr.usesTarget() && !ability.has(QStringLiteral("ValidTgts"))) {
+            // With ValidTgts$ the shield's target is chosen before the amount is read: the resolver counts the chosen
+            // card (`Targeted$Valid Creature.Green/Plus.1`); a chosen player is no card, so a `Valid` count of it is 0.
             reasons.append(QStringLiteral("amount:PreventDamage.target"));
         }
     }

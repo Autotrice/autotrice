@@ -7,6 +7,7 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -216,7 +217,34 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
                   stopped = true;
                   return true;
               });
-    return !stopped;
+    if (stopped) {
+        return false;
+    }
+    // An Animate's `staticAbilities$ Mode$ CantSacrifice` line lives on the receiver's buff for the animation's
+    // duration ("Self" is the receiver), so it ends with the buff or when the resolve is undone.
+    const StaticGrants granted(game, *library, false, true);
+    if (!granted.empty()) {
+        for (const GrantedStatic &line : granted.of(card)) {
+            if (line.uncertain || line.ability.api != QLatin1String("CantSacrifice")) {
+                continue;
+            }
+            const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(line.ability);
+            Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+            const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
+                                      (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
+                                      (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
+            if (!spec.isSupported() || !causeMatches ||
+                (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, card)) ||
+                !conditionHolds(game, *library, players, spec.condition, *line.face, controller, card)) {
+                continue;
+            }
+            if (spec.causeOpponent && causePlayer && causePlayer == controller) {
+                continue;
+            }
+            return false;
+        }
+    }
+    return true;
 }
 
 bool canCrew(const Server_Card *card)

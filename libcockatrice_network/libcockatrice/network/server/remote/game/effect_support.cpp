@@ -1858,6 +1858,20 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
             snap.attachCardId = parent->getId();
         }
     }
+    const Server_CardZone *zone = card->getZone();
+    if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer()) {
+        QList<ControlEffect> kept;
+        for (const ControlEffect &entry : zone->getPlayer()->getGame()->getControlEffects()) {
+            // An Aura's own control static is worked out again from the board.
+            if (entry.kind != ControlEffect::Kind::StaticAura && entry.subject == card &&
+                entry.subjectZoneChanges == card->getZoneChanges()) {
+                kept.append(entry);
+            }
+        }
+        if (!kept.isEmpty()) {
+            snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
+        }
+    }
     return snap;
 }
 

@@ -1053,6 +1053,10 @@ public:
     int addControlEffect(ControlEffect entry);
     /// Removes the ControlEffect with @p effectId (undo); returns true if found and removed.
     bool removeControlEffect(int effectId);
+    /// #3012: puts back @p effects, noted before their subject left the battlefield, on @p card, the same permanent
+    /// brought back by an undo. Ids, timestamps and durations stay as they were. Effects that last as long as their
+    /// source stays (Sower of Temptation) follow a source that comes back in the same undo, whichever returns first.
+    void restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects);
     /// Syncs StaticAura ControlEffects from current board statics, preserving timestamps and effectIds.
     void syncStaticControlEffects(const QList<ControlEffect> &activeAuras);
     /// Removes all ControlEffects whose duration expired at any moment in @p moments; returns true if any removed.
@@ -1256,6 +1260,9 @@ public:
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
+    /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it back.
+    /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
+    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
