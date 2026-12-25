@@ -233,6 +233,33 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return false;
     }
+    if (part.kind == QLatin1String("ExileFromStack") || part.kind == QLatin1String("FlipCoin")) {
+        return true; // t8-319: the resolving spell is on the stack; a coin can always be flipped
+    }
+    if (part.kind == QLatin1String("ExileFromTop")) {
+        // t8-319: the payer's library has to hold that many cards to exile.
+        const Server_CardZone *library = payer->getZones().value(ZoneNames::DECK, nullptr);
+        return library && library->getCards().size() >= part.amount;
+    }
+    if (part.kind == QLatin1String("GainControl")) {
+        // t8-319: a permanent of the type on any battlefield the payer does not already control.
+        if (!payer->getGame()) {
+            return false;
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
+        int matching = 0;
+        for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
+            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE, nullptr);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (selector.matches(serverrules::factsOf(library, card, each == payer,
+                                                          sourcePermanent && card == sourcePermanent)) !=
+                    rules::Match::No) {
+                    ++matching;
+                }
+            }
+        }
+        return matching >= part.amount;
+    }
     if (part.kind == QLatin1String("AddMana")) {
         return true; // t8-318: adding the mana is always possible; the payment link does it
     }
@@ -451,7 +478,10 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
             alsoExiled = triggerEvent->newCardPtr();
         }
     }
-    for (const rules::CostPart &each : unless.allParts()) {
+    for (rules::CostPart each : unless.allParts()) {
+        if (each.kind == QLatin1String("GainControl") && !unless.perCounter.isEmpty()) {
+            each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
+        }
         if (each.amount >= 1 &&
             !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled)) {
             return false;

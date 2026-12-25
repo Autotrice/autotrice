@@ -6511,8 +6511,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes
                     // nothing.
                     const QString where = unless.part.description.section(QLatin1Char('/'), 0, 0);
-                    if (unless.part.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
-                        where != QLatin1String("CARDNAME")) {
+                    if (unless.part.kind == QLatin1String("GainControl") ||
+                        (unless.part.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
+                         where != QLatin1String("CARDNAME"))) {
                         // t8-644: each counter is its own pick of a permanent (paymentLinks repeats them).
                         unless.repeatPayments = perCounterTimes;
                     } else {
@@ -6707,6 +6708,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // id, the one form every payment link reads, so they pick and pay only their own cards (#2783).
                 const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : paidBy;
                 for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
+                    if (payment.api == QLatin1String("FlipCoin")) {
+                        // t8-319: a coin flipped as payment is rolled and announced like any flip, now.
+                        expandLink(state, payment, depth + 1);
+                        if (halted) {
+                            return;
+                        }
+                        continue;
+                    }
                     chain.append(payment);
                 }
             }
