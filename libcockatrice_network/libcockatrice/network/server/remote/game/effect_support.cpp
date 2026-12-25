@@ -1235,7 +1235,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             carried.append(facts);
         }
-        if (!carriedLost) {
+        if (!carriedLost && !carried.isEmpty()) {
             board.triggerRememberedCards = carried;
         }
     }

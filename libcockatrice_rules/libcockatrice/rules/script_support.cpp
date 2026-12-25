@@ -5694,10 +5694,12 @@ void checkChain(const CardFace &face,
                 anyDiscarded = anyDiscarded || form == QLatin1String("Discarded");
                 anyTriggeredCard = anyTriggeredCard || form == QLatin1String("TriggeredCardLKICopy");
             }
-            refFlow.hasRememberedCards = anyRemembered;
             if (anyRemembered) {
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
+            // The carried set is only known to hold cards when the chain (or the stored memory) really remembers
+            // them; nothing remembered, or players only, leaves it empty and TriggerRemembered$CardPower would read 0.
+            refFlow.hasRememberedCards = anyRemembered && refFlow.remembers && !flow.remembersPlayers;
             if (anyTargeted) {
                 refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
                                     // The reflex link's own target rides along too: RememberObjects$ Targeted

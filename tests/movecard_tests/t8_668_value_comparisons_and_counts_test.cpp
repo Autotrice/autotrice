@@ -622,6 +622,46 @@ TEST_F(ValueComparisonsTest, GrishnakhTakesOnlyACreatureNoStrongerThanTheArmy)
     EXPECT_NE(reflexiveOnStack(p0), nullptr);
 }
 
+// A reflexive trigger that carries Remembered reads TriggerRemembered$CardPower only when the parent chain really
+// remembers cards. With nothing remembered, or only players, the set is empty and the power would read as 0.
+namespace
+{
+QString reflexiveScript(const QString &name, const QString &parentLinks)
+{
+    return QStringLiteral("Name:%1\nManaCost:2 R\nTypes:Creature Goblin\nPT:1/1\n"
+                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                          "Execute$ TrigParent\n%2"
+                          "SVar:TrigGainControl:DB$ GainControl | ValidTgts$ Creature.powerLEX+OppCtrl | "
+                          "LoseControl$ EOT\n"
+                          "SVar:X:TriggerRemembered$CardPower\n")
+        .arg(name, parentLinks);
+}
+} // namespace
+
+TEST_F(ValueComparisonsTest, ReflexiveTriggerWithNothingRememberedDoesNotReadCarriedPower)
+{
+    server.library.addScript(
+        QStringLiteral("test_reflex_empty"),
+        reflexiveScript(QStringLiteral("Test Reflex Empty"),
+                        QStringLiteral("SVar:TrigParent:DB$ ImmediateTrigger | "
+                                       "RememberObjects$ Remembered | Execute$ TrigGainControl\n")));
+    EXPECT_TRUE(
+        reasonsOfFace(server.library, QStringLiteral("Test Reflex Empty")).contains(QStringLiteral("valid:cmcLEX")));
+}
+
+TEST_F(ValueComparisonsTest, ReflexiveTriggerWithOnlyPlayersRememberedDoesNotReadCarriedPower)
+{
+    server.library.addScript(
+        QStringLiteral("test_reflex_players"),
+        reflexiveScript(QStringLiteral("Test Reflex Players"),
+                        QStringLiteral("SVar:TrigParent:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | "
+                                       "RememberDiscardingPlayers$ True | SubAbility$ DBReflex\n"
+                                       "SVar:DBReflex:DB$ ImmediateTrigger | RememberObjects$ Remembered | "
+                                       "Execute$ TrigGainControl\n")));
+    EXPECT_TRUE(
+        reasonsOfFace(server.library, QStringLiteral("Test Reflex Players")).contains(QStringLiteral("valid:cmcLEX")));
+}
+
 // The amassed Army left the battlefield before the reflexive trigger resolved: its power is not known, so the
 // comparison must stay manual rather than read the vanished Army as power 0 (which would refuse every creature).
 TEST_F(ValueComparisonsTest, GrishnakhDoesNotReadAnArmyThatLeftAsPowerZero)
