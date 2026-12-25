@@ -5,6 +5,7 @@
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/bid_life_expand.h"
 #include "effects/damage_counter_removal.h"
 #include "effects/earlier_targets.h"
 #include "effects/entering_amount.h"
@@ -6221,6 +6222,34 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 },
                 halted, prompts.refusal)) {
+        } else if (linkCheck.isEmpty() &&
+                   bidlifeexpand::expand(
+                       link, face, caster, players, chain, ask, [&](const auto &b) { self(self, b, depth + 1); },
+                       [&](Server_Player *winner, int bid) {
+                           // BID-LIFE: the high bidder is the remembered player and the high bid is
+                           // `Count$ChosenNumber` for BidSubAbility$.
+                           expansionRemembered.players.append(winner);
+                           expansionRemembered.playersProduced = true;
+                           delayedChosenNumber = bid;
+                       },
+                       [&] {
+                           // CR 608.2b: a bid's own target that is gone (or was never drawn) fizzles the effect at
+                           // resolve; nobody is made to bid on it.
+                           if (link.api != QLatin1String("BidLife") || !link.has(QStringLiteral("ValidTgts"))) {
+                               return false;
+                           }
+                           const QList<Server_Arrow *> bidArrows = arrowsFrom(caster, card);
+                           if (bidArrows.isEmpty()) {
+                               return true;
+                           }
+                           QList<Target> bidTargets;
+                           QStringList bidDropped;
+                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
+                                                                  bidArrows, bidTargets, bidDropped,
+                                                                  targetZonesOf(link), true);
+                           return bidWhy.isEmpty() && bidTargets.isEmpty();
+                       }(),
+                       halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
@@ -9966,7 +9995,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards ? QString()
+                    : votedCards                             ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
@@ -13746,8 +13775,8 @@ QString runResolveSegment(SegmentContext &seg,
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
-    bool omenToLibrary = false;         // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
-    bool adventureExile = false;        // FACES-S: an adventure half that resolved is exiled "on an adventure"
+    bool omenToLibrary = false;  // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
+    bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
     Server_Player *spellOwner = caster; // CAST-OTHERS: a card cast from another player's exile goes back to them
     if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
         if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {

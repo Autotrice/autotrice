@@ -938,6 +938,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_751_exchange_control_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
+  train_t8_783_bid_life_test
   twisted_fates_test
   tap_untap_defined_test
   taps_mana_bonus_test
