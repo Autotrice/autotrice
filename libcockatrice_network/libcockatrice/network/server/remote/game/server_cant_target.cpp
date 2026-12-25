@@ -372,6 +372,9 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
                                   const Server_Card *source,
                                   bool playersOwn)
 {
+    if (spec.everything) {
+        return rules::Match::Yes;
+    }
     QList<rules::ValidSelector> protections = spec.protections;
     if (spec.chosenTypeProtection && holder && !holder->getChosenType().trimmed().isEmpty()) {
         const rules::ValidSelector chosen = rules::ValidSelector::parse(holder->getChosenType().trimmed());

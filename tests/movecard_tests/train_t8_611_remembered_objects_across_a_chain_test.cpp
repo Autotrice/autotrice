@@ -407,7 +407,7 @@ TEST(T8_611Sacrificed, NoSacrificeCostStillRefuses)
     EXPECT_TRUE(reasons.contains(QStringLiteral("defined:Sacrificed")));
 }
 
-TEST(T8_611RememberDrawn, OthersDrawAfterTheCastersOwnDrawStaysManual)
+TEST(T8_611RememberDrawn, OthersDrawAfterTheCastersOwnDrawIsRead)
 {
     const QStringList reasons = reasonsOf(QStringLiteral(
         "Name:Test Riches\nTypes:Sorcery\n"
@@ -419,19 +419,17 @@ TEST(T8_611RememberDrawn, OthersDrawAfterTheCastersOwnDrawStaysManual)
         "DBCleanup\n"
         "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | TargetsAtRandom$ True\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"));
-    // The server plans one reflexive trigger, not one per card drawn (CR 603.2c), and the planner's library reads
-    // don't follow a first draw, so a second RememberDrawn draw stays manual.
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.RememberDrawn")));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-TEST(T8_611RememberDrawn, TwoDrawsFromTheSamePlayerStayManual)
+TEST(T8_611RememberDrawn, TwoDrawsFromTheSamePlayerAreRead)
 {
     const QStringList reasons = reasonsOf(QStringLiteral(
         "Name:Test Twice\nTypes:Sorcery\n"
         "A:SP$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBDraw | RememberDrawn$ True\n"
         "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBCleanup\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.RememberDrawn")));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
 // ---- Server tests: the real Forge scripts, cast with their own sacrifice cost. ----

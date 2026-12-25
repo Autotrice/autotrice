@@ -204,6 +204,12 @@ TargetSpec parseTargets(const QString &text,
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
             }
+        } else if (part == QLatin1String("Player.wasDealtDamageThisTurnBySource") ||
+                   part == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource")) {
+            spec.dealtDamageBySource = true;
+            spec.dealtDamageBySourceCombat = part.contains(QLatin1String("Combat"));
+            anyTurnPlayerTerm = true;
+            spec.players = TargetSpec::Any;
         } else if (part == QLatin1String("Player.attackedWithCreaturesThisTurn") ||
                    part == QLatin1String("Opponent.attackedWithCreaturesThisTurn")) {
             // The targeted player must have attacked with a creature this turn. Like withMoreLandsThanYou, a plain
@@ -234,6 +240,8 @@ TargetSpec parseTargets(const QString &text,
     spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
     spec.lostLifeThisTurn = spec.lostLifeThisTurn && !anyPlainPlayerTerm;
     spec.wasDealtDamageThisTurn = spec.wasDealtDamageThisTurn && !anyPlainPlayerTerm;
+    spec.dealtDamageBySource = spec.dealtDamageBySource && !anyPlainPlayerTerm;
+    spec.dealtDamageBySourceCombat = spec.dealtDamageBySourceCombat && spec.dealtDamageBySource;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or

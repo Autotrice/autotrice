@@ -436,7 +436,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     if (!discard) {
                         serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
-                                                         handlerContext.game->getCombat(), yours ? p : caster);
+                                                         handlerContext.game->getCombat(), yours ? p : caster,
+                                                         &remembered.cards);
                     }
                     // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                     pickFacts.targetPlayerKnown = targeted && target.player != nullptr;

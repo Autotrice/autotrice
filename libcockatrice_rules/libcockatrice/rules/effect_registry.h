@@ -254,6 +254,7 @@ void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
 void registerDayTimeChecks(EffectRegistry &registry);
+void registerVoteDoneChecks(EffectRegistry &registry);
 
 } // namespace rules
 
