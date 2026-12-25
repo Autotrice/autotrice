@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include "game/server_cant_target.h"
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -106,6 +107,8 @@ const char *kScripts[][2] = {
 };
 
 const char *kRealScripts[][2] = {
+    {"s/serras_emissary.txt", "Serra's Emissary"},
+    {"l/lightning_bolt.txt", "Lightning Bolt"},
     {"m/mindlock_orb.txt", "Mindlock Orb"},
     {"a/aven_mindcensor.txt", "Aven Mindcensor"},
     {"a/ashiok_dream_render.txt", "Ashiok, Dream Render"},
@@ -492,6 +495,26 @@ TEST_F(SearchRestrictionTest, AnUnblockedSearchOffersTheSearchTrigger)
     ASSERT_EQ(players[0]->processGameCommand(command, rc, done), Response::RespOk);
     done.sendToGame(game);
     EXPECT_EQ(offeredTriggers(players[1]), 1) << "the control case for the test above";
+}
+
+TEST_F(SearchRestrictionTest, SerrasEmissaryProtectsItsControllerFromTheChosenCardType)
+{
+    const auto script = realScript("s/serras_emissary.txt");
+    EXPECT_FALSE(checkSupport(rules::CardScript::parse(script).faces.first()).vetoReasons.join(' ').contains("valid:"));
+
+    startGame();
+    Server_Card *angel = put(players[1], "Serra's Emissary");
+    ASSERT_NE(angel, nullptr);
+    CAST(bolt, "Lightning Bolt", players[0]);
+    const auto refusal = [&] {
+        return serverrules::cantTargetPlayerRefusal(game, server.library, players[0], bolt, players[1]);
+    };
+    angel->setChosenType(QStringLiteral("Creature"));
+    EXPECT_TRUE(refusal().isEmpty()) << "an instant is not a creature";
+    angel->setChosenType(QStringLiteral("Instant"));
+    EXPECT_FALSE(refusal().isEmpty());
+    EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], bolt, players[0]).isEmpty())
+        << "only its controller";
 }
 
 } // namespace

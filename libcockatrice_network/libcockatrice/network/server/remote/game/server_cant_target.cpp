@@ -372,7 +372,14 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
                                   const Server_Card *source,
                                   bool playersOwn)
 {
-    if (spec.protections.isEmpty()) {
+    QList<rules::ValidSelector> protections = spec.protections;
+    if (spec.chosenTypeProtection && holder && !holder->getChosenType().trimmed().isEmpty()) {
+        const rules::ValidSelector chosen = rules::ValidSelector::parse(holder->getChosenType().trimmed());
+        if (chosen.unsupported.isEmpty()) {
+            protections.append(chosen);
+        }
+    }
+    if (protections.isEmpty()) {
         return rules::Match::No;
     }
     if (!source) {
@@ -380,7 +387,7 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
     }
     const rules::CardFacts facts = factsOf(library, source, playersOwn, source == holder, false, holder);
     rules::Match result = rules::Match::No;
-    for (const rules::ValidSelector &quality : spec.protections) {
+    for (const rules::ValidSelector &quality : std::as_const(protections)) {
         const rules::Match m = quality.matches(facts);
         if (m == rules::Match::Yes) {
             return m;

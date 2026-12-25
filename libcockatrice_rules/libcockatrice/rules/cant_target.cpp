@@ -321,6 +321,10 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
                 // Runed Halo: the name the static's host stored, read as `NamedCard` against the host's facts.
                 quality = QStringLiteral("Card.NamedCard");
             }
+            if (quality == QLatin1String("ChosenType")) {
+                out.chosenTypeProtection = true;
+                continue;
+            }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {
                 continue;
