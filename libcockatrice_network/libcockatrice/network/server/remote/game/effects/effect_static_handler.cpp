@@ -944,7 +944,11 @@ public:
             return own ? own->getPlayerId() : e.controllerId;
         };
         const auto applyDuration = [&](EffectStatic &e) {
-            if (spec.permanent && !permissionsOnly) {
+            if (spec.startsOnTurnOf >= 0) {
+                // "During that player's next turn": waits for the turn, ends with it (RepeatEach
+                // NextTurnForEachPlayer).
+                e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
+            } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
             } else if (spec.untilNextTurn && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilTurnOf(e.controllerId);

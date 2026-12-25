@@ -821,6 +821,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_511_choices_while_turning_face_up_test
   t8_526_myriad_test
   t8_527_enlist_test
+  t8_509_effects_other_players_use_or_that_start_test
   train_t8_510_chosen_player_or_number_kept_on_the_test
   train_t8_517_three_small_value_readers_test
   t8_507_abilities_granted_to_a_card_kept_in_test
