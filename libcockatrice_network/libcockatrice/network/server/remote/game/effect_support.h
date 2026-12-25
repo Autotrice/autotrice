@@ -164,7 +164,9 @@ plannedTokenFacts(const rules::CardScriptLibrary &library,
                   const QString &script,
                   bool youControl,
                   bool tapped,
-                  const QString &pt = {}); ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
+                  const QString &pt = {},           ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
+                  const QString &chosenType = {},   ///< `TokenTypes$ ChosenType`: the creature type the token gets
+                  const QString &chosenColor = {}); ///< `TokenColors$ ChosenColor`: the colour letter it gets
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
@@ -692,7 +694,7 @@ struct DamageBodyHit
     /// S5b: what the replacing Effect remembers (empty for a permanent's own line, whose memory is on the card).
     QList<Server_Card *> rememberedCards;
     QList<int> rememberedPlayers;
-    int effectId = -1; ///< S5b: the EffectStatic that holds the line, -1 for a permanent's own line
+    int effectId = -1;          ///< S5b: the EffectStatic that holds the line, -1 for a permanent's own line
     bool retiresEffect = false; ///< a "the next time" line: its Effect is used up by the damage it replaces
     bool dealsToo = false;      ///< the damage can't be prevented: it is dealt, and the body still runs (CR 615.12)
     QString refusal;

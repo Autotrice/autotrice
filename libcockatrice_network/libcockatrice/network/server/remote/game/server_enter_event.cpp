@@ -1650,6 +1650,9 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.manaCostKnown = true;
         facts.manaCost = face->manaCost;
+        if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+            serverrules::applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
+        }
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
         for (const QString &kw : card->getCopyMods().addKeywords) {

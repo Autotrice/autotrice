@@ -13413,7 +13413,8 @@ QString runResolveSegment(SegmentContext &seg,
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
                         plannedTokenFacts.append(effectsupport::plannedTokenFacts(
-                            library, made.first, tokenOwner == caster, perOwnerPlan.tapped, perOwnerPlan.pt));
+                            library, made.first, tokenOwner == caster, perOwnerPlan.tapped, perOwnerPlan.pt,
+                            chosenTokenType, chosenTokenColor));
                     }
                 }
                 Step step{Step::CreateTokens, {}, 0};

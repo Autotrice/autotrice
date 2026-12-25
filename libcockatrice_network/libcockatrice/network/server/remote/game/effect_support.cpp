@@ -204,7 +204,9 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
                                    bool tapped,
-                                   const QString &pt)
+                                   const QString &pt,
+                                   const QString &chosenType,
+                                   const QString &chosenColor)
 {
     rules::CardFacts facts;
     facts.tapped = tapped;
@@ -221,6 +223,13 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
     const rules::CardFace &face = token->faces.first();
     facts.typesKnown = true;
     facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.colorsKnown = rules::faceColors(face.colors, face.manaCost, facts.colors);
+    // The chosen creature type joins the script's type line ("Creature" -> "Creature Elf"), as createTokenCard gets it.
+    serverrules::applyTokenChosenFacts(chosenType.isEmpty()
+                                           ? QString()
+                                           : (face.types.isEmpty() ? QStringLiteral("Creature") : face.types) +
+                                                 QLatin1Char(' ') + chosenType,
+                                       chosenColor, facts);
     facts.keywordsKnown = true;
     facts.keywords = face.keywords;
     if (int p = 0, t = 0; face.basePowerToughness(p, t)) {

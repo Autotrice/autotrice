@@ -6,6 +6,7 @@
 
 #include "game/effect_duration.h"
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -701,6 +702,16 @@ TEST_F(AnimateTest, TokenTakesTheHostsChosenTypeAndColorAndUndoRemovesIt)
     EXPECT_TRUE(token->getTokenTypes().contains("Elf")) << token->getTokenTypes().toStdString();
     EXPECT_TRUE(token->getTokenTypes().contains("Creature"));
     EXPECT_EQ(token->getPT(), QString("3/3"));
+    // The rules engine reads the chosen type and colour, not only the script's own (colourless, typeless) face.
+    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
+    EXPECT_TRUE(facts.types.contains("Elf")) << facts.types.join(' ').toStdString();
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.colorsKnown);
+    EXPECT_EQ(facts.colors, QStringList{"Green"});
+    const rules::CardFacts planned =
+        effectsupport::plannedTokenFacts(server.library, "chosen_test", true, false, QString(), "Elf", "g");
+    EXPECT_TRUE(planned.types.contains("Elf"));
+    EXPECT_EQ(planned.colors, QStringList{"Green"});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
