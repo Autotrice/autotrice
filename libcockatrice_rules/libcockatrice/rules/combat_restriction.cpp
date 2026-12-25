@@ -538,6 +538,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = ToughnessDamage;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("CombatDamageNegatePower")) {
+        result.kind = NegativePowerDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
     } else if (mode == QLatin1String("AssignNoCombatDamage")) {
         result.kind = NoCombatDamage;
         attackerKey = QStringLiteral("ValidCard");
@@ -570,7 +574,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             }
         }
     }
-    if (result.kind == ToughnessDamage) {
+    if (result.kind == ToughnessDamage || result.kind == NegativePowerDamage) {
         extractCardTests(rest, result.cardTests);
     }
     if (result.kind == CantAttack || result.kind == CantBlock) {
