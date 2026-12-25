@@ -202,6 +202,15 @@ const char *kScripts[][2] = {
               "SVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | "
               "ConditionCheckSVar$ X | ConditionSVarCompare$ GE41\n"
               "SVar:X:Count$YourLifeTotal\n"},
+    // A draw can't change your life total, unless something replaces it.
+    {"scholar", "Name:Test Scholar\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | SubAbility$ DBGrow\n"
+                "SVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | "
+                "ConditionCheckSVar$ X | ConditionSVarCompare$ GE41\n"
+                "SVar:X:Count$YourLifeTotal\n"},
+    {"thief", "Name:Test Thief\nManaCost:2 U\nTypes:Creature Rogue\nPT:2/2\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGain | "
+              "Description$ gain life instead\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
     // A condition that holds until the ability's own first part ends it.
     {"martyr", "Name:Test Martyr\nManaCost:1 B\nTypes:Creature Human\nPT:1/1\n"
                "A:AB$ LoseLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBDraw\n"
@@ -214,7 +223,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pony", "Test Flamekin", "Test Luxa", "Test Relic", "Test Court", "Test Elder",
-                             "Test Sage", "Test Healer", "Test Medic", "Test Martyr"}) {
+                             "Test Sage", "Test Healer", "Test Medic", "Test Martyr", "Test Scholar", "Test Thief"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -703,6 +712,34 @@ TEST_F(RegisteredConditionTest, ACounterItsOwnLifeGainAllowsIsPut)
     EXPECT_EQ(counters(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(counters(), 0);
+}
+
+TEST_F(RegisteredConditionTest, APartNobodyWasAskedAboutDoesNotHappenAfterAReplacedDraw)
+{
+    startGame();
+    Server_Card *scholar = watcher("Test Scholar");
+    ASSERT_NE(scholar, nullptr);
+    ASSERT_NE(watcher("Test Thief"), nullptr);
+    const auto counters = [&]() {
+        int count = 0;
+        for (const int each : scholar->getCounters()) {
+            count += each;
+        }
+        return count;
+    };
+    const auto hand = [&]() { return int(zone(players[0], ZoneNames::HAND)->getCards().size()); };
+    const int cards = hand();
+    // At 40 life the counter isn't offered. The draw becomes a life gain, which makes the condition true too late.
+    activate(scholar);
+    resolveAbility();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(life(players[0]), 41) << uis[0]->reasons;
+    EXPECT_EQ(hand(), cards);
+    EXPECT_EQ(counters(), 0);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(hand(), cards);
     EXPECT_EQ(counters(), 0);
 }
 

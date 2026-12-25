@@ -815,6 +815,23 @@ knownToFail(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> 
     return linkgate::check(links, int(links.size()) - 1, ctx) == linkgate::skip();
 }
 
+/// @p link with a condition that never holds, in place of the one that already failed (knownToFail): its "you may" was
+/// not asked, so it must not happen even if an earlier part turns out to do something else (a replacement effect).
+inline rules::ScriptAbility neverHappening(const rules::ScriptAbility &link)
+{
+    static const QSet<QString> replaced = {"ConditionCheckSVar", "ConditionSVarCompare", "OrOtherConditionSVarCompare"};
+    rules::ScriptAbility out = link;
+    out.params.clear();
+    for (const auto &pair : link.params) {
+        if (!replaced.contains(pair.first)) {
+            out.params.append(pair);
+        }
+    }
+    out.params.append({QStringLiteral("ConditionCheckSVar"), QStringLiteral("Number$0")});
+    out.params.append({QStringLiteral("ConditionSVarCompare"), QStringLiteral("GE1")});
+    return out;
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)

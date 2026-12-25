@@ -6532,6 +6532,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         } else {
             bool run = true;
+            bool notAsked = false; // the "you may" was left out: the link must not happen
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
             // KW-SUSPEND: an Optional$ Play gated by ConditionCheckSVar$ asks in PlayHandler::plan, once the condition
             // is known to hold (the suspend cast is offered only when the last time counter was removed).
@@ -6708,7 +6709,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     optionalRememberAmount = true;
                 }
                 // #2744: a condition that already fails leaves nothing to say yes to. The link stays in the chain (it
-                // may hold the targets) and does nothing when its condition is read there.
+                // may hold the targets) and does nothing.
                 const auto alreadyFails = [&]() {
                     EffectPlanContext gateContext;
                     gateContext.game = game;
@@ -6727,7 +6728,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     return guardedeffect::knownToFail(link, chain, gateContext);
                 };
-                if (run && !alreadyFails()) {
+                notAsked = run && alreadyFails();
+                if (run && !notAsked) {
                     QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
                     if (desc.isEmpty() && link.api == QLatin1String("ChangeZone") &&
                         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
@@ -7248,7 +7250,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 deferSubs = true;
             }
             if (run) {
-                chain.append(toRun);
+                // A left-out question behind another effect: that effect may be replaced by one that makes the
+                // condition true. With nothing in front, the link keeps its own text (a Clone's GainThisAbility$ is
+                // found by it).
+                const bool mayTurnTrue =
+                    notAsked && std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+                        return !rules::linkfacts::Writes::isNeutral(earlier.api);
+                    });
+                chain.append(mayTurnTrue ? guardedeffect::neverHappening(toRun) : toRun);
                 // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
                 if (toRun.has(QStringLiteral("ExcessSVar"))) {
                     producedSvars.insert(toRun.param(QStringLiteral("ExcessSVar")).trimmed(),
