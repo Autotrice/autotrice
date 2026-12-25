@@ -3937,9 +3937,9 @@ struct ChainFlow
     /// an earlier `RememberDamaged$ True` DealDamage / DamageAll link can hurt players: the arm records them in the
     /// remembered-player set (deal_damage_arm.cpp rememberDamaged), which `Player.IsRemembered` reads.
     bool rememberedDamagedPlayers = false;
-    bool choseCard = false;            ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
-    bool choseOneCard = false;         ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
-    bool choseColor = false;           ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
+    bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+    bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
+    bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -3956,6 +3956,10 @@ struct ChainFlow
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
+    /// T8-643: what the earlier links write apart from a Destroy of the chain's own target, and how many such
+    /// Destroys ran. A gate on the target is planned before the Destroy runs, so it reads the target as it was.
+    linkfacts::Writes writesBesideDestroy;
+    int targetDestroys = 0;
     /// The first earlier link that may move cards the planning board doesn't follow (linkfacts::movesCardsOffBoard).
     QString movedOffBoard;
     bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
@@ -4375,7 +4379,15 @@ void checkChain(const CardFace &face,
         if (gate.present) {
             // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the
             // resolver).
-            const bool disturbed = linkfacts::conflicts(gate.reads, flow.writes);
+            // T8-643: a gate on the chain's target behind the Destroy of that target is measured when the link is
+            // planned, before the Destroy runs: the target is read as it was (CR 608.2h). That stands when the
+            // Destroy is the only link that chooses targets and nothing else written disturbs the gate. The server
+            // refuses a target that holds a regeneration shield (it would stay, changed).
+            const bool destroyedTargetGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                             !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                                             flow.targetDestroys == 1 && flow.writes.targetLinks == 1 &&
+                                             !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
+            const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
@@ -4426,7 +4438,7 @@ void checkChain(const CardFace &face,
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
                   pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
-            } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
+            } else if (targetMovedGate && !destroyedTargetGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
                 // read the moved target where it now is (CR 608.2h). It stays manual.
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
@@ -4636,6 +4648,11 @@ void checkChain(const CardFace &face,
         flow.earlier = ability.api.toLower();
     }
     flow.writes.add(ability);
+    if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
+        ++flow.targetDestroys;
+    } else {
+        flow.writesBesideDestroy.add(ability);
+    }
     // EXCESS-DAMAGE: the links after this one can read the SVar it stores the excess damage under.
     if (ability.has(QStringLiteral("ExcessSVar"))) {
         flow.producedSvars.insert(ability.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
