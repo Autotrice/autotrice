@@ -5359,6 +5359,12 @@ void checkChain(const CardFace &face,
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
+    // REMEMBERED-DAMAGE-SOURCE: an earlier link (or the permanent's stored memory) must have remembered the card.
+    if ((ability.api == QLatin1String("DealDamage") || ability.api == QLatin1String("DamageAll")) &&
+        ability.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("Remembered") && !flow.remembers &&
+        !readsStoredMemory(face)) {
+        reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
+    }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an arrow (this link's own `ValidTgts$` or an earlier link's), `ParentTarget`
         // the targeted link just before this one, `Remembered` an earlier link that remembers.

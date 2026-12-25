@@ -8425,6 +8425,14 @@ QString runResolveSegment(SegmentContext &seg,
         auto *sourceOwner = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
         effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
+    // Set while a link's remembered DamageSource$ deals the damage, so its steps name it to DamageDone triggers.
+    bool eventSourceNamed = false;
+    auto nameEventSource = [&](Step &step) {
+        if (eventSourceNamed) {
+            step.dealtBy = effectDamageSource;
+            step.dealtByController = effectDamageSourceController;
+        }
+    };
     QList<std::tuple<Server_Card *, int, QString>> effectPrevented;
     // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
@@ -8773,6 +8781,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.card = permanent;
                 step.controller = battlefield;
                 step.dealsDamage = true;
+                nameEventSource(step);
                 steps.append(step);
             }
             return QString();
@@ -8786,6 +8795,7 @@ QString runResolveSegment(SegmentContext &seg,
             step.controller = battlefield;
             step.counterId = counterId;
             step.dealsDamage = true;
+            nameEventSource(step);
             steps.append(step);
             return QString();
         }
@@ -8826,6 +8836,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.counterType = QStringLiteral("poison");
                 step.dealsDamage = true;
                 step.damageAmount = hurt;
+                nameEventSource(step);
                 steps.append(step);
                 if (!damagedPlayersByLink.contains(p)) {
                     damagedPlayersByLink.append(p);
@@ -8835,6 +8846,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         Step hurtStep{Step::Life, to, -hurt};
         hurtStep.dealsDamage = true;
+        nameEventSource(hurtStep);
         steps.append(hurtStep);
         for (Server_Player *p : to) {
             if (!damagedPlayersByLink.contains(p)) {
@@ -11951,6 +11963,7 @@ QString runResolveSegment(SegmentContext &seg,
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).
+            eventSourceNamed = false;
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
@@ -12018,6 +12031,19 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("the remembered damage source is not one permanent on a battlefield; "
                                           "deal the damage by hand");
                 }
+                // An earlier handler step changes the source after this plan reads its power, so a computed amount
+                // would come out short. A plain number is unaffected.
+                bool literal = false;
+                link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+                if (!literal && std::any_of(steps.cbegin(), steps.cend(),
+                                            [](const Step &earlier) { return earlier.kind == Step::Handler; })) {
+                    return QStringLiteral("an earlier step changes the damage source before this damage is "
+                                          "counted; deal the damage by hand");
+                }
+                if (leaving.contains(rememberedSource)) {
+                    return QStringLiteral("the remembered damage source leaves before the damage; deal it by hand");
+                }
+                eventSourceNamed = true;
                 effectDamageSource = rememberedSource;
                 effectDamageSourceController = rememberedController->getPlayerId();
                 namedSource = rememberedSource;
@@ -12180,6 +12206,15 @@ QString runResolveSegment(SegmentContext &seg,
                             if (onlyPlayer) {
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;
+                            }
+                            // ARCBOND: `!IsRemembered` needs the resolve's memory, or the source's stored one.
+                            if (remembered.produced || !remembered.cards.isEmpty()) {
+                                permanentFacts.rememberedKnown = true;
+                                permanentFacts.isRemembered = remembered.cards.contains(permanent);
+                            } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                                permanentFacts.rememberedKnown = true;
+                                permanentFacts.isRemembered =
+                                    sourcePermanent->getRememberedCards().contains(permanent);
                             }
                             effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
                             effectsupport::applySpellChosenType(permanentFacts,
@@ -13390,10 +13425,12 @@ QString runResolveSegment(SegmentContext &seg,
     for (const auto &prior : seg.priorDealt) {
         damageDealtSoFar += prior.second;
     }
-    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+    auto noteDamage = [&](const Step &step, Server_Player *victim, Server_Card *victimCard, int amount) {
         damageDealtSoFar += amount;
-        if (damageSource && damageSourceController != -1 && victim) {
-            damageEvents.append(effectsupport::damageEvent(library, damageSource, damageSourceController, victim,
+        Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;
+        const int byController = step.dealtBy ? step.dealtByController : damageSourceController;
+        if (by && byController != -1 && victim) {
+            damageEvents.append(effectsupport::damageEvent(library, by, byController, victim,
                                                            victimCard, false, false, amount));
         } else if (victim && !victimCard && game->getAutomateCardEffects()) {
             game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
@@ -13546,7 +13583,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
                 if (delta > 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card, delta);
+                    noteDamage(step, step.controller, step.card, delta);
                 }
                 if (delta > 0 && !killed.contains(step.card)) {
                     ResolveUndoStep undoStep;
@@ -13570,7 +13607,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card, -delta);
+                    noteDamage(step, step.controller, step.card, -delta);
                 }
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -13677,7 +13714,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (step.dealsDamage && delta > 0) {
                     // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
                     // triggers see the damage amount, not the (possibly replaced) counter count.
-                    noteDamage(step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
+                    noteDamage(step, step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
                 }
                 break;
             }
@@ -13700,7 +13737,7 @@ QString runResolveSegment(SegmentContext &seg,
                         record.steps.append(undoStep);
                     }
                     if (step.dealsDamage && delta > 0) {
-                        noteDamage(p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
+                        noteDamage(step, p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
                     }
                 }
                 break;
@@ -13751,7 +13788,7 @@ QString runResolveSegment(SegmentContext &seg,
                     const int delta = p->getLifeTotal() - before;
                     if (step.amount < 0 && step.dealsDamage) {
                         // damage is dealt even to a player whose life total can't change
-                        noteDamage(p, nullptr, delta < 0 ? -delta : -step.amount);
+                        noteDamage(step, p, nullptr, delta < 0 ? -delta : -step.amount);
                     }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;
