@@ -4153,10 +4153,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
                 : card.blockingTriggeredAttacker     ? Match::Yes
                                                      : Match::No;
-        } else if (prop == QLatin1String("attackingYou")) {
-            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("!attackingYou")) {
-            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("attackingYou") || prop == QLatin1String("!attackingYou")) {
+            const bool at = card.attackingYou && !(card.attackingYouIsDirect && card.attackingYourPermanent);
+            m = !card.attackingYouKnown                        ? Match::Unknown
+                : at == !prop.startsWith(QLatin1Char('!')) ? Match::Yes
+                                                             : Match::No;
         } else if (prop == QLatin1String("!attacking")) {
             // The negation of the plain property: a card that is not attacking, never "everything" when unread.
             m = card.attacking ? Match::No : Match::Yes;

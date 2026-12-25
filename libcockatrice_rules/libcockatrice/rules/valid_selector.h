@@ -286,6 +286,8 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
+    bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
     
     /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;

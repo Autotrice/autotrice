@@ -636,6 +636,8 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             if (!offField && board.triggeredAttackerControllerId &&
                 board.battlefieldControllers.size() == board.battlefield.size()) {
                 seen.triggeredAttackerKnown = true;
+                // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+                seen.attackingYouIsDirect = true;
                 seen.controlledByTriggeredAttacker =
                     board.battlefieldControllers[i] == *board.triggeredAttackerControllerId;
             }

@@ -24,9 +24,9 @@
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+
 
 namespace
 {
@@ -96,14 +97,12 @@ const char *kScripts[][2] = {
      "ManaCost:2 W U B\n"
      "Types:Creature Wizard\n"
      "PT:4/5\n"
-     "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ "
-     "TrigMill\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMill\n"
      "SVar:TrigMill:DB$ Mill | Defined$ Opponent | NumCards$ 2 | RememberMilled$ True | SubAbility$ DBImm\n"
      "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
      "RememberObjects$ TriggeredCardLKICopy | Execute$ TrigExile | SubAbility$ DBCleanup\n"
      "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
-     "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | "
-     "SubAbility$ DBPlay\n"
+     "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | SubAbility$ DBPlay\n"
      "SVar:DBPlay:DB$ Play | Valid$ Card.IsRemembered | ValidZone$ Exile | Controller$ You | CopyCard$ True | "
      "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | Amount$ All | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
@@ -118,22 +117,26 @@ const char *kScripts[][2] = {
              "ManaCost:R\n"
              "Types:Instant\n"
              "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
-    {"three_drop", "Name:Test Three Drop\n"
-                   "ManaCost:2 U\n"
-                   "Types:Sorcery\n"
-                   "A:SP$ Draw | NumCards$ 1\n"},
-    {"cheap_bolt", "Name:Test Cheap Bolt\n"
-                   "ManaCost:1 R\n"
-                   "Types:Instant\n"
-                   "A:SP$ GainLife | LifeAmount$ 3\n"},
-    {"big_blast", "Name:Test Big Blast\n"
-                  "ManaCost:3 R\n"
-                  "Types:Instant\n"
-                  "A:SP$ GainLife | LifeAmount$ 5\n"},
-    {"bear", "Name:Test Bear\n"
-             "ManaCost:1 G\n"
-             "Types:Creature Bear\n"
-             "PT:2/2\n"},
+    {"three_drop",
+     "Name:Test Three Drop\n"
+     "ManaCost:2 U\n"
+     "Types:Sorcery\n"
+     "A:SP$ Draw | NumCards$ 1\n"},
+    {"cheap_bolt",
+     "Name:Test Cheap Bolt\n"
+     "ManaCost:1 R\n"
+     "Types:Instant\n"
+     "A:SP$ GainLife | LifeAmount$ 3\n"},
+    {"big_blast",
+     "Name:Test Big Blast\n"
+     "ManaCost:3 R\n"
+     "Types:Instant\n"
+     "A:SP$ GainLife | LifeAmount$ 5\n"},
+    {"bear",
+     "Name:Test Bear\n"
+     "ManaCost:1 G\n"
+     "Types:Creature Bear\n"
+     "PT:2/2\n"},
     {"own_free_cast",
      "Name:Test Own Free Cast\n"
      "ManaCost:U\n"
@@ -157,8 +160,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mill Sage", "Test Grave Counter", "Test Ping", "Test Three Drop", "Test Cheap Bolt",
-                             "Test Big Blast", "Test Own Free Cast", "Test Enemy Free Cast"}) {
+    for (const char *name : {"Test Mill Sage", "Test Grave Counter", "Test Ping", "Test Three Drop",
+                             "Test Cheap Bolt", "Test Big Blast",
+                             "Test Own Free Cast", "Test Enemy Free Cast"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -293,11 +297,8 @@ protected:
         return nullptr;
     }
 
-    static int drawArrow(Server_Player *caster,
-                         const Server_Card *from,
-                         Server_Player *targetPlayer,
-                         const QString &targetZone,
-                         const Server_Card *targetCard)
+    static int drawArrow(Server_Player *caster, const Server_Card *from, Server_Player *targetPlayer,
+                         const QString &targetZone, const Server_Card *targetCard)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());
@@ -335,8 +336,8 @@ protected:
         return caster->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    answerPrompt(Server_Player *responder, int promptId, unsigned optionIndex, GameEventStorage &ges)
+    static Response::ResponseCode answerPrompt(Server_Player *responder, int promptId, unsigned optionIndex,
+                                               GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
