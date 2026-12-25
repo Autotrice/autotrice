@@ -507,18 +507,6 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("choose:defined"));
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
-    // The server asks the name through the permanent that makes the choice, which must still be on the battlefield. A
-    // face that sacrifices itself (`SacValid$ Self`) in the same chain has moved it by then (The Heron Moon).
-    if (name && svars) {
-        for (const QString &text : *svars) {
-            const ScriptAbility other = ScriptAbility::parse(text);
-            if (other.api == QLatin1String("Sacrifice") &&
-                other.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self")) {
-                reasons.append(QStringLiteral("choose:name-source-leaves"));
-                break;
-            }
-        }
-    }
     if (name && ability.kind == QLatin1String("SP")) {
         // N2: a spell has no permanent to keep the name on; it lasts for the resolve and only some links are given it.
         reasons.append(chosenNameSpellReaderReasons(ability, svars));

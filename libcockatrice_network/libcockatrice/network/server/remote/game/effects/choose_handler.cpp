@@ -449,6 +449,18 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
+        if (isName && ctx.remembered && ctx.svars) {
+            // The chain sacrifices the source (`SacValid$ Self`) before this link runs, so there is no permanent left
+            // to keep the name on: it lasts for this resolve only, like a spell's name (The Heron Moon).
+            for (const QString &text : *ctx.svars) {
+                const rules::ScriptAbility other = rules::ScriptAbility::parse(text);
+                if (other.api == QLatin1String("Sacrifice") &&
+                    other.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self")) {
+                    out.counts = false;
+                    return {};
+                }
+            }
+        }
         if (!isName && ctx.remembered && ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger()) {
             // G11: an offered trigger plans its later links before the choice is stored on the source, so they read
             // the planned type or colour the way a spell's links do. The source still keeps it (ChooseEffect below).

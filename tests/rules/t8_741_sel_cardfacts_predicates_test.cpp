@@ -57,16 +57,21 @@ TEST(T8741SelCardfactsTest, NameListSemicolonIsAComma)
     EXPECT_EQ(spec.options.first(), QStringLiteral("Emrakul, the Promised End"));
 }
 
-TEST(T8741SelCardfactsTest, NameAfterSacrificingTheSourceStaysManual)
+TEST(T8741SelCardfactsTest, NameAfterSacrificingTheSourceIsSupported)
 {
-    // The chooser is sacrificed before the name is asked: the server's choice needs it on the battlefield.
-    const QStringList why =
-        reasonsOf("Name:Test Moon\nTypes:Legendary Land\n"
-                  "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
-                  "TriggerZones$ Battlefield | Execute$ TrigPutCounter | TriggerDescription$ x\n"
-                  "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ RELEASE | Defined$ Self | CounterNum$ 1 | "
-                  "SubAbility$ DBSac\n"
-                  "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | RememberSacrificed$ True | SubAbility$ DBNameCard\n"
-                  "SVar:DBNameCard:DB$ NameCard | Defined$ You | ChooseFromList$ Emrakul; the Promised End\n");
-    EXPECT_TRUE(why.join(',').contains(QLatin1String("choose:name-source-leaves"))) << why.join(',').toStdString();
+    // The full Heron Moon shape: the name is kept for the rest of the resolve, so the sacrifice does not block it.
+    const QStringList why = reasonsOf(
+        "Name:Test Moon\nTypes:Legendary Land\n"
+        "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
+        "TriggerZones$ Battlefield | Execute$ TrigPutCounter | TriggerDescription$ x\n"
+        "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ RELEASE | Defined$ Self | CounterNum$ 1 | "
+        "SubAbility$ DBSac\n"
+        "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | RememberSacrificed$ True | ConditionPresent$ Card.Self+counters_GE13_RELEASE "
+        "| SubAbility$ DBNameCard\n"
+        "SVar:DBNameCard:DB$ NameCard | Defined$ You | ChooseFromList$ Emrakul; the Promised End | "
+        "ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCast\n"
+        "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | Mandatory$ True | WithoutManaCost$ True | "
+        "ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearNamedCard$ True\n");
+    EXPECT_EQ(why.join(',').toStdString(), "");
 }
