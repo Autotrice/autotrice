@@ -58,6 +58,18 @@ const QString kMeldFollowed = QStringLiteral("meldFollowed");
 const QString kUnlockDoors = QStringLiteral("unlockDoors");
 const QString kDoorFaceBefore = QStringLiteral("doorFaceBefore");
 const QString kDoorFaceAfter = QStringLiteral("doorFaceAfter");
+const QString kCopyOf = QStringLiteral("copyOf"); // the copy that ended as the permanent was turned face down
+const QString kCopyMods = QStringLiteral("copyMods");
+const QString kCopyNote = QStringLiteral("copyNote");
+const QString kCopyBefore = QStringLiteral("copyBefore");
+const QString kCopyBeforeMods = QStringLiteral("copyBeforeMods");
+const QString kCopyBeforeNote = QStringLiteral("copyBeforeNote");
+
+/// A copy that lasts until the permanent is turned face down (Vesuvan Shapeshifter).
+bool copyEndsFaceDown(const Server_Card *card)
+{
+    return card->isTempCopy() && card->getTempCopyUntilPlayer() == -2;
+}
 
 /// `FaceDownSetType$` beyond the face-down "Creature": the types the set-types buff adds (empty when there are none).
 QStringList faceDownSetTypes(const rules::SetStateSpec &spec)
@@ -69,6 +81,28 @@ QStringList faceDownSetTypes(const rules::SetStateSpec &spec)
     }
     return {};
 }
+
+/// Tells the players why one of several targets was left as it is.
+class SkippedNoticeEffect : public PlannedEffect
+{
+public:
+    SkippedNoticeEffect(Server_Player *_caster, Server_Card *_card, QString _reason)
+        : caster(_caster), card(_card), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        if (caster) {
+            effecthandlers::emitManualEnterNotice(ges, caster->getPlayerId(), card, reason);
+        }
+    }
+
+private:
+    Server_Player *caster;
+    Server_Card *card;
+    QString reason;
+};
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -150,6 +184,15 @@ public:
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
+        if (copyEndsFaceDown(card)) {
+            // Turning it face down ends the copy, so undo needs what it was copying.
+            undoStep.data.insert(kCopyOf, card->getCopyOf());
+            undoStep.data.insert(kCopyMods, QVariant::fromValue(card->getCopyMods()));
+            undoStep.data.insert(kCopyNote, card->getAnnotation());
+            undoStep.data.insert(kCopyBefore, card->getTempBeforeCopyOf());
+            undoStep.data.insert(kCopyBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
+            undoStep.data.insert(kCopyBeforeNote, card->getTempBeforeNote());
+        }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -635,7 +678,7 @@ public:
             }
             const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
             if (turnDown) {
-                if (!card->getCopyOf().isEmpty()) {
+                if (!card->getCopyOf().isEmpty() && !copyEndsFaceDown(card)) {
                     return QStringLiteral("%1 is a copy; turn it over by hand").arg(nameOf(card));
                 }
                 // A double-faced permanent can't be turned face down (CR 712.16); other two-part cards stay manual.
@@ -660,6 +703,9 @@ public:
             // manual.
             if (!reason.isEmpty() && subjects.size() == 1) {
                 return reason;
+            }
+            if (!reason.isEmpty()) {
+                planned.append(std::make_shared<SkippedNoticeEffect>(ctx.caster, subject.card, reason));
             }
         }
         for (const auto &effect : planned) {
@@ -903,12 +949,29 @@ private:
         QStringList before = card->getUnlockedDoors();
         QStringList after = before;
         if (mode == QLatin1String("Unlock")) {
+            QStringList locked;
             for (const QString &face : layout.faceNames) {
                 if (!after.contains(face)) {
-                    after.append(face);
-                    break;
+                    locked.append(face);
                 }
             }
+            if (locked.size() > 1) {
+                PromptSpec which;
+                which.kind = PromptSpec::PickMode;
+                which.responderId = ctx.caster->getPlayerId();
+                which.min = 1;
+                which.max = 1;
+                which.text = QStringLiteral("Which door of %1 do you unlock?").arg(nameOf(card));
+                for (int i = 0; i < locked.size(); ++i) {
+                    which.options.append({QStringLiteral("door%1").arg(i), locked.at(i)});
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(which, keys)) {
+                    return {};
+                }
+                locked = locked.mid(keys.value(0) == QLatin1String("door1") ? 1 : 0, 1);
+            }
+            after.append(locked);
         } else if (mode == QLatin1String("Lock")) {
             if (after.size() >= 2) {
                 after.removeLast();
@@ -1104,6 +1167,15 @@ private:
     {
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setFaceDown(false);
+        if (step.data.contains(kCopyOf)) {
+            card->setCopyOf(step.data.value(kCopyOf).toString());
+            card->setCopyMods(step.data.value(kCopyMods).value<CardRulesState::CopyMods>());
+            card->setTempCopy(step.data.value(kCopyBefore).toString(),
+                              step.data.value(kCopyBeforeMods).value<CardRulesState::CopyMods>(),
+                              step.data.value(kCopyBeforeNote).toString(), -2);
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
+                                 step.data.value(kCopyNote).toString());
+        }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());

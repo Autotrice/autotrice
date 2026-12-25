@@ -855,6 +855,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
         }
+        // +1/+1 and -1/-1 counters an earlier link of the chain plans for the source move its power and toughness,
+        // whether or not every counter on the source is named.
+        if (ctx.plannedPowerDelta && ctx.sourcePermanent == source) {
+            const int delta = ctx.plannedPowerDelta(source);
+            if (board.sourcePower) {
+                *board.sourcePower += delta;
+            }
+            if (board.sourceToughness) {
+                *board.sourceToughness += delta;
+            }
+        }
     }
     if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
         !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
@@ -1183,11 +1194,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // TriggeredPlayer$: the player the trigger's event is about; script support gates the modes that name one.
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const int triggered = ctx.spell->getOfferedEvent().player;
+        if (triggered >= 0) {
+            board.triggeredPlayerId = triggered; // also a player who has left the game (Mode$ LosesGame)
+        }
         for (const Server_Player *p : ctx.players) {
             if (p->getPlayerId() != triggered) {
                 continue;
             }
-            board.triggeredPlayerId = triggered;
             if (p->getZones().value(ZoneNames::HAND)) {
                 board.triggeredPlayerHand = sizeIn(p, ZoneNames::HAND);
             }
@@ -2986,6 +2999,9 @@ int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, 
     step.counterId = counterId;
     step.delta = change;
     undoSteps.append(step);
+    if (Server_Game *game = player->getGame()) {
+        game->notePlayerCounterEvent(player->getPlayerId(), QStringLiteral("poison"), change);
+    }
     return change;
 }
 
@@ -4127,6 +4143,7 @@ int replacedDamageAmount(Server_Game *game,
         ShieldStep,
         HalfStep,
         HalfStepUp, // `HalfDown`: the other half is prevented, so the damage left is rounded up
+        HalveStep,  // `HalfDown` without prevention: the damage itself becomes half, rounded down
         AllButStep,
         MinusStep,
         DoubleStep,
@@ -4195,8 +4212,12 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
-                chain.append({HalfStepUp, 0});
-                by = holder->getName();
+                if (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True")) {
+                    chain.append({HalfStepUp, 0});
+                    by = holder->getName();
+                } else {
+                    chain.append({HalveStep, 0}); // Ghosts of the Innocent: "deals half that damage, rounded down"
+                }
                 break;
             case rules::ReplacementSpec::DamageAmount::SetTo:
                 chain.append({SetStep, lineAmount});
@@ -4368,6 +4389,9 @@ int replacedDamageAmount(Server_Game *game,
                 case HalfStepUp:
                     dealt -= dealt / 2;
                     *stoppedOut += before - dealt;
+                    break;
+                case HalveStep:
+                    dealt /= 2;
                     break;
                 case AllButStep:
                     dealt = qMin(dealt, n);
@@ -4622,7 +4646,8 @@ DamageBodyHit damageBody(Server_Game *game,
                          const Server_Player *victim,
                          const Server_Card *victimCard,
                          int amount,
-                         bool combat)
+                         bool combat,
+                         const QList<int> &spent)
 {
     DamageBodyHit out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
@@ -4680,6 +4705,9 @@ DamageBodyHit damageBody(Server_Game *game,
     // it remembers read by its source / target selectors. Only the lines this slice reads: a remembered selector, or
     // a body that sends the damage to what the Effect remembers.
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        if (spent.contains(entry.effectId)) {
+            continue; // a once-only Effect used up earlier in this resolve
+        }
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
@@ -4716,6 +4744,7 @@ DamageBodyHit damageBody(Server_Game *game,
             }
             out.rememberedPlayers = entry.rememberedPlayers;
             out.effectId = entry.effectId;
+            out.retiresEffect = i < entry.retiresEffect.size() && entry.retiresEffect[i];
         }
     }
     if (hits == 0) {
@@ -4730,14 +4759,20 @@ DamageBodyHit damageBody(Server_Game *game,
     }
     if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
         if (victimCard) {
-            // CR 615.12: damage that can't be prevented ignores a preventing line: it is dealt and the body does
-            // nothing (a card victim has no "instead" body to run).
-            out = {};
+            // CR 615.12: damage that can't be prevented is dealt whatever a preventing line says. The rest of an
+            // `AlwaysReplace$` run chain still happens (Weeping Angel's shuffle); another body has nothing to do.
+            if (!(out.body.alwaysReplace && out.body.api == rules::ReplacementSpec::DamageBody::Chain && combat)) {
+                out = {};
+                return out;
+            }
+            // CR 616.1: another effect that changes this damage still needs the player's order, so the checks below
+            // run for the chain too.
+            out.dealsToo = true;
+        } else {
+            refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
+                               .arg(holder->getName()));
             return out;
         }
-        refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
-                           .arg(holder->getName()));
-        return out;
     }
     // Other effects on the same damage are ordered by the damaged player (CR 616.1): only damage nothing else
     // would change gets the body, and then the body takes all of it.

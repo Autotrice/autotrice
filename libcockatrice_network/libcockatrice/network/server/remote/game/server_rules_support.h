@@ -307,7 +307,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId);
+                          int youId,
+                          const Server_Card *source = nullptr);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller

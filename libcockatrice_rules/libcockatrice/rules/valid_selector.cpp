@@ -4015,8 +4015,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // Forge's `Damaged`: damage is marked on the card (the same fact as `isDamaged`).
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtDamagetoAny")) {
-            // Damage the card dealt this turn, to any target (the turn history's per-object record).
-            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+            // Damage the card dealt to any target since it became this object (the turn history's per-object record).
+            m = card.dealtDamageEarlier || (card.dealtDamageByKnown && card.dealtDamageByThisTurn) ? Match::Yes
+                : !card.dealtDamageByKnown || card.dealtDamageEarlierUnknown                       ? Match::Unknown
+                                                                                                   : Match::No;
         } else if (prop == QLatin1String("Party")) {
             // A party card is a Cleric, Rogue, Warrior or Wizard (CR 700.5's party classes).
             m = Match::No;
@@ -4068,9 +4070,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn : card.dealtCombatDamageByThisTurn;
             m = !recordKnown ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtCombatDamagetoAny")) {
-            m = !card.dealtCombatDamageByKnown     ? Match::Unknown
-                : card.dealtCombatDamageByThisTurn ? Match::Yes
-                                                   : Match::No;
+            m = card.dealtCombatDamageEarlier || (card.dealtCombatDamageByKnown && card.dealtCombatDamageByThisTurn)
+                    ? Match::Yes
+                : !card.dealtCombatDamageByKnown || card.dealtDamageEarlierUnknown ? Match::Unknown
+                                                                                   : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
             m = !card.equippedKnown                                      ? Match::Unknown
                 : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes

@@ -3150,6 +3150,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
+                facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
+                facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
+            }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
                 facts.dealtDamageByKnown = true;
@@ -4543,7 +4549,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId)
+                          int youId,
+                          const Server_Card *source)
 {
     const QStringList refs = selector.shareValidRefs();
     if (refs.isEmpty() || !game || youId < 0) {
@@ -4551,8 +4558,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
     BoardEvalScope scope(game, library);
     for (const QString &ref : refs) {
-        if (facts.selectorRefs.contains(ref)) {
-            continue;
+        if (facts.selectorRefs.contains(ref) || !ref.startsWith(QLatin1String("Valid "))) {
+            continue; // `ValidExile <selector>` isn't filled here: the shares test stays unanswered
         }
         // The nested selector after the `Valid ` / `ValidExile ` word: the cards it matches are the reference set.
         const rules::ValidSelector nested = rules::ValidSelector::parse(ref.section(QLatin1Char(' '), 1));
@@ -4567,8 +4574,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                 if (!exists(each)) {
                     continue;
                 }
-                const rules::CardFacts cf =
-                    buildFacts(library, each, p->getPlayerId() == youId, false, false, nullptr, false, nullptr, false);
+                const rules::CardFacts cf = buildFacts(library, each, p->getPlayerId() == youId, each == source, false,
+                                                       nullptr, false, nullptr, false);
                 if (nested.matches(cf) != rules::Match::Yes) {
                     continue;
                 }

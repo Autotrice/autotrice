@@ -1012,7 +1012,8 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
-                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                if (mod.activator == rules::CostModifier::Activator::Remembered ||
+                    mod.activator == rules::CostModifier::Activator::EnchantedBy) {
                     out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
                     continue;
                 }
@@ -4452,6 +4453,20 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             re->add_issues("choose the splice alternative first");
             rc.setResponseExtension(re);
             return Response::RespContextError;
+        }
+        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0 &&
+            !spell->getFaceDown() && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
+            // A required "sacrifice or discard" question that was lost (another question was open, it timed out or it
+            // was cancelled) is asked again.
+            const rules::CardScriptLibrary *scripts = game->getRoom()->getServer()->getCardScriptLibrary();
+            const serverrules::FaceChoice chosen =
+                scripts ? serverrules::chooseFace(*scripts, spell) : serverrules::FaceChoice();
+            if (chosen) {
+                const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]);
+                if (extra.isSupported() && !extra.optional) {
+                    openCastChoice(spell, ges);
+                }
+            }
         }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
