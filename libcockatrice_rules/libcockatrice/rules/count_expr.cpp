@@ -76,6 +76,7 @@ struct CountExpr::Node
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
         TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
+        TriggeredSpellKicked,     ///< TriggeredCard$TimesKicked: times the kicker was paid on the triggering spell
         TriggeredSpellReplicated, ///< TriggeredCard$TimesReplicated: times Replicate was paid on the triggering spell
         PromisedGift,
         Kicked,
@@ -1944,6 +1945,18 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
     if (!view) {
         return std::nullopt;
     }
+    if (prop == QLatin1String("OpponentsAttackedThisTurn")) {
+        // Distinct other players that player's creatures attacked this turn; no history, no answer.
+        if (!board.turnHistory) {
+            return std::nullopt;
+        }
+        int count = 0;
+        const auto byDefender = board.turnHistory->attackedOpponentsByPlayer.value(view->id);
+        for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+            count += (it.key() != view->id && !it.value().isEmpty()) ? 1 : 0;
+        }
+        return count;
+    }
     if (prop == QLatin1String("Life")) {
         return view->life;
     }
@@ -3261,6 +3274,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellManaColors;
             }
             break;
+        case Node::TriggeredSpellKicked:
+            if (board.triggeredSpellKicked) {
+                value = *board.triggeredSpellKicked;
+            }
+            break;
         case Node::TriggeredSpellReplicated:
             if (board.triggeredSpellReplicated) {
                 value = *board.triggeredSpellReplicated;
@@ -4352,6 +4370,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (prop == QLatin1String("CastTotalManaSpent")) {
             // The total mana spent to cast the spell that set a SpellCast trigger off; unknown for a manual cast.
             node->kind = Node::TriggeredSpellManaSpent;
+            node->triggeredSpell = true;
+            return node;
+        }
+        if (prop == QLatin1String("TimesKicked")) {
+            node->kind = Node::TriggeredSpellKicked;
             node->triggeredSpell = true;
             return node;
         }
@@ -6460,6 +6483,12 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
         node.kind = Node::TriggeredPlayerProp;
         node.listName = object;
         node.listProp = stats.value(prop);
+        return true;
+    }
+    if (!playerOnly && prop == QLatin1String("OpponentsAttackedThisTurn")) {
+        node.kind = Node::TriggeredPlayerProp;
+        node.listName = object;
+        node.listProp = prop;
         return true;
     }
     if (!playerOnly && prop.startsWith(QLatin1String("Counters.")) && prop.size() > 9) {
