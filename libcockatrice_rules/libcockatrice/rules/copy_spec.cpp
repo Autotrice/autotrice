@@ -139,7 +139,8 @@ struct Parser
                                                 "Choices",
                                                 "WithCountersType",
                                                 "WithCountersAmount",
-                                                "AtEOTTrig"};
+                                                "AtEOTTrig",
+                                                "AtEOTCondition"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
                                             "AddTypes",         "SetPower",        "SetToughness",
                                             "AddKeywords",      "NonLegendary",    "SetColor",
@@ -697,6 +698,11 @@ struct Parser
             spec.atEot = TokenEffect::endStepFromName(value);
             if (spec.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
+            }
+        } else if (key == QLatin1String("AtEOTCondition")) {
+            spec.atEotCondition = TokenEffect::endStepConditionFromSVar(value, &svars);
+            if (spec.atEotCondition == TokenEffect::EndStepCondition::Unsupported) {
+                refuse(QStringLiteral("param:%1.AtEOTCondition").arg(api));
             }
         } else if (key == QLatin1String("AtEOTTrig")) {
             // The token itself gets "At the beginning of the end step, sacrifice/exile this": a repeating trigger

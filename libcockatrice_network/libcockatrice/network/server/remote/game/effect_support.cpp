@@ -262,6 +262,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
+    plan.atEotCondition = effect.endStepCondition;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
     plan.pumpKeywords = effect.pumpKeywords;

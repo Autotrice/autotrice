@@ -133,6 +133,13 @@ struct EndStepDuty
     const Server_Card *card = nullptr; ///< the permanent's identity; a card that left and came back is not this object
     int action = 0; ///< a rules::TokenEffect::EndStep value: what is done (Exile/Sacrifice/Destroy) and when
     bool madeInEndStep = false; ///< made during an end step: it waits for the next one
+    /// AtEOTCondition$: a rules::TokenEffect::EndStepCondition value (0 for none): the action is done only while it
+    /// holds as the step begins; the duty is spent either way. SourceNotRingBearer reads the permanent that made the
+    /// duty, named by (player, card, zone changes) so a copy of this struct never holds a pointer to it.
+    int condition = 0;
+    int conditionSourcePlayerId = -1;
+    int conditionSourceCardId = -1;
+    int conditionSourceZoneChanges = 0;
     QString source;             ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same

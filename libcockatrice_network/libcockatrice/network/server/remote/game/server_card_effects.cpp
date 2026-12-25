@@ -13295,6 +13295,7 @@ QString runResolveSegment(SegmentContext &seg,
                 Step step{Step::CreateTokens, {}, 0};
                 step.controller = tokenOwner;
                 step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
+                step.endStepCondition = static_cast<int>(perOwnerPlan.atEotCondition);
                 step.tokenGroup = nextTokenGroup++;
                 step.imprintOnSource = imprintTokens;
                 step.rememberSourceOnTokens = rememberSource;
@@ -14596,6 +14597,7 @@ QString runResolveSegment(SegmentContext &seg,
                             duty.cardId = token->getId();
                             duty.card = token;
                             duty.action = step.endStepAction;
+                            duty.condition = step.endStepCondition;
                             duty.source = nameOf(card);
                             game->addEndStepDuty(duty);
                         }
@@ -16819,6 +16821,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     duty.cardId = back->getId();
                     duty.card = back;
                     duty.action = data.value(QStringLiteral("action")).toInt();
+                    duty.condition = data.value(QStringLiteral("condition")).toInt();
+                    duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
+                    duty.conditionSourceCardId = data.value(QStringLiteral("conditionCard"), -1).toInt();
+                    duty.conditionSourceZoneChanges = data.value(QStringLiteral("conditionZc")).toInt();
                     duty.source = data.value(QStringLiteral("source")).toString();
                     duty.creatorId = data.value(QStringLiteral("creator")).toInt();
                     duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
@@ -17820,6 +17826,28 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const EndStepDuty::What what = duty.what();
+        // AtEOTCondition$: the action is done only while the condition holds as the step begins ("... unless ...").
+        // The duty is spent either way.
+        if (duty.condition == int(rules::TokenEffect::EndStepCondition::NoCitysBlessing)) {
+            if (game->hasCitysBlessing(duty.creatorId)) {
+                continue;
+            }
+        } else if (duty.condition == int(rules::TokenEffect::EndStepCondition::SourceNotRingBearer)) {
+            Server_Player *sourceOwner = findLivePlayer(game, duty.conditionSourcePlayerId);
+            Server_CardZone *sourceTable = sourceOwner ? sourceOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *source = sourceTable ? sourceTable->getCard(duty.conditionSourceCardId) : nullptr;
+            if (!source || source->getZoneChanges() != duty.conditionSourceZoneChanges) {
+                skipped(duty, token,
+                        QStringLiteral("its source is no longer on the battlefield to say if it is the Ring-bearer"));
+                continue;
+            }
+            if (source->isRingBearer()) {
+                continue;
+            }
+        } else if (duty.condition != 0) {
+            skipped(duty, token, QStringLiteral("its end-step condition is not one the server reads"));
+            continue;
+        }
         if (what == EndStepDuty::What::Sacrifice && duty.creatorId != controller->getPlayerId()) {
             // CR 701.21a: a player can only sacrifice what they control.
             skipped(duty, token, QStringLiteral("its maker no longer controls it"));
@@ -17886,6 +17914,10 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         dutyData.append(QVariantMap{{QStringLiteral("player"), controllerId},
                                     {QStringLiteral("card"), oldId},
                                     {QStringLiteral("action"), duty.action},
+                                    {QStringLiteral("condition"), duty.condition},
+                                    {QStringLiteral("conditionPlayer"), duty.conditionSourcePlayerId},
+                                    {QStringLiteral("conditionCard"), duty.conditionSourceCardId},
+                                    {QStringLiteral("conditionZc"), duty.conditionSourceZoneChanges},
                                     {QStringLiteral("source"), duty.source},
                                     {QStringLiteral("creator"), duty.creatorId},
                                     {QStringLiteral("made"), duty.madeInEndStep}});

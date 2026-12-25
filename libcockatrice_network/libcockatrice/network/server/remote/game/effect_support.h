@@ -137,6 +137,8 @@ struct TokenPlan
     bool blockingTriggeredAttacker = false; ///< TokenBlocking$ TriggeredAttacker
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
+    rules::TokenEffect::EndStepCondition atEotCondition =
+        rules::TokenEffect::EndStepCondition::None;                        ///< AtEOTCondition$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
