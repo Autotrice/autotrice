@@ -20,8 +20,8 @@ LookTopStatic lookOf(const char *line)
 
 bool vetoed(const char *staticLine)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:3\nTypes:Artifact\nS:") + QString::fromUtf8(staticLine) +
-                         QLatin1Char('\n');
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:3\nTypes:Artifact\nS:") + QString::fromUtf8(staticLine) + QLatin1Char('\n');
     return checkSupport(CardScript::parse(text).faces[0]).vetoedByStatic;
 }
 } // namespace
