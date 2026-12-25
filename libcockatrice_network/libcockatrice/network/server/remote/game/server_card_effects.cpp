@@ -2235,6 +2235,13 @@ QString namedTargetController(Server_Player *caster,
     return {};
 }
 
+QString mustTargetRefusal(const rules::CardScriptLibrary &library,
+                          Server_Player *caster,
+                          const Server_Card *spell,
+                          const Server_Card *source,
+                          const rules::ScriptAbility &link,
+                          const QList<Target> &targets);
+
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
 /// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
@@ -2331,7 +2338,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     if (const QString reason = equalToughnessReason(library, caster, link, targets); !reason.isEmpty()) {
         return reason;
     }
-    return {};
+    // MUST-TARGET: a `Mode$ MustTarget` static asks for at least one target of its kind when one is available.
+    return mustTargetRefusal(library, caster, spell, source, link, targets);
 }
 
 /// OFFER-TARGET: every target @p link could take, for an offered trigger with no arrow: the players and the cards on
@@ -2405,6 +2413,41 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
             }
         }
     }
+}
+
+/// MUST-TARGET: the refusal when @p targets (read for @p link of @p spell) include none of what a `Mode$ MustTarget`
+/// static demands although a legal target of that kind exists. Nothing is asked of a link with no target read.
+QString mustTargetRefusal(const rules::CardScriptLibrary &library,
+                          Server_Player *caster,
+                          const Server_Card *spell,
+                          const Server_Card *source,
+                          const rules::ScriptAbility &link,
+                          const QList<Target> &targets)
+{
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    if (targets.isEmpty() || !link.has(QStringLiteral("ValidTgts"))) {
+        return {};
+    }
+    for (const serverrules::MustTargetRule &rule : serverrules::mustTargetRules(game, library, caster, spell)) {
+        bool satisfied = false;
+        for (const Target &target : targets) {
+            satisfied = satisfied || (target.card && serverrules::mustTargetMatches(library, rule, target.card));
+        }
+        if (satisfied) {
+            continue;
+        }
+        QList<Target> legal;
+        bool unknownSeen = false;
+        collectLegalTargets(library, caster, spell, source, link, {}, livePlayers(game), false, std::nullopt, legal,
+                            unknownSeen);
+        for (const Target &candidate : legal) {
+            if (candidate.card && serverrules::mustTargetMatches(library, rule, candidate.card)) {
+                return QStringLiteral("%1 requires you to choose %2 as a target if able")
+                    .arg(nameOf(rule.host), nameOf(candidate.card));
+            }
+        }
+    }
+    return {};
 }
 
 /// T8-RADIANCE: `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
