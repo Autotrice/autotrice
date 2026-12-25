@@ -443,8 +443,11 @@ bool readsExiledWith(const rules::CardFace *face)
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
            std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
-           std::any_of(face->svars.cbegin(), face->svars.cend(),
-                       [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
+           std::any_of(face->svars.cbegin(), face->svars.cend(), [&](const QString &line) {
+               // A cost static's amount (`Count$TypesSharedWith ValidExile Card.ExiledWithSource`).
+               return line.contains(QLatin1String("TypesSharedWith ValidExile Card.ExiledWithSource")) ||
+                      reads(rules::ScriptAbility::parse(line));
+           });
 }
 
 QList<Server_Card *> cardsInExile(Server_Game *game)
@@ -4943,7 +4946,8 @@ private:
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // A token may be picked too: it leaves and ceases to exist. Only one that would be brought back is left.
+            if (card->getFaceDown() || (card->getDestroyOnZoneChange() && spec.untilHostLeaves)) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {

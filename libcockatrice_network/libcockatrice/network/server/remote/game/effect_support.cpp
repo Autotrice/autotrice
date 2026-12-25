@@ -25,6 +25,7 @@
 #include "server_rules_support.h"
 
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <algorithm>
 #include <array>
@@ -85,6 +86,27 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
 
 void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
 {
+    // `ControlledBy RememberedController`: the one player controlling the remembered cards. A card that left the
+    // battlefield has no controller to read, and cards under two controllers name no single player: both stay unknown.
+    if (remembered && remembered->produced && !remembered->cards.isEmpty()) {
+        const Server_Player *holder = nullptr;
+        bool readable = true;
+        for (const Server_Card *card : remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            const auto *who = zone && zone->getName() == QLatin1String(ZoneNames::TABLE)
+                                  ? qobject_cast<const Server_Player *>(zone->getPlayer())
+                                  : nullptr;
+            if (!who || (holder && holder != who)) {
+                readable = false;
+                break;
+            }
+            holder = who;
+        }
+        if (readable && holder && controller) {
+            facts.rememberedControllerKnown = true;
+            facts.controlledByRememberedController = holder == controller;
+        }
+    }
     if (!remembered || !remembered->playersProduced) {
         return;
     }
@@ -636,6 +658,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -654,6 +677,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.colorsKnown = false;
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -702,6 +726,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 if (rememberedHere) {
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
+                applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
@@ -864,10 +889,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
                ctx.sourcePermanent->getTimesKicked() >= 0) {
-        board.timesKicked = ctx.sourcePermanent->getTimesKicked(); // Squad: the count kept on the permanent
+        board.timesKicked = ctx.sourcePermanent->getTimesKicked();
     }
     if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
         board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
+               ctx.sourcePermanent->getTimesCostRepeated() >= 0) {
+        board.timesCostRepeated = ctx.sourcePermanent->getTimesCostRepeated(); // Squad: kept on the permanent
     }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
@@ -1715,6 +1743,16 @@ QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player
     return {};
 }
 
+namespace
+{
+thread_local int serverMoveDepth = 0; // moveCards calls running on this thread
+}
+
+bool serverIsMovingCards()
+{
+    return serverMoveDepth > 0;
+}
+
 Response::ResponseCode moveCards(GameEventStorage &ges,
                                  Server_Player *mover,
                                  Server_CardZone *from,
@@ -1732,6 +1770,8 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
         }
         moves.append(move);
     }
+    ++serverMoveDepth;
+    const auto leave = qScopeGuard([] { --serverMoveDepth; });
     // onto the battlefield the server picks each card's row from its types
     const bool toTable = to->getName() == QLatin1String(ZoneNames::TABLE);
     const Response::ResponseCode result = mutators::moveCard(
@@ -4944,9 +4984,17 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         facts.triggeredPlayerKnown = true;
         facts.controlledByTriggeredPlayer = offer->getOfferedEvent().player == controllerId;
     }
+    // `ControlledBy TriggeredAttackingPlayer`: the controller of the attacker the trigger carries.
+    if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().attackerController >= 0) {
+        facts.triggeredAttackerKnown = true;
+        facts.controlledByTriggeredAttacker = offer->getOfferedEvent().attackerController == controllerId;
+    }
     // A reflexive trigger (`ImmediateTrigger`) carries the players of the trigger that spawned it: `Spawner>...`.
     if (offer && offer->isOfferedTrigger() && offer->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const TriggerEventRecord &event = offer->getOfferedEvent();
+        facts.ownedBy.spawnerTarget = event.damagedPlayer;
+        facts.ownedBy.spawnerDefender = event.defendingPlayer;
+        facts.ownedBy.spawnerPlayer = event.player;
         if (event.damagedPlayer >= 0) {
             facts.spawnerTargetKnown = true;
             facts.controlledBySpawnerTarget = event.damagedPlayer == controllerId;

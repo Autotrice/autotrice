@@ -1926,6 +1926,7 @@ void offerTriggers(Server_Game *game,
                     context.declaredAttacked.clear();
                     context.attackedPlayerIds.clear();
                     context.attackedPlayersKnown = true;
+                    context.attackerControllerId = event.controllerId;
                     declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
@@ -2174,7 +2175,13 @@ void offerTriggers(Server_Game *game,
                     const QString destination =
                         event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
                     QSet<int> disabledBatch;
-                    if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                    // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
+                    // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
+                    const bool dashReturn =
+                        prep.face && i < prep.face->triggers.size() &&
+                        prep.face->triggers.at(i).param(QStringLiteral("Execute")) == QLatin1String("DashSchedule");
+                    if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (watcher.card || watcher.leaverEvent >= 0)) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         for (const Doubler &disabler : disablers) {
                             const bool covers =
@@ -2545,7 +2552,8 @@ void offerTriggers(Server_Game *game,
                         (watcher.card ? watcher.zone == table
                                       : (watcher.leaverEvent >= 0 &&
                                          events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::Cycled));
-                    if (!doublers.isEmpty() && watcher.effectId < 0 && (permanentWatcher || !watcher.zone.isEmpty())) {
+                    if (!doublers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (permanentWatcher || !watcher.zone.isEmpty())) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         if (watcherFacts.typesKnown) {
                             const bool isDeclared = event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
