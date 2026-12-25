@@ -1024,6 +1024,73 @@ public:
                 }
                 deciderId = deciders.first()->getPlayerId();
             }
+            if (link.param(QStringLiteral("EachExistingCounter")).trimmed() == QLatin1String("True")) {
+                // EACH-EXISTING-ADDREMOVE: one add-or-remove choice for every kind the permanent holds now; all the
+                // changes are one effect, so they undo together. A kind with fewer counters than the amount can only
+                // gain.
+                QMap<QString, int> deltas;
+                for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                    const QString &eachKind = it.key();
+                    if (it.value() <= 0 || from.card->counterIdForType(eachKind) < 0) {
+                        continue;
+                    }
+                    bool takeOff = false;
+                    if (it.value() >= count) {
+                        PromptSpec spec;
+                        spec.responderId = deciderId;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.min = 1;
+                        spec.max = 1;
+                        spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
+                                        .arg(count)
+                                        .arg(eachKind, nameOf(from.card));
+                        PromptOption add;
+                        add.key = QStringLiteral("add");
+                        add.label = QStringLiteral("Put on");
+                        PromptOption take;
+                        take.key = QStringLiteral("remove");
+                        take.label = QStringLiteral("Remove");
+                        spec.options = {add, take};
+                        QStringList keys;
+                        if (!ctx.ask || !ctx.ask(spec, keys)) {
+                            return {}; // asked: the resolver reports the question
+                        }
+                        takeOff = keys.value(0) == QLatin1String("remove");
+                    }
+                    if (takeOff) {
+                        deltas[eachKind] = count;
+                        continue;
+                    }
+                    if (ctx.library) {
+                        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                                *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                            return QStringLiteral("%1 changes how this happens; resolve it by hand")
+                                .arg(nameOf(replacer));
+                        }
+                        const int landing = effectsupport::replacedCounterCount(
+                            *ctx.library, ctx.players, from.card, qobject_cast<const Server_Player *>(from.controller),
+                            eachKind, count, ctx.caster);
+                        if (landing > 0) {
+                            deltas[eachKind] = -landing;
+                        }
+                    } else {
+                        deltas[eachKind] = -count;
+                    }
+                }
+                if (!deltas.isEmpty()) {
+                    out.effects.append(
+                        std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr, deltas));
+                    bool removedAny = false;
+                    for (int d : deltas) {
+                        removedAny = removedAny || d > 0;
+                    }
+                    if (removedAny && rememberRemovedCards && ctx.remembered &&
+                        !ctx.remembered->cards.contains(from.card)) {
+                        ctx.remembered->cards.append(from.card);
+                    }
+                }
+                return {};
+            }
             QString kind;
             if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
                 kind = Server_Card::normalizeCounterType(wanted);
