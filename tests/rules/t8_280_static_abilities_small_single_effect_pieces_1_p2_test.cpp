@@ -80,6 +80,13 @@ TEST(T8280SpendRules, SetCostRaiseToIsReadOtherFormsAreNot)
                                  "IsPresent$ Card.Self+untapped | Description$ x")
                      .vetoed);
     EXPECT_TRUE(supportOfStatic("Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3").vetoed);
+    // An activator or presence condition the server can't read keeps the line manual.
+    EXPECT_TRUE(supportOfStatic("Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3 | RaiseTo$ True | "
+                                "Activator$ Player.Foo")
+                    .vetoed);
+    EXPECT_TRUE(supportOfStatic("Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3 | RaiseTo$ True | "
+                                "IsPresent$ Card.Self+untapped | PresentCompare$ Bogus")
+                    .vetoed);
     EXPECT_TRUE(supportOfStatic("Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ X | RaiseTo$ True").vetoed);
     EXPECT_TRUE(supportOfStatic("Mode$ SetCost | ValidCard$ Card | Type$ Ability | Amount$ 3 | RaiseTo$ True").vetoed);
 }

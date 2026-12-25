@@ -41,6 +41,9 @@ inline bool plainBeforePause(const QString &api)
         "PutCounterAll",
         "RemoveCounter",
         "Mill",
+        // T8-651: a Dig moves its cards when its steps run (its picks are asked before any step runs), so a later
+        // link that counts the cards it remembered is planned in the resumed segment, once they are where they go.
+        "Dig",
         "Discard",
         "Sacrifice",
         "Scry",
@@ -51,6 +54,9 @@ inline bool plainBeforePause(const QString &api)
         "BecomeMonarch",
         "TakeInitiative",
         "MakeCard",
+        // T8-661: a Draft asks its pick when the chain is planned and conjures the card when its step runs, so a
+        // chosen discard after it pauses until the drafted card is in hand.
+        "Draft",
         "Seek",
         "CopySpellAbility",
         "CopyPermanent",
@@ -184,6 +190,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         if (ignored.contains(pair.first)) {
             continue;
         }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
+            continue;
+        }
         if (pair.first == validKey) {
             if (value.isEmpty() ||
                 (!discard && (value == QLatin1String("Self") || value == QLatin1String("Card.Self")))) {
@@ -245,8 +257,8 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         }
         return false;
     }
-    return discard ? (clean.has(QStringLiteral("Defined")) || clean.has(QStringLiteral("ValidTgts"))) &&
-                         clean.has(QStringLiteral("Mode"))
+    // T8-661: a Discard with no Defined$ or ValidTgts$ is the effect's controller's (the resolver defaults it to You).
+    return discard ? clean.has(QStringLiteral("Mode"))
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));

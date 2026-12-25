@@ -93,9 +93,12 @@ struct TriggerContext
     bool sourceIsTurnPlayer = false;
     /// Taps events: the tap came from declaring the permanent an attacker (`Attacker$ True` / `False`).
     bool tappedAsAttacker = false;
-    bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
-    bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
-    bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
+    bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
+    /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
+    bool sourceCardKnown = false;
+    CardFacts sourceCard;
+    bool targetIsPlayer = false;    ///< BecomesTarget events: the thing targeted is a player, not a permanent
+    bool targetPlayerIsYou = false; ///< BecomesTarget events: that targeted player is the watcher's controller
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
     QString originZone;      ///< zone name the batch left ("table", "grave", ...)
     QString destinationZone; ///< zone name it arrived in
@@ -120,6 +123,8 @@ struct TriggerContext
     /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
     /// (`ValidAttackingPlayer$ You/Opponent`).
     bool attackerIsController = false;
+    /// Attack events: the attacking player (-1 when the event names none).
+    int attackerPlayerId = -1;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
@@ -131,6 +136,9 @@ struct TriggerContext
     /// the list is the declaration's (empty or not), not merely unread.
     QList<int> attackedPlayerIds;
     bool attackedPlayersKnown = false;
+    /// AttackersDeclared events: the player who declared the attackers (`ControlledBy TriggeredAttackingPlayer`);
+    /// -1 when the event does not say.
+    int attackerControllerId = -1;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
@@ -164,12 +172,12 @@ struct TriggerContext
     bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
-    QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
-    int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
-    int rolledSides = 0;          ///< RolledDie events: sides of the die rolled
-    int rollNumber = -1;          ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
-    int lifeLostAmount = 0;       ///< LifeLost events: the life the player lost (LifeAmount$)
-    bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
+    QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
+    int rolledResult = -1;       ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
+    int rolledSides = 0;         ///< RolledDie events: sides of the die rolled
+    int rollNumber = -1;         ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
+    int lifeLostAmount = 0;      ///< LifeLost events: the life the player lost (LifeAmount$)
+    bool clashWon = false;       ///< Clashed events: whether the player this event is about won the clash
     /// PayCumulativeUpkeep events: whether the expanded cumulative upkeep cost was paid (Paid$ True/False).
     bool upkeepPaid = false;
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn

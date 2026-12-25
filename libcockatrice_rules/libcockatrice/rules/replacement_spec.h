@@ -56,6 +56,10 @@ struct ReplacementSpec
         /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
         /// face up"). The server refuses the flip of a matching face-down permanent.
         TurnFaceUpPrevention,
+        /// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+        /// [| ActiveZones$ Battlefield]` (Fear of Sleep Paralysis: stun counters can't be removed from the matching
+        /// permanents). The server keeps the stun counter when the untap step would spend it.
+        StunRemovalPrevention,
         /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
@@ -212,6 +216,9 @@ struct ReplacementSpec
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
         MillEvent = 4096,       ///< Mill: cards put from a library into a graveyard
+        /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
+        /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
+        RemoveCounterEvent = 8192,
     };
 
     Kind kind = Unsupported;
@@ -805,6 +812,8 @@ struct ReplacementSpec
         QString checkSvar;
         /// Choice: the SVars the chooser picks from.
         QStringList choices;
+        /// Choice: `Defined$ Opponent` (Tribute): an opponent of the controller answers, not the controller.
+        bool opponentChooses = false;
     } enterPrompt;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
@@ -1040,6 +1049,13 @@ struct ReplacementSpec
         StaticCondition condition;
     } turnFaceUpBlock;
 
+    /// `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen`: which permanents keep their stun counters.
+    struct StunRemovalBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+    } stunRemovalBlock;
+
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
     /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
     struct TurnFaceUpCounters
@@ -1078,6 +1094,10 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidSA$` words `Activated` / `Triggered`: the line also shields that kind of ability on the stack
+        /// (Spider-Punk). Only read with no `ValidCard$` / `ValidCause$` (an ability has no card type to judge).
+        bool activated = false;
+        bool triggered = false;
         /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
         /// resolves. `Spell` is read as `Card`, like ValidSA$.
         ValidSelector cause;
@@ -1128,15 +1148,16 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
-               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
-               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == StunRemovalPrevention || kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine ||
+               kind == DamagePrevention || kind == TokenAmountLine || kind == DamageAmountLine ||
+               kind == EntersTappedLine || kind == EntersUntappedLine || kind == RememberedEntersWithCounters ||
+               kind == SelfEntersWithCounters || kind == LifeGainAmountLine || kind == MillAmountLine ||
+               kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
+               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1149,9 +1170,9 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
-    /// row per event, not one reader per SVar name).
+    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage, #2391) and
+    /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
+    /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
     /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
     /// there is no run chain): a refusal is labelled by that smaller key.

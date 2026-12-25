@@ -407,7 +407,7 @@ TEST_F(ChangezoneFromLibraryDefinedTest, LibraryPickIsShownToTheChooserOnly)
     const Event_PromptRequest seen = requestOf(ges, true);
     ASSERT_TRUE(seen.has_prompt());
     EXPECT_EQ(seen.prompt().options_size(), 0) << "the others never see the cards";
-    EXPECT_EQ(seen.prompt().total(), ask.prompt().options_size());
+    EXPECT_FALSE(seen.prompt().has_total()) << "nor how many cards match (#3131)";
     GameEventStorage done;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), 0, done), Response::RespOk)
         << "error: " << refusalOf(done).toStdString();

@@ -56,6 +56,7 @@
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -654,15 +655,25 @@ public:
             }
             return effect;
         };
-        if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
+        if (!massTake && !spec.toOwner && !spec.randomPlayer && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = massTake                                        ? 0
+        const int towardTaker = massTake || spec.randomPlayer                   ? 0
                                 : !spec.toOwner && *ctx.remembered->chosenRight ? 1
                                                                                 : int(seats.size()) - 1;
+        // `ChangeController$ Random`: the draw is among the players still in the game.
+        QList<Server_Player *> randomSeats;
+        for (Server_Player *seat : seats) {
+            if (!seat->getConceded()) {
+                randomSeats.append(seat);
+            }
+        }
+        if (spec.randomPlayer && (randomSeats.isEmpty() || !rng)) {
+            return QStringLiteral("no player can be drawn at random here; change control by hand");
+        }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
@@ -700,6 +711,8 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
                 // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
@@ -712,7 +725,10 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
-                Server_Player *taker = massTake ? massTaker : seats[(i + towardTaker) % seats.size()];
+                Server_Player *taker = massTake ? massTaker
+                                       : spec.randomPlayer
+                                           ? randomSeats.at(int(rng->rand(0, int(randomSeats.size()) - 1)))
+                                           : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
                         // Already the taker's: no change of control, but "untap them" and "they gain haste until end
@@ -729,6 +745,10 @@ public:
                     if (hasTimedOrWhileSourceResolution(ctx.game, card, &whileSource, &turnBound)) {
                         return QStringLiteral("%1 is already under another change of control; take it by hand")
                             .arg(nameOf(card));
+                    }
+                } else if (spec.randomPlayer) {
+                    if (taker == holder) {
+                        continue; // drawn its own controller: nothing changes
                     }
                 } else if (spec.toOwner) {
                     // findOwner also objects to attachments, which are handled natively, so only the player is read.

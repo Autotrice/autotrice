@@ -103,11 +103,10 @@ TEST(StaticCostMod, PricingSeamLeftoversStayManual)
 {
     // Each of these needs a fact the pricing seam (server_mana.cpp) owns, so it is listed rather than half-read.
 
-    // The spell was cast through the static's own play permission: the play book knows it, the rules library does not.
-    // #2177 reads `CastSa Spell.<prop>` as `<prop>` on the cast card, so the reason names the inner property.
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
-                                  "AffectedZone$ Exile | Type$ Spell | Amount$ 2"),
-                          "static:RaiseCost:valid:MayPlaySource"));
+    // The spell was cast through the static's own play permission: read as `ValidSpell$ Spell.MayPlaySource`.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
+                        "AffectedZone$ Exile | Type$ Spell | Amount$ 2")
+                    .isEmpty());
 
     // The activator is the player the Aura enchants: decided from the source card by the server.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ "

@@ -110,7 +110,7 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     // DamageSource$: only the source itself, the attached/triggered permanents, an earlier target or the link's own.
     EXPECT_TRUE(spell("DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredSource", "")
                     .contains("param:DealDamage.DamageSource"));
-    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Remembered")
+    EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted")
                     .contains("param:DamageAll.DamageSource"));
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.
@@ -131,7 +131,7 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("Pump | Defined$ Self | ThisDefinedAndTgts$ Self | NumAtt$ +3")
                     .contains("param:Pump.ThisDefinedAndTgts"));
     // ChooseFromDefined$ is only read for forms the Defined$ resolver knows in that shape.
-    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | Shuffle$ True | Origin$ Library | "
+    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
     // Manifest's DefinedPlayer$ is the caster, the opponents/every player or an earlier target's controller.
@@ -144,14 +144,18 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                     .contains("targets:ManifestDread"));
     EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ ChosenPlayer")
                     .contains("param:Manifest.DefinedPlayer"));
-    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is not read there.
+    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is accepted only when it names the same player (#3095).
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ TriggeredPlayer | "
+                      "DB$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ TriggeredPlayer | "
                       "Origin$ Hand | Destination$ Library | LibraryPosition$ -1")
                     .contains("param:ChangeZoneAll.DefinedPlayer"));
-    // AddOrRemoveCounter moves counters between permanents; a player counter is not read.
+    // AddOrRemoveCounter's DefinedPlayer$ is who decides: the player the trigger names (#3200), not a remembered one.
+    EXPECT_FALSE(chain("LifeGained | ValidPlayer$ You",
+                       "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                       "CounterType$ DOOM | CounterNum$ 1")
+                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                      "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ Remembered | "
                       "CounterType$ DOOM | CounterNum$ 1")
                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
     // A move that takes another card with its targets reads `Self` and `ParentTarget` (#2795: Don & Leo, Problem

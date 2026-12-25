@@ -64,7 +64,7 @@ void refuse(Server_Game *game,
     notice.set_card_name(card->getName().toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
-    ges.enqueueGameEvent(notice, controller->getPlayerId());
+    game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
 }
 
 /// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
@@ -108,6 +108,22 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
         }
     }
     return candidates;
+}
+
+/// KW-TRIBUTE: the one opponent of @p controller still in the game, or -1 when there are none or several.
+int soleOpponentId(Server_Game *game, const Server_Player *controller)
+{
+    int found = -1;
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        if (p == controller) {
+            continue;
+        }
+        if (found >= 0) {
+            return -1;
+        }
+        found = p->getPlayerId();
+    }
+    return found;
 }
 
 /// An as-it-enters question about @p card for @p controller, still without its options.
@@ -165,6 +181,24 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
+            if (grantsCounter && keys.first() == QLatin1String("TributeCounter")) {
+                // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                card->setTributePaid(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::TributePaid;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            }
+            if (grantsNothing && keys.first() == QLatin1String("TributeNone")) {
+                // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                card->setTributeDeclined(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::TributePaid;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            }
             if (grantsHaste) {
                 card->setEnterHaste(true);
                 ResolveUndoStep step;
@@ -511,32 +545,14 @@ bool finishPayBefore(Server_Game *game,
     return true;
 }
 
-/// Amplify: the cards in @p controller's hand that share a creature type with @p entering (a changeling shares every
-/// type). Read through the card facts, never the subtype text.
+/// Amplify: handCardsToReveal for a card that is already on the battlefield.
 QList<Server_Card *> revealCandidates(const rules::CardScriptLibrary &library,
                                       const QString &selectorText,
                                       Server_Player *controller,
                                       Server_Card *entering)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
-    const rules::CardFacts self = serverrules::factsOf(library, entering, true, true);
-    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
-    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
-        if (card == entering) {
-            continue;
-        }
-        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        facts.sourceTypeRef.known = self.typesKnown;
-        facts.sourceTypeRef.typesMutable = false;
-        facts.sourceTypeRef.changeling = self.changeling;
-        facts.sourceTypeRef.types = self.types;
-        facts.typesMutable = false;
-        if (selector.matches(facts) == rules::Match::Yes) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    return handCardsToReveal(library, selectorText, controller, serverrules::factsOf(library, entering, true, true),
+                             {entering});
 }
 
 /// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
@@ -581,6 +597,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     bool recorded = false;
+    if (!devour.reveal && chosen.isEmpty()) {
+        card->setDevoured(QList<rules::CardFacts>{}); // answered: it devoured nothing (not the same as unrecorded)
+    }
     if (devour.reveal && !chosen.isEmpty()) {
         // Amplify: the reveal changes no zone; everyone sees what was shown, then the counters go on as one record.
         // A public reveal (no zone change): every player sees the cards, the way an explore shows its card.
@@ -631,10 +650,12 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
+        QList<rules::CardFacts> devouredFacts; // Count$Devoured: what this permanent really devoured
         for (int i = 0; i < moves.size(); ++i) {
             const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                devouredFacts.append(devouredCards[i].second);
                 // T5b keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
@@ -653,6 +674,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                        QStringLiteral("sacrificing"));
             }
         }
+        card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
         const int amount =
@@ -1040,11 +1062,25 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
+        if (spec.opponentChooses()) {
+            // KW-TRIBUTE: the opponent answers. Two players only: with several opponents the controller would pick
+            // which one, which the server does not ask yet, so the card stays manual.
+            const int opponentId = soleOpponentId(game, controller);
+            if (opponentId < 0) {
+                refuse(game, controller, card, QStringLiteral("the opponent to choose is not a single player"), ges,
+                       what);
+                settled = true;
+                refused = true;
+                return std::nullopt;
+            }
+            pending.responderId = opponentId;
+        }
         pending.enterChoice = true;
         pending.spec.kind = PromptSpec::PickMode;
         pending.spec.min = 1;
         pending.spec.max = 1;
-        pending.spec.text = QStringLiteral("Choose what %1 enters as").arg(card->getName());
+        pending.spec.text = spec.opponentChooses() ? QStringLiteral("Pay tribute for %1?").arg(card->getName())
+                                                   : QStringLiteral("Choose what %1 enters as").arg(card->getName());
         for (const QString &name : spec.branchSvars) {
             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
             pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
@@ -1138,6 +1174,32 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     return pending;
 }
 
+QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller,
+                                       const rules::CardFacts &entering,
+                                       const QSet<const Server_Card *> &excluded)
+{
+    QList<Server_Card *> candidates;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+        if (excluded.contains(card)) {
+            continue;
+        }
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        facts.sourceTypeRef.known = entering.typesKnown;
+        facts.sourceTypeRef.typesMutable = false;
+        facts.sourceTypeRef.changeling = entering.changeling;
+        facts.sourceTypeRef.types = entering.types;
+        facts.typesMutable = false;
+        if (selector.matches(facts) == rules::Match::Yes) {
+            candidates.append(card);
+        }
+    }
+    return candidates;
+}
+
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
@@ -1173,6 +1235,9 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                 ? revealCandidates(library, devour.selector, controller, card)
                                                 : sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
+        if (!devour.reveal) {
+            card->setDevoured(QList<rules::CardFacts>{}); // nothing to sacrifice: it devoured nothing
+        }
         settled = true;
         return std::nullopt;
     }
@@ -1181,6 +1246,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
     pending.spec.kind = PromptSpec::PickCards;
     pending.spec.min = 0;
     pending.spec.max = candidates.size();
+    pending.spec.hidesAmounts = devour.reveal; // how many cards of the type are in hand is hidden information
     pending.spec.text =
         devour.reveal
             ? QStringLiteral("Reveal any number of cards from your hand that share a creature type with %1 (%2 +1/+1 "
@@ -1644,6 +1710,9 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         entry.plan.finalTapped = true;
     } else if (pending.spec.min == 0) {
         // Optional copy or devour declined/timed out: fall through to remaining 616.1e checks.
+        if (pending.enterDevour && !pending.spec.hidesAmounts) {
+            card->setDevoured(QList<rules::CardFacts>{}); // declined: it devoured nothing (not unrecorded)
+        }
     } else {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,

@@ -5,6 +5,7 @@
 #include "script_support.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <optional>
 
@@ -56,6 +57,7 @@ std::optional<PanharmoniconStatic::Cause> causeForMode(const QString &mode)
         {QStringLiteral("CounterRemoved"), Cause::Subject},
         {QStringLiteral("CounterRemovedOnce"), Cause::Subject},
         {QStringLiteral("TurnFaceUp"), Cause::Subject},
+        {QStringLiteral("RoomEntered"), Cause::Room},
     };
     const auto it = modes.constFind(mode);
     return it == modes.constEnd() ? std::nullopt : std::optional<Cause>(it.value());
@@ -251,6 +253,16 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTarget")));
         }
     }
+    // RoomEntered: the room ability of a dungeon in the command zone; ValidCard$ judges the dungeon, so the watcher
+    // zone must be the command zone and no cause card exists.
+    if (result.cause == Cause::Room) {
+        if (result.validZones != QStringList{"command"}) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidZone")));
+        }
+        if (!cause.isEmpty()) {
+            result.reasons.append(QStringLiteral("valid:ValidCause.") + cause);
+        }
+    }
     if (ability.has(QStringLiteral("CombatDamage"))) {
         const QString combat = ability.param(QStringLiteral("CombatDamage")).trimmed();
         if (result.cause == Cause::Damage && combat.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
@@ -281,12 +293,23 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
             result.watcherOnBattlefield = true;
         }
     }
+    static const QRegularExpression rememberedWord(QStringLiteral("[.+]IsRemembered\\b"));
+    if (!disable && card.contains(rememberedWord)) {
+        result.watcherRemembered = true;
+        // `Card.IsRemembered+Trait` is `Card.Trait`: the first trait follows a dot, the rest a plus.
+        static const QRegularExpression leadingWord(QStringLiteral("\\.IsRemembered\\+"));
+        card.replace(leadingWord, QStringLiteral("."));
+        card.remove(rememberedWord);
+    }
     result.validCard = ValidSelector::parse(card);
     if (card.isEmpty() || !result.validCard.isSupported()) {
         result.reasons.append(QStringLiteral("valid:ValidCard.") + card);
     }
 
     result.condition = StaticCondition::parseParams(ability);
+    if (result.cause == Cause::Room && result.condition.conditional) {
+        result.reasons.append(QStringLiteral("condition:RoomEntered"));
+    }
     if (result.condition.conditional && !result.condition.isSupported()) {
         for (const QString &reason : result.condition.reasons) {
             result.reasons.append(QStringLiteral("condition:") + reason);

@@ -220,6 +220,52 @@ std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
     return count == 1;
 }
 
+/// The game phases a `Phases$` word covers, as indices into libcockatrice_game's `Phases::phases` list
+/// (0 Untap, 1 Upkeep, 2 Draw, 3 First Main, 4 Beginning of Combat, 5 Declare Attackers, 6 Declare Blockers,
+/// 7 Combat Damage, 8 End of Combat, 9 Second Main, 10 End/Cleanup). Empty for a word the gate can't read.
+QList<int> phaseIndices(const QString &word)
+{
+    static const QMap<QString, QList<int>> words = {
+        {QStringLiteral("Untap"), {0}},
+        {QStringLiteral("Upkeep"), {1}},
+        {QStringLiteral("Draw"), {2}},
+        {QStringLiteral("Main1"), {3}},
+        {QStringLiteral("Begin Combat"), {4}},
+        {QStringLiteral("BeginCombat"), {4}},
+        {QStringLiteral("Declare Attackers"), {5}},
+        {QStringLiteral("Declare Blockers"), {6}},
+        {QStringLiteral("Combat Damage"), {7}},
+        {QStringLiteral("End of Combat"), {8}},
+        {QStringLiteral("EndCombat"), {8}},
+        {QStringLiteral("Main2"), {9}},
+        {QStringLiteral("End of Turn"), {10}},
+        {QStringLiteral("Cleanup"), {10}},
+    };
+    return words.value(word);
+}
+
+/// The phase indices a `Phases$` entry covers: a word, or an `A->B` range like `ConditionPhases$` writes.
+QList<int> phaseSpan(const QString &text)
+{
+    const QStringList ends = text.split(QLatin1String("->"));
+    if (ends.size() == 1) {
+        return phaseIndices(ends[0].trimmed());
+    }
+    if (ends.size() != 2) {
+        return {};
+    }
+    const QList<int> from = phaseIndices(ends[0].trimmed());
+    const QList<int> to = phaseIndices(ends[1].trimmed());
+    if (from.isEmpty() || to.isEmpty()) {
+        return {};
+    }
+    QList<int> span;
+    for (int phase = from.first(); phase <= to.first(); ++phase) {
+        span.append(phase);
+    }
+    return span;
+}
+
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
@@ -324,6 +370,10 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("MostCardsInHand")) {
         return uniqueHighest(board.playerStats, false);
     }
+    if (name == QLatin1String("ExtraTurn")) {
+        // CR 500.7: the turn was added by an effect, not taken in the normal order; the server keeps the flag.
+        return board.isExtraTurn;
+    }
     if (name == QLatin1String("Night")) {
         // CR 731: day and night are a game-wide state; a caller that did not fill it answers Unknown, never "day".
         return board.isNight;
@@ -338,8 +388,9 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
     }
     // Storied: three or more artifacts, legendaries and/or Sagas you control give you an enduring story for the
-    // rest of the game. The board can prove it holds (count >= 3); a smaller board cannot prove it doesn't (the
-    // story may be latched from an earlier turn the server doesn't track), so that stays Unknown.
+    // rest of the game. The board proves it holds at count >= 3; a smaller board answers from the game's latch
+    // (set the first time the count reached 3), which is false only where the game tracked it and it never was
+    // set. Where the game tracks no latch (a restored game) a smaller board stays Unknown.
     if (name == QLatin1String("EnduringStory")) {
         int count = 0;
         for (const CardFacts &card : board.battlefield) {
@@ -351,9 +402,33 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
                 ++count;
             }
         }
-        return count >= 3 ? std::optional<bool>(true) : std::nullopt;
+        return count >= 3 ? std::optional<bool>(true) : board.enduringStoryLatched;
     }
     return std::nullopt;
+}
+
+/// True when every comma-separated alternative of @p selector carries a `YouOwn` / `YouCtrl` qualifier (a `.` or `+`
+/// separated token), so the selector can only ever match the caster's own cards.
+bool selectorEveryAlternativeScopedToYou(const QString &selector)
+{
+    const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (alternatives.isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : alternatives) {
+        bool scoped = false;
+        for (const QString &token : alternative.split(QRegularExpression(QStringLiteral("[.+]")), Qt::SkipEmptyParts)) {
+            const QString t = token.trimmed();
+            if (t == QLatin1String("YouOwn") || t == QLatin1String("YouCtrl")) {
+                scoped = true;
+                break;
+            }
+        }
+        if (!scoped) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// `PresentPlayer$` (whose zone is counted) and `PresentDefined$ Self` (only the source is looked at). A hand is only
@@ -394,14 +469,16 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            if (zone == QLatin1String("Hand") && result.presentSelector.unsupported.isEmpty()) {
-                // A hand is hidden, but the server knows the caster's own cards: a typed selector is matched
-                // against them (BoardView::yourHand). A caller that only knows the size leaves it Unknown.
-                result.presentHandNeedsFacts = true;
-                if (result.presentPlayer == QLatin1String("Opponent")) {
-                    result.reasons.append(QStringLiteral("zone:") + zone);
-                }
+            // #2999: Accept a Hand-zone typed selector when not on trigger conditions and the selector is
+            // supported. The player must be "You" either explicitly or via a .YouOwn/.YouCtrl qualifier
+            // in the selector itself (e.g. `Land.YouOwn`), unless explicitly Opponent.
+            const bool scopedToYou =
+                result.presentPlayer == QLatin1String("You") ||
+                (result.presentPlayer != QLatin1String("Opponent") && selectorEveryAlternativeScopedToYou(selector));
+            if (zone == QLatin1String("Hand") && !triggerGate && result.presentSelector.unsupported.isEmpty() &&
+                scopedToYou) {
                 result.presentPlayer = QStringLiteral("You");
+                result.presentHandNeedsFacts = true;
             } else {
                 result.reasons.append(QStringLiteral("zone:") + zone);
             }
@@ -492,6 +569,20 @@ bool StaticCondition::isGateKey(const QString &key)
     return keys.contains(key);
 }
 
+namespace
+{
+bool isContinuousLine(const ScriptAbility &ability)
+{
+    return ability.kind == QLatin1String("Mode") &&
+           ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
+}
+} // namespace
+
+bool StaticCondition::isGateKey(const QString &key, const ScriptAbility &ability)
+{
+    return isGateKey(key) || (key == QLatin1String("Phases") && isContinuousLine(ability));
+}
+
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
     // COMBINED-STATIC: a `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
@@ -532,9 +623,10 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
-                                          "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious"};
+        static const QStringList known = {"PlayerTurn",      "NotPlayerTurn", "Threshold",     "Hellbent",
+                                          "Metalcraft",      "Delirium",      "Monarch",       "FatefulHour",
+                                          "Blessing",        "MaxSpeed",      "EnduringStory", "MostLife",
+                                          "MostCardsInHand", "Night",         "Ferocious",     "ExtraTurn"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
@@ -542,6 +634,29 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
             result.reasons.append(QStringLiteral("condition:") + name);
+        }
+    }
+    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static holds only while the game is in one of those
+    // phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their own lines
+    // (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only a Continuous mode reads it
+    // here; a word the gate can't place in the game's phase list keeps the line manual.
+    if (isContinuousLine(ability) && ability.has(QStringLiteral("Phases"))) {
+        result.conditional = true;
+        for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
+            const QString word = raw.trimmed();
+            if (word.isEmpty()) {
+                continue;
+            }
+            if (phaseSpan(word).isEmpty()) {
+                if (!result.reasons.contains(QStringLiteral("phase:") + word)) {
+                    result.reasons.append(QStringLiteral("phase:") + word);
+                }
+            } else if (!result.phases.contains(word)) {
+                result.phases.append(word);
+            }
+        }
+        if (result.phases.isEmpty()) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Phases")));
         }
     }
     // CheckDefinedPlayer$ You.isMonarch: the designation the source's controller holds, read like
@@ -819,6 +934,13 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (!named.isEmpty()) {
         counts.named = measureNamed(named, board);
     }
+    if (!phases.isEmpty() && board.currentPhase) {
+        bool holds = false;
+        for (const QString &word : phases) {
+            holds = holds || phaseSpan(word).contains(*board.currentPhase);
+        }
+        counts.phase = holds;
+    }
     if (hasSVarCheck) {
         counts.svar = evalSVar(svarName, board, svars);
         if (!svarCompare.operandSVar.isEmpty()) {
@@ -976,6 +1098,17 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             } // GAP-LOG-2
         }
         if (!*counts.named) {
+            return Match::No;
+        }
+    }
+    if (!phases.isEmpty()) {
+        if (!counts.phase) {
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
+        }
+        if (!*counts.phase) {
             return Match::No;
         }
     }

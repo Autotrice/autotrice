@@ -248,23 +248,30 @@ void finishPausedResolve(Server_Game *game,
                              ? (paused.discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"))
                              : paused.pauseNoun;
 
-    Event_GameLogNotice notice;
-    notice.set_card_name(pending.cardName.toStdString());
-    if (answered) {
-        notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
-    } else {
+    if (!answered) {
         gaplog::recordGap(
             game, paused.redirected ? QStringLiteral("pick:discard-redirected") : QStringLiteral("pick:unanswered"),
             pending.cardName, {}, gapApi, why, QStringLiteral("resolve"));
-        notice.set_card_id(pending.cardId);
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
-                              .arg(noun, why,
-                                   findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
-                                                                          : QStringLiteral("left with its caster"))
-                              .toStdString());
     }
-    ges.enqueueGameEvent(notice, pending.casterId);
+    game->enqueuePromptNotice(
+        pending, why,
+        [&](const QString &cardName, const QString &reasonText) {
+            Event_GameLogNotice notice;
+            notice.set_card_name(cardName.toStdString());
+            if (answered) {
+                notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+                return notice;
+            }
+            notice.set_card_id(pending.cardId);
+            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
+                                  .arg(noun, reasonText,
+                                       findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
+                                                                              : QStringLiteral("left with its caster"))
+                                  .toStdString());
+            return notice;
+        },
+        ges);
     game->openDeferredEnterPrompt(ges); // a question earlier parts left waiting behind this one
 
     if (!answered && findLivePlayer(game, pending.casterId) &&

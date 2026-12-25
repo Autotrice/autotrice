@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
+#include "../cost_modifier.h"
 #include "../restricted_mana.h"
 #include "static_checks.h"
 
@@ -45,16 +46,9 @@ bool checkSpendRules(const CardFace &, const ScriptAbility &ability, QStringList
         otherParams({"ValidCard", "Type", "Amount", "RaiseTo", "IsPresent", "PresentZone", "PresentCompare",
                      "Activator", "EffectZone"},
                     QStringLiteral("static:SetCost"));
-        bool ok = false;
-        ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-        if (!ok) {
-            reasons.append(QStringLiteral("static:SetCost:amount"));
-        }
-        if (ability.param(QStringLiteral("RaiseTo")).trimmed() != QLatin1String("True")) {
-            reasons.append(QStringLiteral("static:SetCost:not-raise-to"));
-        }
-        if (ability.param(QStringLiteral("Type")).trimmed() != QLatin1String("Spell")) {
-            reasons.append(QStringLiteral("static:SetCost:type"));
+        const rules::CostModifier mod = rules::CostModifier::parseSetCost(ability);
+        for (const QString &why : mod.reasons) {
+            reasons.append(QStringLiteral("static:SetCost:") + why);
         }
         return true;
     }

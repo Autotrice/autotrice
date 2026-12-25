@@ -71,7 +71,8 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | ValidTgts$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | Defined$ Self").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.TargetedPlayerCtrl").isEmpty());
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredTarget").isEmpty());
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredTarget").isEmpty());
+    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredAttackingPlayer").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.madeUpTest").isEmpty());
     // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
     EXPECT_TRUE(

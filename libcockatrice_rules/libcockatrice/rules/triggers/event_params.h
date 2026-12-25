@@ -202,7 +202,10 @@ playerFilterAccepts(const TriggerSpec &spec, const PlayerFacts &facts, const QLi
 /// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative, the
 /// player with the most life), read beside the gate by serverrules::phaseGateHolds. False for any other condition
 /// (a type count, a remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
-inline bool designationCondition(const QString &text, TriggerSpec::DesignationCondition &out, QString *type = nullptr)
+inline bool designationCondition(const QString &text,
+                                 TriggerSpec::DesignationCondition &out,
+                                 QString *type = nullptr,
+                                 const QString &mode = QString())
 {
     static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
         {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
@@ -215,6 +218,15 @@ inline bool designationCondition(const QString &text, TriggerSpec::DesignationCo
     const auto found = designations.constFind(trimmed);
     if (found != designations.constEnd()) {
         out = *found;
+        return true;
+    }
+    // The attacking player's opponents that the declaration leaves alone: only the AttackersDeclared event knows
+    // the attacker and the players it attacked.
+    if (trimmed == QLatin1String("Player.OpponentOf TriggeredAttackingPlayer+!Defending")) {
+        if (mode != QLatin1String("AttackersDeclared")) {
+            return false;
+        }
+        out = TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent;
         return true;
     }
     // `Player.withMostType<Type>Only`: one player controls strictly more of that type than each other player. The
@@ -246,7 +258,7 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".CheckDefinedPlayer");
     TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
     QString type;
-    if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type)) {
+    if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type, spec.mode)) {
         spec.designation = designation;
         spec.designationType = type;
         spec.unsupported.removeAll(reason);
@@ -285,8 +297,18 @@ inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
         return true;
     }
     TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
-    if (!triggerPlayer(trigger.param(QStringLiteral("OptionalDecider")), decider) ||
-        decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {
+    // Combat words: the attacking player of an attack event, and the controller of the enchanted attacker an Aura
+    // watches (AttackerUnblocked's subject). Both are the controller of the card the event is about.
+    const QString word = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
+    const bool attackWord =
+        word == QLatin1String("TriggeredAttackingPlayer") &&
+        (spec.mode == QLatin1String("AttackersDeclared") || spec.mode == QLatin1String("AttackersDeclaredOneTarget") ||
+         spec.mode == QLatin1String("Attacks"));
+    const bool enchantedWord =
+        word == QLatin1String("EnchantedController") && spec.mode == QLatin1String("AttackerUnblocked");
+    if (attackWord || enchantedWord) {
+        decider = TriggerSpec::TriggerPlayer::TriggeredCardController;
+    } else if (!triggerPlayer(word, decider) || decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {
         // The original controller of a permanent is no decider of a may.
         return false;
     }
@@ -427,7 +449,9 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
 /// it keeps a reason until the facts are filled (#2426).
-inline QStringList unfilledCombatProps(const ValidSelector &selector)
+/// @p goadFilled: the caller judges facts that carry `IsGoaded` from the server's goad fill: battlefield attackers
+/// (Attacks, AttackersDeclared), and damage sources (DamageDone), whose goad buffs and statics are read the same way.
+inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
 {
     static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
                                            QStringLiteral("enlistedThisCombat"),
@@ -438,6 +462,11 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
         QString token = raw.trimmed();
         if (token.startsWith(QLatin1Char('!'))) {
             token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        // `goadFilled`: the caller's facts carry `IsGoaded` (a damage source's facts do, from the goad buffs and
+        // statics).
+        if (goadFilled && token == QLatin1String("IsGoaded")) {
+            continue;
         }
         if (unfilled.contains(token) && !out.contains(token)) {
             out.append(token);
@@ -450,14 +479,14 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
 /// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
 /// is named too, after the unreadable ones.
-inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
+inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out, bool goadFilled = false)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
     QStringList parts = selector.unsupported;
-    parts.append(unfilledCombatProps(selector));
+    parts.append(unfilledCombatProps(selector, goadFilled));
     for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {
