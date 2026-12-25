@@ -370,6 +370,63 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
     return finalResponseCode;
 }
 
+namespace
+{
+
+/// CR 722: what the turn's controller may send for the player it controls: game decisions, not that player's chat,
+/// concession or seat.
+bool isTurnControllerCommand(GameCommand::GameCommandType type)
+{
+    switch (type) {
+        case GameCommand::LEAVE_GAME:
+        case GameCommand::KICK_FROM_GAME:
+        case GameCommand::JUDGE:
+        case GameCommand::ADD_TEST_PLAYER:
+        case GameCommand::REMOVE_TEST_PLAYER:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+        case GameCommand::DECK_SELECT:
+        case GameCommand::READY_START:
+        case GameCommand::SET_PHASE_STOPS:
+        case GameCommand::SET_PLAYMAT:
+        case GameCommand::SET_FREEFORM_BATTLEFIELD:
+        case GameCommand::SET_SIDEBOARD_PLAN:
+        case GameCommand::SET_SIDEBOARD_LOCK:
+        case GameCommand::SET_CARD_PRINTING:
+            return false;
+        default:
+            return true;
+    }
+}
+
+/// CR 722: what a player whose turn is controlled may still send themselves.
+bool isAllowedWhileTurnControlled(GameCommand::GameCommandType type)
+{
+    switch (type) {
+        case GameCommand::LEAVE_GAME:
+        case GameCommand::KICK_FROM_GAME:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+        case GameCommand::SET_PHASE_STOPS:
+        case GameCommand::SET_PLAYMAT:
+        case GameCommand::SET_FREEFORM_BATTLEFIELD:
+        case GameCommand::SET_SIDEBOARD_PLAN:
+        case GameCommand::SET_SIDEBOARD_LOCK:
+        case GameCommand::SET_CARD_PRINTING:
+        case GameCommand::QUERY_CARD_SUPPORT:
+        case GameCommand::QUERY_VALID_TARGETS:
+        case GameCommand::REWIND_VOTE:
+        case GameCommand::ACCEPT_DRAW:
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
+
 Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const CommandContainer &cont,
                                                                            ResponseContainer &rc)
 {
@@ -440,7 +497,19 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     // #2325: an admin acts for a test player they control. Checked on every container: the server must allow test
     // players, the session must be an admin's right now, and the seat must be a test player this session's seat
     // controls. Commands that change who sits in the game always come from the admin's own seat.
-    if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+    Server_AbstractParticipant *controlledSeat =
+        cont.has_acting_player_id() ? game->turnControlledSeat(participant, cont.acting_player_id()) : nullptr;
+    if (controlledSeat) {
+        // CR 722: the turn's controller makes that player's game decisions. It cannot concede for them, speak as them
+        // or manage their seat.
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            if (!isTurnControllerCommand(
+                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i))))) {
+                return Response::RespFunctionNotAllowed;
+            }
+        }
+        participant = controlledSeat;
+    } else if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
         if (!server->getAllowTestPlayers() || !sessionIsAdmin) {
             return Response::RespFunctionNotAllowed;
         }
@@ -461,6 +530,15 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             }
         }
         participant = testPlayer;
+    }
+    // CR 722: while another player controls their turn, a player makes no game decisions of their own.
+    if (!controlledSeat && !participant->isJudge() && game->turnControllerOf(participant->getPlayerId()) >= 0) {
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            if (!isAllowedWhileTurnControlled(
+                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i))))) {
+                return Response::RespFunctionNotAllowed;
+            }
+        }
     }
 
     resetIdleTimer();

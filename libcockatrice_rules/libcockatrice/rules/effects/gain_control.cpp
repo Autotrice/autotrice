@@ -5,8 +5,9 @@
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
-// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
-// and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
+// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl
+// and control statics stay manual. `ControlPlayer | ValidTgts$` (T8-724, a player controls another's next turn) also
+// reads here. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
 // source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
 // ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
 // GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
@@ -92,6 +93,28 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// CR 722 (game/effects/control_player_handler.cpp): the caster controls the targeted player's next turn. Another
+/// player named by Defined$, another controller and `Combat$ True` (control of a phase only) stay manual.
+QStringList checkControlPlayer(const ScriptAbility &ability, bool)
+{
+    const ControlSpec spec = ControlSpec::parse(ability);
+    if (spec.api != ControlSpec::Api::ControlPlayer) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    if (!spec.defined.isEmpty()) {
+        reasons.append(QStringLiteral("defined:") + spec.defined);
+    }
+    if (ability.has(QStringLiteral("Controller"))) {
+        reasons.append(QStringLiteral("newController:") + spec.newController);
+    }
+    if (spec.targetMax > 1) {
+        reasons.append(QStringLiteral("targets:many"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 /// CONTROL-SPELL (T8-494): taking control of a spell on the stack. The same reader the resolve side
 /// (gain_control_handler.cpp) parses the link with.
 QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
@@ -117,6 +140,10 @@ void registerGainControlChecks(EffectRegistry &registry)
     // GainControlVariant (CTRL-S1a): the same shape, read and checked identically; ControlSpec::parse tells the two
     // apart only to keep the api they were written with.
     registry.add(QStringLiteral("GainControlVariant"), check);
+    EffectCheck controlPlayer;
+    controlPlayer.check = checkControlPlayer;
+    controlPlayer.changesBoard = true;
+    registry.add(QStringLiteral("ControlPlayer"), controlPlayer);
     EffectCheck exchange;
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;

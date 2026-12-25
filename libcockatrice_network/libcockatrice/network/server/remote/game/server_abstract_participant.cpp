@@ -155,6 +155,9 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
         result.set_test_player(true);
         result.set_test_player_controller_id(testPlayerControllerId);
     }
+    if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
+        result.set_turn_controller_id(controller);
+    }
     getPlayerProperties(result);
 }
 

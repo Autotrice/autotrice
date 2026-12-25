@@ -411,7 +411,10 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     // #2325: the admin controlling a test player sees its zones as that player would.
     const bool selfPlayerAsking =
         recipient == player || omniscient ||
-        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId()));
+        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) ||
+        // CR 722: the turn's controller sees what that player can see, but nothing outside the game.
+        (recipient && player && name != QLatin1String(ZoneNames::SIDEBOARD) &&
+         player->getGame()->controlsTurnOf(recipient, player->getPlayerId()));
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;

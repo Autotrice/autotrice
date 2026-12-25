@@ -1101,6 +1101,17 @@ public:
     /// #2325: true when @p viewer is the admin seat controlling the test player @p playerId, so it sees what that
     /// player sees (its hand, prompts and other private events).
     bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722: the player controlling @p playerId's turn right now, or -1.
+    int turnControllerOf(int playerId) const;
+    bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// The seat @p controller may act for because it controls that player's turn, else null.
+    Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
+    /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.
+    int setPendingTurnControl(int playerId, int controllerId);
+    int pendingTurnControlSerial(int playerId) const;
+    int pendingTurnController(int playerId) const;
+    /// Undo of setPendingTurnControl: puts the entry it replaced back (serial 0: there was none).
+    void restorePendingTurnControl(int playerId, int controllerId, int serial);
     /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
     Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
