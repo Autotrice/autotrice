@@ -86,6 +86,8 @@ struct BoardView
     std::optional<int> yourTurns;
     /// Whether it is night (CR 730, `Count$Night.A.B`); unset when day/night isn't tracked here.
     std::optional<bool> isNight;
+    /// Whether the current turn is an extra turn (`Condition$ ExtraTurn`); unset where no game runs.
+    std::optional<bool> isExtraTurn;
     /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.
     std::optional<bool> inOwnMainPhase;
     /// `Count$Random.A.B`: rolls a number in [A,B] with the game's RNG when the amount is read. Unset where no game

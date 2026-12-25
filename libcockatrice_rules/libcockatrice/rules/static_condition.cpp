@@ -324,6 +324,10 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("MostCardsInHand")) {
         return uniqueHighest(board.playerStats, false);
     }
+    if (name == QLatin1String("ExtraTurn")) {
+        // CR 500.7: the turn was added by an effect, not taken in the normal order; the server keeps the flag.
+        return board.isExtraTurn;
+    }
     if (name == QLatin1String("Night")) {
         // CR 731: day and night are a game-wide state; a caller that did not fill it answers Unknown, never "day".
         return board.isNight;
@@ -560,7 +564,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
                                           "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious"};
+                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious",
+                                          "ExtraTurn"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
