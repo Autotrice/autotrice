@@ -493,7 +493,8 @@ TEST_F(SquadTest, TwoSquadPaymentsMakeTwoTokenCopiesThatDoNotTriggerAgain)
     const Response::ResponseCode code = payWith(players[0], spell, 2, &response);
     ASSERT_TRUE(response.paid()) << "code " << code << " " << issuesOf(response);
     EXPECT_EQ(poolOf(players[0], "g"), 0) << "1 G plus {1} twice";
-    EXPECT_EQ(spell->getTimesKicked(), 2);
+    EXPECT_EQ(spell->getTimesCostRepeated(), 2);
+    EXPECT_EQ(spell->getTimesKicked(), 0) << "not a kicked spell (CR 702.33d)";
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     for (Server_Card *offer : offers(players[0])) {
         ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
@@ -523,12 +524,12 @@ TEST_F(SquadTest, UndoingThePaymentTakesBackTheCountAndTheMana)
     CAST_SQ(spell, "Test Squad Bear");
     setPool(players[0], "g", 4);
     ASSERT_EQ(payWith(players[0], spell, 2), Response::RespOk);
-    ASSERT_EQ(spell->getTimesKicked(), 2);
+    ASSERT_EQ(spell->getTimesCostRepeated(), 2);
     Command_UndoMana undo;
     ResponseContainer urc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdUndoMana(undo, urc, ges), Response::RespOk);
-    EXPECT_EQ(spell->getTimesKicked(), -1);
+    EXPECT_EQ(spell->getTimesCostRepeated(), -1);
     EXPECT_EQ(poolOf(players[0], "g"), 4);
 }
 

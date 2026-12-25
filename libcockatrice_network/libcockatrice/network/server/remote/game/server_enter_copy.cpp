@@ -44,11 +44,6 @@
 namespace
 {
 
-QString keyOf(const Server_Card *card)
-{
-    return QStringLiteral("c%1").arg(card->getId());
-}
-
 void refuse(Server_Game *game,
             Server_Player *controller,
             const Server_Card *card,
@@ -156,6 +151,29 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     // The prompt is min 1 / max 1: an empty or multiple answer is an error and the prompt stays open (CR 704.5f).
     if (keys.size() != 1) {
         return Response::RespContextError;
+    }
+    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    if (spec.numberChoice) {
+        bool numeric = false;
+        const int value = keys.first().toInt(&numeric);
+        if (!numeric || value < spec.number.min || value > spec.number.max) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
     }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
@@ -355,7 +373,7 @@ void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
 {
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = candidate->getZone()->getName();
@@ -577,7 +595,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         for (const QString &key : keys) {
             Server_Card *match = nullptr;
             for (Server_Card *candidate : candidates) {
-                if (keyOf(candidate) == key) {
+                if (effectsupport::cardOptionKey(candidate) == key) {
                     match = candidate;
                 }
             }
@@ -726,7 +744,7 @@ Response::ResponseCode answerEnterPayBefore(Server_Game *game,
     for (const QString &key : keys) {
         Server_Card *match = nullptr;
         for (Server_Card *candidate : candidates) {
-            if (keyOf(candidate) == key) {
+            if (effectsupport::cardOptionKey(candidate) == key) {
                 match = candidate;
             }
         }
@@ -905,7 +923,7 @@ Response::ResponseCode answerEnterBackup(Server_Game *game,
     bool stale = !backup.isValid() || several || keys.size() != 1;
     if (!stale) {
         for (Server_Card *candidate : backupCandidates(game, *library, card, controller)) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 target = candidate;
             }
         }
@@ -1021,7 +1039,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
               : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = candidate->getZone()->getName();
@@ -1122,6 +1140,22 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                     {QStringLiteral("p%1").arg(id), QString::fromStdString(p->getUserInfo()->name()), id});
             }
         }
+        return pending;
+    }
+    if (spec.numberChoice) {
+        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            game->pushResolveRecord(record);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();
@@ -1259,7 +1293,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                   .arg(devour.perCreature);
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
         o.zoneName = devour.reveal ? ZoneNames::HAND : ZoneNames::TABLE;
@@ -1317,7 +1351,7 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                   .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1402,7 +1436,7 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
                             .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -2105,15 +2139,10 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
     Server_Player *hostPlayer = nullptr;
     if (!keys.isEmpty()) {
         const QString key = keys.first();
-        const int id = key.mid(1).toInt();
-        if (key.startsWith(QLatin1Char('c'))) {
-            for (Server_Player *p : serverrules::livePlayers(game)) {
-                if (Server_Card *found = p->getZones().value(ZoneNames::TABLE)->getCard(id)) {
-                    hostCard = found;
-                }
-            }
+        if (pending.spec.kind == PromptSpec::PickCards) {
+            hostCard = effectsupport::cardOfOptionKey(game, key, ZoneNames::TABLE);
         } else if (key.startsWith(QLatin1Char('p'))) {
-            hostPlayer = effecthandlers::findLivePlayer(game, id);
+            hostPlayer = effecthandlers::findLivePlayer(game, key.mid(1).toInt());
         }
         if (!hostCard && !hostPlayer) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen host is no longer there"), ges);
@@ -2198,7 +2227,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
             turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices), false);
         if (!keys.isEmpty()) {
             for (Server_Card *candidate : candidates) {
-                if (keyOf(candidate) == keys.first()) {
+                if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                     host = candidate;
                 }
             }
@@ -2226,7 +2255,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, true);
     if (!keys.isEmpty()) {
         for (Server_Card *candidate : candidates) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }
@@ -2289,7 +2318,7 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     if (!keys.isEmpty()) {
         bool blocked = false;
         for (Server_Card *candidate : candidatesFor(game, *library, spec, controller, card, blocked)) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }

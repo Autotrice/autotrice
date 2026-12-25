@@ -1,0 +1,202 @@
+{
+    "cards": [
+        "Rowan Kenrith",
+        "Island",
+        "Plains",
+        "Swamp",
+        "Mountain",
+        "Forest"
+    ],
+    "name": "rowan-kenrith-support-mismatch-0b81d087",
+    "origin": "found by sim_runner --probe-card \"Rowan Kenrith\" --policy alt --seed 1: support_mismatch (RESOLVE_REFUSED: Rowan Kenrith code 11: this effect remembers a player; apply it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Rowan Kenrith"
+            ],
+            "library_top": [
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 30
+    },
+    "steps": [
+        {
+            "card": "Rowan Kenrith",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Rowan Kenrith",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 2,
+                "w": 4
+            }
+        },
+        {
+            "card": "Rowan Kenrith",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Rowan Kenrith"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        }
+    ],
+    "xfail": "0b81d087 support_mismatch (Rowan Kenrith): RESOLVE_REFUSED: Rowan Kenrith code : this effect remembers a player; apply it by hand"
+}

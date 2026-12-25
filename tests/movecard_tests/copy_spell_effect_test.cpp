@@ -422,17 +422,7 @@ TEST_F(CopySpellEffectTest, ACopiedSpellsTriggerOutlivesTheCopy)
     EXPECT_EQ(bear->getPT(), QStringLiteral("3/2")) << "an Effect its trigger makes reads the same copy";
 }
 
-// Only spell copies keep what they read: a token permanent's effect takes no snapshot.
-TEST_F(CopySpellEffectTest, ATokenPermanentsEffectKeepsNoSnapshot)
-{
-    startGame();
-    ASSERT_NE(tokenWarderActivates(0), nullptr);
-    ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_EQ(game->getEffectStatics().first().spellCopy, nullptr);
-}
-
-// Disabled: the effect is wrongly pruned as soon as the token leaves, as for any token before #3083.
-TEST_F(CopySpellEffectTest, DISABLED_ATokensThisTurnEffectOutlivesTheToken)
+TEST_F(CopySpellEffectTest, ATokensThisTurnEffectOutlivesTheToken)
 {
     startGame();
     Server_Card *token = tokenWarderActivates(0);
@@ -453,6 +443,7 @@ TEST_F(CopySpellEffectTest, ATokensHostBoundEffectEndsWhenTheTokenLeaves)
     ASSERT_NE(token, nullptr);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_GE(game->getEffectStatics().first().hostZoneChanges, 0) << "tied to the token";
+    EXPECT_EQ(game->getEffectStatics().first().spellCopy, nullptr) << "nothing to keep once the token is gone";
     EXPECT_TRUE(described().contains(QStringLiteral("Test Warder"))) << described().toStdString();
 
     ASSERT_EQ(moveCmd(players[0], {token}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);

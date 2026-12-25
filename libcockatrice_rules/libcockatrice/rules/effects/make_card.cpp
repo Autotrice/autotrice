@@ -66,10 +66,11 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     }
     // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
     // from the offered event and refuses at resolve when the trigger has no live card). Only a trigger whose event
-    // records a card (the one that entered, or the one in the zone it moved to) can name it. Every other reference
-    // (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
+    // records a card (the one that entered, the one in the zone it moved to, or the spell that was cast) can name it.
+    // Every other reference (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
     const bool namedByTrigger =
-        !ability.has(QStringLiteral("Name")) && (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard) &&
+        !ability.has(QStringLiteral("Name")) &&
+        (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard || triggerScope.hasTriggeredSpell) &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
         ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
     // `DefinedName$ ChosenCard`: a duplicate of each card a ChooseCard link of the same face chose (the server reads
@@ -78,10 +79,16 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     const bool namedByChoice = !ability.has(QStringLiteral("Name")) &&
                                ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard") &&
                                ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
-    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice) {
+    // `DefinedName$ Remembered`: a duplicate of each card an earlier link of the same resolve remembered (Replicating
+    // Terror's sacrificed creatures). The chain check (checkChain) wants a remembering producer; the server names the
+    // cards from the resolve's remembered set and refuses when it holds none. RememberMade$ stays manual.
+    const bool namedByMemory = !ability.has(QStringLiteral("Name")) &&
+                               ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered") &&
+                               ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice && !namedByMemory) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
-    if (!namedByTrigger && !namedByChoice &&
+    if (!namedByTrigger && !namedByChoice && !namedByMemory &&
         (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
@@ -149,9 +156,32 @@ bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QS
         (move.has(QStringLiteral("Tapped")) && (!tapped || destination != QLatin1String("Battlefield")))) {
         return false;
     }
-    const ScriptAbility tail = next(move);
+    ScriptAbility tail = next(move);
     if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
         return false;
+    }
+    // MAY-PLAY: a drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
+    // an `Effect` that remembers that card and watches the exile, whose one static is the play permission. The server
+    // binds the effect to the conjured card once it exists.
+    if (tail.isValid() && tail.api == QLatin1String("Effect")) {
+        static const QSet<QString> effectKeys = {"RememberObjects", "StaticAbilities", "ExileOnMoved", "SubAbility"};
+        for (const auto &pair : tail.params) {
+            if (!effectKeys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+                return false;
+            }
+        }
+        const QString remembers = tail.param(QStringLiteral("RememberObjects")).trimmed();
+        if (destination != QLatin1String("Exile") ||
+            (remembers != QLatin1String("RememberedCard") && remembers != QLatin1String("Remembered")) ||
+            tail.param(QStringLiteral("ExileOnMoved")).trimmed() != QLatin1String("Exile") ||
+            tail.param(QStringLiteral("StaticAbilities")).trimmed().isEmpty()) {
+            return false;
+        }
+        const ScriptAbility after = next(tail);
+        if (tail.has(QStringLiteral("SubAbility")) && !after.isValid()) {
+            return false;
+        }
+        tail = after;
     }
     if (tail.isValid()) {
         if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility"))) {

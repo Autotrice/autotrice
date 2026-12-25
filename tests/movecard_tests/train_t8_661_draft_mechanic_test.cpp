@@ -55,3 +55,34 @@ TEST(DraftThenDiscard, AnOptionalDiscardStaysManual)
                              "TgtChoose | Optional$ True";
     EXPECT_FALSE(reasonsOf(chain.constData()).isEmpty());
 }
+
+namespace
+{
+// The Arms Scavenger / Kayla's Kindling shape: draft, exile it, until end of turn it may be played.
+const char *kDraftExilePlay =
+    "A:SP$ Draft | Spellbook$ Lightning Bolt,Counterspell | RememberDrafted$ True | SubAbility$ DBExile\n"
+    "SVar:DBExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Defined$ Remembered | SubAbility$ DBEffect\n"
+    "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ Play | ExileOnMoved$ Exile | "
+    "SubAbility$ DBCleanup\n"
+    "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
+    "Description$ Until the end of the turn, you may play that card.\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True";
+} // namespace
+
+TEST(DraftRememberedPlay, DraftThenExileThenMayPlayThatCardIsRead)
+{
+    EXPECT_EQ(reasonsOf(kDraftExilePlay), QStringList{});
+}
+
+TEST(DraftRememberedPlay, TheEffectMustBeTheOnlyReaderAndWatchTheExile)
+{
+    QString text = QString::fromLatin1(kDraftExilePlay);
+    // the effect remembers some other thing than the drafted card
+    QString other = text;
+    other.replace(QStringLiteral("RememberObjects$ RememberedCard"), QStringLiteral("RememberObjects$ Self"));
+    EXPECT_FALSE(reasonsOf(other.toLatin1().constData()).isEmpty());
+    // the move goes to the battlefield, then the effect reads a permanent not in exile
+    QString toTable = text;
+    toTable.replace(QStringLiteral("Destination$ Exile"), QStringLiteral("Destination$ Battlefield"));
+    EXPECT_FALSE(reasonsOf(toTable.toLatin1().constData()).isEmpty());
+}

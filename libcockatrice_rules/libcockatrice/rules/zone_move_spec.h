@@ -83,8 +83,18 @@ struct ZoneMoveSpec
     /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
     /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
+    /// `Foretold$ True` (a hand pick exiled face down): the exiled card becomes foretold (CR 702.143). The server
+    /// reads it for that one shape; any other move stays manual.
+    bool foretold = false;
+    /// `ForetoldCost$ True` beside `Foretold$`: its foretell cost is its mana cost reduced by {2} (Ethereal Valkyrie).
+    bool foretoldCost = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
+    /// `SameNameAsEach$ ChosenCard | Valid <selector>` (library search): one card per referenced permanent, each with
+    /// that permanent's name. Holds the value as written.
+    QString sameNameAsEach;
+    bool shareLandType = false;   ///< `ShareLandType$ True` (library search): the lands taken share a land type
+    bool differentPowers = false; ///< `DifferentPower$ True` (library search): the cards taken differ in power
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
@@ -107,6 +117,8 @@ struct ZoneMoveSpec
     /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
     /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
     bool imprintLast = false;
+    /// `Unimprint$ True` (ChangeZone): the cards imprinted before this move are forgotten once it is planned.
+    bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards

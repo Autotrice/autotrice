@@ -47,6 +47,9 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(CardPtrList, attachedCards)                                                                                      \
     X(int, enchantedPlayerId)                                                                                          \
     X(Server_Card *, stashedCard)                                                                                      \
+    X(CardPtrList, mergedCards)                                                                                        \
+    X(int, mergedTop)                                                                                                  \
+    X(Server_Card::DepartedMerge, departedMerge)                                                                       \
     X(int, offeredTrigger)                                                                                             \
     X(QString, offeredTriggerSvar)                                                                                     \
     X(ArrowTargetPtr, offeredTriggerSource)                                                                            \

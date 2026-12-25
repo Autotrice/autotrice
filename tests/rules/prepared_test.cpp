@@ -20,13 +20,18 @@ TEST(PreparedSpec, SelfTargetedAndUnpreparedFormsAreSupported)
 {
     EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared").isEmpty());
     EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | ValidTgts$ Creature | Attributes$ Prepared").isEmpty());
-    EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | ValidTgts$ Creature | Attributes$ Prepared | Activate$ False").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("DB$ AlterAttribute | ValidTgts$ Creature | Attributes$ Prepared | Activate$ False").isEmpty());
     EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Prepared").isEmpty());
 }
 
 TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
 {
-    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Commander"), QStringList{"attribute:Commander"});
+    // `Attributes$ Commander` is read since #3505; with an `Activate` it is not, and an unknown attribute stays manual.
+    EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | Attributes$ Commander").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("DB$ AlterAttribute | Attributes$ Commander | Activate$ False").contains("attribute:Commander"));
+    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Bogus"), QStringList{"attribute:Bogus"});
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ False").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ True").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ X").isEmpty());
@@ -35,7 +40,8 @@ TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
 TEST(PreparedSpec, PrepareSpellFaceIsMarkedAndAddsNoManualReason)
 {
     const CardScript script = CardScript::parse(
-        "Name:Test Fox\nManaCost:2 W\nTypes:Creature Fox\nPT:2/3\nT:Mode$ Attacks | ValidCard$ Card.Self | Execute$ Prep"
+        "Name:Test Fox\nManaCost:2 W\nTypes:Creature Fox\nPT:2/3\nT:Mode$ Attacks | ValidCard$ Card.Self | Execute$ "
+        "Prep"
         "\nSVar:Prep:DB$ AlterAttribute | Attributes$ Prepared\nAlternateMode:Prepare\nALTERNATE\n\nName:Test Hop\n"
         "ManaCost:W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n");
     ASSERT_EQ(script.faces.size(), 2);

@@ -81,6 +81,13 @@ inline QString rolledKeptParam()
     return QStringLiteral("RolledKept");
 }
 
+/// The highest result among the dice that count (the die plus the roll's modifier, CR 706.2); a RolledDieOnce
+/// trigger reads it as `TriggerCountMax$Result`.
+inline QString rolledHighestParam()
+{
+    return QStringLiteral("RolledHighest");
+}
+
 /// The `name=value,name=value` SVars a roll stores for the links after it (the chosen die, the others, even/odd
 /// counts).
 inline QString rolledStoreParam()

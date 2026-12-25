@@ -113,6 +113,26 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
     return true;
 }
 
+/// PLAY-NAMED-RANDOM: the Names: form of AnySupportedCard$ with a random free copy and nothing else naming a card.
+bool playNamedRandom(const ScriptAbility &ability)
+{
+    const QString pool = ability.param(QStringLiteral("AnySupportedCard")).trimmed();
+    if (!pool.startsWith(QLatin1String("Names:")) ||
+        pool.mid(6).split(QLatin1Char(','), Qt::SkipEmptyParts).isEmpty() ||
+        ability.param(QStringLiteral("RandomCopied")).trimmed() != QLatin1String("True") ||
+        ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True") ||
+        ability.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    for (const char *other : {"Defined", "Valid", "ValidZone", "ValidTgts", "TgtZone", "Amount", "ValidSA",
+                              "Controller", "CopyFromChosenName", "AllowRepeats", "RandomNum", "ChoiceNum"}) {
+        if (ability.has(QString::fromLatin1(other))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     // T5A-VALIDTGTS-CARRIED: a targeted Play draws one arrow for the card it casts, so its count is the link's
@@ -145,6 +165,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                              "PlayRaiseCost",
                              "PlayReduceCost",
                              "ReplaceGraveyardValid"};
+    // PLAY-NAMED-RANDOM: `AnySupportedCard$ Names:A,B,C | RandomCopied$ True | CopyCard$ True | WithoutManaCost$ True`
+    // casts a free copy of one of the named cards picked at random (Tibalt the Chaotic). Type-pool forms stay manual.
+    const bool namedRandom = playNamedRandom(ability);
+    if (namedRandom) {
+        allowed.insert(QStringLiteral("AnySupportedCard"));
+        allowed.insert(QStringLiteral("RandomCopied"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         allowed.insert(QStringLiteral("TargetMin"));
         allowed.insert(QStringLiteral("TargetMax"));
@@ -492,6 +519,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         }
+    } else if (namedRandom) {
+        // the card is picked by the server from the names
     } else if (ability.param(QStringLiteral("CopyFromChosenName")).trimmed() != QLatin1String("True") &&
                !(ability.param(QStringLiteral("Defined")).isEmpty() && !ability.has(QStringLiteral("Valid")) &&
                  !ability.has(QStringLiteral("ValidZone")) && !ability.has(QStringLiteral("ValidTgts")) &&

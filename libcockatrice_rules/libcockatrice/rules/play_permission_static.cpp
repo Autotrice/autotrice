@@ -166,6 +166,12 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             if (ability.param(key).trimmed() != QLatin1String("True")) {
                 result.reasons.append(QStringLiteral("mayplay:param.CharacteristicDefining"));
             }
+        } else if (key == QLatin1String("MayPlayLaterTurn")) {
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.laterTurn = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.MayPlayLaterTurn"));
+            }
         } else if (key == QLatin1String("MayPlayWithFlash")) {
             if (ability.param(key).trimmed() == QLatin1String("True")) {
                 result.withFlash = true;
@@ -273,7 +279,11 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             }
         }
     }
-    if (result.withFlash && (result.costOnly || zoneWords == QStringList{QStringLiteral("Hand")})) {
+    // A flash grant on a price-only line has no listed permission to carry it. The server reads it straight from the
+    // line instead (castFlashThroughPriceOnlyStatic, beside the CastWithFlash providers). Only a hand-only line over
+    // cards that may be another player's (no MayPlayDontGrantZonePermissions$, so not price-only) still has nothing
+    // to carry it.
+    if (result.withFlash && !result.costOnly && zoneWords == QStringList{QStringLiteral("Hand")}) {
         result.reasons.append(QStringLiteral("mayplay:flash-cost-only"));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -513,7 +523,7 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
                                           "MayLookAt", "Secondary",    "MayPlay"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key) ||
+        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key, ability) ||
             key.startsWith(QLatin1String("MayPlay")) || key == QLatin1String("RaiseCost") ||
             key == QLatin1String("ValidSA")) {
             continue;
@@ -569,6 +579,8 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
                 result.handScope = LookTopStatic::HandScope::All;
             } else if (selector == QLatin1String("Card.OppOwn")) {
                 result.handScope = LookTopStatic::HandScope::Opponents;
+            } else if (selector == QLatin1String("Card.YouOwn")) {
+                result.handScope = LookTopStatic::HandScope::Own;
             } else {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
             }

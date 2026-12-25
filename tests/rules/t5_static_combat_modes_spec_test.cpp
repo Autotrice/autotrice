@@ -166,10 +166,16 @@ TEST(T5StaticCombatModes, AttackRequirementUnreadSelectorStaysManual)
                                 "Creature.BogusProperty"));
 }
 
-// CanAttackIfHaste (Frenzied Saddlebrute, Instill Energy): the attack is already player-driven, but the client is
-// told about summoning sickness through one haste attribute, which cannot say "only against these defenders yet".
-TEST(T5StaticCombatModes, CanAttackIfHasteStaysManual)
+// CanAttackIfHaste (Frenzied Saddlebrute, Instill Energy): the sickness advisory reads it per defender.
+TEST(T5StaticCombatModes, CanAttackIfHasteIsRead)
 {
-    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl"));
-    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Creature.EnchantedBy"));
+    expectSupported(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl"));
+    expectSupported(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Creature.EnchantedBy"));
+}
+
+// Any other target filter, or a selector property the server can't judge, keeps the line manual.
+TEST(T5StaticCombatModes, CanAttackIfHasteUnreadFiltersStayManual)
+{
+    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent"));
+    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Creature.BogusProperty"));
 }

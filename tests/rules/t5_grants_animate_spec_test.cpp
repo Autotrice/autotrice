@@ -39,11 +39,18 @@ TEST(T5GrantsAnimateSpec, GrantedManaAbilityIsReadByTheManaPath)
     EXPECT_EQ(spec.abilities, QStringList{"M"});
 }
 
-TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderStaysManual)
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderIsRead)
 {
-    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
-                        "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1")
-                    .contains("grants:Abilities.mana"));
+    // The server resolves the rider from the granting card's text (#3592).
+    const AnimateSpec spec =
+        parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                     "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.abilities, QStringList{"M"});
+}
+
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithAnActivationLimitStaysManual)
+{
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
                         "SVar:M:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1")
                     .contains("grants:Abilities.mana"));
@@ -141,9 +148,12 @@ TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
                           "SVar:St:Mode$ MustAttack | ValidCreature$ Card.Self"));
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
                           "SVar:St:Mode$ CantRegenerate | ValidCard$ Card.Self"));
-    // CantSacrifice and ReduceCost from an animation buff have no reader: the mode is named.
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                          "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self"));
+    // Only the receiver reads a granted CantSacrifice, so one about other permanents names the mode. ReduceCost from an
+    // animation buff has no reader.
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
-                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self")
+                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl")
                     .contains("grants:staticAbilities.CantSacrifice"));
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
                         "SVar:St:Mode$ Continuous | Affected$ Card.Self | ReduceCost$ 1")

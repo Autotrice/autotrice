@@ -116,6 +116,7 @@ line there when you reserve one.
 | `Command_CreateGame` field | 19 | `draft_event` (DRAFT-COMMANDER) |
 | `CommandContainer` field | 11 | `acting_player_id` (TEST-PLAYERS) |
 | `Event_ServerIdentification` field | 13 | `supports_test_players` (TEST-PLAYERS) |
+| `Event_ServerIdentification` field | 14 | `server_codename` (release-flower-names) |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per

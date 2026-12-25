@@ -169,8 +169,12 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
         effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2")
             .isEmpty());
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
-                            {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
+                            {{"X", "Count$ValidLibrary Dragon.OppOwn"}}),
               QStringList{"static:ReduceCost:amount:X"});
+    // Your own library is counted (#3434).
+    EXPECT_TRUE(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
+                              {{"X", "Count$ValidLibrary Dragon.YouOwn"}})
+                    .isEmpty());
 }
 
 TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)
@@ -215,9 +219,21 @@ TEST(ReducecostFormsSpecTest, PlayerCounterKindsAreRead)
     BoardView board;
     PlayerStats you;
     you.you = true;
-    you.counters = {{"rad", 2}};
+    you.id = 1;
+    you.counters = {{"radiation", 2}}; // the name the server gives a rad counter
     board.playerStats = {you};
     EXPECT_EQ(rad.evaluate(board), 2);
+
+    // Every other count of one player's counters finds them under the same name.
+    board.targetPlayerCounters = {{"radiation", 3}};
+    EXPECT_EQ(CountExpr::parseAmount("TargetedPlayer$Counters.RAD", {}).evaluate(board), 3);
+    board.targetedControllerCounters = {{"radiation", 4}};
+    EXPECT_EQ(CountExpr::parseAmount("TargetedController$Counters.RAD", {}).evaluate(board), 4);
+    BoardView::TriggeredPlayerView damaged;
+    damaged.counters = {{"radiation", 5}};
+    board.triggeredTargetPlayer = damaged;
+    EXPECT_EQ(CountExpr::parseAmount("TriggeredTarget$Counters.RAD", {}).evaluate(board), 5);
+    EXPECT_EQ(CountExpr::parseAmount("PlayerCountPlayers$Counters.RAD", {}).evaluate(board), 2);
 
     // The ability's own ReduceCost$ reads it too.
     const CostModifier own = CostModifier::fromAbilityParam(
@@ -229,7 +245,7 @@ TEST(ReducecostFormsSpecTest, PlayerCounterKindsAreRead)
     // "for each counter among players and permanents" adds rad counters up with the rest, and life is not one.
     const CountExpr all = CountExpr::parseAmount("PlayerCountPlayers$Counters.ALL", {});
     ASSERT_TRUE(all.isSupported());
-    board.playerStats[0].counters = {{"life", 40}, {"poison", 1}, {"rad", 2}};
+    board.playerStats[0].counters = {{"life", 40}, {"poison", 1}, {"radiation", 2}};
     EXPECT_EQ(all.evaluate(board), 3);
 
     // Life has its own count (Count$YourLifeTotal), not a counter one.

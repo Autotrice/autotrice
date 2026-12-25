@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
@@ -138,6 +139,10 @@ const char *kScripts[][2] = {
     {"counterfont", "Name:Test Counter Font\nManaCost:3\nTypes:Artifact\n"
                     "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
                     "SVar:X:Count$YourCountersPoison\n"},
+    // #3594: the same with rad counters (Mariposa Military Base's shape).
+    {"radfont", "Name:Test Rad Font\nManaCost:3\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
+                "SVar:X:Count$YourCountersRAD\n"},
     // #2296: "costs {2} less if you were the starting player" and "{1} less for each turn you've taken".
     {"opener", "Name:Test Opener\nManaCost:4 R\nTypes:Sorcery\n"
                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
@@ -175,11 +180,11 @@ std::string makeDeck(bool withBanner)
         deck.addCard("Test Leader", "main");
     }
     for (const char *name :
-         {"Test Charm",      "Test Bear",     "Test Font",         "Test Unbound",      "Test Husk",
-          "Test Dismissal",  "Test Rock",     "Test Oiled",        "Test Fast Forward", "Test Boon",
-          "Test Tax",        "Test Sloth",    "Test Counter Font", "Test Dispute",      "Test Opener",
-          "Test Veteran",    "Test Nocturne", "Test Zenith",       "Test Sphere",       "Test Self Sphere",
-          "Test Bear Sphere"}) {
+         {"Test Charm",       "Test Bear",       "Test Font",         "Test Unbound",      "Test Husk",
+          "Test Dismissal",   "Test Rock",       "Test Oiled",        "Test Fast Forward", "Test Boon",
+          "Test Tax",         "Test Sloth",      "Test Counter Font", "Test Rad Font",     "Test Dispute",
+          "Test Opener",      "Test Veteran",    "Test Nocturne",     "Test Zenith",       "Test Sphere",
+          "Test Self Sphere", "Test Bear Sphere"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -426,7 +431,9 @@ TEST(ReduceCostAmountParse, TalliesAndTheFormsThatStayManual)
     EXPECT_EQ(parse("Count$TotalCommanderCastFromCommandZone").tally, rules::CostModifier::Tally::TotalCommanderCasts);
     EXPECT_EQ(parse("Count$ValidGraveyard,Exile Creature.YouOwn").tally, rules::CostModifier::Tally::Zones);
     EXPECT_TRUE(parse("PlayerCountOpponents$CardsDrawn").isSupported());
-    EXPECT_FALSE(parse("Count$ValidLibrary Dragon.YouOwn").isSupported());
+    // Your own library is counted (#3434), an opponent's is hidden.
+    EXPECT_EQ(parse("Count$ValidLibrary Dragon.YouOwn").tally, rules::CostModifier::Tally::Zones);
+    EXPECT_FALSE(parse("Count$ValidLibrary Dragon.OppOwn").isSupported());
     EXPECT_FALSE(parse("Count$ValidBattlefield,Hand Artifact").isSupported());
     // #2296: the cost board fills who started the game, so the reduction is applied (StartingPlayerIsReadAtPricing).
     EXPECT_TRUE(parse("Count$StartingPlayer.0.1").isSupported());
@@ -660,6 +667,34 @@ TEST_F(ReduceCostAmountTest, AbilityOwnReduceCostReadsAPlayerCounter)
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_EQ(planned.response.base_cost(), "5");
     EXPECT_EQ(planned.response.cost(), "3");
+}
+
+TEST_F(ReduceCostAmountTest, AbilityOwnReduceCostReadsRadCountersUnderTheServersName)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Command_CreateCounter create;
+    create.set_counter_name("Radiation"); // as the server names the counter it puts on a player
+    create.set_value(2);
+    ResponseContainer rc(0);
+    GameEventStorage made;
+    ASSERT_EQ(p->cmdCreateCounter(create, rc, made), Response::RespOk);
+    Server_Card *font = put(p, "Test Rad Font");
+    ASSERT_NE(font, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(font->getId());
+    act.set_ability_index(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    const Paid planned = pay(p, stack.last(), ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.base_cost(), "5");
+    EXPECT_EQ(planned.response.cost(), "3");
+
+    // It is one of the counters among players and permanents too.
+    EXPECT_EQ(priced(p, put(p, "Test Sloth", ZoneNames::STACK)), "8 G G");
 }
 
 TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)

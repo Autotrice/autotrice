@@ -1,0 +1,140 @@
+{
+    "cards": [
+        "Watery Grasp",
+        "Plains",
+        "Swamp",
+        "Grizzly Bears",
+        "Forest",
+        "Mountain",
+        "Island"
+    ],
+    "name": "watery-grasp-undo-mismatch-6502316b",
+    "origin": "found by sim_runner --probe-card \"Watery Grasp\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Watery Grasp did not restore the state:\n  + (extra) A.deck#8 goo.gle/debugstr    id: 8 name: \"Grizzly Bears\" tapped: false provide)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Watery Grasp"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 20
+    },
+    "steps": [
+        {
+            "card": "Watery Grasp",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Watery Grasp",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1
+            }
+        },
+        {
+            "card": "Watery Grasp",
+            "do": "resolve"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        },
+        {
+            "card": "Watery Grasp",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "6502316b undo_mismatch (Watery Grasp): undo probe: undo-resolve of Watery Grasp did not restore the state: + (extra) A.deck id: name: \"Watery Grasp\" tapped: false provider_id: \"\" - (lost) ..."
+}

@@ -30,32 +30,44 @@ TEST(OneOfBranches, CharmChooseOneModesAreIndependent)
     EXPECT_TRUE(reasonsOf("SP$ Charm | CharmNum$ 1 | Choices$ A,B", {{"A", kToken}, {"B", kSacrifice}}).isEmpty());
 }
 
-TEST(OneOfBranches, CharmChooseTwoStillReportsPromptAfter)
+// Several modes run in printed order, each on what the ones before it left (CR 608.2c). The server pauses before the
+// pick, so the sacrifice is asked once the token exists (#3421).
+TEST(OneOfBranches, CharmChooseTwoAsksThePickAfterTheEarlierMode)
 {
     const QStringList reasons = reasonsOf("SP$ Charm | CharmNum$ 2 | Choices$ A,B", {{"A", kToken}, {"B", kSacrifice}});
-    EXPECT_TRUE(reasons.contains("prompt:after-token")) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-TEST(OneOfBranches, CharmNonLiteralNumberKeepsItsReason)
+// The number of modes is known before the chosen ones are put in the chain, so it changes nothing about the pause.
+TEST(OneOfBranches, CharmNonLiteralNumberAsksThePickToo)
 {
     for (const char *spell : {"SP$ Charm | CharmNum$ X | Choices$ A,B", "SP$ Charm | MinCharmNum$ 0 | Choices$ A,B",
                               "SP$ Charm | CharmNum$ 1 | MinCharmNum$ X | Choices$ A,B"}) {
-        const QStringList reasons = reasonsOf(spell, {{"A", kToken}, {"B", kSacrifice}});
-        EXPECT_TRUE(reasons.contains("prompt:after-token")) << spell;
+        const QStringList reasons = reasonsOf(spell, {{"A", kToken}, {"B", kSacrifice}, {"X", "Number$2"}});
+        EXPECT_FALSE(reasons.contains("prompt:after-token")) << spell << ": " << reasons.join(",").toStdString();
     }
 }
 
-TEST(OneOfBranches, CharmRepeatableStillReports)
+TEST(OneOfBranches, CharmRepeatableAsksThePickToo)
 {
     const QStringList reasons =
         reasonsOf("SP$ Charm | CanRepeatModes$ True | Choices$ A,B", {{"A", kToken}, {"B", kSacrifice}});
-    EXPECT_TRUE(reasons.contains("prompt:after-token")) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains("prompt:after-token")) << reasons.join(",").toStdString();
 }
 
-TEST(OneOfBranches, LinkAfterCharmStillSeesEveryMode)
+TEST(OneOfBranches, LinkAfterCharmAsksItsPickAfterTheMode)
 {
     const QStringList reasons = reasonsOf("SP$ Charm | Choices$ A,B | SubAbility$ C",
                                           {{"A", kToken}, {"B", "DB$ Pump | NumAtt$ 1"}, {"C", kSacrifice}});
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+// It still sees every mode: one the server can't run straight through leaves the pick after the choice manual.
+TEST(OneOfBranches, LinkAfterCharmStillSeesEveryMode)
+{
+    const QStringList reasons =
+        reasonsOf("SP$ Charm | Choices$ A,B | SubAbility$ C",
+                  {{"A", kToken}, {"B", "DB$ FlipCoin | WinSubAbility$ W"}, {"W", kToken}, {"C", kSacrifice}});
     EXPECT_TRUE(reasons.contains("prompt:after-token")) << reasons.join(",").toStdString();
 }
 

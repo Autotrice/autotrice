@@ -1,0 +1,151 @@
+{
+  "name": "issue-2959-concert-kaboomist-counts-last-turn-spells",
+  "origin": "#2959: two noncreature spells cast on my turn; on my next turn Concert Kaboomist enters and deals X = noncreature spells cast since the beginning of my last turn (2) to the opponent",
+  "cards": [
+    "Concert Kaboomist",
+    "Sol Ring",
+    "Darksteel Relic",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Sol Ring",
+        "Darksteel Relic",
+        "Concert Kaboomist"
+      ],
+      "battlefield": [
+        "Mountain",
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Sol Ring",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Sol Ring",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Sol Ring",
+      "expect": {
+        "zones": {
+          "A.hand": [
+            "Darksteel Relic",
+            "Concert Kaboomist"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Darksteel Relic",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Darksteel Relic",
+      "from": "stack",
+      "payment": {}
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Darksteel Relic"
+    },
+    {
+      "by": "A",
+      "do": "next_turn"
+    },
+    {
+      "by": "B",
+      "do": "next_turn"
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Concert Kaboomist",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Sol Ring",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Concert Kaboomist",
+      "from": "stack",
+      "payment": {
+        "r": 2,
+        "c": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Concert Kaboomist"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Concert Kaboomist",
+      "from": "stack",
+      "target": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Concert Kaboomist",
+      "expect": {
+        "life": {
+          "B": 38
+        }
+      }
+    }
+  ]
+}

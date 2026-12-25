@@ -101,6 +101,11 @@ struct CopySpec
     /// rewrites the value to `RepeatEachPlayer` and instantiate() writes the player's id, read here; -1 when the id
     /// isn't known (the support check) or the link isn't inside a pass.
     int attackingRememberedPlayerId = -1;
+    /// `MustAttackPlayer$ Remembered` (Encore): each new token attacks the player the RepeatEach pass is on this turn
+    /// if able. Same pass rewrite as @ref attackingRememberedPlayerId; the id is -1 when it isn't known (the support
+    /// check) or the link isn't inside a pass.
+    bool mustAttackPlayer = false;
+    int mustAttackPlayerId = -1;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
@@ -122,6 +127,8 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTCondition$`: the end-step action is done only while this holds (see TokenEffect).
+    TokenEffect::EndStepCondition atEotCondition = TokenEffect::EndStepCondition::None;
     /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
     /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
     /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
@@ -146,6 +153,7 @@ struct CopySpec
     /// spell could target, each copy aimed at that one object. Empty when absent.
     QString copyForEachCanTarget;
     ValidSelector copyForEachSelector;
+    bool definedTargetSelf = false;  ///< `DefinedTarget$ Self` (CopySpellAbility): every copy is aimed at the source
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader

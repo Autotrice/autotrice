@@ -309,6 +309,7 @@ bool cardMatches(Server_Game *game,
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
             if (cf.nameKnown) {
@@ -472,6 +473,7 @@ QString activationRefusal(Server_Game *game,
             facts.isLoyaltyAbility = isLoyalty;
             facts.isTapCost = hasTapCost;
             facts.isPowerUpAbility = isPowerUp;
+            facts.isCyclingAbility = ability && ability->api == QLatin1String("Cycling");
             if (p.spec.saSelector.matches(facts) == rules::Match::No) {
                 return false;
             }
@@ -510,6 +512,17 @@ bool activationHasFlash(Server_Game *game,
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
                cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::ActivateAsIfHaste, source, [&](const Provider &p) {
+        return cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
 
@@ -704,7 +717,8 @@ bool flashPermission(Server_Game *game,
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
-    return flash || castFlashThroughPermission(game, casterId, spell);
+    return flash || castFlashThroughPermission(game, casterId, spell) ||
+           castFlashThroughPriceOnlyStatic(game, library, casterId, spell);
 }
 } // namespace
 

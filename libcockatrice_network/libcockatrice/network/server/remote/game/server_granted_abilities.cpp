@@ -14,9 +14,9 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -213,8 +213,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 {
     QList<GrantedStatic> result;
     const Server_CardZone *zone = receiver->getZone();
-    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || receiver->getFaceDown() ||
-        !serverrules::exists(receiver)) {
+    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(receiver)) {
         return result;
     }
     if (anyAnimated && zone->getPlayer()) {
@@ -245,7 +244,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             }
         }
     }
-    if (grantors.isEmpty()) {
+    // A face-down permanent keeps what an animation gave it (above); other grants don't reach it here.
+    if (grantors.isEmpty() || receiver->getFaceDown()) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);
@@ -532,6 +532,12 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
             continue;
         }
+        // A per-turn limit is counted on the activate path (server_abilities.cpp); a mana ability is not offered
+        // there (server_mana.cpp activationIndexOf answers -1 for a granted line), so a limited one is not automated.
+        if (gained.limitPerTurn > 0) {
+            result.unknown = true;
+            continue;
+        }
         if (rules::parseGrantedMana(*gained.face, gained.line, gained.key).unsupported.isEmpty()) {
             result.lines.append({gained.key, gained.line, gained.face});
         } else {
@@ -574,7 +580,15 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         if (walk.affects(line, grant.affected) != rules::Match::Yes) {
             return;
         }
-        result.lines.append({line.source, line.face, grant.triggers});
+        GrantedTriggerSet::Line granted{line.source, line.face, grant.triggers};
+        if (line.effect) {
+            granted.hostPlayers = line.effect->rememberedPlayers;
+            granted.hostPlayersKnown = line.effect->remembersPlayer;
+        } else if (line.source && line.source->isRememberedKnown()) {
+            granted.hostPlayers = line.source->getRememberedPlayers();
+            granted.hostPlayersKnown = true;
+        }
+        result.lines.append(granted);
     });
     // GRANTED-ABILITIES-REST: GainsTriggerAbsOf$ gives the printed triggered abilities of the cards it names, offered
     // like a granted trigger but named after the card the ability is printed on (its SVars hold the chain).
@@ -645,7 +659,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
@@ -729,9 +743,9 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
                 const Server_CardZone *zone = player->getZones().value(
-                    table ? ZoneNames::TABLE
-                          : libraryZone ? ZoneNames::DECK
-                          : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                    table         ? ZoneNames::TABLE
+                    : libraryZone ? ZoneNames::DECK
+                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }
@@ -797,7 +811,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                 !activationGateHolds(walk, card, *gained.face, gained.line)) {
                 continue;
             }
-            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
+            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line, gained.limitPerTurn});
         }
     }
     // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when

@@ -139,6 +139,8 @@ const char *kScripts[][2] = {
      "Name:Test Manifest Hand Remember\nManaCost:2 U\nTypes:Sorcery\n"
      "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | RememberManifested$ True | SubAbility$ DBPut\n"
      "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Cloak's hand pick (Vannifar): `Choices$` alone names the hand.
+    {"cloakhand", "Name:Test Cloak Hand\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Choices$ Card.YouCtrl\n"},
     // A hand pick for anyone but the caster stays refused.
     {"manifesthandother", "Name:Test Manifest Hand Other\nManaCost:2 U\nTypes:Sorcery\n"
                           "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | DefinedPlayer$ Opponent\n"},
@@ -170,6 +172,7 @@ std::string makeDeck()
     deck.addCard("Test Manifest Hand", "main");
     deck.addCard("Test Manifest Hand Remember", "main");
     deck.addCard("Test Manifest Hand Other", "main");
+    deck.addCard("Test Cloak Hand", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -753,7 +756,7 @@ TEST_F(ManifestTest, CloakSupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Remembered")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | RememberCloaked$ True")), QStringList{});
     // Forms the server does not resolve stay manual with a reason.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.YouCtrl")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.OppCtrl")).isEmpty());
     // #2148 made Cloak Tapped$ True supported (the cloaked card enters tapped); a non-flag value stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ Maybe")).isEmpty());
@@ -891,6 +894,29 @@ TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
     EXPECT_EQ(faceDownOf(players[0]).size(), 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand - 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+}
+
+// CLOAK-CHOICES: `Cloak | Choices$ Card.YouCtrl` asks the caster, cloaks the picked hand card and undoes as one unit.
+TEST_F(ManifestTest, CloakFromHandChoicesCloaksThePickAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Cloak Hand", ZoneNames::STACK);
+    put(players[0], "Test Herald", ZoneNames::HAND);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    ASSERT_EQ(req.prompt().options_size(), hand);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    EXPECT_TRUE(down[0]->isCloaked());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand - 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);

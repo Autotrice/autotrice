@@ -12,6 +12,8 @@
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -193,6 +195,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() ==
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
+    }
+    // t8-757: `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
+    // takes the value from the selector. A name no selector test reads stays refused.
+    if (ability.has(QStringLiteral("AbilityCount"))) {
+        const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
+        // Only X: the resolver (ZoneAllHandler::planMoveAll) and selectorXReadable evaluate SVar:X alone.
+        static const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)X(?![A-Za-z0-9_])"));
+        if (var == QLatin1String("X") && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
+            allowedHere.insert(QStringLiteral("AbilityCount"));
+        }
     }
     // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
     // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.
@@ -418,6 +430,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // one move per origin, each one the single-origin rules below already run for a targeted player
     } else if (multiOriginList) {
         // one move per origin, each one the single-origin rules below already run
+    } else if (spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Command && spec.hasDestination &&
+               spec.destination == ZoneMoveSpec::Zone::Battlefield && !playerTargeted &&
+               !ability.has(QStringLiteral("ValidTgts"))) {
+        // Command zone onto the battlefield ("put all commanders from the command zone onto the battlefield"): the
+        // handler scans each player's command zone like any other origin.
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&

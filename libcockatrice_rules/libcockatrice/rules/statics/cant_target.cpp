@@ -47,6 +47,14 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         }
         return true;
     }
+    // MUST-TARGET: the server judges the targets of a spell or activated ability against the static
+    // (server_cant_target).
+    if (const MustTargetStatic must = MustTargetStatic::parse(ability); must.present) {
+        for (const QString &reason : must.reasons) {
+            reasons.append(QStringLiteral("static:MustTarget:") + reason);
+        }
+        return true;
+    }
     const CantTargetStatic spec = CantTargetStatic::parse(ability);
     if (!spec.present) {
         return false;

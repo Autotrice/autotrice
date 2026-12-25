@@ -128,7 +128,8 @@ TEST(RegisteredConditionSvar, ARememberedCountIsRefusedUnlessItIsAProducersSize)
 
 TEST(RegisteredConditionSvar, AComputedAmountAfterAnEarlierLinkIsRefused)
 {
-    // The count is a trigger value, but Amount$ reads the power the earlier link is about to change.
+    // The count is a trigger value and Amount$ reads the source's power. The server plans the source's own +1/+1
+    // counters ahead of the amount (#3448; triggered_mana_spent_test resolves it) ...
     CardFace face;
     face.svars.insert("Gate", "DB$ Mana | Produced$ R | Amount$ Y | ConditionCheckSVar$ X | ConditionSVarCompare$ GE5");
     face.svars.insert("X", "TriggeredCard$CastTotalManaSpent");
@@ -136,7 +137,17 @@ TEST(RegisteredConditionSvar, AComputedAmountAfterAnEarlierLinkIsRefused)
     const QStringList reasons = checkAbilityChain(
         face, ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
                                    "SubAbility$ Gate"));
-    EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+    EXPECT_FALSE(hasReason(reasons, "condition:after-")) << reasons.join(' ').toStdString();
+    // ... but not another counter kind, another card's counters or a pump.
+    for (const char *earlier :
+         {"DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ Gate",
+          "DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | "
+          "SubAbility$ Gate",
+          "DB$ Pump | Defined$ Self | NumAtt$ 1 | SubAbility$ Gate"}) {
+        EXPECT_TRUE(
+            hasReason(checkAbilityChain(face, ScriptAbility::parse(QString::fromLatin1(earlier))), "condition:after-"))
+            << earlier;
+    }
     // An amount the counter can't change is the same before and after it (#2596) ...
     face.svars.insert("Y", "Count$YourLifeTotal");
     const QString counter = "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Gate";
@@ -202,7 +213,10 @@ TEST(RegisteredConditionSvar, TheSampleCardsFollowTheirScripts)
                      hasReason(reasons, "param:CopyPermanent.Condition"))
             << file << ": " << reasons.join(",").toStdString();
     }
+    // Supported in full; registered_condition_svar_test and triggered_mana_spent_test in movecard_tests resolve their
+    // chains.
     for (const char *file : {"b/bounty_of_the_luxa.txt", "m/molten_core_maestro.txt", "s/soulbright_flamekin.txt"}) {
-        EXPECT_FALSE(supported(file).isEmpty()) << file;
+        const QStringList reasons = supported(file);
+        EXPECT_TRUE(reasons.isEmpty()) << file << ": " << reasons.join(",").toStdString();
     }
 }

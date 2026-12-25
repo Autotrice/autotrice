@@ -1,6 +1,7 @@
 #ifndef SERVER_CANT_TARGET_H
 #define SERVER_CANT_TARGET_H
 
+#include <QList>
 #include <QString>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -54,6 +55,40 @@ QString cantTargetPlayerRefusal(Server_Game *game,
                                 const Server_Player *caster,
                                 const Server_Card *targeting,
                                 const Server_Player *player);
+
+/// SEARCH-RESTRICT: what the live statics say about one library search.
+struct SearchRestriction
+{
+    const Server_Card *cantSearch = nullptr; ///< a source forbidding the search; null when it is allowed
+    const Server_Card *topOnly = nullptr;    ///< a source limiting it to the top `topOnlyCount` cards
+    int topOnlyCount = 0;
+};
+
+/// The restrictions on @p searching looking through @p owner's library for a spell or ability @p causeControllerId
+/// controls.
+SearchRestriction librarySearchRestriction(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const Server_Player *searching,
+                                           const Server_Player *owner,
+                                           int causeControllerId);
+
+/// MUST-TARGET: one `Mode$ MustTarget` static that binds @p caster's targets for the spell or ability @p targeting.
+struct MustTargetRule
+{
+    rules::ValidSelector selector;
+    const Server_Card *host = nullptr;
+    int controllerId = -1;
+};
+
+/// The `Mode$ MustTarget` statics on face-up permanents that bind @p caster choosing targets for @p targeting (a spell
+/// on the stack, or the token of an activated ability). Empty with automation off or nothing bound.
+QList<MustTargetRule> mustTargetRules(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Player *caster,
+                                      const Server_Card *targeting);
+
+/// Whether @p card (a battlefield permanent) is what @p rule demands. False when it can't be told.
+bool mustTargetMatches(const rules::CardScriptLibrary &library, const MustTargetRule &rule, const Server_Card *card);
 
 } // namespace serverrules
 
