@@ -970,7 +970,7 @@ private:
     {
         static const QRegularExpression label(QStringLiteral("#\\d+"));
         static const QRegularExpression field(
-            QStringLiteral("\\b(id|card_id|attach_card_id|ability_source_id|source_id|target_card_id): \\d+"));
+            QStringLiteral("\\b(id|card_id|start_card_id|attach_card_id|ability_source_id|source_id|target_card_id): \\d+"));
         l.replace(label, QStringLiteral("#"));
         l.replace(field, QStringLiteral("\\1: "));
         return l;

@@ -169,6 +169,11 @@ const char *kScripts[][2] = {
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ 1 | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    // Chain Lightning's own lines: the target may pay to copy the spell.
+    {"chain", "Name:Test Chain\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SubAbility$ DBCopy\n"
+              "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Parent | Controller$ TargetedOrController | UnlessPayer$ "
+              "TargetedOrController | UnlessCost$ R R | UnlessSwitched$ True | MayChooseTarget$ True\n"},
     // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
     {"parent", "Name:Test Parent\nManaCost:1 G\nTypes:Sorcery\n"
                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDrain\n"
@@ -310,7 +315,7 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     // #2783
-    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless"}) {
+    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless", "Test Chain"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -800,7 +805,7 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessPayingSpendsXAndUndoReturnsIt)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 5);
 }
 
-TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolDeductsNothing)
+TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolAsksAgain)
 {
     startGame();
     Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
@@ -817,8 +822,13 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolDeductsNothing)
     GameEventStorage ges;
     ResponseContainer rc2(0);
     ASSERT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
-    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the pool can't cover X: paid by hand";
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the pool can't cover X: asked again";
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "nothing is taken";
     EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "not paid: countered";
 }
 
 TEST_F(UnlessPaysTest, VariableUnlessOfZeroAsksNothingAndCountsAsPaid)
@@ -1755,6 +1765,78 @@ TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4) << "one undo unit: the mana comes back";
 }
 
+// #3621: a "pay" without the mana used to count as paid when the payer is the target's controller, so the spell was
+// saved for free. It is asked again, and only mana that was taken saves the spell.
+TEST_F(UnlessPaysTest, CounterUnlessPayingWithAnEmptyPoolAsksAgainAndThenTakesTheMana)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *leak = place(players[0], "Test Leak", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], leak, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], leak), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the mana was not there: asked again";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1) << "nothing has happened yet";
+
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(4));
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the 3 is taken once";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1);
+}
+
+// Chain Lightning: without {R}{R} the targeted player gets no copy, however often they answer "pay".
+TEST_F(UnlessPaysTest, CopyForTheTargetedPlayerHappensOnlyWhenTheManaIsTaken)
+{
+    startGame();
+    Server_Card *chain = place(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_NE(chain, nullptr);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(chain->getId());
+    arrow->set_target_player_id(players[1]->getPlayerId());
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    const int life = lifeOf(players[1]);
+    const int red = ManaTapper::counterIdFor(players[1], QLatin1Char('R'));
+    ASSERT_GE(red, 0);
+
+    ASSERT_EQ(resolveCmd(players[0], chain), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again, not copied for free";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0);
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0) << "declined: no copy";
+    EXPECT_EQ(lifeOf(players[1]), life - 3) << "the damage happens either way";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), life);
+    ASSERT_EQ(countIn(players[0], ZoneNames::STACK, "Test Chain"), 1);
+    EXPECT_TRUE(players[1]->getCounters().value(red)->setCount(2));
+    ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(red)->getCount(), 0) << "{R}{R} is taken";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 1) << "paid: they get the copy";
+    EXPECT_EQ(lifeOf(players[1]), life - 3);
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(red)->getCount(), 2) << "one undo takes it all back";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0);
+    EXPECT_EQ(lifeOf(players[1]), life);
+}
+
 TEST_F(UnlessPaysTest, CounterUnlessWithoutAutomationAsksNothing)
 {
     startGame(false);
@@ -2010,6 +2092,7 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
     Server_Card *victim2 = place(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *counter2 = place(players[0], "Test Subsd", ZoneNames::STACK);
     ASSERT_EQ(stackArrowCmd(players[0], counter2, players[1], victim2), Response::RespOk);
+    EXPECT_TRUE(players[1]->getCounters().value(ManaTapper::counterIdFor(players[1], QLatin1Char('G')))->setCount(3));
     ASSERT_EQ(resolveCmd(players[0], counter2), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";

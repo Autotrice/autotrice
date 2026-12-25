@@ -4753,6 +4753,76 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         return false;
     };
+    /// Takes the mana of an accepted UnlessCost$ from @p payer's pool. With @p mayAskAgain, a "pay" the pool can't
+    /// cover is asked again, so they may tap mana first or decline; @p paid ends up false when no mana was taken.
+    /// Returns false while a question is open.
+    const auto takeUnlessMana = [&](const PromptSpec &spec, const rules::Cost &owedCost, const QString &costText,
+                                    Server_Player *payer, int question, bool mayAskAgain, QStringList &keys,
+                                    bool &paid) {
+        if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+            unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+        }
+        rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+        const rules::ManaConversion conversion = unlessConv(payer, library);
+        const auto spendNow = [&]() {
+            rules::ManaPool spend = unlessPayment(owedCost, pool, conversion);
+            if (spend.isEmpty()) {
+                // The plan left the choice open (several types could pay the generic part,
+                // or the announced X): take the fixed shards first, generic from what is left.
+                spend = unlessChosenSpend(owedCost, pool, conversion);
+            }
+            return spend;
+        };
+        // A "pay" the server can't take is not a dead end: ask again so they may tap mana first,
+        // or decline. #2351: the re-ask has its own answer keys, and every resolve re-plans from the
+        // stored answers with the pool as it is now. So the answers to earlier re-asks are taken
+        // first, in order, and only the last one counts: an old "pay" is never judged against mana
+        // tapped after it, and no re-ask answer is left over for a later question.
+        const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+        const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
+        PromptSpec retry = spec;
+        retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)}, {redecline, QStringLiteral("Don't pay")}};
+        const auto isRetryAnswer = [&](const QStringList *stored) {
+            return stored != nullptr && stored->size() == 1 &&
+                   (stored->first() == repay || stored->first() == redecline);
+        };
+        // After an X question the answers are a pay then an amount: re-asking the pay alone would
+        // put the amount question out of step, so that case keeps the plain fallback below.
+        while (mayAskAgain && isRetryAnswer(prompts.peekNext())) {
+            keys.clear();
+            if (!ask(retry, keys)) {
+                return false;
+            }
+            paid = keys.first() == repay;
+        }
+        rules::ManaPool spend = paid ? spendNow() : rules::ManaPool{};
+        while (paid && mayAskAgain && spend.isEmpty() && owedCost.mana.manaValue() > 0) {
+            const bool shortPool =
+                rules::planPayment(owedCost, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
+            retry.text = shortPool ? QStringLiteral("Not enough mana is floating to pay %1; tap your mana first, "
+                                                    "then pay again, or decline.")
+                                         .arg(costText)
+                                   : QStringLiteral("The server can't pay %1 from the floating mana (it never pays "
+                                                    "life or snow mana for you); tap mana that pays it, then pay "
+                                                    "again, or decline.")
+                                         .arg(costText);
+            keys.clear();
+            if (!ask(retry, keys)) {
+                return false;
+            }
+            paid = keys.first() == repay;
+            spend = paid ? spendNow() : rules::ManaPool{};
+        }
+        if (!spend.isEmpty()) {
+            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                pool.at(i) -= spend.at(i);
+            }
+            unlessPayments.append({payer, spend});
+        } else if (owedCost.mana.manaValue() > 0) {
+            paid = false; // never run the effect when the mana was not taken
+        }
+        return true;
+    };
     // A player stat a RepeatEach iteration (or an EachVote$ vote) reads for player @p p: a count of their cards (read
     // with them as the targeted player), their life total or a zone's size. @p countSvars is the plan's rewritten
     // SVar map: a count's named operand then reads the per-iteration form the support check judged, not chain state.
@@ -7289,70 +7359,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     paid = keys.first() == QLatin1String("pay");
                     if (paid && !owedFree) {
-                        if (!unlessPoolLeft.contains(payer->getPlayerId())) {
-                            unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
-                        }
-                        rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        const rules::ManaConversion conversion = unlessConv(payer, library);
-                        const auto spendNow = [&]() {
-                            rules::ManaPool spend = unlessPayment(owedCost, pool, conversion);
-                            if (spend.isEmpty()) {
-                                // The plan left the choice open (several types could pay the generic part,
-                                // or the announced X): take the fixed shards first, generic from what is left.
-                                spend = unlessChosenSpend(owedCost, pool, conversion);
-                            }
-                            return spend;
-                        };
-                        // A "pay" the server can't take is not a dead end: ask again so they may tap mana first,
-                        // or decline. #2351: the re-ask has its own answer keys, and every resolve re-plans from the
-                        // stored answers with the pool as it is now. So the answers to earlier re-asks are taken
-                        // first, in order, and only the last one counts: an old "pay" is never judged against mana
-                        // tapped after it, and no re-ask answer is left over for a later question.
-                        const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
-                        const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
-                        PromptSpec retry = spec;
-                        retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)},
-                                         {redecline, QStringLiteral("Don't pay")}};
-                        const auto isRetryAnswer = [&](const QStringList *stored) {
-                            return stored != nullptr && stored->size() == 1 &&
-                                   (stored->first() == repay || stored->first() == redecline);
-                        };
-                        // After an X question the answers are a pay then an amount: re-asking the pay alone would
-                        // put the amount question out of step, so that case keeps the plain fallback below.
-                        while (!askedBefore && isRetryAnswer(prompts.peekNext())) {
-                            keys.clear();
-                            if (!ask(retry, keys)) {
-                                return;
-                            }
-                            paid = keys.first() == repay;
-                        }
-                        rules::ManaPool spend = paid ? spendNow() : rules::ManaPool{};
-                        while (paid && !askedBefore && spend.isEmpty() && owedCost.mana.manaValue() > 0) {
-                            const bool shortPool = rules::planPayment(owedCost, pool, 0, {}, conversion).status ==
-                                                   rules::PaymentPlan::Insufficient;
-                            retry.text =
-                                shortPool
-                                    ? QStringLiteral("Not enough mana is floating to pay %1; tap your mana first, "
-                                                     "then pay again, or decline.")
-                                          .arg(costText)
-                                    : QStringLiteral("The server can't pay %1 from the floating mana (it never pays "
-                                                     "life or snow mana for you); tap mana that pays it, then pay "
-                                                     "again, or decline.")
-                                          .arg(costText);
-                            keys.clear();
-                            if (!ask(retry, keys)) {
-                                return;
-                            }
-                            paid = keys.first() == repay;
-                            spend = paid ? spendNow() : rules::ManaPool{};
-                        }
-                        if (!spend.isEmpty()) {
-                            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                                pool.at(i) -= spend.at(i);
-                            }
-                            unlessPayments.append({payer, spend});
-                        } else if (owedCost.mana.manaValue() > 0) {
-                            paid = false; // never run the effect when the mana was not taken
+                        if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore, keys, paid)) {
+                            return;
                         }
                     }
                     if (paid) {
@@ -8573,6 +8581,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!payer) {
             return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
         }
+        const int question = unlessQuestions++;
         bool paid = false;
         if (!payer->getConceded()) {
             EffectPlanContext unlessContext;
@@ -8651,6 +8660,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
             paid = keys.first() == QLatin1String("pay");
+            // The mana first: a payer who can't pay it all pays none of the other parts.
+            if (paid && !owedFree && !takeUnlessMana(spec, owedCost, costText, payer, question, true, keys, paid)) {
+                return prompts.refusal;
+            }
             if (paid && unless.hasPart) {
                 // L1c: the targeted payer's own sacrifices, picked by them, run as links after the planned ones so
                 // the whole cost undoes with the effect.
@@ -8658,19 +8671,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     skippedTargetedBefore.append(false);
                     linkGates.append(payment);
                     supportedLinks.append(payment);
-                }
-            }
-            if (paid && !owedFree) {
-                if (!unlessPoolLeft.contains(payer->getPlayerId())) {
-                    unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
-                }
-                rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
-                if (!spend.isEmpty()) {
-                    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                        pool.at(i) -= spend.at(i);
-                    }
-                    unlessPayments.append({payer, spend});
                 }
             }
         }
