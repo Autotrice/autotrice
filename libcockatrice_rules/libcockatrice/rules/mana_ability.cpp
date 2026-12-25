@@ -19,6 +19,22 @@ namespace
 const QString kColors = QStringLiteral("WUBRG");
 const QString kSymbols = QStringLiteral("WUBRGC");
 
+/// True when every comma alternative of @p valid carries the plain `YouCtrl` property (not `!YouCtrl`, not absent).
+bool everyAlternativeYouCtrl(const QString &valid)
+{
+    const QStringList alternatives = valid.trimmed().split(QLatin1Char(','));
+    for (const QString &alternative : alternatives) {
+        bool found = false;
+        for (const QString &part : alternative.split(QRegularExpression(QStringLiteral("[.+]")))) {
+            found = found || part.trimmed() == QLatin1String("YouCtrl");
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return !valid.trimmed().isEmpty();
+}
+
 bool allSymbols(const QStringList &tokens)
 {
     if (tokens.isEmpty()) {
@@ -1401,8 +1417,20 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
             continue;
         }
-        const ScriptAbility effect =
+        ScriptAbility effect =
             ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+        // `DB$ RepeatEach | RepeatCards$ X | RepeatSubAbility$ <ManaReflected>`: the reflected mana once per card of X.
+        ScriptAbility repeat;
+        if (effect.isValid() && effect.api == QLatin1String("RepeatEach") && effect.kind != QLatin1String("Mode")) {
+            const ScriptAbility inner =
+                ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+            if (!inner.isValid() || inner.api != QLatin1String("ManaReflected") ||
+                inner.has(QStringLiteral("SubAbility")) || !effect.has(QStringLiteral("RepeatCards"))) {
+                continue;
+            }
+            repeat = effect;
+            effect = inner;
+        }
         const bool reflected = effect.api == QLatin1String("ManaReflected");
         if (!effect.isValid() || (effect.api != QLatin1String("Mana") && !reflected) ||
             effect.kind == QLatin1String("Mode")) {
@@ -1487,11 +1515,39 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
                 effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
             // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
             if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
-                !(defined == QLatin1String("You") && bonus.activatorYou)) {
+                !(defined == QLatin1String("You") &&
+                  (bonus.activatorYou || everyAlternativeYouCtrl(trigger.param(QStringLiteral("ValidCard")))))) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
             bonus.reflectProduced = true;
             bonus.reflectType = kind == QLatin1String("Type");
+            if (repeat.isValid()) {
+                static const QSet<QString> repeatAllowed = {"RepeatCards", "RepeatSubAbility"};
+                for (const auto &param : repeat.params) {
+                    if (!isIgnoredParam(param.first) && !repeatAllowed.contains(param.first)) {
+                        bonus.unsupported << attributedParamReason(repeat.api, QStringLiteral("param:") + param.first);
+                    }
+                }
+                QString cards = repeat.param(QStringLiteral("RepeatCards")).trimmed();
+                const QString exclusion = QStringLiteral("+!TriggeredCard");
+                // Only a single selector's `+!TriggeredCard` property is read; the exclusion is one flag for the whole
+                // selector, and the server has no triggered-card scope for any other spelling of the negation.
+                if (!cards.contains(QLatin1Char(','))) {
+                    const int at = cards.indexOf(exclusion);
+                    if (at > 0) {
+                        cards.remove(at, exclusion.size());
+                        bonus.repeatExcludesTapped = true;
+                    }
+                }
+                if (cards.contains(QLatin1String("!TriggeredCard"))) {
+                    bonus.unsupported << QStringLiteral("valid:") + cards;
+                }
+                bonus.repeatEach = true;
+                bonus.repeatSelector = ValidSelector::parse(cards);
+                for (const QString &part : bonus.repeatSelector.unsupported) {
+                    bonus.unsupported << QStringLiteral("valid:") + part;
+                }
+            }
             result.append(bonus);
             continue;
         }
