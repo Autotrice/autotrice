@@ -272,6 +272,43 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
     }
+    // T8-643: a gate on the chain's target behind the Destroy of that target is read now, before the Destroy runs: the
+    // target is judged as it was (CR 608.2h). The Destroy then doesn't count as a write, as in the support check
+    // (script_support.cpp). Only when it is the one link that chooses targets, and the target holds no regeneration
+    // shield (a regenerated permanent stays, tapped, out of combat and without damage).
+    if (earlier > 0 && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
+        !gate.parentTarget && !link.has(QStringLiteral("ValidTgts"))) {
+        int destroys = 0;
+        int targeting = 0;
+        rules::linkfacts::Writes beside;
+        for (int i = 0; i < earlier && i < links.size(); ++i) {
+            // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                          links.at(i).has(QStringLiteral("ValidTgts")))
+                             ? 1
+                             : 0;
+            if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
+                ++destroys;
+            } else {
+                beside.add(links.at(i));
+            }
+        }
+        if (destroys == 1 && targeting == 1 && !rules::linkfacts::conflicts(gate.reads, beside)) {
+            QList<EffectTarget> named = ctx.targets;
+            if (named.isEmpty() && ctx.targetCard) {
+                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            for (const EffectTarget &each : named) {
+                auto *holder = each.card && each.card->getZone()
+                                   ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
+                                   : nullptr;
+                if (ctx.game && holder && ctx.game->regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
+                    return manual;
+                }
+            }
+            writes = beside;
+        }
+    }
     if (gate.turn) {
         if (!ctx.game) {
             return manual;
@@ -834,7 +871,11 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
-                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                          links.at(i).has(QStringLiteral("ValidTgts")))
+                             ? 1
+                             : 0;
                 writes.add(links.at(i));
             }
             if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
