@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
@@ -146,4 +147,34 @@ TEST(T8_356_ContinuousStaticKeys, PhasesStaysWithTheCastRestriction)
     EXPECT_EQ(continuous.evaluate(continuous.measure(board, {})), Match::Yes);
     board.currentPhase = 3; // First Main, outside the window
     EXPECT_EQ(continuous.evaluate(continuous.measure(board, {})), Match::No);
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesOnACantAttackLineStaysManual)
+{
+    // Only Continuous lines read Phases$; elsewhere it must not be dropped and leave the static always on.
+    const QString line = QStringLiteral("S:Mode$ CantAttack | ValidCard$ Card.Self");
+    EXPECT_TRUE(reasonsOf(line + "\n").isEmpty()) << reasonsOf(line + "\n").join(';').toStdString();
+    EXPECT_FALSE(reasonsOf(line + " | Phases$ Upkeep\n").isEmpty());
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesOnAnUntapOtherLineStaysManual)
+{
+    const QString line =
+        QStringLiteral("S:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | ValidPlayer$ Opponent");
+    EXPECT_TRUE(reasonsOf(line + "\n").isEmpty()) << reasonsOf(line + "\n").join(';').toStdString();
+    EXPECT_FALSE(reasonsOf(line + " | Phases$ Upkeep\n").isEmpty());
+}
+
+TEST(T8_356_ContinuousStaticKeys, ContinuousPowerLineWithPhasesIsAccepted)
+{
+    const QStringList reasons = reasonsOf(
+        QStringLiteral("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Phases$ Upkeep\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(';').toStdString();
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesOnAnAttackRequirementStaysManual)
+{
+    const QString line = QStringLiteral("Mode$ AttackRequirement | ValidCard$ Creature | ValidAttacker$ Creature");
+    EXPECT_TRUE(AttackRequirement::parse(ScriptAbility::parse(line)).isSupported());
+    EXPECT_FALSE(AttackRequirement::parse(ScriptAbility::parse(line + " | Phases$ Upkeep")).isSupported());
 }

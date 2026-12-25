@@ -320,7 +320,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // HandSizeStatic has judged these
         }
         if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
-                             key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
+                             key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
             continue; // PlayerUntapAdjust has read these
         }
         // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
@@ -331,7 +331,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue;
         }
         if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
-                           key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
+                           key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
             continue; // PlayerKeywordStatic has read these
         }
         if (key == QLatin1String("Affected")) {
@@ -380,7 +380,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone
-        } else if (gains.present && GainedAbilities::ownsKey(key)) {
+        } else if (gains.present && (GainedAbilities::ownsKey(key) || StaticCondition::isGateKey(key, ability))) {
             // GRANTED-ABILITIES-REST: the gain has read this key, or names why it could not. A key it did not read
             // keeps the reason of the property that refused it, or its own name when there is none.
             const auto unread = gains.unreadKeys.constFind(key);
@@ -577,7 +577,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // PtStatic has parsed the amounts (layer 7b)
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
-        } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
+        } else if ((StaticCondition::isGateKey(key, ability) || key == QLatin1String("Station")) &&
                    ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
                     (colorOk && pt.kind == PtStatic::None) || addColorOk ||
                     (!pt.defining &&

@@ -417,7 +417,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
                                               "GainsAbilitiesLimitPerTurn"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first)) {
+            !StaticCondition::isGateKey(param.first, ability)) {
             refuse(param.first, {attributedParamReason(ability.api, QStringLiteral("param:") + param.first)});
         }
     }
@@ -429,7 +429,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
         if (!why.isEmpty()) {
             for (const auto &param : ability.params) {
-                if (StaticCondition::isGateKey(param.first)) {
+                if (StaticCondition::isGateKey(param.first, ability)) {
                     refuse(param.first, why); // every gate key of the line reads the same condition
                 }
             }

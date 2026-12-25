@@ -564,9 +564,22 @@ bool StaticCondition::isGateKey(const QString &key)
                                        "SecondSVarCompare", "CheckThirdSVar",  "ThirdSVarCompare", "IsPresent",
                                        "PresentCompare",    "PresentZone",     "PresentPlayer",    "PresentDefined",
                                        "IsPresent2",        "PresentCompare2", "PresentZone2",     "PresentPlayer2",
-                                       "CheckDefinedPlayer",
-                                       "Phases"};
+                                       "CheckDefinedPlayer"};
     return keys.contains(key);
+}
+
+namespace
+{
+bool isContinuousLine(const ScriptAbility &ability)
+{
+    return ability.kind == QLatin1String("Mode") &&
+           ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
+}
+} // namespace
+
+bool StaticCondition::isGateKey(const QString &key, const ScriptAbility &ability)
+{
+    return isGateKey(key) || (key == QLatin1String("Phases") && isContinuousLine(ability));
 }
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
@@ -626,10 +639,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
     // phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their own lines
     // (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only a Continuous mode reads it
     // here; a word the gate can't place in the game's phase list keeps the line manual.
-    const bool continuousMode =
-        ability.kind == QLatin1String("Mode") &&
-        ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
-    if (continuousMode && ability.has(QStringLiteral("Phases"))) {
+    if (isContinuousLine(ability) && ability.has(QStringLiteral("Phases"))) {
         result.conditional = true;
         for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
             const QString word = raw.trimmed();
