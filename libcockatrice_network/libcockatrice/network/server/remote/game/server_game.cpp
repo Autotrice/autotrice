@@ -2818,7 +2818,9 @@ void Server_Game::settleStackBuffs(Server_Card *card)
     const bool onTable = zone->getName() == QLatin1String(ZoneNames::TABLE);
     bool moved = false;
     for (EndOfTurnBuff &buff : rules->eotBuffs) {
-        if (!buff.keptFromStack || buff.targetCard != card || buff.targetCardId != EndOfTurnBuff::kOffBattlefield) {
+        // targetZoneChanges >= 0: pruned by this move (it left the battlefield), not held.
+        if (!buff.keptFromStack || buff.targetCard != card || buff.targetCardId != EndOfTurnBuff::kOffBattlefield ||
+            buff.targetZoneChanges >= 0) {
             continue;
         }
         buff.targetPlayerId = zone->getPlayer()->getPlayerId();
