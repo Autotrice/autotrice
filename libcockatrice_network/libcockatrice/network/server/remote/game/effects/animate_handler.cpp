@@ -832,8 +832,7 @@ public:
                     permanents.append(entry.first);
                 }
             }
-            out.effects.append(
-                std::make_shared<AnimateImprintEffect>(ctx.game, permanents, ctx.remembered->cards));
+            out.effects.append(std::make_shared<AnimateImprintEffect>(ctx.game, permanents, ctx.remembered->cards));
         }
         if (!exiled.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(

@@ -22,8 +22,8 @@ namespace
 
 QStringList faceReasons(const QString &lines, const QString &types = QStringLiteral("Creature Test"))
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:Sample\nManaCost:1\nTypes:") + types + QStringLiteral("\nPT:1/1\n") + lines);
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral("Name:Sample\nManaCost:1\nTypes:") +
+                                                              types + QStringLiteral("\nPT:1/1\n") + lines);
     QStringList all;
     for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
         all.append(a.reasons);
@@ -58,12 +58,12 @@ TEST(EffectImprintFormsP1, AttachedBySacrificedIsRead)
 // Ward of Piety: `ImprintCards$ Enchanted`.
 TEST(EffectImprintFormsP1, EnchantedIsRead)
 {
-    const QStringList reasons = faceReasons(
-        "A:AB$ Effect | Cost$ 1 W | ValidTgts$ Any | ReplacementEffects$ R | RememberObjects$ Targeted | "
-        "ImprintCards$ Enchanted | ExileOnMoved$ Battlefield\n"
-        "SVar:R:Event$ DamageDone | ValidTarget$ Card.IsImprinted | ReplaceWith$ Exile | Description$ x\n"
-        "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n",
-        QStringLiteral("Enchantment Aura"));
+    const QStringList reasons =
+        faceReasons("A:AB$ Effect | Cost$ 1 W | ValidTgts$ Any | ReplacementEffects$ R | RememberObjects$ Targeted | "
+                    "ImprintCards$ Enchanted | ExileOnMoved$ Battlefield\n"
+                    "SVar:R:Event$ DamageDone | ValidTarget$ Card.IsImprinted | ReplaceWith$ Exile | Description$ x\n"
+                    "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n",
+                    QStringLiteral("Enchantment Aura"));
     EXPECT_FALSE(raises(reasons, QStringLiteral("ImprintCards.Enchanted"))) << reasons.join(", ").toStdString();
 }
 
@@ -81,14 +81,14 @@ TEST(EffectImprintFormsP1, OriginalHostIsRead)
 
 TEST(EffectImprintFormsP1, OriginalHostInZoneBattlefieldIsRead)
 {
-    const QStringList reasons = faceReasons(
-        "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ E | "
-        "TriggerDescription$ x\n"
-        "SVar:E:DB$ Effect | Triggers$ T2 | Duration$ UntilYourNextEndStep | "
-        "ImprintCards$ OriginalHost.inZoneBattlefield\n"
-        "SVar:T2:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | Static$ True | "
-        "ValidCard$ Card.IsImprinted | TriggerZones$ Command | Execute$ C\n"
-        "SVar:C:DB$ Cleanup | ClearImprinted$ True\n");
+    const QStringList reasons =
+        faceReasons("T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ E | "
+                    "TriggerDescription$ x\n"
+                    "SVar:E:DB$ Effect | Triggers$ T2 | Duration$ UntilYourNextEndStep | "
+                    "ImprintCards$ OriginalHost.inZoneBattlefield\n"
+                    "SVar:T2:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | Static$ True | "
+                    "ValidCard$ Card.IsImprinted | TriggerZones$ Command | Execute$ C\n"
+                    "SVar:C:DB$ Cleanup | ClearImprinted$ True\n");
     EXPECT_FALSE(raises(reasons, QStringLiteral("ImprintCards"))) << reasons.join(", ").toStdString();
 }
 
@@ -131,7 +131,7 @@ TEST(AnimateImprintRememberedP1, ImprintCardsRememberedIsRead)
 // Only `Remembered` is read on an Animate; another value stays manual.
 TEST(AnimateImprintRememberedP1, OtherValueStaysManual)
 {
-    const QStringList reasons = faceReasons(
-        "A:AB$ Animate | Cost$ T | Defined$ Self | Duration$ Permanent | ImprintCards$ Targeted\n");
+    const QStringList reasons =
+        faceReasons("A:AB$ Animate | Cost$ T | Defined$ Self | Duration$ Permanent | ImprintCards$ Targeted\n");
     EXPECT_TRUE(raises(reasons, QStringLiteral("Animate.ImprintCards"))) << reasons.join(", ").toStdString();
 }
