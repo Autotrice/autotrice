@@ -806,11 +806,15 @@ public:
                     Server_Player *_taker = nullptr,
                     Server_Player *_mayLook = nullptr,
                     bool _foretold = false,
-                    QString _foretoldCost = QString())
+                    QString _foretoldCost = QString(),
+                    bool _hasFaceDownPT = false,
+                    int _faceDownPower = 0,
+                    int _faceDownToughness = 0)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
           origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook), foretold(_foretold),
-          foretoldCost(std::move(_foretoldCost))
+          foretoldCost(std::move(_foretoldCost)), hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower),
+          faceDownToughness(_faceDownToughness)
     {
     }
 
@@ -833,7 +837,16 @@ public:
             CardToMove move;
             move.set_card_id(card->getId());
             move.set_face_down(true);
-            mutators::moveCard(enterer, ges, hand, {&move}, to, x, 0);
+            const bool toTable = destination == QLatin1String(ZoneNames::TABLE);
+            mutators::moveCard(enterer, ges, hand, {&move}, to, x, toTable ? kAutoTableRow : 0);
+            if (toTable && hasFaceDownPT) {
+                // The same override LeaveGraveyardEffect gives: recomputePtStatics leaves a ptOverride card alone.
+                const QString ptString =
+                    QString::number(faceDownPower) + QLatin1Char('/') + QString::number(faceDownToughness);
+                enterer->setCardAttrHelper(ges, enterer->getPlayerId(), to->getName(), card->getId(), AttrPT, ptString);
+                card->setBasePT(ptString);
+                card->setPtOverride(true);
+            }
         } else {
             moveCards(ges, enterer, hand, {card}, to, x);
         }
@@ -902,6 +915,9 @@ private:
     bool foretold;          ///< `Foretold$ True`: the exiled card becomes foretold
     QString foretoldCost;   ///< `ForetoldCost$ True`: the foretell cost it is given (empty: the printed one)
     Server_Player *mayLook; ///< Z6 `WithMayLook$ True`: who may look at the face-down exiled card
+    bool hasFaceDownPT;     ///< T8-466 `FaceDownPower$`/`FaceDownToughness$`: a custom P/T for a face-down entry
+    int faceDownPower;
+    int faceDownToughness;
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -2733,7 +2749,12 @@ public:
             taker = named.first();
         }
         // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
-        if (spec.faceDown &&
+        // T8-466: or the untargeted pick from the caster's own hand (planChosen), Tezzeret's "put cards from your hand
+        // onto the battlefield face down".
+        const bool faceDownHandPick = origin == QLatin1String(ZoneNames::HAND) &&
+                                      destination == QLatin1String(ZoneNames::TABLE) && !ctx.targeted &&
+                                      spec.defined.isEmpty() && spec.origins.size() == 1 && !spec.gainControl;
+        if (spec.faceDown && !faceDownHandPick &&
             (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
              (!ctx.targeted && spec.defined.isEmpty()) || spec.defined == QLatin1String("Remembered"))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -4816,9 +4837,11 @@ private:
             if (leavesHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(
                     ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
-                    QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr,
+                    QString(ZoneNames::HAND), spec.exileFaceDown || spec.faceDown,
+                    spec.gainControl ? ctx.caster : nullptr,
                     link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr,
-                    spec.foretold, foretoldCostText(ctx, card, spec)));
+                    spec.foretold, foretoldCostText(ctx, card, spec), spec.faceDown && spec.hasFaceDownPower,
+                    spec.faceDownPower, spec.faceDownToughness));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
@@ -4833,9 +4856,10 @@ private:
                 ctx.remembered->produced = true;
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
-                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
-                                                       pickCounterAmount));
-                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty()) {
+                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
+                                                       pickCounterType, pickCounterAmount));
+                // A face-down entry shows no name, so the "enters" notice stays out of the log.
+                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));
                 }
             }
@@ -4899,6 +4923,13 @@ private:
             if (doShuffle) {
                 out.effects.append(effecthandlers::makeShuffleEffect(owner));
             }
+        }
+        // T8-466 `FaceDownSetType$`: types beyond the face-down "Creature" (Tezzeret's artifact creatures), added once
+        // the picked cards are on the battlefield.
+        if (spec.faceDown && destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty() &&
+            std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
+                        [](const QString &type) { return type != QLatin1String("Creature"); })) {
+            return planStaticEffect(spec, ctx, chosen, out);
         }
         return {};
     }
