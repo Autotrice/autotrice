@@ -88,18 +88,23 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     if (!apis.contains(link.api)) {
         return false;
     }
+    const bool remembersSacrificed =
+        remembering && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
+    const bool recordsMemory = std::any_of(link.params.cbegin(), link.params.cend(), [](const auto &pair) {
+        return pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint"));
+    });
     for (const auto &pair : link.params) {
         // H6: `ConditionDefined$ Remembered` after a move onto the battlefield is read where the move left the cards
         if (rememberedGate && pair.first == QLatin1String("ConditionDefined") &&
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
-        // A SubAbility$ is the next link, judged on its own (builtInGuardable skips it too): a Cleanup that clears the
-        // remembered cards does not make this link read them. REFLEX-BOUND: after a remembering sacrifice that link
-        // reads its memory, but laterLinksAgree holds it to the guard (rememberedReadersBound), so its text is still
-        // not something this step reads. This relies on every caller that passes remembering=true also requiring
-        // laterLinksAgree for the link.
-        if (pair.first == QLatin1String("SubAbility")) {
+        // A SubAbility$ is the next link, judged on its own, so a Cleanup that clears the remembered cards does not make
+        // this link read them. A link that records memory itself keeps the text check, except:
+        // REFLEX-BOUND: the link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to
+        // the guard (rememberedReadersBound), so its text is not something this step reads. This relies on every
+        // caller that passes remembering=true also requiring laterLinksAgree for the link.
+        if (pair.first == QLatin1String("SubAbility") && (remembersSacrificed || !recordsMemory)) {
             continue;
         }
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
