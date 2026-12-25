@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -823,6 +824,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             if (objects.at(i).card == source && facts.at(i).countersKnown) {
                 board.sourceCounters = facts.at(i).counters;
                 break;
+            }
+        }
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
+        // CR 603.10a / 608.2h: a source that left the battlefield is read as it was there (`Count$CardPower` in a
+        // dies trigger), not as the card now in the graveyard or exile.
+        if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
+            if (lki->powerKnown) {
+                board.sourcePower = lki->power;
+                board.sourceToughness = lki->toughness;
+            }
+            if (lki->countersKnown) {
+                board.sourceCounters = lki->counters;
             }
         }
     }
@@ -1810,6 +1824,45 @@ void restoreCardState(Server_Player *owner,
     }
     const int ownerId = owner->getPlayerId();
     const int cardId = card->getId();
+    // KW-MUTATE: the leave this undo takes back split a merged permanent; the components still in that zone merge back.
+    if (zoneName == ZoneNames::TABLE && card->departedMerge.hostChanges >= 0) {
+        const Server_Card::DepartedMerge record = card->departedMerge;
+        card->departedMerge = {};
+        Server_AbstractPlayer *taker = owner->getGame() ? owner->getGame()->getPlayer(record.ownerId) : nullptr;
+        Server_CardZone *zone = taker ? taker->getZones().value(record.zone) : nullptr;
+        QList<Server_Card *> components;
+        for (int id : record.newIds) {
+            // A hidden zone (the library) reads getCard's argument as a position, so find the card by its id.
+            Server_Card *component = nullptr;
+            if (zone) {
+                for (Server_Card *candidate : zone->getCards()) {
+                    if (candidate->getId() == id) {
+                        component = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!component) {
+                components.clear();
+                break;
+            }
+            components.append(component);
+        }
+        if (card->getZoneChanges() == record.hostChanges + 1 && !components.isEmpty() &&
+            components.size() == record.newIds.size()) {
+            for (int i = 0; i < components.size(); ++i) {
+                Server_Card *component = components.at(i);
+                zone->removeCard(component);
+                Event_DestroyCard destroyed;
+                destroyed.set_zone_name(zone->getName().toStdString());
+                destroyed.set_card_id(static_cast<google::protobuf::uint32>(component->getId()));
+                ges.enqueueGameEvent(destroyed, taker->getPlayerId());
+                component->setId(record.oldIds.at(i));
+                card->appendMergedCard(component);
+            }
+            card->setMergedTop(record.oldTop);
+        }
+    }
     // The whole rules state (monstrous, chosen type/colour/cards, imprinted cards, ETB flags...) except the fields
     // re-sent below as attribute events. Clients see the chosen/copy summary through the annotation re-sent below.
     card->restoreRules(snap.rules);

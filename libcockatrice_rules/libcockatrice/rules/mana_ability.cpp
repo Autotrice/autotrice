@@ -1338,7 +1338,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         const bool stationGrant =
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !stationGrant && !TypeRemoval::isKey(param.first)) {
+            !StaticCondition::isGateKey(param.first, ability) && !stationGrant && !TypeRemoval::isKey(param.first)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
