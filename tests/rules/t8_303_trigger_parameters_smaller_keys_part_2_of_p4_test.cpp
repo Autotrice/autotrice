@@ -64,8 +64,9 @@ TEST(T8303ChangesZone, ValidCardsIsReadAsValidCard)
 
 TEST(T8303StillManual, UnbackedKeysStayRefused)
 {
-    EXPECT_TRUE(faceReasons(QStringLiteral("T:Mode$ Attached | ValidTarget$ Creature | TargetRelativeToSource$ cmcLEX | "
-                                           "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"))
-                    .join(QLatin1Char(','))
-                    .contains(QStringLiteral("Attached.TargetRelativeToSource")));
+    EXPECT_TRUE(
+        faceReasons(QStringLiteral("T:Mode$ Attached | ValidTarget$ Creature | TargetRelativeToSource$ cmcLEX | "
+                                   "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"))
+            .join(QLatin1Char(','))
+            .contains(QStringLiteral("Attached.TargetRelativeToSource")));
 }

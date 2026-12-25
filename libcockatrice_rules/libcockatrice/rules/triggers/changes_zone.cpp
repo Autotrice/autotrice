@@ -73,9 +73,9 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
-        "Destination",  "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
-        "Static",       "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility",
-        "ManaNotSpent", "ExcludedOrigins", "ValidCards"};
+        "Destination",  "ValidCard",         "Origin",    "Execute",   "OptionalDecider",      "TriggerZones",
+        "Static",       "TriggerController", "Phase",     "ManaSpent", "ExcludedDestinations", "NotThisAbility",
+        "ManaNotSpent", "ExcludedOrigins",   "ValidCards"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -162,8 +162,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // `ValidCards$` is a script typo of `ValidCard$` (Mangled Soulrager's boon); Forge's mode reads only ValidCard, so
     // the typo'd line never filters there, but the card's text is the ValidCard selector: read it as that.
-    const QString validKey = trigger.has(QStringLiteral("ValidCard")) ? QStringLiteral("ValidCard")
-                                                                      : QStringLiteral("ValidCards");
+    const QString validKey =
+        trigger.has(QStringLiteral("ValidCard")) ? QStringLiteral("ValidCard") : QStringLiteral("ValidCards");
     const QString valid = TriggerSelfState::strip(trigger.param(validKey).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {

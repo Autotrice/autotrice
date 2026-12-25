@@ -178,8 +178,8 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
             common.contains(key) || key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax") ||
-            key == QLatin1String("ValidSource") || key == validKey || key == targetKey || key == QLatin1String("FirstCombat") ||
-            (!spec.declaredBatch && attackOnly.contains(key)) ||
+            key == QLatin1String("ValidSource") || key == validKey || key == targetKey ||
+            key == QLatin1String("FirstCombat") || (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
