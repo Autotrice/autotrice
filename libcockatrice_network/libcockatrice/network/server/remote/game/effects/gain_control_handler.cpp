@@ -509,7 +509,7 @@ public:
         Server_Card *cards[2] = {subjects[0].card, subjects[1].card};
         Server_Player *holders[2] = {subjects[0].controller, subjects[1].controller};
         for (int i = 0; i < 2; ++i) {
-            if (!holders[i] || cards[i]->getParentCard() || cards[i]->isOfferedTrigger()) {
+            if (!holders[i] || cards[i]->isOfferedTrigger()) {
                 return {};
             }
             Server_CardZone *table = tableOf(holders[i]);
@@ -564,10 +564,19 @@ public:
             }
         }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[1], holders[0], cards[0], false, false,
-                                                               QStringList(), sourceName));
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
-                                                               QStringList(), sourceName));
+        // An attached Aura / Equipment changes hands with its permanent unattached (CR 303.4e, 301.5d); undo is refused
+        // only once the attachments differ from those recorded here, as in the single-card take.
+        for (int i = 0; i < 2; ++i) {
+            auto effect = std::make_shared<GainControlEffect>(ctx.game, holders[1 - i], holders[i], cards[i], false,
+                                                              false, QStringList(), sourceName);
+            if (cards[i]->getParentCard()) {
+                effect->setReattached();
+            }
+            for (Server_Card *child : cards[i]->getAttachedCards()) {
+                effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
+            out.effects.append(effect);
+        }
         if (spec.rememberExchanged && ctx.remembered) {
             // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
             ctx.remembered->produced = true;
