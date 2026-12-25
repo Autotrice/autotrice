@@ -339,8 +339,9 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
-            unpreventable[i] = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
-                                                                    fighters[dealer].controller->getPlayerId(), false, victim.card);
+            unpreventable[i] =
+                effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
+                                                     fighters[dealer].controller->getPlayerId(), false, victim.card);
             removals[i] = damagecounters::decide(
                 ctx.game, *ctx.library, victim.controller, victim.card,
                 {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},

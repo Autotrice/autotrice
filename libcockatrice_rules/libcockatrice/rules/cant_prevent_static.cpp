@@ -52,7 +52,8 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const Q
     if (!out.present) {
         return out;
     }
-    static const QSet<QString> known = {"Mode", "Description", "Secondary", "IsCombat", "ValidSource", "EffectZone", "Affected"};
+    static const QSet<QString> known = {"Mode",        "Description", "Secondary", "IsCombat",
+                                        "ValidSource", "EffectZone",  "Affected"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!known.contains(key) && !StaticCondition::isGateKey(key)) {
@@ -201,4 +202,3 @@ bool effectStopsAllPrevention(const ScriptAbility &link, const QMap<QString, QSt
 }
 
 } // namespace rules
-

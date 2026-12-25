@@ -8438,9 +8438,9 @@ QString runResolveSegment(SegmentContext &seg,
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;
-    // An unconditioned Effect link earlier in this resolve said "damage can't be prevented this turn" (Ready to Rumble's
-    // mode): the damage links after it are dealt in full, although the Effect's own static is not applied until the
-    // plan runs.
+    // An unconditioned Effect link earlier in this resolve said "damage can't be prevented this turn" (Ready to
+    // Rumble's mode): the damage links after it are dealt in full, although the Effect's own static is not applied
+    // until the plan runs.
     bool planPreventionStopped = false;
     auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         if (damageUnpreventable) {

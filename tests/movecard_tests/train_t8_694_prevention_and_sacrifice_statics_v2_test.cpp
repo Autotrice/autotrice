@@ -40,7 +40,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -95,16 +94,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"rumble",
-     "Name:Test Rumble\nManaCost:4 R\nTypes:Instant\nA:SP$ Charm | Choices$ DBFlare,DBGain\n"
-     "SVar:DBFlare:DB$ Effect | StaticAbilities$ STCantPrevent | SubAbility$ DBDamage\n"
-     "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"
-     "SVar:STCantPrevent:Mode$ CantPreventDamage | Description$ Damage can't be prevented this turn.\n"
-     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
-    {"mark",
-     "Name:Test Mark\nManaCost:G\nTypes:Instant\n"
-     "A:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ NoPrevent\n"
-     "SVar:NoPrevent:Mode$ CantPreventDamage | Affected$ Creature.IsRemembered\n"},
+    {"rumble", "Name:Test Rumble\nManaCost:4 R\nTypes:Instant\nA:SP$ Charm | Choices$ DBFlare,DBGain\n"
+               "SVar:DBFlare:DB$ Effect | StaticAbilities$ STCantPrevent | SubAbility$ DBDamage\n"
+               "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"
+               "SVar:STCantPrevent:Mode$ CantPreventDamage | Description$ Damage can't be prevented this turn.\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"mark", "Name:Test Mark\nManaCost:G\nTypes:Instant\n"
+             "A:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ NoPrevent\n"
+             "SVar:NoPrevent:Mode$ CantPreventDamage | Affected$ Creature.IsRemembered\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:5/5\n"},

@@ -53,10 +53,9 @@ TEST(CantPreventStaticTest, ReadsTheFourForms)
 
 TEST(CantPreventStaticTest, AnythingElseIsManual)
 {
-    for (const char *params :
-         {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl", " | ValidSource$ Creature.OppCtrl | IsCombat$ True",
-          " | ValidSource$ Spell.Self", " | ValidSource$ Spell.Self | EffectZone$ Graveyard",
-          " | Affected$ Creature.OppCtrl"}) {
+    for (const char *params : {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl",
+                               " | ValidSource$ Creature.OppCtrl | IsCombat$ True", " | ValidSource$ Spell.Self",
+                               " | ValidSource$ Spell.Self | EffectZone$ Graveyard", " | Affected$ Creature.OppCtrl"}) {
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
