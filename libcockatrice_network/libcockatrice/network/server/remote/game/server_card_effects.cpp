@@ -1194,13 +1194,22 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         // The source itself must have dealt (combat) damage to the player this turn; the damage record names both.
         // Without the source or the history the answer is Unknown, never a silent No.
         const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
-        const Server_Card *damager =
-            targeting && targeting->getOfferedTriggerSource() ? targeting->getOfferedTriggerSource() : targeting;
+        // The source's zone count is the one it had when the ability went on the stack (CR 113.7a / 608.2b): the
+        // damage record is keyed by that object, and a source that has left since is still the one that dealt it.
+        const Server_Card *damager = targeting;
+        int damagerZoneChanges = targeting ? targeting->getZoneChanges() : -1;
+        if (targeting && targeting->isOfferedTrigger()) {
+            damager = targeting->getOfferedTriggerSource();
+            damagerZoneChanges = targeting->getOfferedSourceZoneChanges();
+            if (!damager || damagerZoneChanges < 0) {
+                damager = nullptr;
+            }
+        }
         if (!history || !damager) {
             reason = QStringLiteral("can't read the damage the source dealt this turn; resolve it by hand");
             return Legality::Unknown;
         }
-        const auto key = qMakePair(quintptr(damager), damager->getZoneChanges());
+        const auto key = qMakePair(quintptr(damager), damagerZoneChanges);
         bool dealt = false;
         for (const rules::TurnDamageEvent &event : history->damageEvents) {
             if (event.amount > 0 && event.source == key && event.recipientPlayerId == player->getPlayerId() &&
@@ -6282,9 +6291,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            }
                            QList<Target> bidTargets;
                            QStringList bidDropped;
-                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
-                                                                  bidArrows, bidTargets, bidDropped,
-                                                                  targetZonesOf(link), true);
+                           const QString bidWhy =
+                               readLinkTargets(library, caster, card, sourcePermanent, link, bidArrows, bidTargets,
+                                               bidDropped, targetZonesOf(link), true);
                            return bidWhy.isEmpty() && bidTargets.isEmpty();
                        }(),
                        halted, prompts.refusal)) {

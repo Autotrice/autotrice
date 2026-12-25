@@ -428,7 +428,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     if (!discard) {
                         serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
-                                                         handlerContext.game->getCombat(), yours ? p : caster);
+                                                         handlerContext.game->getCombat(), yours ? p : caster,
+                                                         &remembered.cards);
                     }
                     // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                     pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
@@ -787,9 +788,9 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                effectsupport::DiscardCause::Effect);
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;
