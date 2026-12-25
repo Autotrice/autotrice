@@ -4269,8 +4269,13 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    Server_CardZone *table = zones.value(ZoneNames::TABLE);
-    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    // The battlefield, or the hand or graveyard for an ability activated from there (`ActivationZone$`).
+    const QString zoneName = cmd.has_zone() ? QString::fromStdString(cmd.zone()) : QString(ZoneNames::TABLE);
+    if (zoneName != ZoneNames::TABLE && zoneName != ZoneNames::HAND && zoneName != ZoneNames::GRAVE) {
+        return Response::RespContextError;
+    }
+    Server_CardZone *sourceZone = zones.value(zoneName);
+    Server_Card *card = sourceZone ? sourceZone->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return Response::RespNameNotFound;
     }
