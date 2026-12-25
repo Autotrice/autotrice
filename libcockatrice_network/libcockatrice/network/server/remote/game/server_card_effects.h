@@ -531,6 +531,7 @@ struct ResolveRecord
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
+    bool spellBestowed = false;   ///< KW-BESTOW: the spell was bestowed; undo marks it again
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
@@ -633,6 +634,9 @@ class Server_AbstractPlayer;
 /// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
 /// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
 /// can't read here (triggers, modal spells, split cards, unsupported links).
+/// KW-BESTOW: paying the bestow cost (or undoing it) changes what the spell is: judge its arrows again.
+void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell);
+
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,

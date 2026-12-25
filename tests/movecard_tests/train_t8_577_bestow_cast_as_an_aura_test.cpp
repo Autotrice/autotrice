@@ -15,6 +15,7 @@
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
+#include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -26,6 +27,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
@@ -465,3 +467,138 @@ TEST_F(BestowTest, UndoingThePaymentClearsTheBestowedMark)
 }
 
 } // namespace
+
+/// Draws the targeting arrow from @p spell, on @p p's stack, at @p target on the same player's battlefield.
+static GameCommand arrowCommand(Server_Player *p, const Server_Card *spell, const Server_Card *target)
+{
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(p->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(spell->getId());
+    arrow->set_target_player_id(p->getPlayerId());
+    arrow->set_target_zone(ZoneNames::TABLE);
+    arrow->set_target_card_id(target->getId());
+    return command;
+}
+
+static void undoResolve(Server_Player *p)
+{
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+}
+
+// CR 702.103e: the target is still there but illegal.
+TEST_F(BestowTest, TargetIllegalOnResolutionItResolvesAsACreatureAndUndoKeepsBestow)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    host->setCardRef({QStringLiteral("Forest"), QString()});
+    resolveCard(p, card);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    EXPECT_EQ(card->getParentCard(), nullptr);
+    EXPECT_FALSE(card->isBestowed());
+    undoResolve(p);
+    ASSERT_TRUE(in(p, ZoneNames::STACK, card));
+    EXPECT_TRUE(card->isBestowed());
+}
+
+TEST_F(BestowTest, UndoingTheResolveKeepsTheSpellBestowed)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    resolveCard(p, card);
+    ASSERT_EQ(card->getParentCard(), host);
+    undoResolve(p);
+    ASSERT_TRUE(in(p, ZoneNames::STACK, card));
+    EXPECT_TRUE(card->isBestowed());
+}
+
+// CR 205.3m: without the Creature type it has no creature types either.
+TEST_F(BestowTest, ABestowedSpellHasNoCreatureTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    const rules::CardFace *face = serverrules::faceOf(server.library, card);
+    ASSERT_NE(face, nullptr);
+    EXPECT_FALSE(face->types.contains(QStringLiteral("Spirit")));
+    EXPECT_TRUE(face->types.contains(QStringLiteral("Enchantment")));
+}
+
+// The arrow drawn before paying is the spell's target once the bestow cost is paid.
+TEST_F(BestowTest, ArrowDrawnBeforePayingStillCountsWhenTheTargetLeaves)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    move(p, host, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_EQ(card->getVanishedTargets(), 1);
+    resolveCard(p, card);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    EXPECT_FALSE(card->isBestowed());
+}
+
+TEST_F(BestowTest, DetachingItMakesItACreatureAgain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    resolveCard(p, card);
+    ASSERT_EQ(card->getParentCard(), host);
+    GameCommand command;
+    auto *detach = command.MutableExtension(Command_AttachCard::ext);
+    detach->set_start_zone(ZoneNames::TABLE);
+    detach->set_card_id(card->getId());
+    ASSERT_EQ(send(p, command), Response::RespOk);
+    EXPECT_EQ(card->getParentCard(), nullptr);
+    EXPECT_FALSE(card->isBestowed());
+}
+
+// CR 702.103f: the host stays but can no longer be enchanted.
+TEST_F(BestowTest, HostNoLongerACreatureUnattachesItAsACreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    resolveCard(p, card);
+    ASSERT_EQ(card->getParentCard(), host);
+    host->setCardRef({QStringLiteral("Forest"), QString()});
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    ges.sendToGame(game);
+    ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
+    EXPECT_EQ(card->getParentCard(), nullptr);
+    EXPECT_FALSE(card->isBestowed());
+}

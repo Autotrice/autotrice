@@ -1517,6 +1517,12 @@ public:
                 cmd.set_target_zone(ZoneNames::TABLE);
                 cmd.set_target_card_id(step.data.value(QStringLiteral("beforeCard")).toInt());
             }
+            if (step.data.value(QStringLiteral("bestowed")).toBool()) {
+                Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
+                    source->setBestowed(true);
+                }
+            }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
             if (step.data.contains(QStringLiteral("timestampBefore"))) {

@@ -908,10 +908,10 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
-    // KW-BESTOW: `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana cost;
-    // the spell is then an Aura spell with enchant creature. The cost is the generic AlternativeCost static (marked
-    // Bestow$, hand only) and the payment records it on the card; the server reads that record to give the spell and
-    // the attached permanent the Aura face, and to turn it back into a creature when it is unattached.
+    // KW-BESTOW: `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana
+    // cost; the spell is then an Aura spell with enchant creature. The cost is the generic AlternativeCost static
+    // (marked Bestow$, any zone) and the payment records it on the card; the server reads that record to give the spell
+    // and the attached permanent the Aura face, and to turn it back into a creature when it is unattached.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Bestow:"))) {
@@ -1980,8 +1980,9 @@ CardScript CardScript::parse(const QString &text)
     // KW-TRIBUTE (CR 702.104): "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
     // and "when it enters, if tribute wasn't paid, <TrigNotTribute>". Written the way Forge scripts it: an enters
     // replacement asking an opponent a GenericChoice (the counters, or nothing) plus the enters trigger gated on the
-    // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N a
-    // number) and a `TrigNotTribute` SVar, and only while the face has none of the other SVar names (otherwise manual).
+    // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N
+    // a number) and a `TrigNotTribute` SVar, and only while the face has none of the other SVar names (otherwise
+    // manual).
     for (CardFace &face : script.faces) {
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
         QString amount;

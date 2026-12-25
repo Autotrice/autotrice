@@ -3170,6 +3170,15 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
     return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, nullptr);
 }
 
+void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell)
+{
+    for (Server_Arrow *arrow : caster->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            arrow->setDrawnLegality(arrowLegalityAtDraw(game, caster, spell, arrow->getTargetItem()));
+        }
+    }
+}
+
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
@@ -4351,12 +4360,35 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // KW-BESTOW (CR 702.103e): a bestowed spell whose target is illegal on resolution isn't countered; it resolves
         // as a creature spell instead.
-        const bool bestowLostTarget = spell == -1 && card->isBestowed() && !card->isOfferedTrigger() &&
-                                      card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
-        if (bestowLostTarget) {
-            card->setBestowed(false);
-            serverrules::invalidateActiveEvalCache(game);
-            return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
+        if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
+            const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+            bool lostTarget = arrows.isEmpty() && card->getVanishedTargets() > 0;
+            auto *host = arrows.size() == 1 ? dynamic_cast<Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
+            // Like any spell, one aimed at something that never was legal is refused, not resolved.
+            if (host && arrows.first()->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal) {
+                EffectPlanContext ctx;
+                ctx.game = game;
+                ctx.caster = caster;
+                ctx.library = &library;
+                ctx.spell = card;
+                bool unsure = false;
+                lostTarget =
+                    arrowLegalityAtDraw(game, caster, card, host) == Server_Arrow::DrawnLegality::Illegal ||
+                    (!effecthandlers::enteringCantAttachRefusal(ctx, card, &face, caster, host, &unsure).isEmpty() &&
+                     !unsure);
+            }
+            if (lostTarget) {
+                card->setBestowed(false);
+                serverrules::invalidateActiveEvalCache(game);
+                const QString refusal =
+                    resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
+                if (!refusal.isEmpty()) {
+                    card->setBestowed(true);
+                } else if (recordOut) {
+                    recordOut->spellBestowed = true;
+                }
+                return refusal;
+            }
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
@@ -6394,13 +6426,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (desc.isEmpty() && link.api == QLatin1String("AddOrRemoveCounter")) {
                         // Name the counter (and the card, for Defined$ Self) instead of the bare API word.
                         const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
-                        const QString counter = kind.isEmpty() || kind == QLatin1String("Any")
-                                                    ? QStringLiteral("a counter")
-                                                    : QStringLiteral("%1 %2 counter")
-                                                          .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower())
-                                                                   ? QStringLiteral("an")
-                                                                   : QStringLiteral("a"),
-                                                               kind.toLower());
+                        const QString counter =
+                            kind.isEmpty() || kind == QLatin1String("Any")
+                                ? QStringLiteral("a counter")
+                                : QStringLiteral("%1 %2 counter")
+                                      .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower()) ? QStringLiteral("an")
+                                                                                                  : QStringLiteral("a"),
+                                           kind.toLower());
                         desc = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self")
                                    ? QStringLiteral("put %1 on %2 or remove one from it").arg(counter, card->getName())
                                    : QStringLiteral("put or remove %1").arg(counter);
@@ -9747,7 +9779,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards                             ? QString()
+                    : votedCards ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
@@ -11447,9 +11479,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             int amount = 0;
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsOwnDamage &&
-                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                         QStringLiteral("1"))) {
+            if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+                                                            QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
             amount = qMax(0, amount);
@@ -13487,6 +13518,7 @@ QString runResolveSegment(SegmentContext &seg,
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
+        record.spellBestowed = card->isBestowed();
         snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
             record.spellZone = spellVerdict.zone;
@@ -16693,6 +16725,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         restoreCardState(caster, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
         if (takenBack) {
             game->restampStackBuffs(takenBack);
+        }
+    }
+    if (record.spellBestowed) {
+        // The move back to the stack forgot the bestow cost.
+        if (Server_Card *back = spellBack ? spellBack : casterStack->getCard(record.spellCardId)) {
+            back->setBestowed(true);
         }
     }
     if (spellBack && spellBack->getZone() == casterStack) {

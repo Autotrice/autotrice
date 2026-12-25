@@ -4,6 +4,7 @@
 #include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
@@ -3520,9 +3521,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
-         record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.overloadRecorded ||
+         record.mutateRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded ||
+         record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3552,6 +3553,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.bestowRecorded) {
                     spell->setBestowed(false);
+                    rejudgeArrows(game, player, spell);
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
@@ -7708,6 +7710,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.bestowCharged) {
         spell->setBestowed(true);
         record.bestowRecorded = true;
+        rejudgeArrows(game, player, spell);
     }
     if (result.dashCharged) {
         spell->setDashed(true);
