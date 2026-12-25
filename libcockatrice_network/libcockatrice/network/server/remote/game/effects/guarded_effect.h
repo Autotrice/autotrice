@@ -97,7 +97,8 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
             continue;
         }
         // REFLEX-BOUND: the link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to
-        // the guard (rememberedReadersBound), so its text is not something this step reads.
+        // the guard (rememberedReadersBound), so its text is not something this step reads. This relies on every
+        // caller that passes remembering=true also requiring laterLinksAgree for the link.
         if (remembersSacrificed && pair.first == QLatin1String("SubAbility")) {
             continue;
         }
@@ -206,14 +207,42 @@ inline bool remembersCards(const rules::ScriptAbility &link)
     return false;
 }
 
+/// REFLEX-BOUND: true when the SVar @p name (an Execute$ or SubAbility$ body) or anything it names (a SubAbility$, an
+/// Execute$, an amount SVar) mentions the remembered set. Unknown names count as reading it, so an unreadable chain
+/// is refused, never bound.
+inline bool executeReadsRemembered(const QString &name, const QMap<QString, QString> *svars, int depth = 0)
+{
+    if (name.isEmpty()) {
+        return false;
+    }
+    if (!svars || !svars->contains(name) || depth > 8) {
+        return true;
+    }
+    for (const QString &part : svars->value(name).split(QLatin1Char('|'))) {
+        const int dollar = part.indexOf(QLatin1Char('$'));
+        const QString value = dollar < 0 ? part.trimmed() : part.mid(dollar + 1).trimmed();
+        const QString named = svars->value(value);
+        if (value.contains(QLatin1String("Remembered")) || named.contains(QLatin1String("Remembered"))) {
+            return true;
+        }
+        const QString key = dollar < 0 ? QString() : part.left(dollar).trimmed();
+        if ((key == QLatin1String("SubAbility") || key == QLatin1String("Execute")) &&
+            executeReadsRemembered(value, svars, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
 /// the condition holds exactly when that step ran and remembered something: the resolver plans the trigger as if the
 /// step ran and binds it to the step's verdict, so it is put on the stack only if the step really happened, and skipped
 /// with it. Every other spelling (a filter, a zone, EQ0, RememberEach, TriggerAmount$, ...) is not bound and stays
-/// refused after a guarded remembering step.
-inline bool reflexiveRememberedGate(const rules::ScriptAbility &link)
+/// refused after a guarded remembering step, as is a trigger whose Execute$ chain (@p svars) reads the memory in any
+/// way, e.g. `NumDmg$ X` with `SVar:X:Remembered$Amount`: that number was planned from the memory, not measured.
+inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
 {
     if (link.api != QLatin1String("ImmediateTrigger") ||
         link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered") ||
@@ -241,14 +270,16 @@ inline bool reflexiveRememberedGate(const rules::ScriptAbility &link)
             return false;
         }
     }
-    return true;
+    return !executeReadsRemembered(link.param(QStringLiteral("Execute")).trimmed(), svars);
 }
 
 /// REFLEX-BOUND: true when the remembering guarded step @p links[@p index] may be followed by what comes after it.
 /// Every later link is neutral, takes nothing from the chain (independentTail), or is a reflexive trigger bound to the
 /// step (reflexiveRememberedGate) before any Cleanup$ empties the memory. A bound trigger also needs the step to be the
 /// only writer of the memory, so that a skipped step leaves it empty.
-inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links, int index)
+inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
+                                   int index,
+                                   const QMap<QString, QString> *svars = nullptr)
 {
     bool cleared = false;
     bool bound = false;
@@ -258,11 +289,14 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links, int
             cleared = cleared || next.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
             continue;
         }
+        if (remembersCards(next)) {
+            return false; // a second writer: a skipped step would not leave the memory empty
+        }
         if (rules::linkfacts::Writes::tailNeutral(next) ||
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
-        if (cleared || !reflexiveRememberedGate(next)) {
+        if (cleared || !reflexiveRememberedGate(next, svars)) {
             return false; // a later link reads or writes the memory without the guard
         }
         bound = true;
@@ -334,7 +368,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     if (remembersCards(links.at(index))) {
         // REFLEX-BOUND: a skipped step remembers nothing, so a later reader planned from its memory would work from a
         // result that never happened; only bound reflexive triggers may read it.
-        return rememberedReadersBound(links, index);
+        return rememberedReadersBound(links, index, svars);
     }
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {

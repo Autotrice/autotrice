@@ -1,7 +1,7 @@
 /** @file counter_pick_test.cpp
  *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter (CNT-S5): the support check, the counter-kind
- *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards, apart
- * from Lavabrink Floodgates' real one.
+ *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards,
+ *         apart from Lavabrink Floodgates' real one.
  *  @ingroup Tests
  */
 
@@ -22,15 +22,15 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+
 
 // The global `RNG_Abstract *rng` is defined once in movecard_rng.cpp (movecard_rng_obj), not here.
 namespace
@@ -97,23 +98,18 @@ const char *kScripts[][2] = {
               "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2\n"},
     {"stripone", "Name:Test Strip One\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
-    {"mover",
-     "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
-     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
+    {"mover", "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
+              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
     {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | "
-               "CounterType$ EachNotOn\n"
-               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True "
-               "| CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | "
-               "CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | CounterType$ EachNotOn\n"
                "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                "SVar:X:Remembered$Amount\n"},
-    {"shifter",
-     "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
-     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
+                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
     {"toggletrig", "Name:Test Toggle Trig\nManaCost:2\nTypes:Artifact\n"
@@ -157,8 +153,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                             "Test Toggle", "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two",
-                             "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler", "Lavabrink Floodgates"}) {
+                                  "Test Toggle", "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two",
+                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler",
+                                  "Lavabrink Floodgates"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {

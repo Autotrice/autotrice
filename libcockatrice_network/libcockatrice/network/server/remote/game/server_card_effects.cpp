@@ -9094,7 +9094,10 @@ QString runResolveSegment(SegmentContext &seg,
         QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
     // REFLEX-BOUND: the verdict of the latest guarded link that writes the remembered set; a reflexive trigger gated on
-    // that memory (guardedeffect::reflexiveRememberedGate) runs only when that step ran.
+    // that memory (guardedeffect::reflexiveRememberedGate) runs only when that step ran. It is never reset, and needs
+    // not be: it is set only for a link whose laterLinksAgree passed (rememberedReadersBound), which admits no later
+    // writer of the memory and no bound trigger after a Cleanup$, so a trigger that reaches it is bound to that link.
+    // Branch arms (armGuard) skip laterLinksAgree, so they never set it.
     guardedeffect::VerdictCell rememberBound;
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
@@ -10614,7 +10617,7 @@ QString runResolveSegment(SegmentContext &seg,
             // Read once, at the link's first step: that step can change what the condition counts. An unreadable
             // condition is reported by that step only.
             const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
-            if (guardedeffect::remembersCards(link)) {
+            if (!armGuard && guardedeffect::remembersCards(link)) {
                 rememberBound = measured; // REFLEX-BOUND: the link's steps run exactly when this reads Run
             }
             pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
@@ -10702,7 +10705,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
                                                                            : guardedeffect::Verdict::Unreadable;
                     };
-                if (guardedeffect::remembersCards(link)) {
+                if (!armGuard && guardedeffect::remembersCards(link)) {
                     rememberBound = std::make_shared<std::optional<guardedeffect::Verdict>>();
                     emptyGuard = guardedeffect::noting(std::move(emptyGuard), rememberBound);
                 }
@@ -10754,7 +10757,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 // REFLEX-BOUND: a remembering step notes whether it ran, for the reflexive trigger bound to it.
                 guardedeffect::VerdictCell cell;
-                if (guardedeffect::remembersCards(link)) {
+                if (!armGuard && guardedeffect::remembersCards(link)) {
                     cell = std::make_shared<std::optional<guardedeffect::Verdict>>();
                     plan.effects.append(std::make_shared<guardedeffect::RanMarker>(cell));
                     rememberBound = cell;
@@ -10772,7 +10775,7 @@ QString runResolveSegment(SegmentContext &seg,
                         noted(guardedeffect::gateReader(linkGates, linkIndex, handlerContext)), plan.effects,
                         caster->getPlayerId(), nameOf(card), what, game)};
                 }
-            } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link)) {
+            } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars)) {
                 // REFLEX-BOUND: planned as if the guarded step ran (its memory is the planned one), put on the stack
                 // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
                 if (!remembered.produced) {
