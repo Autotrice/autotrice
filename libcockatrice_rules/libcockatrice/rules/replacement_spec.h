@@ -718,6 +718,9 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// `FirstExtraCardDrawnThisTurn$ True`: only the first draw of the turn beyond the one its drawer's own draw
+        /// step makes (Reed Richards, Smartest Man) is replaced.
+        bool firstExtra = false;
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
         /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
