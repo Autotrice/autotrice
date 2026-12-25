@@ -3932,9 +3932,12 @@ struct ChainFlow
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
     bool remembersPlayers =
-        false;               ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
-    bool choseCard = false;  ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
-    bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
+        false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    /// an earlier `RememberDamaged$ True` DealDamage / DamageAll link can hurt players: the arm records them in the
+    /// remembered-player set (deal_damage_arm.cpp rememberDamaged), which `Player.IsRemembered` reads.
+    bool rememberedDamagedPlayers = false;
+    bool choseCard = false;            ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+    bool choseColor = false;           ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -5370,6 +5373,7 @@ void checkChain(const CardFace &face,
             }
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
+                flow.rememberedDamagedPlayers = true;
             }
             // P6a/T5b: the producer plans the cards it remembers, wherever they end up; a later gate reads that set
             // when its step is reached. Token's remembered groups are the exception (they do not exist yet).
@@ -5417,6 +5421,13 @@ void checkChain(const CardFace &face,
         if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController ||
              named.kind == PlayerSpec::Kind::IsRemembered || named.kind == PlayerSpec::Kind::RememberedPlayers) &&
             !flow.remembers && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
+        // The player forms name remembered players, not cards: a link that remembers only cards (a creature
+        // DealDamage's RememberDamaged) leaves the resolve nobody to name.
+        if ((named.kind == PlayerSpec::Kind::IsRemembered || named.kind == PlayerSpec::Kind::RememberedPlayers) &&
+            flow.remembers && !flow.remembersPlayers && !flow.rememberedDamagedPlayers &&
+            !triggerScope.hasRememberedPlayer && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
     }

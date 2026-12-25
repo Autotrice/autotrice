@@ -59,6 +59,19 @@ TEST(ActingPlayerReaderSmallerKeysP3, ChandraRoaringFlameEmblemOwnerIsRead)
     EXPECT_FALSE(anyContains(reasons, QStringLiteral("EffectOwner"))) << reasons.join(", ").toStdString();
 }
 
+TEST(ActingPlayerReaderSmallerKeysP3, EffectOwnerIsRememberedNeedsRememberedPlayers)
+{
+    // A creature-only RememberDamaged remembers cards, not players: nobody for `Player.IsRemembered` to name.
+    const QStringList reasons = faceReasons(QStringLiteral(
+        "Name:Test Burner\nManaCost:R\nTypes:Sorcery\n"
+        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | RememberDamaged$ True | SubAbility$ DBEmblem\n"
+        "SVar:DBEmblem:DB$ Effect | Name$ Emblem | Triggers$ FlameTrigger | Duration$ Permanent | "
+        "EffectOwner$ Player.IsRemembered\n"
+        "SVar:FlameTrigger:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | "
+        "Execute$ TrigDealDamage\nSVar:TrigDealDamage:DB$ DealDamage | Defined$ You | NumDmg$ 3\n"));
+    EXPECT_TRUE(anyContains(reasons, QStringLiteral("EffectOwner"))) << reasons.join(", ").toStdString();
+}
+
 TEST(ActingPlayerReaderSmallerKeysP3, MoonholdTargetedOwnerIsRead)
 {
     const QStringList reasons = faceReasons(QStringLiteral(
