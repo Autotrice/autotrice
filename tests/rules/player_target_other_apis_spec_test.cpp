@@ -79,11 +79,18 @@ TEST(PlayerTargetOtherApisSpecTest, CopyPermanentReadsTheTargetedPlayersPermanen
 
 TEST(PlayerTargetOtherApisSpecTest, OtherPlayerTargetFormsStayManual)
 {
-    // counters on a player, a counter amount counted from the target's board, a mix of creatures and players
-    EXPECT_FALSE(supported("DB$ RemoveCounter | ValidTgts$ Player | CounterType$ RAD | CounterNum$ All"));
+    // a permanent's counter on a player, a counter amount counted from the target's board, a mix of creatures and
+    // players
+    EXPECT_FALSE(supported("DB$ RemoveCounter | ValidTgts$ Player | CounterType$ P1P1 | CounterNum$ All"));
     EXPECT_FALSE(supported("AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ LOYALTY | CounterNum$ X | "
                            "ValidTgts$ Opponent"));
     EXPECT_FALSE(supported("SP$ Pump | ValidTgts$ Creature,Player | KW$ Flying"));
     EXPECT_FALSE(supported("SP$ Destroy | ValidTgts$ Creature,Player"));
     EXPECT_FALSE(supported("SP$ Counter | ValidTgts$ Player"));
+}
+
+TEST(PlayerTargetOtherApisSpecTest, RadCountersComeOffATargetedPlayer)
+{
+    // RAD is Forge's name for the radiation counter, a player counter kind like poison or energy.
+    EXPECT_TRUE(supported("DB$ RemoveCounter | ValidTgts$ Player | CounterType$ RAD | CounterNum$ All"));
 }

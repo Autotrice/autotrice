@@ -536,6 +536,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *triggerSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -771,7 +773,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (player->getZones().value(ZoneNames::GRAVE)) {
             const QList<const Server_Card *> grave = cardsIn(player, ZoneNames::GRAVE);
             for (const Server_Card *card : grave) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
+                // 400.7).
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -857,6 +861,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
+            // `Count$ValidSideboard`: the caster's own cards outside the game. Only the count leaves the server.
+            QList<rules::CardFacts> sideboardFacts;
+            for (const Server_Card *card : cardsIn(player, ZoneNames::SIDEBOARD)) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                sideboardFacts.append(facts);
+            }
+            board.yourSideboard = sideboardFacts;
             if (listLibrary) {
                 // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
                 QList<rules::CardFacts> libraryFacts;
@@ -1428,7 +1441,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.targetPlayerGraveyardCards = cards;
         }
         for (const Server_Counter *counter : ctx.targetPlayer->getCounters()) {
-            board.targetPlayerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetPlayerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.targetPlayerCommanderCasts = serverrules::commanderCastCount(ctx.targetPlayer);
         if (board.turnHistory) {
@@ -1445,7 +1458,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
         for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
-            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetedControllerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         if (ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
             QList<rules::CardFacts> cards;
@@ -1531,7 +1544,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     numbers.graveyard = sizeIn(p, ZoneNames::GRAVE);
                 }
                 for (const Server_Counter *counter : p->getCounters()) {
-                    numbers.counters.insert(counter->getName().toLower(), counter->getCount());
+                    numbers.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
                 }
                 view = numbers;
                 return;
@@ -1544,6 +1557,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // t8-742: the number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
+        // last-known information, CR 400.7: a flickered source is a new object). Unset: no faithful value, so unknown.
+        board.chosenNumber = ctx.spell->getOfferedChosenNumber();
+    } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered (static/replacement)
     } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
                ctx.spell->getAnnouncedNumber() >= 0) {
         board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast

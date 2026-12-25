@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -80,6 +81,9 @@ const QString kColor = QStringLiteral("color");
 const QString kName = QStringLiteral("name");
 const QString kNames = QStringLiteral("names");
 const QString kPrefix = QStringLiteral("Chosen: ");
+const QString kNumber = QStringLiteral("number"); // -1: no number was chosen before
+const QString kNumberSecret = QStringLiteral("numberSecret");
+const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -681,6 +685,10 @@ public:
         if (card->chosenSummary() != step.data.value(kAfter).toString()) {
             return QStringLiteral("the choice made for %1 has been changed since").arg(nameOf(card));
         }
+        if (step.data.contains(kNumber) &&
+            card->getChosenNumber().value_or(-1) != step.data.value(kNumberAfter).toInt()) {
+            return QStringLiteral("the number chosen for %1 has been changed since").arg(nameOf(card));
+        }
         return {};
     }
 
@@ -692,6 +700,12 @@ public:
         card->setChosenColor(step.data.value(kColor).toString());
         card->setChosenName(step.data.value(kName).toString());
         card->setChosenNames(step.data.value(kNames).toStringList());
+        if (step.data.contains(kNumber)) {
+            const int number = step.data.value(kNumber).toInt();
+            card->setChosenNumber(number < 0 ? std::nullopt : std::optional<int>(number),
+                                  step.data.value(kNumberSecret).toBool());
+            serverrules::invalidateActiveEvalCache(game);
+        }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }
@@ -1023,6 +1037,14 @@ public:
 private:
     QList<Server_Card *> cards;
 };
+
+/// What a set constraint reads of a candidate @p card.
+rules::CardFacts factsInPlay(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    const Server_Card *source = ctx.sourcePermanent;
+    return serverrules::factsOf(*ctx.library, card, card->getZone()->getPlayer() == ctx.caster, card == source, false,
+                                source);
+}
 
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
 /// matching `Choices$` (nothing is asked when the choice is forced). Later links of the resolve read the cards as
@@ -1589,6 +1611,19 @@ public:
                     failure = QStringLiteral("the wrong number of permanents was chosen");
                     return true;
                 }
+                if (spec.differentPowers || spec.maxTotalPower) {
+                    rules::SetConstraint constraint;
+                    constraint.differentPowers = spec.differentPowers;
+                    constraint.maxTotalPower = spec.maxTotalPower;
+                    QList<rules::CardFacts> facts;
+                    for (const Server_Card *card : answered) {
+                        facts.append(factsInPlay(ctx, card));
+                    }
+                    if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                        failure = bad;
+                        return true;
+                    }
+                }
                 for (Server_Card *card : answered) {
                     if (!picks.contains(card)) { // an artifact creature may be the choice for both
                         picks.append(card);
@@ -1610,6 +1645,58 @@ public:
                     }
                     const QString fallback = QStringLiteral("Choose one (%1)").arg(spec.each.at(i));
                     if (!choose(from, spec.mandatory ? 1 : 0, 1, fallback, chosen)) {
+                        return {};
+                    }
+                    if (!failure.isEmpty()) {
+                        return failure;
+                    }
+                }
+            } else if (spec.controlAndNot) {
+                // One the chooser controls and one they don't, each a question of its own.
+                const Server_Player *own = chooserPlayer ? chooserPlayer : ctx.caster;
+                for (const bool mine : {true, false}) {
+                    QList<Server_Card *> from;
+                    for (Server_Card *card : candidates) {
+                        if ((card->getZone()->getPlayer() == own) == mine) {
+                            from.append(card);
+                        }
+                    }
+                    if (from.size() == 1) {
+                        if (!chosen.contains(from.first())) {
+                            chosen.append(from.first());
+                        }
+                    } else if (!from.isEmpty()) {
+                        const QString fallback = mine ? QStringLiteral("Choose a creature you control")
+                                                      : QStringLiteral("Choose a creature you don't control");
+                        if (!choose(from, 1, 1, fallback, chosen)) {
+                            return {};
+                        }
+                        if (!failure.isEmpty()) {
+                            return failure;
+                        }
+                    }
+                }
+            } else if (spec.eachDifferentPower) {
+                // One card of every power among the candidates; a power only one of them has needs no question.
+                QMap<int, QList<Server_Card *>> byPower;
+                for (Server_Card *card : candidates) {
+                    const rules::CardFacts facts = factsInPlay(ctx, card);
+                    if (!facts.powerKnown) {
+                        const QString reason =
+                            QStringLiteral("can't tell the power of %1; choose by hand").arg(nameOf(card));
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    byPower[facts.power].append(card);
+                }
+                for (auto it = byPower.cbegin(); it != byPower.cend(); ++it) {
+                    if (it.value().size() == 1) {
+                        chosen.append(it.value().first());
+                        continue;
+                    }
+                    if (!choose(it.value(), 1, 1, QStringLiteral("Choose a creature with power %1").arg(it.key()),
+                                chosen)) {
                         return {};
                     }
                     if (!failure.isEmpty()) {
@@ -1964,6 +2051,67 @@ void effecthandlers::applyCardName(Server_Card *card,
                                    QList<ResolveUndoStep> &undoSteps)
 {
     applyNameChoice(card, controller, value, ges, undoSteps);
+}
+
+void effecthandlers::applyChosenNumber(Server_Card *card,
+                                       Server_Player *controller,
+                                       int value,
+                                       bool secret,
+                                       GameEventStorage &ges,
+                                       QList<ResolveUndoStep> &undoSteps)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, card->getChosenType());
+    step.data.insert(kColor, card->getChosenColor());
+    step.data.insert(kName, card->getChosenName());
+    step.data.insert(kNames, card->getChosenNames());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    step.data.insert(kNumber, card->getChosenNumber().value_or(-1));
+    step.data.insert(kNumberSecret, card->getChosenNumberSecret());
+    step.data.insert(kNumberAfter, value);
+    card->setChosenNumber(value, secret);
+    if (!secret) {
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWith(card->getAnnotation(), card->chosenSummary()));
+    }
+    serverrules::invalidateActiveEvalCache(controller->getGame());
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
+
+PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    const QString title = spec.link.param(QStringLiteral("ListTitle")).trimmed();
+    prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(cardName);
+    if (spec.number.unbounded) {
+        prompt.kind = PromptSpec::PickAmounts;
+        prompt.min = spec.number.min;
+        prompt.max = spec.number.max;
+        PromptOption option;
+        option.key = QStringLiteral("number");
+        option.label = !title.isEmpty() ? title : QStringLiteral("Number");
+        option.suggested = spec.number.min;
+        option.minAmount = spec.number.min;
+        option.max = spec.number.max;
+        prompt.options.append(option);
+        return prompt;
+    }
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    for (int value = spec.number.min; value <= spec.number.max; ++value) {
+        PromptOption option;
+        option.key = QString::number(value);
+        option.label = option.key;
+        prompt.options.append(option);
+    }
+    return prompt;
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
