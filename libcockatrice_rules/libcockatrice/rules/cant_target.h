@@ -146,6 +146,8 @@ struct PlayerKeywordStatic
     bool present = false;
     bool hexproof = false;
     bool shroud = false;
+    /// Protection from everything (CR 702.16j).
+    bool everything = false;
     /// `Protection:<selector>:<text>` qualities the server can judge, as selectors a source is matched against.
     QList<ValidSelector> protections;
     StaticCondition condition;
@@ -153,7 +155,7 @@ struct PlayerKeywordStatic
 
     [[nodiscard]] bool supported() const
     {
-        return present && reasons.isEmpty() && (hexproof || shroud || !protections.isEmpty());
+        return present && reasons.isEmpty() && (hexproof || shroud || everything || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
     /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also

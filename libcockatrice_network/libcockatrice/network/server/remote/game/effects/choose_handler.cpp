@@ -16,7 +16,9 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "exiled_with.h"
+#include "secret_number_expand.h"
 #include "vote_expand.h"
 
 #include <QHash>
@@ -128,6 +130,25 @@ void announceRandomName(GameEventStorage &ges, Server_Player *controller, Server
     event.set_message(QStringLiteral("%1 names %2 at random.").arg(nameOf(source), name).toStdString());
     ges.enqueueGameEvent(event, controller->getPlayerId());
 }
+
+/// SECRET-NUMBERS: tells every player the numbers chosen (a plain table line; nothing to undo).
+class RevealNumbersNotice : public PlannedEffect
+{
+public:
+    RevealNumbersNotice(int _playerId, QString _message) : playerId(_playerId), message(std::move(_message))
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        Event_GameSay event;
+        event.set_message(message.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
+
+private:
+    int playerId;
+    QString message;
+};
 
 class RandomNameNotice : public PlannedEffect
 {
@@ -291,6 +312,14 @@ public:
                 }
                 return {};
             }
+        }
+        // ACTING-PLAYER: `ValidTgts$ Player`: the player the link targets answers the prompt.
+        if (spec.targetedChooser && isName) {
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                return QStringLiteral("the player who names the card is not a single chosen target; choose by hand");
+            }
+            spec.chooserId = targeted.first()->getPlayerId();
         }
         QString value;
         const bool randomName = isName && spec.random;
@@ -467,6 +496,25 @@ public:
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        if (link.has(secretnumberexpand::markerParam())) {
+            // SECRET-NUMBERS: everyone chose while the chain was expanded; this link only reveals the numbers.
+            out.counts = false;
+            QStringList revealed;
+            for (const QString &each : link.param(secretnumberexpand::markerParam()).split(QLatin1Char(','))) {
+                const Server_Player *player = findLivePlayer(ctx.game, each.section(QLatin1Char(':'), 0, 0).toInt());
+                if (player) {
+                    revealed.append(
+                        QStringLiteral("%1: %2").arg(player->getPlayerName(), each.section(QLatin1Char(':'), 1, 1)));
+                }
+            }
+            if (!ctx.caster) {
+                return QStringLiteral("choose a number by hand");
+            }
+            out.effects.append(std::make_shared<RevealNumbersNotice>(
+                ctx.caster->getPlayerId(), QStringLiteral("%1: the chosen numbers are %2.")
+                                               .arg(nameOf(ctx.spell), revealed.join(QStringLiteral(", ")))));
+            return {};
+        }
         if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, svars).isEmpty() || !ctx.caster ||
             !ctx.remembered) {
             return QStringLiteral("choose a number by hand");
@@ -1816,7 +1864,53 @@ void applyValue(Server_Card *card,
     undoSteps.append(step);
 }
 
+/// `Cleanup | ClearNamedCard$ True`: forgets the name this permanent chose (the "Chosen:" line goes with it) and keeps
+/// the names it has already chosen for EXCLUDE-CHOSEN. One undo step restores the name and the annotation.
+class ClearNameEffect : public PlannedEffect
+{
+public:
+    explicit ClearNameEffect(Server_Card *_card) : card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card->getZone();
+        Server_Player *controller = zone ? dynamic_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->getChosenName().isEmpty()) {
+            return;
+        }
+        const QString oldName = card->getChosenName();
+        const QString oldAnnotation = card->getAnnotation();
+        card->setChosenName(QString());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWith(oldAnnotation, card->chosenSummary()));
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kType, card->getChosenType());
+        step.data.insert(kColor, card->getChosenColor());
+        step.data.insert(kName, oldName);
+        step.data.insert(kNames, card->getChosenNames());
+        step.data.insert(kBeforeNote, oldAnnotation);
+        step.data.insert(kAfter, card->chosenSummary());
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *card;
+};
+
 } // namespace
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeClearNameEffect(Server_Card *source)
+{
+    return std::make_shared<ClearNameEffect>(source);
+}
 
 void effecthandlers::applyChoice(Server_Card *card,
                                  Server_Player *controller,

@@ -1,0 +1,57 @@
+name: Promote
+
+# Cuts a server release from the newest commit on main: an annotated prod-X.Y.Z tag with a flower codename, and its
+# GitHub Release (docs/releasing.md). It deploys nothing. Repeating a run that failed after the tag was pushed
+# finishes that release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      codename:
+        description: 'Flower for this release (scripts/release_plan.py); empty picks the next unused one'
+        type: string
+      version:
+        description: 'X.Y.Z; empty picks the next minor version'
+        type: string
+      dry_run:
+        description: 'Only show the version and name'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write    # push the tag, create the release
+
+concurrency:
+  group: promote
+
+jobs:
+  promote:
+    name: Tag and release main
+    if: github.repository == 'Autotrice/autotrice'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Pick the version and name
+        id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          CODENAME: ${{ inputs.codename }}
+        run: |
+          python3 scripts/release_plan.py --version "$VERSION" --codename "$CODENAME" > plan
+          cat plan >> "$GITHUB_OUTPUT"
+          { echo '```'; cat plan; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag and release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          CODENAME: ${{ steps.plan.outputs.codename }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: .ci/release.sh
