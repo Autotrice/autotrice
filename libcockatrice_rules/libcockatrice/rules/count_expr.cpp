@@ -1143,7 +1143,7 @@ std::optional<int> playerStat(const Node &node, const BoardView &board)
         } else if (node.listProp == QLatin1String("CardsInLibrary")) {
             value = player.library;
         } else {
-            value = player.counters.value(node.listProp.section(QLatin1Char('.'), 1).toLower(), 0);
+            value = player.counters.value(playerCounterKey(node.listProp.section(QLatin1Char('.'), 1)), 0);
         }
         if (!value) {
             return std::nullopt; // one unknown number makes the comparison unknown
@@ -1168,18 +1168,16 @@ std::optional<int> allPlayerCounters(const BoardView &board)
     if (board.playerStats.isEmpty()) {
         return std::nullopt;
     }
-    static const QSet<QString> known = {QStringLiteral("life"),   QStringLiteral("poison"),
-                                        QStringLiteral("energy"), QStringLiteral("experience"),
-                                        QStringLiteral("ticket"), QStringLiteral("rad")};
     int total = 0;
     for (const PlayerStats &player : board.playerStats) {
         for (auto it = player.counters.cbegin(); it != player.counters.cend(); ++it) {
-            if (!known.contains(it.key())) {
+            if (it.key() == QLatin1String("life")) {
+                continue;
+            }
+            if (playerCounterName(it.key()).isEmpty()) {
                 return std::nullopt;
             }
-            if (it.key() != QLatin1String("life")) {
-                total += it.value();
-            }
+            total += it.value();
         }
     }
     return total;
@@ -1494,7 +1492,7 @@ std::optional<int> playerNumber(const PlayerStats &player, const QString &prop, 
         return player.you ? board.yourRingLevel : std::nullopt;
     }
     if (prop.startsWith(QLatin1String("Counters."))) {
-        return player.counters.value(prop.mid(9), 0);
+        return player.counters.value(playerCounterKey(prop.mid(9)), 0);
     }
     return std::nullopt;
 }
@@ -1990,7 +1988,7 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
         return view->graveyard;
     }
     if (prop.startsWith(QLatin1String("Counters."))) {
-        return view->counters.value(prop.mid(9), 0);
+        return view->counters.value(playerCounterKey(prop.mid(9)), 0);
     }
     return std::nullopt;
 }
@@ -2649,7 +2647,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TargetHand:
             if (node.listProp.startsWith(QLatin1String("Counters."))) {
-                value = board.targetPlayerCounters.value(node.listProp.mid(9).toLower(), 0);
+                value = board.targetPlayerCounters.value(playerCounterKey(node.listProp.mid(9)), 0);
             } else if (node.listProp == QLatin1String("CommanderCasts")) {
                 value = board.targetPlayerCommanderCasts;
             } else {
@@ -2668,7 +2666,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.targetedControllerHand;
             } else if (node.listProp.startsWith(QLatin1String("Counters."))) {
                 // `TargetedController$Counters.Poison`: a counter kind the player doesn't have is 0.
-                value = board.targetedControllerCounters.value(node.listProp.mid(9).toLower(), 0);
+                value = board.targetedControllerCounters.value(playerCounterKey(node.listProp.mid(9)), 0);
             } else if (node.listProp == QLatin1String("Speed")) {
                 value = board.targetedControllerSpeed;
             } else if (node.listProp == QLatin1String("LandsInGraveyard")) {
@@ -5507,7 +5505,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::HistoryRemovedCounters;
-        node->listProp = parts.at(0).toUpper();
+        node->listProp = playerCounterKey(parts.at(0)).toUpper();
         node->listName = parts.at(1);
         return node;
     }
