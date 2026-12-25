@@ -248,6 +248,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -264,6 +265,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -288,6 +291,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -304,6 +308,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -319,6 +325,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
