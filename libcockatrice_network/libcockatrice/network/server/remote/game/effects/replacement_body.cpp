@@ -1746,7 +1746,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const Server_Card *victimCard,
                                               int amount,
                                               bool combat,
-                                              const Server_Card *damageSource)
+                                              const Server_Card *damageSource,
+                                              const QList<int> &spent)
 {
     DamageRedirectBodyPlan out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
@@ -1758,7 +1759,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     // The existing scan matches the filters, the remembered/imprinted sets and the other effects that would change
     // this damage; it refuses a second line, which is what non-combat damage does today.
     const effectsupport::DamageBodyHit hit = effectsupport::damageBody(
-        game, library, matchingSource, sourceControllerId, victim, victimCard, amount, combat);
+        game, library, matchingSource, sourceControllerId, victim, victimCard, amount, combat, spent);
     if (!hit.refusal.isEmpty()) {
         out.refusal = hit.refusal;
         return out;
@@ -1846,6 +1847,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     }
     out.applied = true;
     out.updated = hit.body.updated;
+    out.retireEffectId = hit.retiresEffect ? hit.effectId : -1;
     out.redirected = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount
                      : spec->damageBody.split > 0 ? qMin(spec->damageBody.split, amount)
                                                   : amount;
