@@ -84,13 +84,15 @@ TEST(T8_239SharesP6, CircleOfConfinementCardIsClean)
 
 TEST(T8_239SharesP6, InvokePrejudiceCardIsClean)
 {
-    EXPECT_EQ(reasons(QStringLiteral(
-                  "Name:T2\nManaCost:U U U U\nTypes:Enchantment\n"
-                  "T:Mode$ SpellCast | ValidCard$ Creature.OppCtrl+!SharesColorWith Valid Creature.YouCtrl | "
-                  "Execute$ TrigCounter | TriggerZones$ Battlefield\n"
-                  "SVar:TrigCounter:DB$ Counter | Defined$ TriggeredSpellAbility | UnlessCost$ X | UnlessPayer$ "
-                  "TriggeredActivator\nSVar:X:TriggeredCard$CardManaCost\n")).toStdString(),
-              "");
+    EXPECT_EQ(
+        reasons(QStringLiteral(
+                    "Name:T2\nManaCost:U U U U\nTypes:Enchantment\n"
+                    "T:Mode$ SpellCast | ValidCard$ Creature.OppCtrl+!SharesColorWith Valid Creature.YouCtrl | "
+                    "Execute$ TrigCounter | TriggerZones$ Battlefield\n"
+                    "SVar:TrigCounter:DB$ Counter | Defined$ TriggeredSpellAbility | UnlessCost$ X | UnlessPayer$ "
+                    "TriggeredActivator\nSVar:X:TriggeredCard$CardManaCost\n"))
+            .toStdString(),
+        "");
 }
 
 // A shares-with `Valid <selector>` reference on any other trigger stays refused: only a SpellCast offer fills it.
