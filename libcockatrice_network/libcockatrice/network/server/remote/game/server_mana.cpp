@@ -1442,7 +1442,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         for (Server_Card *attached : sacCard->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), sacCard->getId()});
+                                                 player->getPlayerId(), sacCard->getId(), attached->isBestowed()});
             }
         }
     }
@@ -5084,7 +5084,7 @@ void applyAltPicks(Server_Game *game,
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), card->getId()});
+                                                 player->getPlayerId(), card->getId(), attached->isBestowed()});
             }
         }
         // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them

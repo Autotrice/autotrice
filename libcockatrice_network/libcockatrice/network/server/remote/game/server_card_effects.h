@@ -347,6 +347,7 @@ struct ResolveDetachedAttachment
     int attachedCardId = -1;
     int parentPlayerId = -1;
     int parentCardId = -1;
+    bool bestowed = false; ///< KW-BESTOW: unattaching ends the bestow; undo marks it again
 };
 
 /// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.

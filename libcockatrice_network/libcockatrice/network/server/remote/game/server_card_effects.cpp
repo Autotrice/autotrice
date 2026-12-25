@@ -2857,8 +2857,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        undoStep.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        undoStep.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
+                                                             permanent->getId(), attached->isBestowed()});
                     }
                 }
             }
@@ -16955,8 +16955,9 @@ void moveDying(GameEventStorage &ges,
                     if (attached->getZone() && attached->getZone()->getPlayer()) {
                         const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                         if (!leavingSet.contains({attOwner, attached->getId()})) {
-                            undoStep.detachedAttachments.append(
-                                {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                            undoStep.detachedAttachments.append({attOwner, attached->getId(),
+                                                                 battlefield->getPlayerId(), permanent->getId(),
+                                                                 attached->isBestowed()});
                         }
                     }
                 }
@@ -17399,6 +17400,10 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             cmd.set_target_player_id(att.parentPlayerId);
             cmd.set_target_zone(ZoneNames::TABLE);
             cmd.set_target_card_id(newParentId);
+            if (att.bestowed) {
+                attCard->setBestowed(true);
+                serverrules::invalidateActiveEvalCache(game);
+            }
             attOwner->cmdAttachCard(cmd, rc, ges);
             attCard->setTimestamp(savedTimestamp);
         }

@@ -860,11 +860,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     needFinalFindings = true;
                     continue;
                 }
-                if (card && card->isBestowed() && card->getHostLeftBattlefield()) {
-                    card->setBestowed(false);
-                    serverrules::invalidateActiveEvalCache(game);
-                    continue;
-                }
                 if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;

@@ -240,10 +240,12 @@ FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
     if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
         return choice;
     }
-    static thread_local std::map<std::pair<const void *, int>, std::shared_ptr<const rules::CardScript>> cache;
+    // The source script is kept with its Aura face, so its address can't be reused for another card's.
+    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    static thread_local std::map<std::pair<const void *, int>, Derived> cache;
     const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
     if (const auto it = cache.find(key); it != cache.end()) {
-        return {it->second, 0};
+        return {it->second.second, 0};
     }
     rules::CardFace face = choice.script->faces[choice.face];
     QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -259,7 +261,7 @@ FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
     face.specCache.support.reset();
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(face);
-    return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+    return {cache.insert_or_assign(key, Derived{choice.script, std::move(script)}).first->second.second, 0};
 }
 
 FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)

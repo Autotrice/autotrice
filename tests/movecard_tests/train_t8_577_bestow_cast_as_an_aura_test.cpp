@@ -120,17 +120,19 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
-    {"eidolon", "Name:Test Eidolon\nManaCost:1 B\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:4 B\n"
-                "K:Deathtouch\n"
-                "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1 | AddToughness$ 1 | Description$ "
-                "Enchanted creature gets +1/+1.\n"},
+    {"eidolon",
+     "Name:Test Eidolon\nManaCost:1 B\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:4 B\n"
+     "K:Deathtouch\n"
+     "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Deathtouch | "
+     "Description$ Enchanted creature gets +1/+1 and has deathtouch.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"murder", "Name:Test Murder\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Eidolon", "Test Eidolon", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Eidolon", "Test Eidolon", "Test Bear", "Test Bear", "Test Murder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -526,6 +528,35 @@ TEST_F(BestowTest, UndoingTheResolveKeepsTheSpellBestowed)
     undoResolve(p);
     ASSERT_TRUE(in(p, ZoneNames::STACK, card));
     EXPECT_TRUE(card->isBestowed());
+}
+
+// The host leaving unattaches the Aura and ends the bestow; undoing that resolve must give both back.
+TEST_F(BestowTest, UndoingASpellThatRemovedTheHostKeepsTheAuraBestowed)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Bear");
+    Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(card, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, card, host)), Response::RespOk);
+    ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
+    resolveCard(p, card);
+    ASSERT_EQ(card->getParentCard(), host);
+    Server_Card *murder = put(p, "Test Murder", ZoneNames::STACK);
+    ASSERT_NE(murder, nullptr);
+    ASSERT_EQ(send(p, arrowCommand(p, murder, host)), Response::RespOk);
+    resolveCard(p, murder);
+    ASSERT_EQ(card->getParentCard(), nullptr);
+    ASSERT_FALSE(card->isBestowed());
+    undoResolve(p);
+    ASSERT_NE(card->getParentCard(), nullptr);
+    EXPECT_EQ(card->getParentCard()->getName(), QStringLiteral("Test Bear"));
+    EXPECT_TRUE(card->isBestowed());
+    const rules::CardFace *face = serverrules::faceOf(server.library, card);
+    ASSERT_NE(face, nullptr);
+    EXPECT_TRUE(face->types.contains(QStringLiteral("Aura")));
+    EXPECT_FALSE(face->types.contains(QStringLiteral("Creature")));
 }
 
 // CR 205.3m: without the Creature type it has no creature types either.
