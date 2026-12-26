@@ -95,6 +95,10 @@ struct CostPart
     [[nodiscard]] bool isCountersAll() const;
     /// `SubCounter<N/TYPE>`: N (a number, at least 1) counters of one type, not loyalty, off the ability's source.
     [[nodiscard]] bool isOwnCounters() const;
+    /// `RollDice<1/SIDES/NAME>`: roll one die as a cost; the result is the ability's SVar NAME (Clay Golem's X).
+    /// SIDES is 2..1000 and NAME a plain SVar name; anything else is not a roll cost the server can pay.
+    [[nodiscard]] bool isRollDice() const;
+    [[nodiscard]] int rollSides() const;
 
     [[nodiscard]] bool targetsSelf() const
     {
@@ -152,7 +156,9 @@ struct Cost
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, twobrid,
     /// Phyrexian, snow, `T`, `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Q`,
     /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
-    [[nodiscard]] QStringList unsupportedReasons() const;
+    /// @p allowRollDice: the caller is paying an activated ability's cost itself, so a `RollDice<1/SIDES/NAME>` part
+    /// is payable (alt, mana-ability, unless and mode costs leave it `cost:RollDice`).
+    [[nodiscard]] QStringList unsupportedReasons(bool allowRollDice = false) const;
     [[nodiscard]] bool isSupported() const
     {
         return unsupportedReasons().isEmpty();
