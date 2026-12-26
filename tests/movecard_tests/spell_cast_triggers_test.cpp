@@ -1179,7 +1179,8 @@ TEST(SpentTriggerCoverage, AnimateAndTokenBodiesAreRunnableOnlyInTheirNarrowShap
         return out.contains(QStringLiteral("param:Mana.TriggersWhenSpent"));
     };
     const char *creature = "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | Execute$ TrigBody";
-    EXPECT_FALSE(vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
+    EXPECT_FALSE(
+        vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
     EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Power$ 4 | Toughness$ 3"));
     EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ Self | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
     EXPECT_FALSE(vetoed("Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigBody",
