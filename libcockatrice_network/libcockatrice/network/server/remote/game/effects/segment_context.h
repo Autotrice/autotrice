@@ -131,6 +131,7 @@ struct SegmentContext
     bool pausedOut = false;
     int answersUsed = 0;
     int bargainedBefore = -1;        ///< card's bargained state before resolve asked it (restored on undo)
+    int teamworkBefore = -1;         ///< the same for its teamwork state
     bool bargainedCommitted = false; ///< true once runResolveSegment captures spellSnapshot with bargainedBefore
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;

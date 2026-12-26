@@ -571,11 +571,13 @@ struct CardRulesState
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
-    /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
-    /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
+    /// KW-BARGAIN / CASUALTY / CONSPIRE, server-only: whether the optional sacrifice (Conspire: the tap) was paid (-1:
+    /// not known, 0: no, 1: yes). Yes only once CostPayer made it, or the caster said so as the spell resolved; an
+    /// answer "pay" that isn't paid yet is only in extraCostChoice. Z, R as timesKicked; U: whole-struct snapshot, and
+    /// the payment's undo.
     int bargained = -1;
-    /// KW-TEAMWORK, server-only: the caster's answer, asked as the spell with K:Teamwork is cast, to whether the
-    /// teamwork additional cost (tap creatures) is paid (-1: not asked, 0: no, 1: yes). Z, R, U as bargained.
+    /// KW-TEAMWORK, server-only: whether the teamwork additional cost (tap creatures) was paid (-1: not known, 0: no,
+    /// 1: yes), recorded as bargained is. Z, R, U as bargained.
     int teamwork = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
@@ -1948,6 +1950,16 @@ public:
     void setTeamwork(int teamwork)
     {
         rules.teamwork = teamwork;
+    }
+    /// The optional additional cost can't be paid any more: its question is open again, and so are the modes, whose
+    /// number may depend on it.
+    void reopenExtraCostChoice()
+    {
+        rules.extraCostChoice = -1;
+        rules.bargained = -1;
+        rules.teamwork = -1;
+        rules.castModes.clear();
+        rules.castModesChosen = false;
     }
     void setKickerPaid(int kicks, bool buyback)
     {

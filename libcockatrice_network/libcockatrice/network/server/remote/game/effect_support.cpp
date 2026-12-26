@@ -191,6 +191,17 @@ void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, 
     facts.choosingPlayerId = -1;
 }
 
+/// The caster of @p spell answered that they pay its optional cost @p keyword (Bargain, Teamwork). Its number of modes
+/// and targets follows that answer before the payment is made; once the spell resolves, the recorded state is known.
+bool optionalCostPlanned(const rules::CardScriptLibrary &library, const Server_Card *spell, QLatin1String keyword)
+{
+    if (!spell || spell->getExtraCostChoice() != 0) {
+        return false;
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, spell);
+    return face && std::any_of(face->keywords.cbegin(), face->keywords.cend(),
+                               [keyword](const QString &line) { return line.startsWith(keyword); });
+}
 } // namespace
 
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
@@ -1117,7 +1128,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.optionalCostPaid = ctx.spell->getOptionalCostPaid() > 0; // the caster's answer as it resolves
     }
     if (ctx.spell && ctx.spell->getBargained() >= 0) {
-        board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+        board.bargained = ctx.spell->getBargained() > 0; // paid, or the caster's answer as it resolves
+    } else if (optionalCostPlanned(library, ctx.spell, QLatin1String("Bargain"))) {
+        board.bargained = true;
     }
     if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
         !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
@@ -1245,7 +1258,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // manual cast of one with it leaves no record and stays unknown.
         const rules::CardFace *teamworkFace = serverrules::faceOf(library, ctx.spell);
         board.teamwork =
-            rules::teamworkPaid(teamworkFace ? teamworkFace->keywords : QStringList(), ctx.spell->getTeamwork());
+            ctx.spell->getTeamwork() < 0 && optionalCostPlanned(library, ctx.spell, QLatin1String("Teamwork"))
+                ? std::optional<bool>(true)
+                : rules::teamworkPaid(teamworkFace ? teamworkFace->keywords : QStringList(), ctx.spell->getTeamwork());
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
