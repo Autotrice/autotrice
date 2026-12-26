@@ -87,3 +87,37 @@ TEST(T8321CostPartsUnlessCostP5, TargetedPlayerDrawsFourIsSupported)
     EXPECT_EQ(spec.part.amount, 4);
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Targeted);
 }
+
+TEST(T8321CostPartsUnlessCostP5, CostPricedFromAnEarlierLinksCardIsPlannedLate)
+{
+    // The chosen / remembered card exists only after the earlier links are planned, so these are planned late; the
+    // triggering spell and the source are known up front.
+    EXPECT_TRUE(
+        specOf(QStringLiteral("DB$ Sacrifice | Defined$ Remembered | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                              "UnlessPayer$ You"))
+            .pricesEarlierCard);
+    EXPECT_TRUE(specOf(QStringLiteral("DB$ Sacrifice | Defined$ You | SacValid$ Card.ChosenCard | "
+                                      "UnlessCost$ DefinedCost_ChosenCard | UnlessPayer$ You"))
+                    .pricesEarlierCard);
+    EXPECT_FALSE(specOf(QStringLiteral("DB$ Counter | Defined$ TriggeredSpellAbility | "
+                                       "UnlessCost$ DefinedSACost_TriggeredSpellAbility | "
+                                       "UnlessPayer$ TriggeredActivator | UnlessSwitched$ True"))
+                     .pricesEarlierCard);
+    EXPECT_FALSE(
+        specOf(QStringLiteral("DB$ Sacrifice | UnlessCost$ DefinedCost_Self | UnlessPayer$ You")).pricesEarlierCard);
+}
+
+TEST(T8321CostPartsUnlessCostP5, FlashShapedChainIsSupported)
+{
+    const QString text = QStringLiteral(
+        "Name:Test Flash\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Hidden$ "
+        "True | Mandatory$ True | RememberChanged$ True | "
+        "SubAbility$ DBSac\n"
+        "SVar:DBSac:DB$ SacrificeAll | Defined$ Remembered | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+        "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
+}

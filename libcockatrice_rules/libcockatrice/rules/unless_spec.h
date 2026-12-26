@@ -40,6 +40,10 @@ struct UnlessSpec
     /// t8-796a: the cost (or a part amount) names an SVar that reads `Count$ChosenNumber`, a number an earlier
     /// ChooseNumber link of the same resolve picks. The amount is known only when the plan reaches the link.
     bool readsChosenNumber = false;
+    /// t8-321: a part prices the cost from the card an earlier link of the same resolve chose or remembered
+    /// (`DefinedCost_ChosenCard`, `DefinedCost_Remembered_Minus2`). Like readsChosenNumber, what is owed is known only
+    /// when the plan reaches the link, so the link is planned late.
+    bool pricesEarlierCard = false;
     Cost cost; ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.

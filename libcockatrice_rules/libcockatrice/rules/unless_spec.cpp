@@ -856,6 +856,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.unsupported.append(QStringLiteral("unless:per-counter"));
         }
     }
+    for (const CostPart &each : spec.allParts()) {
+        const std::optional<DefinedCostSource> priced = definedCostSource(each.kind);
+        spec.pricesEarlierCard = spec.pricesEarlierCard || (priced && (priced->defined == QLatin1String("ChosenCard") ||
+                                                                       priced->defined == QLatin1String("Remembered")));
+    }
     return spec;
 }
 

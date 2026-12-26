@@ -522,6 +522,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         // the card that bears the cost. t8-321: the chosen card, the remembered card (less {N}) and the triggering
         // spell are priced the same way, from the card the part's Defined$ word names.
         bool ownManaCost = false;
+        bool namedNothing = false;
         for (const rules::CostPart &each : unless.allParts()) {
             const std::optional<rules::DefinedCostSource> priced = rules::definedCostSource(each.kind);
             if (!priced) {
@@ -533,14 +534,21 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 priceCard = ctx.sourcePermanent;
             } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
                 priceCard = ctx.triggeredSpell;
-            } else if (ctx.library) {
-                // The one card an earlier link chose or remembered; none, or several, can't be priced as one cost.
+            } else if (ctx.library && ctx.remembered) {
+                // The one card an earlier link chose or remembered. The link is planned late (`__UnlessLate`), once
+                // those links are, so the card is known here. Several can't be priced as one cost; none leaves nothing
+                // for the effect to act on, so nothing is owed.
                 QList<EffectTarget> named;
                 const QString refusal =
                     definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(priced->defined), ctx, named);
-                if (refusal.isEmpty() && named.size() == 1) {
-                    priceCard = named.first().card;
+                if (!refusal.isEmpty() || named.size() > 1) {
+                    return false;
                 }
+                if (named.isEmpty()) {
+                    namedNothing = true;
+                    continue;
+                }
+                priceCard = named.first().card;
             }
             const rules::CardFace *face =
                 priceCard && ctx.library ? serverrules::printedFaceOf(*ctx.library, priceCard) : nullptr;
@@ -550,7 +558,21 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             int reduce = priced->reduce;
             for (rules::ManaShard shard : rules::ManaCost::parse(face->manaCost).shards) {
                 if (shard.kind == rules::ManaShard::X) {
-                    continue; // an X shard counts 0 off the stack or battlefield
+                    // CR 107.3a / 202.3e: an X shard counts 0 off the stack or battlefield, but a spell on the stack
+                    // counts the X its caster chose.
+                    int x = 0;
+                    if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
+                        x = priceCard->getXPaid();
+                        if (x < 0) {
+                            return false; // no X was chosen for it: what is owed can't be read
+                        }
+                    }
+                    if (x <= 0) {
+                        continue;
+                    }
+                    shard.kind = rules::ManaShard::Generic;
+                    shard.generic = x;
+                    shard.text = QString::number(x);
                 }
                 if (shard.kind == rules::ManaShard::Generic && reduce > 0) {
                     const int taken = qMin(reduce, shard.generic);
@@ -563,6 +585,9 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 }
                 cost.mana.shards.append(shard);
             }
+        }
+        if (namedNothing && cost.mana.shards.isEmpty() && !unless.hasMana) {
+            free = true; // the card the cost prices is not there: the effect has nothing to act on, nothing is owed
         }
         text = literalText;
         if (unless.hasPart) {
@@ -4459,7 +4484,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
     rules::ScriptAbility judgedLink = link;
     if (link.has(QStringLiteral("UnlessCost")) &&
-        (!state.lateUnlessAllowed || std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
+        (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
+         std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
             return each.api == QLatin1String("ChooseNumber");
         }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
@@ -6535,8 +6561,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                                unless.payer != rules::UnlessSpec::Payer::Targeted && unless.readsChosenNumber &&
-                                state.lateUnlessAllowed;
+                                unless.payer != rules::UnlessSpec::Payer::Targeted &&
+                                (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.

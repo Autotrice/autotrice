@@ -7399,21 +7399,23 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
         // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
         // link (a late unless), which the shapes below can run; every other form stays manual.
-        if (unless.readsChosenNumber) {
+        if (unless.readsChosenNumber || unless.pricesEarlierCard) {
             bool conditioned = false;
             for (const auto &pair : withUnless.params) {
                 conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
                               pair.first == QLatin1String("Optional") ||
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
-            const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
-                              // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
-                              // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                              withUnless.api != QLatin1String("StoreSVar") &&
-                              (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
-                              unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
-                              !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
-                              !withUnless.has(QStringLiteral("UnlessTriggerCost"));
+            const bool late =
+                (unless.pricesEarlierCard || (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
+                !conditioned &&
+                // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
+                // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
+                withUnless.api != QLatin1String("StoreSVar") &&
+                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
+                !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
+                !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
                 reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
