@@ -6645,10 +6645,12 @@ static void offerReturnTrigger(Server_Game *game,
             return;
         }
     }
-    Server_Card *offer = player->createTokenCard(
-        stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0, entry.returnText, true, ges,
-        false, QString(), QString(),
-        AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1, rules::kImmediateTriggerOffer});
+    // The host as it was: it has left since, and may be a face-down card by now.
+    Server_Card *offer =
+        player->createTokenCard(stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0,
+                                entry.returnText, true, ges, false, QString(), QString(),
+                                AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1,
+                                                 rules::kImmediateTriggerOffer, nullptr, entry.sourceZoneChanges});
     if (!offer) {
         return;
     }

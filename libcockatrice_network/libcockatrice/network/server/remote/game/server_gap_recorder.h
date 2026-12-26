@@ -27,7 +27,8 @@ struct GapRecord
     QString card;        ///< card name (data)
     QString ability;     ///< the script line or ability involved: `A:1`, `T:0`, `SP`, or the script text
     QString api;         ///< the effect API (`Draw`, `ChangeZone`) when known
-    QString detail;      ///< script text or the refusal wording, with the card name replaced by CARDNAME
+    QString detail;      ///< script text or the refusal wording, with the card name replaced by CARDNAME and
+                         ///< player names by PLAYER
     QString triggerMode; ///< the trigger mode (`ChangesZone`) when a trigger is involved
     QString site;        ///< which hook recorded it (`resolve`, `activate`, `trigger`, `mana`, `selector`, ...)
     QString deckKey;     ///< stable hash of the decklist of the player whose card hit the gap (no deck name or owner)
@@ -111,7 +112,8 @@ private:
     int playerCount = 0;
 };
 
-/// The one entry every fallback site calls. Records nothing unless @p game automates card effects.
+/// The one entry every fallback site calls. Records nothing unless @p game automates card effects. @p card is a card's
+/// name or empty, never a player's; player names in @p detail are replaced here.
 void recordGap(const Server_Game *game,
                const QString &code,
                const QString &card,

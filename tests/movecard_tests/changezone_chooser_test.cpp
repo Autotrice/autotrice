@@ -19,6 +19,7 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
+#include <QHash>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -27,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -47,6 +49,15 @@ public:
     {
         ++calls;
         return static_cast<unsigned int>(min);
+    }
+};
+
+class HighestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int, int max) override
+    {
+        return static_cast<unsigned int>(max);
     }
 };
 
@@ -112,6 +123,13 @@ const char *kScripts[][2] = {
                 "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+faceUp+withDisguise\n"},
+    // #4124: the same with cards that lie face up in exile (as Jeskai Infiltrator does), manifested.
+    {"openpile", "Name:Test Open Pile\nManaCost:2 U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | ChangeType$ Creature.YouCtrl | Hidden$ True | ChangeNum$ 2 | "
+                 "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBManifest\n"
+                 "SVar:DBManifest:DB$ Manifest | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"hood", "Name:Test Hood\nManaCost:1 U\nTypes:Creature Rogue\nPT:1/4\nK:Disguise:2\n"},
     {"mask", "Name:Test Mask\nManaCost:1 U\nTypes:Creature Rogue\nPT:3/3\nK:Disguise:3\n"},
 };
 
@@ -126,6 +144,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Hood", "main");
+    deck.addCard("Test Open Pile", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -250,6 +270,95 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// The moves between @p from and @p to in @p ges, as the other players (@p others) or the moving player get them.
+    static QList<Event_MoveCard> movesOf(const GameEventStorage &ges, const char *from, const char *to, bool others)
+    {
+        QList<Event_MoveCard> moves;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_MoveCard::ext) ||
+                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) != others) {
+                continue;
+            }
+            const Event_MoveCard &move = event.GetExtension(Event_MoveCard::ext);
+            if (move.start_zone() == from && move.target_zone() == to) {
+                moves.append(move);
+            }
+        }
+        return moves;
+    }
+
+    /// #4124: @p name puts two creatures into a shuffled pile and back face down. Following the ids must lead another
+    /// player to the wrong card when the shuffle swaps them, no move may name a face-down card to them, and the player
+    /// who owns the pile is told which card is which.
+    void pileIsShuffled(const QString &name)
+    {
+        startGame();
+        Server_Player *caster = players[0];
+        Server_Card *mask = put(caster, QStringLiteral("Test Mask"), ZoneNames::TABLE);
+        Server_Card *hood = put(caster, QStringLiteral("Test Hood"), ZoneNames::TABLE);
+        ASSERT_NE(mask, nullptr);
+        ASSERT_NE(hood, nullptr);
+        ASSERT_NE(mask, hood);
+        const int maskId = mask->getId();
+        const int hoodId = hood->getId();
+        Server_Card *spell = put(caster, name, ZoneNames::STACK);
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage asked;
+        ASSERT_EQ(caster->cmdResolveCard(cmd, rc, asked), Response::RespOk);
+        const Event_PromptRequest request = requestOf(asked);
+        ASSERT_EQ(request.prompt().options_size(), 2);
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        reply.add_option(1);
+        GameEventStorage done;
+        HighestRng swaps; // the shuffle exchanges two cards
+        rng = &swaps;
+        const Response::ResponseCode answered = caster->cmdPromptResponse(reply, rc, done);
+        rng = &testRng;
+        ASSERT_EQ(answered, Response::RespOk);
+        ASSERT_TRUE(mask->getFaceDown());
+        ASSERT_TRUE(hood->getFaceDown());
+
+        QHash<int, int> toExile;
+        for (const Event_MoveCard &move : movesOf(done, ZoneNames::TABLE, ZoneNames::EXILE, true)) {
+            toExile.insert(int(move.card_id()), int(move.new_card_id()));
+        }
+        QHash<int, int> toTable;
+        for (const Event_MoveCard &move : movesOf(done, ZoneNames::EXILE, ZoneNames::TABLE, true)) {
+            toTable.insert(int(move.card_id()), int(move.new_card_id()));
+            EXPECT_FALSE(move.has_card_name()) << move.card_name();
+            EXPECT_FALSE(move.has_new_card_provider_id());
+        }
+        ASSERT_EQ(toTable.size(), 2);
+        ASSERT_TRUE(toTable.contains(toExile.value(maskId, -1))) << "the clients know every id the moves name";
+        ASSERT_TRUE(toTable.contains(toExile.value(hoodId, -1)));
+        EXPECT_EQ(toTable.value(toExile.value(maskId)), hood->getId());
+        EXPECT_EQ(toTable.value(toExile.value(hoodId)), mask->getId());
+
+        const QList<Event_MoveCard> own = movesOf(done, ZoneNames::EXILE, ZoneNames::TABLE, false);
+        ASSERT_EQ(own.size(), 2);
+        for (const Event_MoveCard &move : own) {
+            const Server_Card *card = int(move.new_card_id()) == mask->getId() ? mask : hood;
+            EXPECT_EQ(QString::fromStdString(move.card_name()), card->getName());
+        }
+
+        ASSERT_EQ(undoResolve(caster), Response::RespOk);
+        const QList<Server_Card *> back = caster->getZones().value(ZoneNames::TABLE)->getCards();
+        ASSERT_EQ(back.size(), 2);
+        QStringList names;
+        for (const Server_Card *card : back) {
+            EXPECT_FALSE(card->getFaceDown());
+            names.append(card->getName());
+        }
+        names.sort();
+        EXPECT_EQ(names, (QStringList{QStringLiteral("Test Hood"), QStringLiteral("Test Mask")}));
+        EXPECT_TRUE(caster->getZones().value(ZoneNames::EXILE)->getCards().isEmpty());
     }
 
     /// Casts @p name at @p target, answers the pick as @p chooser, then undoes it.
@@ -428,6 +537,16 @@ TEST_F(ChangeZoneChooserTest, BattlefieldPickExilesFaceDownThenCloaks)
     EXPECT_EQ(cloaked, 1);
     EXPECT_EQ(table->getCards().size(), 3);
     EXPECT_EQ(caster->getZones().value(ZoneNames::EXILE)->getCards().size(), 0) << "the cloak left exile";
+}
+
+TEST_F(ChangeZoneChooserTest, AShuffledFaceDownPileCannotBeFollowed)
+{
+    pileIsShuffled(QStringLiteral("Test Culprit"));
+}
+
+TEST_F(ChangeZoneChooserTest, AShuffledPileExiledFaceUpCannotBeFollowed)
+{
+    pileIsShuffled(QStringLiteral("Test Open Pile"));
 }
 
 TEST_F(ChangeZoneChooserTest, BattlefieldPickMayTakeNone)
