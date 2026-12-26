@@ -53,7 +53,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -765,6 +767,44 @@ TEST_F(RoomUnlockTest, RefusedWhenTheManaIsShortAndNothingIsPaid)
     EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
     EXPECT_EQ(pool(players[0], "b"), 1);
     EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST(StaticUnlockSelectorRules, SelectorMatchesOnlyAnUnlockSpecialAction)
+{
+    const auto selector = rules::SpellAbilitySelector::parse(QStringLiteral("Static.Unlock"));
+    EXPECT_TRUE(selector.isSupported());
+    rules::SpellAbilityFacts facts;
+    facts.isSpecialAction = true;
+    facts.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
+    for (const auto other :
+         {rules::SpellAbilityFacts::SpecialAction::Plot, rules::SpellAbilityFacts::SpecialAction::Foretell,
+          rules::SpellAbilityFacts::SpecialAction::TurnFaceUp}) {
+        facts.specialAction = other;
+        EXPECT_EQ(selector.matches(facts), rules::Match::No);
+    }
+    rules::SpellAbilityFacts spell;
+    EXPECT_NE(selector.matches(spell), rules::Match::Yes);
+    rules::SpellAbilityFacts morph;
+    morph.isSpecialAction = true;
+    morph.isTurnFaceUp = true;
+    morph.turnUpKeyword = QStringLiteral("Morph");
+    EXPECT_EQ(selector.matches(morph), rules::Match::No);
+    // The other special-action words do not match an unlock.
+    facts.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(rules::SpellAbilitySelector::parse(QStringLiteral("Static.Plotting")).matches(facts), rules::Match::No);
+}
+
+TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockButStaysRefused)
+{
+    const auto ability = rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1"));
+    const rules::CostModifier mod = rules::CostModifier::parse(ability);
+    EXPECT_EQ(mod.applies, rules::CostModifier::Applies::SpecialAction);
+    EXPECT_EQ(mod.specialActionKind, rules::CostModifier::SpecialActionKind::Unlock);
+    EXPECT_EQ(mod.activator, rules::CostModifier::Activator::You);
+    EXPECT_EQ(rules::CostModifier::staticReasons(ability), QStringList{QStringLiteral("unlock-not-priced")});
+    EXPECT_FALSE(mod.pricesSpells());
 }
 
 } // namespace
