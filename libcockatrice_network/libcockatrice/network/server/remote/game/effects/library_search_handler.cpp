@@ -92,6 +92,17 @@ QString alternativeZoneName(const QString &forge)
                                                : QString(ZoneNames::SIDEBOARD);
 }
 
+/// Whether @p card has the keyword "While you're searching your library, you may cast CARDNAME from your library."
+bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return false;
+    }
+    return face->keywords.contains(
+        QStringLiteral("While you're searching your library, you may cast CARDNAME from your library."));
+}
+
 int positionOf(const Server_CardZone *deck, int cardId)
 {
     const QList<Server_Card *> &cards = deck->getCards();
@@ -152,6 +163,12 @@ public:
         search = forbidden ? Search::Forbidden : Search::Done;
     }
 
+    /// Cast-in-search: the library card cast (put on the stack) before the search goes on, or -1.
+    void setCastFirst(int cardId)
+    {
+        castFirstId = cardId;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -181,6 +198,32 @@ public:
             shuffleLibrary(); // "shuffle and put the card on top": the shuffle comes first
         }
         QList<ResolveUndoStep> moveSteps; // one per moved card: undo puts it back at its slot
+        if (castFirstId >= 0) {
+            // The spell is cast while the search is open: it goes to the stack before the picks and the shuffle.
+            Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+            const int castPos = positionOf(deck, castFirstId);
+            if (stack && castPos >= 0) {
+                Server_Card *spell = deck->getCards().at(castPos);
+                const QString spellName = spell->getName();
+                CardToMove castMove;
+                castMove.set_card_id(castPos);
+                if (mutators::moveCard(player, ges, deck, {&castMove}, stack, int(stack->getCards().size()), 0) ==
+                    Response::RespOk) {
+                    ResolveUndoStep castStep;
+                    castStep.kind = ResolveUndoStep::Handler;
+                    castStep.handler = kFamily;
+                    castStep.playerId = player->getPlayerId();
+                    castStep.cardId = spell->getId();
+                    castStep.data.insert(QStringLiteral("search"), true);
+                    castStep.data.insert(QStringLiteral("origin"), QString(ZoneNames::DECK));
+                    castStep.data.insert(QStringLiteral("zone"), QString(ZoneNames::STACK));
+                    castStep.data.insert(QStringLiteral("holder"), player->getPlayerId());
+                    castStep.data.insert(QStringLiteral("slot"), castPos);
+                    castStep.data.insert(QStringLiteral("name"), spellName);
+                    moveSteps.append(castStep);
+                }
+            }
+        }
         int foundCount = 0;
         int foundId = -1;
         QStringList foundNames;
@@ -339,6 +382,7 @@ private:
     bool shuffle;
     int libraryX;
     bool announceEmpty;
+    int castFirstId = -1; ///< cast-in-search: the library card put on the stack first
     QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
@@ -785,6 +829,51 @@ QString planSearchBy(const rules::ScriptAbility &link,
     constraint.shareLandType = spec.shareLandType;
     constraint.differentPowers = spec.differentPowers;
     const bool constrained = references || spec.shareLandType || spec.differentPowers;
+    // KW cast-in-search (Panglacial Wurm): "While you're searching your library, you may cast CARDNAME from your
+    // library." The searcher is asked first, before choosing; a yes puts the spell on the stack (execute) and the
+    // search goes on without it. Payment stays by hand.
+    int castInSearchId = -1;
+    if (looks && !otherChooser && ctx.game && ctx.game->getAutomateCardEffects()) {
+        QList<Server_Card *> castable;
+        for (Server_Card *card : deck->getCards()) {
+            if (!card->getFaceDown() && cardMayBeCastWhileSearching(*ctx.library, card)) {
+                castable.append(card);
+            }
+        }
+        if (!castable.isEmpty()) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = searcher->getPlayerId();
+            prompt.text = QStringLiteral("While searching your library you may cast a card from it: cast it now?");
+            PromptOption decline;
+            decline.key = QStringLiteral("no");
+            decline.label = QStringLiteral("Don't cast anything");
+            prompt.options.append(decline);
+            for (const Server_Card *card : castable) {
+                PromptOption option;
+                option.key = QStringLiteral("cast%1").arg(card->getId());
+                option.label = QStringLiteral("Cast %1 from your library").arg(card->getName());
+                prompt.options.append(option);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            if (keys.size() != 1) {
+                return QStringLiteral("answer whether to cast a card while searching");
+            }
+            if (keys.first() != decline.key) {
+                bool okId = false;
+                const int id = keys.first().mid(4).toInt(&okId);
+                const int at = okId && keys.first().startsWith(QLatin1String("cast")) ? positionOf(deck, id) : -1;
+                const Server_Card *picked = at >= 0 ? deck->getCards().at(at) : nullptr;
+                if (!picked || !castable.contains(const_cast<Server_Card *>(picked))) {
+                    return QStringLiteral("the card to cast is no longer in the library");
+                }
+                castInSearchId = id;
+            }
+        }
+    }
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
         const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
@@ -1259,6 +1348,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (looks) {
         effect->setSearch(restriction.cantSearch != nullptr);
     }
+    effect->setCastFirst(castInSearchId);
     out.effects.append(std::move(effect));
     return {};
 }

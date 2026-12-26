@@ -204,6 +204,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Your deck can't have basic land cards.)", K::Ignored);
     add(R"(Remove CARDNAME from your deck before playing if you're not playing for ante.)", K::Ignored);
     add(R"(CARDNAME can only attack alone.)", K::Read);
+    add(R"(While you're searching your library, you may cast CARDNAME from your library.)", K::Partly,
+        R"(pay its mana cost by hand; the search offers the cast and puts it on the stack)");
     add(R"(Suspend)", K::Read);
     add(R"(Station)", K::Read);
     add(R"(Madness)", K::Read);
