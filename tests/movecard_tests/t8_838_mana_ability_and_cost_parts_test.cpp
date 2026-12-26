@@ -544,3 +544,15 @@ TEST_F(ForageCostTest, DecliningKeepsTheFood)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Food")), 1);
     EXPECT_EQ(lifeOf(players[0]), life);
 }
+
+TEST(ForageCostSupportTest, ForagePromptTextNamesTheCost)
+{
+    const rules::ScriptAbility link =
+        rules::UnlessSpec::fromTriggerCost(rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ Forage")));
+    const rules::UnlessSpec spec = rules::UnlessSpec::parse(link, nullptr);
+    ASSERT_TRUE(spec.isSupported());
+    const QString text = spec.partText();
+    EXPECT_FALSE(text.isEmpty());
+    EXPECT_TRUE(text.contains(QStringLiteral("Food"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("graveyard"))) << text.toStdString();
+}

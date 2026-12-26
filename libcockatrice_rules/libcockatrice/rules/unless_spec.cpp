@@ -1236,6 +1236,9 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("Blight")) {
         return QStringLiteral("blight %1").arg(number);
     }
+    if (part.kind == QLatin1String("Forage")) {
+        return QStringLiteral("forage (sacrifice a Food or exile three cards from your graveyard)");
+    }
     if (part.kind == QLatin1String("ExileAnyGrave")) {
         return QStringLiteral("exile it from the graveyard");
     }
@@ -1333,7 +1336,8 @@ QString UnlessSpec::partText() const
     QStringList texts;
     for (const CostPart &each : allParts()) {
         if (each.amount >= 1 || UnlessSpec::isVariableAmount(each) || each.kind == QLatin1String("LifeTotalHalfUp") ||
-            definedCostSource(each.kind) || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
+            definedCostSource(each.kind) || each.kind == QLatin1String("Forage") ||
+            (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
             (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {
             texts.append(textOf(each));
         }
