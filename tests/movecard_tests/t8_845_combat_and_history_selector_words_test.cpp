@@ -33,15 +33,27 @@ QStringList reasonsOfText(const char *text)
 
 } // namespace
 
-TEST(T8845CombatHistoryWords, DiscardOfTheSacrificedCreaturesColoursIsReadable)
+TEST(T8845CombatHistoryWords, SpellSacrificeIsNotRecordedSoSacrificedColoursStayManual)
 {
+    // A spell's sacrifice cost is not recorded by the server, so the colours cannot be read at resolve.
     const QStringList reasons =
         reasonsOfText("Name:Mind Extraction\n"
                       "ManaCost:2 B\n"
                       "Types:Sorcery\n"
                       "A:SP$ Discard | Cost$ 2 B Sac<1/Creature> | ValidTgts$ Player | DiscardValid$ "
-                      "Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ Target player "
-                      "reveals their hand and discards all cards of each of the sacrificed creature's colors.\n");
+                      "Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ x\n");
+    EXPECT_FALSE(reasons.isEmpty());
+}
+
+TEST(T8845CombatHistoryWords, ActivatedSacrificeColoursAreReadable)
+{
+    const QStringList reasons =
+        reasonsOfText("Name:Made Up\n"
+                      "ManaCost:2 B\n"
+                      "Types:Creature Imp\n"
+                      "PT:1/1\n"
+                      "A:AB$ Discard | Cost$ 2 B Sac<1/Creature> | ValidTgts$ Player | DiscardValid$ "
+                      "Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ x\n");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 

@@ -2261,6 +2261,8 @@ bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const 
     return amountOk && countOk && amount == count;
 }
 
+static bool costRecordsSacrifice(const ScriptAbility &ability);
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3455,6 +3457,12 @@ void checkParams(const ScriptAbility &ability,
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
+                }
+                // The server records the sacrificed card only for an activated ability's cost, so a spell's
+                // `SharesColorWith Sacrificed` would be Unknown at resolve.
+                if (badParts.isEmpty() && set.contains(QLatin1String("SharesColorWith Sacrificed")) &&
+                    (ability.kind != QLatin1String("AB") || !costRecordsSacrifice(ability))) {
+                    reasons.append(QStringLiteral("valid:SharesColorWith Sacrificed"));
                 }
             }
             continue;
