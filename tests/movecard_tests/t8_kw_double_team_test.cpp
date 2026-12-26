@@ -505,7 +505,8 @@ TEST(DoubleTeam, TheKeywordBecomesAnAttackTrigger)
 
 TEST(DoubleTeam, AMalformedKeywordLineIsNotRecognisedAsRead)
 {
-    const QString text = QStringLiteral("Name:Bad Twins\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\nK:Double team:2\n");
+    const QString text =
+        QStringLiteral("Name:Bad Twins\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\nK:Double team:2\n");
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
     QStringList reasons;
     for (const auto &k : s.keywordLines) {
