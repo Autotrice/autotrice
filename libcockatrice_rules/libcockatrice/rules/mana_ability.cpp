@@ -1381,12 +1381,6 @@ bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
     return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
 }
 
-bool TypeGrant::readsTypes(const ScriptAbility &ability)
-{
-    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
-    return !selector.isEmpty() && !selectorTestsNoType(selector);
-}
-
 bool TypeGrant::decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const
 {
     if (!supported() || chosenType || station > 0 || !condition.hasSVarCheck || condition.hasSecondSVarCheck ||

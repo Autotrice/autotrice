@@ -55,11 +55,12 @@ bool anyStatic(const QList<Server_Player *> &players,
                const QString &mode,
                bool typeChanging)
 {
-    const auto counts = [&](const rules::CardFace &face, const rules::ScriptAbility &ability,
+    const auto counts = [&](const rules::CardFace &face, const rules::ScriptAbility &ability, const Server_Card *source,
                             const Server_Player *controller) {
-        return typeChanging ? rules::changesTypes(ability) &&
-                                  !serverrules::typeSettledByDevotion(ability, face.svars, controller, library)
-                            : ability.api == mode;
+        return typeChanging
+                   ? rules::changesTypes(ability) &&
+                         !serverrules::typeSettledByDevotion(ability, face.svars, source, controller, players, library)
+                   : ability.api == mode;
     };
     if (!players.isEmpty()) {
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
@@ -70,7 +71,7 @@ bool anyStatic(const QList<Server_Player *> &players,
                     continue;
                 }
                 for (const rules::ScriptAbility &ability : face->statics) {
-                    if (counts(*face, ability, ref.player)) {
+                    if (counts(*face, ability, ref.card, ref.player)) {
                         return true;
                     }
                 }
@@ -86,7 +87,7 @@ bool anyStatic(const QList<Server_Player *> &players,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (counts(*face, ability, player)) {
+                if (counts(*face, ability, card, player)) {
                     return true;
                 }
             }

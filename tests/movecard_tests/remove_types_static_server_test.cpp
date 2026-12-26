@@ -125,6 +125,15 @@ const char *kScripts[][2] = {
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\nS:Mode$ Devotion | ValidPlayer$ You\n"},
     {"larder", "Name:Test Larder\nManaCost:3 G\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.Other | AddType$ Artifact & Food\n"},
+    {"mutation", "Name:Test Mutation\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Creature & Insect | "
+                 "RemoveCardTypes$ True | RemoveCreatureTypes$ True\n"},
+    {"elkhood", "Name:Test Elkhood\nManaCost:1 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Creature & Elk | "
+                "RemoveCardTypes$ True | RemoveCreatureTypes$ True\n"},
+    {"luxury", "Name:Test Luxury\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:3\n"
+               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Permanent | AddType$ Creature | "
+               "RemoveType$ Planeswalker\n"},
     {"sweep",
      "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
     {"construct", "Name:Test Construct\nManaCost:3\nTypes:Legendary Artifact Creature Construct Equipment\nPT:3/3\n"},
@@ -454,28 +463,62 @@ TEST_F(RemoveTypesStaticTest, ADevotionBonusCountsForTheGod)
     EXPECT_TRUE(anyTypeChange());
 }
 
-// Ygra: "other creatures are Food artifacts" depends on whether the God is a creature (CR 613.8), whichever came first.
-TEST_F(RemoveTypesStaticTest, ALineThatAffectsCreaturesWaitsForTheGodsOwn)
+// With another effect that could change the God's types, the order they apply in matters (CR 613.8): left in doubt.
+TEST_F(RemoveTypesStaticTest, AGodStaysInDoubtWhileALineAffectsCreatures)
 {
     startGame();
-    const QStringList noCreature = {"Legendary", "Enchantment"};
-    Server_Card *early = put(players[0], "Test God", ZoneNames::TABLE);
-    put(players[0], "Test Larder", ZoneNames::TABLE);
-    Server_Card *late = put(players[1], "Test God", ZoneNames::TABLE);
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test God", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());
-    for (const bool cached : {false, true}) {
-        serverrules::setEvalCacheEnabledForTest(cached);
-        serverrules::BoardEvalScope scope(game, server.library);
-        EXPECT_EQ(typesOf(early), noCreature);
-        EXPECT_EQ(typesOf(late), noCreature);
-        EXPECT_TRUE(typesOf(bear).contains("Artifact"));
+    Server_Card *larder = put(players[1], "Test Larder", ZoneNames::TABLE); // Ygra
+    EXPECT_TRUE(anyTypeChange());
+    EXPECT_EQ(count("Artifact", anyTypeChange()), -1);
+    move(players[1], larder, ZoneNames::GRAVE);
+    EXPECT_FALSE(anyTypeChange());
+}
+
+TEST_F(RemoveTypesStaticTest, AGodStaysInDoubtWhileAnAttachmentChangesItsTypes)
+{
+    // Darksteel Mutation, Kenrith's Transformation, Luxior
+    for (const char *name : {"Test Mutation", "Test Elkhood", "Test Luxury"}) {
+        SCOPED_TRACE(name);
+        delete game;
+        game = nullptr;
+        for (auto *&ui : uis) {
+            delete ui;
+            ui = nullptr;
+        }
+        for (int i = 0; i < 2; ++i) {
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+        startGame();
+        Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+        Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *attachment = put(players[1], name, ZoneNames::TABLE);
+        attach(players[1], attachment, bear);
+        EXPECT_FALSE(anyTypeChange()); // on another permanent it doesn't concern the God
+        attach(players[1], attachment, god);
+        EXPECT_TRUE(anyTypeChange());
+        EXPECT_EQ(count("Creature", anyTypeChange()), -1);
+        move(players[1], attachment, ZoneNames::GRAVE);
+        EXPECT_FALSE(anyTypeChange());
     }
-    serverrules::setEvalCacheEnabledForTest(true);
-    EXPECT_EQ(count("Artifact", anyTypeChange()), 1);
-    put(players[1], "Test Shrine", ZoneNames::TABLE);
-    EXPECT_TRUE(typesOf(late).contains("Creature"));
-    EXPECT_TRUE(typesOf(late).contains("Artifact"));
+}
+
+TEST_F(RemoveTypesStaticTest, AGodStaysInDoubtWithBothALineForCreaturesAndAnAttachment)
+{
+    startGame();
+    put(players[0], "Test Larder", ZoneNames::TABLE);
+    Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+    attach(players[0], put(players[0], "Test Luxury", ZoneNames::TABLE), god);
+    EXPECT_TRUE(anyTypeChange());
+}
+
+TEST_F(RemoveTypesStaticTest, ALineForLandsLeavesAGodSettled)
+{
+    startGame();
+    put(players[0], "Test God", ZoneNames::TABLE);
+    put(players[0], "Test Thaw", ZoneNames::TABLE);
+    EXPECT_FALSE(anyTypeChange());
 }
 
 TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileATypeIsInDoubt)

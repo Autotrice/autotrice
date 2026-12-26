@@ -480,11 +480,14 @@ bool readingHalfway();
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
 
-/// Whether @p ability, a line of a permanent @p controller controls, only decides by a devotion the server can count
-/// whether that permanent is a creature (a Theros God). factsOf then has its types right and nothing else is in doubt.
+/// Whether @p ability, a line of @p source, only decides by a devotion of @p controller that the server can count
+/// whether @p source is a creature (a Theros God), and no other effect could change its types. factsOf then has them
+/// right. With another such effect the order they apply in (CR 613.8) isn't worked out here, so the answer is no.
 bool typeSettledByDevotion(const rules::ScriptAbility &ability,
                            const QMap<QString, QString> &svars,
+                           const Server_Card *source,
                            const Server_Player *controller,
+                           const QList<Server_Player *> &players,
                            const rules::CardScriptLibrary &library);
 
 /// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability
