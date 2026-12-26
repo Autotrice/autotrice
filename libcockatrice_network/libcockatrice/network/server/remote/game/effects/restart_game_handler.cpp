@@ -28,21 +28,19 @@ const QString kFamily = QStringLiteral("RestartGame");
 class RestartGameEffect : public PlannedEffect
 {
 public:
-    RestartGameEffect(Server_Game *_game, RestartRequest _request, QString _source, QList<int> _everyone)
-        : game(_game), request(std::move(_request)), source(std::move(_source)), everyone(std::move(_everyone))
+    RestartGameEffect(Server_Game *_game, RestartRequest _request, QString _source)
+        : game(_game), request(std::move(_request)), source(std::move(_source))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         // A game-log line only: no client banner and no state field (Dan's decision for t8-809).
-        for (int id : everyone) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
-            notice.set_card_name(source.toStdString());
-            notice.set_reason("restarts the game");
-            ges.enqueueGameEvent(notice, id);
-        }
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
+        notice.set_card_name(source.toStdString());
+        notice.set_reason("restarts the game");
+        ges.enqueueGameEvent(notice, request.activatorId);
         game->requestRestart(request);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
@@ -55,7 +53,6 @@ private:
     Server_Game *game;
     RestartRequest request;
     QString source;
-    QList<int> everyone;
 };
 
 class RestartGameHandler : public EffectHandler
@@ -105,12 +102,8 @@ public:
                 request.keep.append(RestartKeep{owner->getPlayerId(), card->getCardRef()});
             }
         }
-        QList<int> everyone;
-        for (const Server_Player *p : ctx.players) {
-            everyone.append(p->getPlayerId());
-        }
         const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
-        out.effects.append(std::make_shared<RestartGameEffect>(ctx.game, request, source->getName(), everyone));
+        out.effects.append(std::make_shared<RestartGameEffect>(ctx.game, request, source->getName()));
         out.endsChain = true; // the return from exile is the restart's keep list: it never runs in the old game
         return {};
     }

@@ -2051,7 +2051,17 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // KW-NINJUTSU (commander ninjutsu): `Defined$ Self` leaves the command zone onto the battlefield. Any other
         // move out of it (an Effect's own `Destination$ Exile` line included) is refused by the ChangeZone handler,
         // so it stays manual here too (#2298). An Effect's end-of-life exile is read by effectTriggerEndsEffect.
-        if (!self || destination != QLatin1String("Battlefield")) {
+        // T8-917: `Defined$ Imprinted | Origin$ Command | Destination$ Exile` ends the Effects the host imprinted
+        // (`ImprintOnHost$ True`, Furious Rise): it moves nothing else and remembers nothing.
+        if (imprinted && destination == QLatin1String("Exile")) {
+            for (const char *key : {"Imprint", "RememberChanged", "ForgetOtherRemembered", "ForgetChanged", "Unimprint",
+                                    "Tapped", "FaceDown", "Shuffle", "StaticEffect", "WithCountersType",
+                                    "WithCountersAmount", "Attacking", "DefinedPlayer", "LibraryPosition"}) {
+                if (ability.has(QLatin1String(key))) {
+                    reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+                }
+            }
+        } else if (!self || destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Command"));
         }
     } else if (origin == QLatin1String("Battlefield")) {
@@ -2278,7 +2288,9 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
                                           "RememberChanged",       "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
-    if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+    // RememberChanged$ is optional: a bare "exile CARDNAME" (Midnight Clock's last link) remembers nothing.
+    if (ability.has(QStringLiteral("RememberChanged")) &&
+        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
     // Q2d: the permanent is exiled with counters on it (Hex, Kellan's Companion).

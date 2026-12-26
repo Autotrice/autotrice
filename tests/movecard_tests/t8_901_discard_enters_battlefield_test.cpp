@@ -425,6 +425,8 @@ TEST_F(DiscardEntersBattlefieldTest, ConniveStoppedByAMoveBlockerSendsANotice)
     GameEventStorage next;
     ASSERT_EQ(answer(players[0], pending->promptId, {unsigned(choice)}, next), Response::RespOk);
     EXPECT_TRUE(noticeText(next).contains("replacement effect")) << noticeText(next).toStdString();
+    // The card stays in the hand, so a notice everyone gets must not name it.
+    EXPECT_FALSE(noticeText(next).contains("Test Wrath")) << noticeText(next).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Wrath"), 0);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Wrath"), 1);
     EXPECT_EQ(creature->getCounter(creature->counterIdForType(QStringLiteral("P1P1"))), 0);

@@ -5618,6 +5618,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
             }
+            if (card->getTeamwork() == 0 && card->getExtraCostChoice() == 0) {
+                // KW-TEAMWORK: the modes were chosen for a cost that the caster now says wasn't paid. Their number is
+                // judged again; which mode to drop is the players' choice, so too many are not resolved.
+                EffectPlanContext numberContext;
+                numberContext.game = game;
+                numberContext.caster = caster;
+                numberContext.library = &library;
+                numberContext.spell = card;
+                numberContext.svars = &expandedSvars;
+                numberContext.players = players;
+                int allowed = 1;
+                if (!effectsupport::amountOf(link, QStringLiteral("CharmNum"), numberContext, &allowed,
+                                             QStringLiteral("1")) ||
+                    chosen.size() > allowed) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("more modes were chosen than this spell takes without its "
+                                                     "teamwork cost; resolve it by hand");
+                    return;
+                }
+            }
             if (chosen.isEmpty()) {
                 choiceResolvedToNoOp = true;
             }
@@ -7836,6 +7856,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         continue;
                     }
                     rules::ScriptAbility paidLink = payment;
+                    if (unless.switched && payment.api == QLatin1String("Sacrifice")) {
+                        // T8-935: the card sacrificed to pay a switched unless is the `Sacrificed` card of the links
+                        // after it (the later gate reads the remembered one).
+                        paidLink.params.append({QStringLiteral("RememberSacrificed"), QStringLiteral("True")});
+                    }
                     if (link.api == QLatin1String("Token") &&
                         link.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") &&
                         payment.api == QLatin1String("ChangeZone") &&
@@ -7847,6 +7872,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
             }
             run = unless.switched ? paid : !paid;
+            if (unless.switched && unless.hasPart && unless.part.kind == QLatin1String("Sac")) {
+                // T8-935: paid or declined, the sacrificed card is known afterwards (none when declined).
+                optionalRememberCards = true;
+            }
             if (!run) {
                 choiceResolvedToNoOp = true;
                 unlessRememberDamaged =
@@ -8014,19 +8043,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
     // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
     const int bargainedBefore = card->getBargained();
+    const int teamworkBefore = card->getTeamwork();
     bool bargainedCommitted = false;
     struct BargainedGuard
     {
         QPointer<Server_Card> card;
         int before;
+        int teamworkBefore;
         bool *committed;
         ~BargainedGuard()
         {
-            if (card && !*committed && card->getBargained() != before) {
+            if (card && !*committed) {
                 card->setBargained(before);
+                card->setTeamwork(teamworkBefore);
             }
         }
-    } bargainedGuard{card, bargainedBefore, &bargainedCommitted};
+    } bargainedGuard{card, bargainedBefore, teamworkBefore, &bargainedCommitted};
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     if (card->getFaceDown()) {
@@ -8765,21 +8797,29 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
         }
-        // KW-BARGAIN: the bargain additional cost (sacrifice an artifact, enchantment or token) is paid by hand, so
-        // the server asks whether it was as the spell resolves; the links read the answer (Condition$ Bargain,
-        // Count$Bargained).
-        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe && card->getBargained() < 0 &&
-            rules::readsBargainedState(face)) {
+        // KW-BARGAIN / KW-TEAMWORK: when the server didn't take the additional cost itself (it was paid by hand, or
+        // not at all), it asks whether it was paid as the spell resolves; the links read the answer (Condition$
+        // Bargain, Count$Bargained, Count$Teamwork).
+        const bool askBargain = card->getBargained() < 0 && rules::readsBargainedState(face);
+        const bool askTeamwork = !rules::teamworkPaid(face.keywords, card->getTeamwork()).has_value();
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+            (askBargain || askTeamwork)) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Was the bargain cost of %1 paid?").arg(nameOf(card));
+            spec.text = QStringLiteral("Was the %1 cost of %2 paid?")
+                            .arg(askBargain ? QStringLiteral("bargain") : QStringLiteral("teamwork"), nameOf(card));
             spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
                             {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
             }
-            card->setBargained(keys.first() == QLatin1String("paid") ? 1 : 0);
+            const int paid = keys.first() == QLatin1String("paid") ? 1 : 0;
+            if (askBargain) {
+                card->setBargained(paid);
+            } else {
+                card->setTeamwork(paid);
+            }
         }
         // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
         // and the spell's own links read the answer through their gift gates (rules::giftGateOf).
@@ -10224,6 +10264,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.retireOfferedEffect = retireOfferedEffect;
     seg.splicedSvars = splicedSvars;
     seg.bargainedBefore = bargainedBefore;
+    seg.teamworkBefore = teamworkBefore;
     evalScope.reset();
     const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
     bargainedCommitted = seg.bargainedCommitted;
@@ -11058,6 +11099,11 @@ QString runResolveSegment(SegmentContext &seg,
     // have already committed).
     QString handChangedBy;
     QString boardChangedBy;
+    // T8-964: an earlier link of this segment other than a Sacrifice changed the board. A `Random$ True` Sacrifice
+    // draws its permanents when the chain is planned, so only such a link makes it stale (rules::
+    // randomSacrificeAsksNobody; the support check reads the same). A resumed segment starts clean: what ran before
+    // the pause is on the live board.
+    bool boardChangedByOther = false;
     // T8-816: earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
     // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
     QList<rules::ScriptAbility> landMoves;
@@ -12326,6 +12372,12 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            // `ChoosePlayer | Choices$ Opponent.!IsRemembered` inside an imprinted-card loop (Dack Fayden, Helping
+            // Hand): the caster is asked once per card, each time without the opponents picked for earlier cards; when
+            // every opponent has been picked a new round starts with all of them. The pick is written into that pass's
+            // links.
+            QList<Server_Player *> pickedOpponents;
+            bool pickPending = false; // a question is open or the answers ran out: plan again with them
             for (Server_Card *each : subjects) {
                 // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
                 const rules::CardFacts eachFacts =
@@ -12345,8 +12397,82 @@ QString runResolveSegment(SegmentContext &seg,
                     spliced.append(eachLink);
                     passOf.append(pass);
                 }
+                if (plan.fromImprinted) {
+                    int pickAt = -1;
+                    for (int at = int(spliced.size()) - 1; at >= 0 && passOf.at(at) == pass; --at) {
+                        if (rules::isPerPassOpponentPick(spliced.at(at))) {
+                            pickAt = at;
+                        }
+                    }
+                    if (pickAt >= 0) {
+                        const rules::ScriptAbility pickLink = spliced.at(pickAt);
+                        const auto choosable = [&]() {
+                            QList<Server_Player *> out;
+                            for (Server_Player *p : players) {
+                                if (p != caster && !p->getConceded() && !pickedOpponents.contains(p)) {
+                                    out.append(p);
+                                }
+                            }
+                            return out;
+                        };
+                        QList<Server_Player *> open = choosable();
+                        if (open.isEmpty()) {
+                            pickedOpponents.clear(); // every opponent has been picked: a new round
+                            open = choosable();
+                        }
+                        if (open.isEmpty()) {
+                            return refuseRepeat(QStringLiteral("repeat:RepeatEach.choose-player-none"),
+                                                QStringLiteral("there is no player to choose"));
+                        }
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickPlayer;
+                        spec.text = pickLink.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
+                        const Server_Player *about = each->getZone()->getPlayer() == caster ? caster : nullptr;
+                        if (about) {
+                            spec.text += QStringLiteral(" (for %1)").arg(nameOf(each));
+                        }
+                        for (Server_Player *p : std::as_const(open)) {
+                            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                        }
+                        QStringList keys;
+                        if (!handlerContext.ask(spec, keys)) {
+                            pickPending = true;
+                            break;
+                        }
+                        Server_Player *picked = findLivePlayer(game, keys.value(0).mid(1).toInt());
+                        if (!picked || !open.contains(picked)) {
+                            return refuseRepeat(QStringLiteral("repeat:RepeatEach.choose-player-answer"),
+                                                QStringLiteral("that isn't a player this can choose; resolve it by "
+                                                               "hand"));
+                        }
+                        pickedOpponents.append(picked);
+                        spliced.removeAt(pickAt);
+                        passOf.removeAt(pickAt);
+                        for (int at = 0; at < spliced.size(); ++at) {
+                            if (passOf.at(at) != pass) {
+                                continue;
+                            }
+                            for (auto &pair : spliced[at].params) {
+                                const QString word = pair.second.trimmed();
+                                if (word == QLatin1String("ChosenPlayer") || word == QLatin1String("Player.Chosen")) {
+                                    pair.second = QStringLiteral("%1:%2")
+                                                      .arg(QLatin1String(rules::kRememberedPlayer))
+                                                      .arg(picked->getPlayerId());
+                                }
+                            }
+                        }
+                    }
+                }
                 passCards.append(each);
                 ++pass;
+            }
+            if (pickPending) {
+                if (prompts.truncated) {
+                    break;
+                }
+                // An open question pauses the resolve; a refused ask (a stale choice, no cursor) must surface.
+                return prompts.needed.valid ? QString() : prompts.refusal;
             }
             // UnlessCost$ on a pass body: the links were spliced after the expansion's unless step ran, so each pass
             // asks its payer here, the same question and the same payment links, and the link reaches its handler
@@ -12785,6 +12911,12 @@ QString runResolveSegment(SegmentContext &seg,
                 (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
+                // A Manifest that remembers its cards with no target player remembers nothing: the set is known
+                // (empty), so a later `Remembered$Amount` link reads 0 instead of an unknown amount.
+                if (api == QLatin1String("Manifest") &&
+                    link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
+                    remembered.produced = true;
+                }
                 continue;
             }
         }
@@ -13335,8 +13467,12 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
+        // T8-964: the arm draws a random Sacrifice from the board as planned (leaving out what earlier links send
+        // away), so earlier Sacrifices don't make it stale; any other board change, or a returned land, still does.
+        const bool randomInStep = api == QLatin1String("Sacrifice") && rules::randomSacrificeAsksNobody(link) &&
+                                  !boardChangedByOther && landMoves.isEmpty();
         const bool boardBlocked =
-            api == QLatin1String("Sacrifice") &&
+            api == QLatin1String("Sacrifice") && !randomInStep &&
             ((!boardChangedBy.isEmpty() && (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
              !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
@@ -13472,6 +13608,7 @@ QString runResolveSegment(SegmentContext &seg,
         const bool prevHandChangedByOther = handChangedByOther;
         const QString prevHandChangedBy = handChangedBy;
         const QString prevBoardChangedBy = boardChangedBy;
+        const bool prevBoardChangedByOther = boardChangedByOther;
         const ChangedPlayers prevHandChangedPlayers = handChangedPlayers;
         const ChangedPlayers prevBoardChangedPlayers = boardChangedPlayers;
         // Only notes whose cards change, so it never refuses the link: `Defined$` may name a card ("sacrifice this")
@@ -13525,6 +13662,7 @@ QString runResolveSegment(SegmentContext &seg,
                     boardChangedPlayers.add(changedPlayerIds());
                 } else {
                     boardChangedPlayers.addEveryone();
+                    boardChangedByOther = true;
                 }
                 if (boardChangedBy.isEmpty()) {
                     boardChangedBy = api.toLower();
@@ -13536,6 +13674,7 @@ QString runResolveSegment(SegmentContext &seg,
                 handChangedByOther = prevHandChangedByOther;
                 handChangedBy = prevHandChangedBy;
                 boardChangedBy = prevBoardChangedBy;
+                boardChangedByOther = prevBoardChangedByOther;
                 handChangedPlayers = prevHandChangedPlayers;
                 boardChangedPlayers = prevBoardChangedPlayers;
             }
@@ -17030,8 +17169,9 @@ QString runResolveSegment(SegmentContext &seg,
         record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-        // Restore the pre-resolve bargain state on undo (keeps a cast-time answer, clears a resolve-time one).
+        // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
         record.spellSnapshot.rules.bargained = seg.bargainedBefore;
+        record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();

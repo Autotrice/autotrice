@@ -480,12 +480,17 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                                 line.api == QLatin1String("Continuous") &&
                                 (line.has(QStringLiteral("AddKeyword")) || setsPt || addsPt);
         bool namesSelf = false;
+        bool playerTurnOnly = false; // `Condition$ PlayerTurn`: the keyword holds on the controller's turn only
         bool cda = false;
         bool anyAffected = false;
         for (const auto &param : line.params) {
             const QString &key = param.first;
             const QString val = param.second.trimmed();
             if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
+                continue;
+            }
+            if (key == QLatin1String("Condition") && val == QLatin1String("PlayerTurn") && !setsPt && !addsPt) {
+                playerTurnOnly = true;
                 continue;
             }
             if (key == QLatin1String("CharacteristicDefining") && val == QLatin1String("True")) {
@@ -597,8 +602,9 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 refuse(spec, reason);
             }
             for (const QString &keyword : parsed.keywords) {
-                if (!spec.keywords.contains(keyword)) {
-                    spec.keywords.append(keyword);
+                QStringList &into = playerTurnOnly ? spec.controllerTurnKeywords : spec.keywords;
+                if (!into.contains(keyword)) {
+                    into.append(keyword);
                 }
             }
         }

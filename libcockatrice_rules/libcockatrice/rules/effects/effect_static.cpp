@@ -507,6 +507,14 @@ bool isSelfExileTail(const QString &svarValue)
            body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
            body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
 }
+/// t8-958: whether @p svarName is `DB$ Bookkeeping | ImprintCards$ ReplacedCard` and nothing else.
+bool isImprintReplacedBody(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Bookkeeping") &&
+           body.params.size() == 1 &&
+           body.param(QStringLiteral("ImprintCards")).trimmed() == QLatin1String("ReplacedCard");
+}
 } // namespace
 
 namespace
@@ -635,6 +643,25 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
                 break;
             }
             link = ScriptAbility::parse(svars.value(step));
+        }
+    }
+    // "the next time" an Effect-held enter line: `Moved | ValidCard$ Creature,Planeswalker | Layer$ Copy` with the body
+    // `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` then the Imprint tail (Mystic Reflection). The
+    // line is marked so the rules reader takes it; any other body keeps the old refusal.
+    if (out.line.api == QLatin1String("Moved") &&
+        out.line.param(QStringLiteral("Layer")).trimmed() == QLatin1String("Copy") &&
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Clone") &&
+            body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+            body.param(QStringLiteral("CloneTarget")).trimmed() == QLatin1String("ReplacedCard") &&
+            isImprintReplacedBody(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.line.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ReplaceWith"); });
+            out.line.params.append({QStringLiteral("EffectEnterCopy"), QStringLiteral("True")});
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.retiresEffect = true;
         }
     }
     // "If that spell would be put into your graveyard, put it on the bottom of your library instead": the body's
@@ -1567,14 +1594,37 @@ bool effectMonarchGateEnds(const QMap<QString, QString> &svars, const QString &n
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {
-        "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",         "Duration",      "Name",
-        "Defined",         "Image",        "RememberObjects",    "ExileOnMoved",    "ForgetOnMoved", "ForgetOnPhasedIn",
-        "ValidTgts",       "TargetMin",    "TargetMax",          "EffectOwner",     "Stackable",     "TgtZone",
-        "ImprintCards",    "ForgetOnCast", "ForgetCounter",      "SetChosenNumber", "Boon",          "Abilities",
-        "sVars",
-        "SVars", // the SVars the Effect copies are read from the face itself
-        "AddSVar",         "AtEOT",        "ExileOnLost",        "__StartsOnTurnOf"};
+    static const QSet<QString> allowed = {"StaticAbilities",
+                                          "Triggers",
+                                          "ReplacementEffects",
+                                          "IsCurse",
+                                          "Duration",
+                                          "Name",
+                                          "Defined",
+                                          "Image",
+                                          "RememberObjects",
+                                          "ExileOnMoved",
+                                          "ForgetOnMoved",
+                                          "ForgetOnPhasedIn",
+                                          "ValidTgts",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "EffectOwner",
+                                          "Stackable",
+                                          "TgtZone",
+                                          "ImprintCards",
+                                          "ForgetOnCast",
+                                          "ForgetCounter",
+                                          "SetChosenNumber",
+                                          "Boon",
+                                          "Abilities",
+                                          "sVars",
+                                          "SVars", // the SVars the Effect copies are read from the face itself
+                                          "AddSVar",
+                                          "AtEOT",
+                                          "ExileOnLost",
+                                          "__StartsOnTurnOf",
+                                          "ImprintOnHost"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
     if (link.has(QStringLiteral("__StartsOnTurnOf"))) {
@@ -1706,6 +1756,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
     spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
+    spec.imprintOnHost = link.param(QStringLiteral("ImprintOnHost")).trimmed() == QLatin1String("True");
     // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
@@ -3432,6 +3483,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (spec.untilHostLeaves && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:") + duration); // nor can a stored permission here
+    }
+    // `ImprintOnHost$ True`: read only on a link made of stored permissions alone, over remembered cards, that lasts
+    // as long as the cards stay exiled (the next exile of the host ends it, see zone.cpp). Anything else is manual.
+    if (link.has(QStringLiteral("ImprintOnHost")) &&
+        (!spec.imprintOnHost || spec.mayPlay.isEmpty() || !permissionsOnly || !spec.remembersCards || !spec.permanent ||
+         spec.remembersPlayer || !spec.effectAbilities.isEmpty())) {
+        spec.reasons.append(QStringLiteral("param:Effect.ImprintOnHost"));
     }
     spec.reasons.removeDuplicates();
     return spec;

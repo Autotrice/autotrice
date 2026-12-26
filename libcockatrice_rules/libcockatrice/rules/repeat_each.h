@@ -28,6 +28,12 @@ constexpr const char *kRememberedController = "RepeatEachController";
 
 /// True for `RepeatEachPlayer` and `RepeatEachPlayer:<id>`.
 bool isRememberedPlayer(const QString &defined);
+
+/// A `ChoosePlayer` link a RepeatEach over cards can ask once per pass (Dack Fayden, Helping Hand): the caster picks
+/// from `Choices$ Opponent.!IsRemembered` (the opponents not picked by an earlier pass), `RememberChosen$ True`,
+/// nothing random and no branch of its own. The server asks it from the pass loop and gives the pick to the pass's
+/// links.
+bool isPerPassOpponentPick(const ScriptAbility &link);
 /// The id in `RepeatEachPlayer:<id>`, or -1 when there is none.
 int rememberedPlayerId(const QString &defined);
 

@@ -145,6 +145,8 @@ struct EndOfTurnBuff
     int addPower = 0;
     int addToughness = 0;
     QStringList addKeywords;
+    /// Keywords that count only on the holder's controller's turn (`Condition$ PlayerTurn`); read by eotKeywordsOf.
+    QStringList controllerTurnKeywords;
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
     /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
@@ -334,7 +336,8 @@ struct EndOfTurnBuff
     bool operator==(const EndOfTurnBuff &o) const
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
-               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
+               addKeywords == o.addKeywords && controllerTurnKeywords == o.controllerTurnKeywords &&
+               removeKeywords == o.removeKeywords &&
                cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
                goadedBy == o.goadedBy && detainedBy == o.detainedBy && mustAttackPlayerId == o.mustAttackPlayerId &&
                sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&

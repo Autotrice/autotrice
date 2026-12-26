@@ -72,7 +72,12 @@ std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
         auto fresh = std::make_shared<ParsedSpecs>();
         fresh->triggers.reserve(face.triggers.size());
         for (const ScriptAbility &t : face.triggers) {
-            fresh->triggers.append(TriggerSpec::parse(t));
+            TriggerSpec spec = TriggerSpec::parse(t);
+            // Bookkeeping with nothing to run (the leaver's imprints die with the old object): never an offer.
+            if (spec.unsupported.isEmpty() && !spec.staticCleanup && selfLeaveClearsImprintTrigger(face, t)) {
+                spec.staticCleanup = true;
+            }
+            fresh->triggers.append(std::move(spec));
         }
         fresh->replacements.reserve(face.replacements.size());
         for (const ScriptAbility &r : face.replacements) {

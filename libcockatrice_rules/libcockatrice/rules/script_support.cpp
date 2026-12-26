@@ -4525,6 +4525,9 @@ struct ChainFlow
     bool tempChooserBare = false;
     QString hand;
     QString board;
+    /// T8-964: an earlier link other than a Sacrifice changed the board (a `Random$ True` Sacrifice, drawn when the
+    /// chain is planned, is only in step after Sacrifices that were planned the same way).
+    bool boardOther = false;
     /// T8-816: earlier ChangeZoneAll links that return only basic lands (link_facts.h basicLandsMoved). They leave
     /// `board` alone: a later Sacrifice is stale after one only when its SacValid$ can name those lands.
     QList<ScriptAbility> landMoves;
@@ -4563,6 +4566,7 @@ struct ChainFlow
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
+    bool unlessSacrificed = false;     ///< an earlier link's switched `UnlessCost$ Sac<...>` records the card it paid
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
     bool tapRecorded = false;          ///< an activated ability whose cost taps cards it records (Tapped)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
@@ -5328,7 +5332,7 @@ void checkChain(const CardFace &face,
             if (gate.lkiNeedsFacts && !flow.lkiRecorded) {
                 reasons.append(QStringLiteral("defined:RememberedLKI"));
             }
-            if (gate.sacrificed && !flow.sacRecorded) {
+            if (gate.sacrificed && !flow.sacRecorded && !flow.unlessSacrificed) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
             }
             if (gate.returned && !flow.returnRecorded) {
@@ -5641,7 +5645,13 @@ void checkChain(const CardFace &face,
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
+        // T8-964: a `Random$ True` Sacrifice is drawn by the server's RNG when the chain is planned, leaving out what
+        // an earlier Sacrifice sends away, so only an earlier link that changes the board otherwise makes it stale.
+        const bool randomInStep = randomSacrificeAsksNobody(LinkGate::without(pickAbility)) && !flow.boardOther &&
+                                  flow.landMoves.isEmpty() &&
+                                  (flow.board.isEmpty() || flow.board == QLatin1String("sacrifice"));
+        if (api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate &&
+            !randomInStep) {
             if (!flow.board.isEmpty()) {
                 reasons.append(QStringLiteral("prompt:after-") + flow.board);
             } else {
@@ -5722,11 +5732,14 @@ void checkChain(const CardFace &face,
             flow.hand.isEmpty()) {
             flow.hand = name;
         }
-        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
-             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-             api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
-            flow.board.isEmpty()) {
+        const bool changesBoardApi = api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                                     api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                                     api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                                     api == QLatin1String("Sacrifice") || (registered && registered->changesBoard);
+        if (changesBoardApi && api != QLatin1String("Sacrifice")) {
+            flow.boardOther = true;
+        }
+        if (changesBoardApi && flow.board.isEmpty()) {
             if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
                 !ability.has(QStringLiteral("Condition")) && !ability.has(QStringLiteral("ConditionCheckSVar"))) {
                 flow.landMoves.append(ability);
@@ -6401,7 +6414,7 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
         // COST-PAID-LKI: Sacrificed needs the card a cost paid or an earlier RememberSacrificed$ link.
-        if (defined.usesSacrificed() && !flow.sacRecorded && !flow.rememberedSacrificed) {
+        if (defined.usesSacrificed() && !flow.sacRecorded && !flow.rememberedSacrificed && !flow.unlessSacrificed) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, defined.form));
         }
     }
@@ -6550,6 +6563,18 @@ void checkChain(const CardFace &face,
         // cards, plus the ones the plan keeps in game/effect_handler.h).
         if (plansImprintedCards(ability)) {
             flow.imprintedPlanned = true;
+        }
+    }
+    // T8-935: a switched `UnlessCost$ Sac<..>` is the only way its effect happens, and the card the payer sacrifices is
+    // the resolve's `Sacrificed` card for the links after it (the server records it when the payment is planned, and
+    // an empty record when the payer declines).
+    if (ability.has(QStringLiteral("UnlessCost"))) {
+        const UnlessSpec paying = UnlessSpec::parse(ability, &face.svars);
+        if (paying.isSupported() && paying.switched && paying.payer == UnlessSpec::Payer::You && paying.hasPart &&
+            paying.extraParts.isEmpty() && paying.part.kind == QLatin1String("Sac") && paying.xText.isEmpty() &&
+            // The record shares the resolve's remembered set: an earlier Remember producer would alias into it.
+            !flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedSacrificed) {
+            flow.unlessSacrificed = true;
         }
     }
     if (ability.api == QLatin1String("ChangeZone") &&
@@ -8571,6 +8596,35 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, true, true, false, delayed);
     return attributedZoneReasons(reasons);
+}
+
+bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    if (trigger.api != QLatin1String("ChangesZone") ||
+        trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+        trigger.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return false;
+    }
+    ScriptAbility link = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    bool clears = false;
+    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+        if (link.api != QLatin1String("Cleanup")) {
+            return false;
+        }
+        for (const auto &param : link.params) {
+            if (param.first == QLatin1String("ClearImprinted") && param.second.trimmed() == QLatin1String("True")) {
+                clears = true;
+            } else if (param.first != QLatin1String("SubAbility")) {
+                return false;
+            }
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return clears;
+        }
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
 }
 
 bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)

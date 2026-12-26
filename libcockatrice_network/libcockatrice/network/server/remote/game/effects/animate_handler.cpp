@@ -627,6 +627,7 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
+        buff.controllerTurnKeywords = spec.controllerTurnKeywords;
         buff.enchantKeywords = spec.enchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
         buff.cantHaveKeywords = spec.cantHaveKeywords;

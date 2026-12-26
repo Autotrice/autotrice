@@ -2419,7 +2419,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         return found;
     };
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+        if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return finish(true);
         }
     }
@@ -2878,6 +2878,11 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         const bool certain = survival == GrantedSurvival::Survives;
         for (const QString &keyword : buff->addKeywords) {
             facts.addKeyword(keyword, certain);
+        }
+        if (game->getActivePlayer() == buff->targetPlayerId) {
+            for (const QString &keyword : buff->controllerTurnKeywords) {
+                facts.addKeyword(keyword, certain);
+            }
         }
         if (buff->addAbilities.isEmpty()) {
             continue;
