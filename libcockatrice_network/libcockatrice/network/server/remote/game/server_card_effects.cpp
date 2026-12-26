@@ -10060,7 +10060,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             marker += int(spliced.size()) - 1;
             continue;
         }
+        // MIXED-TARGETS: `ValidTgts$ Any` (cards and players) is looped one pass per chosen target; each pass binds
+        // its own target as the Remembered subject, a card or a player.
+        const bool mixedTargets = rules::TargetSpec::parse(producerLink.param(QStringLiteral("ValidTgts"))).players !=
+                                  rules::TargetSpec::None;
         for (const Target &each : found) {
+            if (mixedTargets && !each.card && each.player && !plan.chooseOrder) {
+                continue;
+            }
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
                                     QStringLiteral("this effect repeats for cards, but a target isn't one; resolve it "
@@ -10104,9 +10111,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         QList<rules::ScriptAbility> spliced;
         QList<std::pair<int, int>> passOf; // for each spliced link, its pass
+        QList<Server_Card *> passSubjectCards;
+        QList<Server_Player *> passSubjectPlayers;
         int pass = 0;
         for (const Target &each : subjects) {
-            for (const rules::ScriptAbility &eachLink : plan.instantiateCard(each.controller->getPlayerId())) {
+            Server_Player *const eachController = each.card ? each.controller : each.player;
+            passSubjectCards.append(mixedTargets ? each.card : nullptr);
+            passSubjectPlayers.append(mixedTargets && !each.card ? each.player : nullptr);
+            QList<rules::ScriptAbility> passLinks = plan.instantiateCard(eachController->getPlayerId());
+            if (mixedTargets && !each.card) {
+                // A player's pass: `Defined$ Remembered` names that player, as it does in a loop over players.
+                for (rules::ScriptAbility &passLink : passLinks) {
+                    for (auto &pair : passLink.params) {
+                        if (pair.first == QLatin1String("Defined") &&
+                            pair.second.trimmed() == QLatin1String("Remembered")) {
+                            pair.second = QStringLiteral("%1:%2")
+                                              .arg(QLatin1String(rules::kRememberedPlayer))
+                                              .arg(eachController->getPlayerId());
+                        }
+                    }
+                }
+            }
+            for (const rules::ScriptAbility &eachLink : passLinks) {
                 const QStringList reasons =
                     rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
                 if (!reasons.isEmpty()) {
@@ -10158,6 +10184,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             newPass.insert(marker + i, {group, passOf.at(i).second});
         }
         repeatPass = newPass;
+        if (mixedTargets) {
+            repeatPassCards[group] = passSubjectCards;
+            repeatPassPlayers[group] = passSubjectPlayers;
+        }
         supportedLinks.removeAt(marker);
         linkGates.removeAt(marker);
         skippedTargetedBefore.removeAt(marker);
