@@ -556,10 +556,10 @@ protected:
         std::cerr << "[PERF] TurnChangeAndCyclingLatencyWithAbilityRemoval" << (unsureTypes ? "AndUnsureTypes" : "")
                   << ": cycle=" << cycled << " ms (" << buried << " cards in the graveyard), nextTurn=" << turn
                   << " ms\n";
-        // The goal is 500 ms for each of the four (#3911, still open). Until then the limits are about twice what was
-        // measured with the board cache in use: cycle 810 and turn 1290 ms, or 2180 and 2350 ms with unsure types.
-        EXPECT_LT(cycled, unsureTypes ? 4400.0 : 1600.0);
-        EXPECT_LT(turn, unsureTypes ? 4700.0 : 2600.0);
+        // All four are under the goal of 500 ms (#3911): cycle 81 to 86 and turn 440 to 462 ms, or 120 to 125 and 476
+        // to 494 ms with unsure types. The limits are more than twice that, so a machine half as fast still passes.
+        EXPECT_LT(cycled, unsureTypes ? 350.0 : 250.0);
+        EXPECT_LT(turn, unsureTypes ? 1250.0 : 1150.0);
     }
 };
 
