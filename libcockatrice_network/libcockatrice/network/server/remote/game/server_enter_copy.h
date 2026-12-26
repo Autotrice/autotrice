@@ -167,6 +167,14 @@ std::optional<int> asEntersLifeCeiling(Server_Game *game,
                                        Server_Card *card,
                                        const rules::CardFace &face,
                                        const rules::EtbChooseSpec &spec);
+/// "As this enters, flip a coin": flips and applies the form the coin picks. False when that form can't be read.
+bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardFace &face,
+                        const rules::EtbChooseSpec &spec,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        QList<ResolveUndoStep> &undoSteps,
+                        GameEventStorage &ges);
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,

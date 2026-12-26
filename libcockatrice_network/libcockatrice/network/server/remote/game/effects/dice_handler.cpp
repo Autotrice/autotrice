@@ -307,6 +307,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeStoreSvarHandler()
     return std::make_shared<StoreSvarHandler>();
 }
 
+std::shared_ptr<PlannedEffect> effecthandlers::makeUncalledCoinFlipEffect(Server_Player *roller, int face)
+{
+    return std::make_shared<RollEffect>(roller, 2, face, false, QList<int>(), QList<int>(), false, -1);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeDiceHandler()
 {
     return std::make_shared<DiceHandler>();

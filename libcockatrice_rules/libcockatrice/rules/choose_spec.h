@@ -307,6 +307,8 @@ struct EtbChooseSpec
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
+    /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).
+    bool coinFlip = false;
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {

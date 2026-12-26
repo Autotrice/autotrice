@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -1172,6 +1173,33 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     return pending;
 }
 
+/// Molten Sentry: flips the coin as @p card enters and gives it the form of that face, as its own undoable record.
+/// False when a branch can't be read, and nothing happened.
+bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardFace &face,
+                        const rules::EtbChooseSpec &spec,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        QList<ResolveUndoStep> &undoSteps,
+                        GameEventStorage &ges)
+{
+    const int side = static_cast<int>(rng->rand(1, 2));
+    rules::CopySpec form;
+    if (!rules::CopySpec::parse(rules::ScriptAbility::parse(face.svars.value(spec.branchSvars.value(side - 1))),
+                                face.svars, form)) {
+        return false;
+    }
+    effecthandlers::makeUncalledCoinFlipEffect(controller, side)->execute(ges, undoSteps);
+    effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, undoSteps, &form);
+    if (form.setsPower && form.setsToughness) {
+        // The face's own `*/*` is no base for the form's exception, so the form's P/T is written on the permanent.
+        undoSteps.last().data.insert(QStringLiteral("beforePt"), card->getPT());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrPT,
+                                      QStringLiteral("%1/%2").arg(form.setPower).arg(form.setToughness));
+    }
+    return true;
+}
+
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
@@ -1198,6 +1226,20 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
         settled = true;
         refused = true;
+        return std::nullopt;
+    }
+    if (spec.coinFlip) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a coin flip");
+        record.casterPlayerId = controller->getPlayerId();
+        if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
+            game->pushResolveRecord(record);
+        } else {
+            refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
+            refused = true;
+        }
         return std::nullopt;
     }
     // Living Lore: exile a card from your graveyard as this enters and remember it; ask only between several.

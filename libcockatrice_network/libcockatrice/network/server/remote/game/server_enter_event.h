@@ -39,6 +39,7 @@ struct EnterPlan
     int zoneChanges = -1;
     bool token = false;
     bool etbResetDone = false;
+    bool coinFlipPending = false; ///< "as this enters, flip a coin": flipped by commitPreMove
 
     // Arrival state captured once before ETB replacements inspect or mutate the permanent.
     bool effectTapped = false; ///< Tapped on arrival by effect (Tapped$, TokenTapped$, Attacking$) or IntoPlayTapped$

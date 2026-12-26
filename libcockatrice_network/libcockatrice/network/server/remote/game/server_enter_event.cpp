@@ -4487,6 +4487,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
+                    } else if (spec.coinFlip) {
+                        // Asks nothing: the coin is flipped once the card is there.
+                        plan.coinFlipPending = true;
                     } else if (!spec.isReadable()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
@@ -5126,6 +5129,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
         if (const rules::CardFace *finalFace = serverrules::printedFaceOf(library, card)) {
             if (!rules::checkSupport(*finalFace).etbVetoed && !plan.manualFallback) {
+                const rules::EtbChooseSpec flip = rules::EtbChooseSpec::parse(*finalFace);
+                if (plan.coinFlipPending && flip.coinFlip) {
+                    enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
+                }
                 card->setEtbReplacementApplied(true);
             }
         }

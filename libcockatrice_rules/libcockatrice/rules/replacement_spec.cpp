@@ -641,6 +641,23 @@ bool parsePayLife(const CardFace &face,
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
+/// An enters-as-a-form branch: `DB$ Clone | Defined$ Self` with only P/T, keyword, type and colour changes.
+bool isSelfCloneForm(const ScriptAbility &branch)
+{
+    static const QSet<QString> keys = {
+        "Defined",          "SetPower",        "SetToughness",   "AddKeywords",      "AddTypes",        "SetColor",
+        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "SpellDescription", "StackDescription"};
+    if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("Clone") ||
+        branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") || !onlyKeys(branch, keys)) {
+        return false;
+    }
+    bool powerOk = false;
+    bool toughOk = false;
+    branch.param(QStringLiteral("SetPower"), QStringLiteral("0")).toInt(&powerOk);
+    branch.param(QStringLiteral("SetToughness"), QStringLiteral("0")).toInt(&toughOk);
+    return powerOk && toughOk;
+}
+
 bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, ReplacementSpec::EnterPrompt &out)
 {
     if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") ||
@@ -833,6 +850,30 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // Enters as one of two forms picked by an uncalled coin flip (Molten Sentry): heads and tails each a self-Clone.
+    if (body.api == QLatin1String("FlipCoin") && layer == QLatin1String("Copy")) {
+        QSet<QString> keys = commonKeys;
+        keys.insert(QStringLiteral("Layer"));
+        static const QSet<QString> flipKeys = {"NoCall", "HeadsSubAbility", "TailsSubAbility", "SpellDescription",
+                                               "StackDescription"};
+        if (!onlyKeys(line, keys) || subject != QLatin1String("Card.Self") || !onlyKeys(body, flipKeys) ||
+            body.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        out.coinFlip = true;
+        for (const char *key : {"HeadsSubAbility", "TailsSubAbility"}) {
+            const QString name = body.param(QString::fromLatin1(key)).trimmed();
+            if (isSelfCloneForm(ScriptAbility::parse(face.svars.value(name)))) {
+                out.choices.append(name);
+            } else {
+                out.reasons.append(QStringLiteral("etbflip:branch"));
+            }
+        }
+        return true;
+    }
+
     // Enters as a choice of forms: `GenericChoice | Choices$ <SVar,...>` where each SVar clones the card onto
     // itself with P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma).
     // Riot: the same line without a Layer, where every branch gives the card a counter or haste as it enters
@@ -871,9 +912,6 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
             out.reasons.append(QStringLiteral("etbchoice:shape"));
             return true;
         }
-        static const QSet<QString> branchKeys = {
-            "Defined",          "SetPower",        "SetToughness",   "AddKeywords",      "AddTypes",        "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "SpellDescription", "StackDescription"};
         const QStringList names = body.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         for (const QString &raw : names) {
             const QString name = raw.trimmed();
@@ -886,17 +924,7 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
                 out.choices.append(name);
                 continue;
             }
-            if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("Clone") ||
-                branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
-                !onlyKeys(branch, branchKeys)) {
-                out.reasons.append(QStringLiteral("etbchoice:branch"));
-                continue;
-            }
-            bool powerOk = false;
-            bool toughOk = false;
-            branch.param(QStringLiteral("SetPower"), QStringLiteral("0")).toInt(&powerOk);
-            branch.param(QStringLiteral("SetToughness"), QStringLiteral("0")).toInt(&toughOk);
-            if (!powerOk || !toughOk) {
+            if (!isSelfCloneForm(branch)) {
                 out.reasons.append(QStringLiteral("etbchoice:branch"));
                 continue;
             }

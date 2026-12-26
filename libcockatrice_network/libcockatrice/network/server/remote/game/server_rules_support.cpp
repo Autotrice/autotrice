@@ -4929,13 +4929,17 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
 {
     if (const rules::CardFace *printed = printedFaceOf(library, card)) {
         if (!printed->basePowerToughness(power, toughness)) {
-            if (!hasReadableStrippedCda(*printed) || !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
-                return false;
-            }
-            const rules::CardFace *effective = faceOf(library, card);
-            // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
-            if (effective == printed) {
-                return false;
+            // Copiable values that set both sides (an enters-as-chosen form of a `*/*` face) need no printed base.
+            const bool copySetsBoth = card->getCopyMods().setsPower && card->getCopyMods().setsToughness;
+            if (!copySetsBoth) {
+                if (!hasReadableStrippedCda(*printed) || !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
+                    return false;
+                }
+                const rules::CardFace *effective = faceOf(library, card);
+                // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
+                if (effective == printed) {
+                    return false;
+                }
             }
         }
         applyCopyPt(card, power, toughness);
