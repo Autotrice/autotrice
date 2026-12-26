@@ -47,8 +47,8 @@ TEST(ChooseTypeTargetedDeck, TheWholeCardLeavesTheReasonList)
 
 TEST(ChooseTypeTargetedDeck, APickByThePlayerStaysManual)
 {
-    const ChooseSpec spec = ChooseSpec::parse(ScriptAbility::parse(
-        QStringLiteral("DB$ ChooseType | ValidTgts$ Opponent | Type$ CreatureInTargetedDeck")));
+    const ChooseSpec spec = ChooseSpec::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ ChooseType | ValidTgts$ Opponent | Type$ CreatureInTargetedDeck")));
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("choose:type-CreatureInTargetedDeck")));
 }
 

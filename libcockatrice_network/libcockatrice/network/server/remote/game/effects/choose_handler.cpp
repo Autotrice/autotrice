@@ -351,7 +351,8 @@ public:
             QStringList deckTypes(found.cbegin(), found.cend());
             deckTypes.sort();
             if (deckTypes.isEmpty()) {
-                const QString reason = QStringLiteral("the targeted deck has no creature type to choose; choose by hand");
+                const QString reason =
+                    QStringLiteral("the targeted deck has no creature type to choose; choose by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
                 return reason;
