@@ -614,6 +614,21 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         if (body.isValid() && isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
             out.retiresEffect = true;
         }
+        // t8-438d: the tail may close a longer chain of links (Aladdin's Lamp: Dig, Draw, then the tail).
+        QSet<QString> walked;
+        ScriptAbility link = body;
+        while (!out.retiresEffect && link.isValid()) {
+            const QString step = link.param(QStringLiteral("SubAbility")).trimmed();
+            if (step.isEmpty() || walked.contains(step)) {
+                break;
+            }
+            walked.insert(step);
+            if (isSelfExileTail(svars.value(step))) {
+                out.retiresEffect = true;
+                break;
+            }
+            link = ScriptAbility::parse(svars.value(step));
+        }
     }
     // "If that spell would be put into your graveyard, put it on the bottom of your library instead": the body's
     // self-exile tail ends the Effect once its one remembered card has been replaced.

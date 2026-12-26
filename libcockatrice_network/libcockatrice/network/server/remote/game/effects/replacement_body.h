@@ -13,6 +13,7 @@
 #include <QString>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace rules
 {
@@ -82,6 +83,12 @@ struct ReplacementBodyRequest
     /// t8-484: the number an earlier part of the replacement remembered (the counters a damage-removal line took
     /// off), read by the body's `Count$RememberedNumber` / `Count$RememberedSize` / `Remembered$Amount`. -1: none.
     int seededRememberedAmount = -1;
+    /// t8-438d: the number an Effect holding the replacement line stamped with `SetChosenNumber$`, read by the body
+    /// as `Count$ChosenNumber`.
+    std::optional<int> seededChosenNumber;
+    /// t8-438d: the caller retires the Effect holding the line after the body, so the body's own self-exile tail
+    /// link is not planned.
+    bool effectRetiredByCaller = false;
     /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
     /// elsewhere).
     int replacedAmount = 0;

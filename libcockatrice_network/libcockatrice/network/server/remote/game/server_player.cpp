@@ -34,6 +34,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_prerelease_deck_validation.h"
@@ -3998,6 +3999,11 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     bool unsupported = true;
     rules::AltCastSpec spec;
     const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    // Yixlid Jailer: a card in a graveyard with no abilities has no printed Unearth. A granted one is judged by its
+    // own timestamp against the removal (CR 613.7), so it is read before the loss refuses.
+    const AbilityLoss graveLoss = card->getFaceDown() || !game->getAutomateCardEffects()
+                                      ? AbilityLoss{}
+                                      : abilityLossInGraveyardOf(game, *library, card);
     if (card->getFaceDown()) {
         refusal = QStringLiteral("face-down cards are unearthed by hand");
     } else if (!choice.script) {
@@ -4005,16 +4011,25 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     } else if (!choice) {
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
     } else {
-        spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        if (graveLoss.kind == AbilityLossKind::None) {
+            spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        }
         if (spec.kind == rules::AltCastSpec::None) {
             // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
             spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
         }
         if (spec.kind == rules::AltCastSpec::None) {
-            refusal = QStringLiteral("this card has no unearth the server can run");
-            unsupported = false;
-            for (const QString &line : choice.script->faces[choice.face].keywords) {
-                unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+            if (graveLoss.kind == AbilityLossKind::Lost) {
+                refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+                unsupported = false;
+            } else if (graveLoss.kind == AbilityLossKind::Unknown) {
+                refusal = QStringLiteral("%1 may have lost its abilities; unearth it by hand").arg(cardName);
+            } else {
+                refusal = QStringLiteral("this card has no unearth the server can run");
+                unsupported = false;
+                for (const QString &line : choice.script->faces[choice.face].keywords) {
+                    unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+                }
             }
         }
     }
@@ -4932,9 +4947,10 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     PendingResolve pending;
     pending.promptId = game->newPromptId();
     pending.casterId = playerId;
-    pending.responderId = playerId;
+    pending.responderId = result.altPick.responderId >= 0 ? result.altPick.responderId : playerId;
+    pending.spec.responderId = pending.responderId;
     pending.cardId = spell->getId();
-    pending.cardName = result.cardName;
+    pending.cardName = result.altPick.assistStage > 0 ? QString() : result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
     pending.spec.min = result.altPick.convoke || result.altPick.anyNumber
                            ? 0
@@ -4954,6 +4970,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     }
     pending.deadline = game->promptDeadline();
     request.convokePrompt = result.altPick.convoke;
+    request.assistStage = result.altPick.assistStage;
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
     return true;
@@ -5360,6 +5377,11 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
 Response::ResponseCode
 Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
+    if (pending.casterId != playerId) {
+        // KW-ASSIST: the helper answered; the spell and the payment are the caster's.
+        auto *caster = qobject_cast<Server_Player *>(game->getPlayer(pending.casterId));
+        return caster ? caster->answerAltCostPay(pending, keys, ges) : Response::RespContextError;
+    }
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -5368,7 +5390,20 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     CostPayRequest request = *pending.altCostRequest;
-    if (request.convokePrompt) {
+    if (request.assistStage == 1) {
+        // KW-ASSIST: the caster named a player (or none); a named one is asked how much they pay next.
+        request.assistStage = 0;
+        if (keys.isEmpty()) {
+            request.assistAnswered = true;
+            request.assistAmount = 0;
+        } else {
+            request.assistPayerId = keys.first().mid(1).toInt();
+        }
+    } else if (request.assistStage == 2) {
+        request.assistStage = 0;
+        request.assistAnswered = true;
+        request.assistAmount = keys.isEmpty() ? 0 : keys.first().mid(1).toInt();
+    } else if (request.convokePrompt) {
         // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
         request.convokePrompt = false;
         request.convokeAnswered = true;
