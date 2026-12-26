@@ -4485,13 +4485,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     // answer the caster gave as the spell resolved; an unanswered one is manual.
     if (const rules::OptionalPaidGate paidGate = rules::optionalPaidGateOf(rawLink);
         paidGate != rules::OptionalPaidGate::None) {
-        if (paidGate == rules::OptionalPaidGate::Unreadable || card->getOptionalCostPaid() < 0) {
+        // A trigger's token stands for its source card (the answer was given when that card was cast).
+        const Server_Card *paidSource =
+            card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+        if (paidGate == rules::OptionalPaidGate::Unreadable || paidSource->getOptionalCostPaid() < 0) {
             halted = true;
             prompts.refusal = QStringLiteral("whether this spell's additional cost was paid isn't known "
                                              "(optionalcost:unknown); resolve it by hand");
             return;
         }
-        if ((card->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
+        if ((paidSource->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
             followSubAbility(rawLink);
             return;
         }
