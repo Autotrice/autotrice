@@ -1397,6 +1397,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredActivator = true;
             scope.hasTriggeredCardFacts = true;
             break;
+        case TriggerSpec::Event::AbilityTriggered:
+            scope.hasTriggeredSpell = true; // Defined$ TriggeredSpellAbility: the trigger token on the stack
+            scope.hasTriggeredSourceSA = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::AbilityActivated:
             scope.hasTriggeredSourceSA = true; // the activated ability on the stack
             // The activator is the event's controller, and only a permanent's controller may activate
