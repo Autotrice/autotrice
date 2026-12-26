@@ -97,7 +97,8 @@ namespace
 
 /// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
 /// this turn, players holding a counted hand, and `HasCardsInHand_Card_LTX` where the face's X is the highest hand
-/// size (the players holding fewer cards than the most). `NotedFor<name>` is not one: the players are noted by
+/// size (the players holding fewer cards than the most). The targeted forms (`Targeted`, `TargetedAndYou`,
+/// `TargetedController`) name the earlier link's targets. `NotedFor<name>` is not one: the players are noted by
 /// Bookkeeping links earlier in the same chain, which have not run when the loop is expanded, so it stays manual.
 QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
 {
@@ -110,6 +111,9 @@ QString playersFilterForm(const QString &players, const QMap<QString, QString> &
     switch (spec.kind) {
         case PlayerSpec::Kind::LostLifeThisTurn:
         case PlayerSpec::Kind::HandCount:
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TargetedAndYou:
+        case PlayerSpec::Kind::TargetedController:
             return players;
         default:
             return {};
@@ -1272,6 +1276,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (const QString form = playersFilterForm(players, svars); !form.isEmpty()) {
         plan.who = Who::Spec;
         plan.playersForm = form;
+        switch (PlayerSpec::parse(form).kind) {
+            case PlayerSpec::Kind::TargetedPlayer:
+            case PlayerSpec::Kind::TargetedAndYou:
+            case PlayerSpec::Kind::TargetedController:
+                // The players are the earlier link's targets, read after the chain is expanded: the loop stays a
+                // marker and is spliced once the arrows are read (as a loop over the targeted cards).
+                plan.deferred = true;
+                break;
+            default:
+                break;
+        }
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);

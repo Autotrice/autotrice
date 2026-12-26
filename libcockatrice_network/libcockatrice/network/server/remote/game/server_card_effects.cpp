@@ -8694,6 +8694,102 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
+        if (plan.over == rules::RepeatEachPlan::Over::Players) {
+            // REPEAT-TARGETED-PLAYERS: `Targeted`, `TargetedAndYou`, `TargetedController`: one pass per player the
+            // earlier link's targets name (a card target names its controller), the caster last for AndYou.
+            const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(plan.playersForm).kind;
+            QList<Server_Player *> named;
+            const auto add = [&](Server_Player *who) {
+                if (who && !who->getConceded() && !named.contains(who)) {
+                    named.append(who);
+                }
+            };
+            for (const Target &each : found) {
+                if (kind == rules::PlayerSpec::Kind::TargetedController) {
+                    add(each.card ? each.controller : each.player);
+                } else if (each.card || !each.player) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-player"),
+                                        QStringLiteral("this effect repeats for players, but a target isn't one; "
+                                                       "resolve it by hand"));
+                } else {
+                    add(each.player);
+                }
+            }
+            if (kind == rules::PlayerSpec::Kind::TargetedAndYou) {
+                add(caster);
+            }
+            QList<rules::ScriptAbility> spliced;
+            QList<std::pair<int, int>> passOf;
+            QList<Server_Player *> passPlayers;
+            for (Server_Player *p : named) {
+                for (const rules::ScriptAbility &eachLink :
+                     plan.instantiate(p->getPlayerId(), [](const QString &) { return 0; })) {
+                    const QStringList reasons =
+                        rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
+                    if (!reasons.isEmpty()) {
+                        gaplog::recordGaps(game, reasons, card->getName(), QStringLiteral("SP"), eachLink.api,
+                                           QStringLiteral("resolve"));
+                        return QStringLiteral("part of this repeated effect isn't automated (%1); resolve it by "
+                                              "hand")
+                            .arg(reasons.first());
+                    }
+                    spliced.append(eachLink);
+                    passOf.append({0, int(passPlayers.size())});
+                }
+                passPlayers.append(p);
+            }
+            if (spliced.size() > 64) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
+                                    QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
+            }
+            const int shift = int(spliced.size()) - 1;
+            const int group = repeatGroups++;
+            const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+            QList<int> newTargeted;
+            for (const int index : targetedIdx) {
+                newTargeted.append(moved(index));
+            }
+            targetedIdx = newTargeted;
+            for (auto &range : unlessSubRanges) {
+                auto &[owner, first, count] = range;
+                const int last = first + count - 1;
+                owner = owner == marker ? -1 : moved(owner);
+                first = moved(first);
+                count = (last == marker ? last + shift : moved(last)) - first + 1;
+            }
+            QHash<int, QList<Target>> newTargets;
+            for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
+                newTargets.insert(moved(it.key()), it.value());
+            }
+            linkTargets = newTargets;
+            QHash<int, BranchTag> newBranch;
+            for (auto it = branchTags.cbegin(); it != branchTags.cend(); ++it) {
+                newBranch.insert(moved(it.key()), it.value());
+            }
+            branchTags = newBranch;
+            QHash<int, std::pair<int, int>> newPass;
+            for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+                newPass.insert(moved(it.key()), it.value());
+            }
+            for (int i = 0; i < spliced.size(); ++i) {
+                newPass.insert(marker + i, {group, passOf.at(i).second});
+            }
+            repeatPass = newPass;
+            repeatPassPlayers[group] = passPlayers;
+            supportedLinks.removeAt(marker);
+            linkGates.removeAt(marker);
+            skippedTargetedBefore.removeAt(marker);
+            for (int i = 0; i < spliced.size(); ++i) {
+                supportedLinks.insert(marker + i, spliced.at(i));
+                linkGates.insert(marker + i, spliced.at(i));
+                skippedTargetedBefore.insert(marker + i, false);
+            }
+            if (spliced.isEmpty()) {
+                choiceResolvedToNoOp = true;
+            }
+            marker += int(spliced.size()) - 1;
+            continue;
+        }
         for (const Target &each : found) {
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
