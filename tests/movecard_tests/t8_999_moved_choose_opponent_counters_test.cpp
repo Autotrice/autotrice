@@ -1,5 +1,6 @@
 /** @file t8_999_moved_choose_opponent_counters_test.cpp
- *  @brief An R:Event$ Moved ETB replacement that chooses an opponent, then counts what they control (Canker Abomination).
+ *  @brief An R:Event$ Moved ETB replacement that chooses an opponent, then counts what they control (Canker
+ * Abomination).
  *  @ingroup Tests
  */
 
@@ -296,7 +297,8 @@ TEST_F(CankerTest, ACankerLineParsesAsAnEnterPlayerChoiceAndOtherFollowUpsStayMa
     EXPECT_TRUE(spec.playerChoice);
     EXPECT_TRUE(spec.opponentsOnly);
     EXPECT_FALSE(rules::checkSupport(found.script->faces.first()).etbVetoed);
-    for (const char *name : {"Test Canker Bad", "Test Canker Bad Chooser", "Test Canker Self", "Test Canker No Choices"}) {
+    for (const char *name :
+         {"Test Canker Bad", "Test Canker Bad Chooser", "Test Canker Self", "Test Canker No Choices"}) {
         const auto bad = server.library.find(QString::fromLatin1(name));
         ASSERT_TRUE(bad) << name;
         EXPECT_FALSE(rules::EtbChooseSpec::parse(bad.script->faces.first()).isReadable()) << name;
