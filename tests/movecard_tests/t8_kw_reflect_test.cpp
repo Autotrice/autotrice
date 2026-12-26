@@ -43,10 +43,13 @@ TEST(T8KwReflect, BecomesAnOpponentPaidTokenCopyTrigger)
     ASSERT_FALSE(script.faces.isEmpty());
     const CardFace &face = script.faces.first();
     ASSERT_TRUE(face.svars.contains(QStringLiteral("ReflectCopy")));
-    const QString copy = face.svars.value(QStringLiteral("ReflectCopy"));
+    EXPECT_TRUE(
+        face.svars.value(QStringLiteral("ReflectCopy")).contains(QStringLiteral("RepeatPlayers$ Player.Opponent")));
+    const QString copy = face.svars.value(QStringLiteral("ReflectCopyOne"));
     EXPECT_TRUE(copy.contains(QStringLiteral("CopyPermanent"))) << copy.toStdString();
     EXPECT_TRUE(copy.contains(QStringLiteral("UnlessCost$ 0"))) << copy.toStdString();
-    EXPECT_TRUE(copy.contains(QStringLiteral("UnlessPayer$ Player.Opponent"))) << copy.toStdString();
+    EXPECT_TRUE(copy.contains(QStringLiteral("UnlessPayer$ Player.IsRemembered"))) << copy.toStdString();
+    EXPECT_TRUE(copy.contains(QStringLiteral("Controller$ Player.IsRemembered"))) << copy.toStdString();
     EXPECT_TRUE(copy.contains(QStringLiteral("UnlessSwitched$ True"))) << copy.toStdString();
     EXPECT_TRUE(copy.contains(QStringLiteral("RemoveKeywords$ Reflect"))) << copy.toStdString();
     bool trigger = false;

@@ -2165,7 +2165,12 @@ CardScript CardScript::parse(const QString &text)
                                "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
                                "WhenNotPaid | SubAbility$ %2")
                     .arg(cost, QStringLiteral("RecoverExile") + suffix));
-            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
                 continue;
             }
             face.triggers.append(ScriptAbility::parse(
@@ -2264,12 +2269,22 @@ CardScript CardScript::parse(const QString &text)
             }
             const ScriptAbility link = ScriptAbility::parse(
                 QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | RemoveKeywords$ Reflect | "
-                               "UnlessCost$ %1 | UnlessPayer$ Player.Opponent | UnlessSwitched$ True")
+                               "Controller$ Player.IsRemembered | UnlessCost$ %1 | "
+                               "UnlessPayer$ Player.IsRemembered | UnlessSwitched$ True")
                     .arg(cost));
-            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
                 break;
             }
-            face.svars.insert(QStringLiteral("ReflectCopy"), abilityText(link));
+            // Each opponent in turn is asked and the copy is theirs: one RepeatEach pass per opponent.
+            face.svars.insert(QStringLiteral("ReflectCopyOne"), abilityText(link));
+            face.svars.insert(QStringLiteral("ReflectCopy"),
+                              QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | "
+                                             "RepeatSubAbility$ ReflectCopyOne"));
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
                                "Card.Self+nonToken | Execute$ ReflectCopy | TriggerDescription$ Reflect")));
