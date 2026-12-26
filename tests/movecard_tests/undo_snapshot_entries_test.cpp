@@ -15,6 +15,7 @@
 #include "game/server_mana.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_unless_cost.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
@@ -1703,6 +1704,22 @@ TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotSacrificed)
     setAttr(hidden, AttrPhasedOut, false);
     cast(mine, "Test Toll");
     EXPECT_FALSE(isIn(mine, ZoneNames::TABLE, hidden));
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureCantPayAnUnlessSacrifice)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    rules::CostPart part;
+    part.kind = QStringLiteral("Sac");
+    part.selector = QStringLiteral("Creature");
+    part.amount = 1;
+    const auto payable = [&] { return unlessOnePartPayable(part, server.library, mine, mine, nullptr); };
+    EXPECT_TRUE(payable());
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_FALSE(payable());
+    setAttr(bear, AttrPhasedOut, false);
+    EXPECT_TRUE(payable());
 }
 
 TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotOfferedAsATarget)

@@ -472,6 +472,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     const rules::ValidSelector selector = rules::ValidSelector::parse(type);
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
+        if (!serverrules::exists(card)) {
+            continue;
+        }
         const rules::Match m =
             selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
