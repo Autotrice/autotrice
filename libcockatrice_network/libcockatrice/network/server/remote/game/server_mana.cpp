@@ -326,11 +326,11 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
     return result;
 }
 
-/// FIRST-EQUIP-FREE: whether a `Mode$ AlternativeCost | ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X | SVarCompare$
-/// LT1` static (Forge Anew, Bruenor Battlehammer) on @p payer's battlefield makes the equip ability @p token, now being
-/// paid, cost {0}: no earlier equip ability was activated by them this turn (the token's own activation, noted when it
-/// was put on the stack, does not count), and on their own turn when the static says `Condition$ PlayerTurn`. False
-/// when the turn history can't be read.
+/// FIRST-EQUIP-FREE: whether a `Mode$ AlternativeCost | ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X |
+/// SVarCompare$ LT1` static (Forge Anew, Bruenor Battlehammer) on @p payer's battlefield makes the equip ability @p
+/// token, now being paid, cost {0}: no earlier equip ability was activated by them this turn (the token's own
+/// activation, noted when it was put on the stack, does not count), and on their own turn when the static says
+/// `Condition$ PlayerTurn`. False when the turn history can't be read.
 bool equipFirstFree(Server_Game *game,
                     const rules::CardScriptLibrary &library,
                     const Server_Player *payer,

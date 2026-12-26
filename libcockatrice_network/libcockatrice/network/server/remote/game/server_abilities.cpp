@@ -966,9 +966,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     {
         rules::ScriptAbility keywordAbility;
         rules::AttachSpec::Equip equipKeyword;
-        const bool equipActivated = abilityIndex >= face.abilities.size() &&
-                                    rules::AttachSpec::activatedAbility(face, abilityIndex, keywordAbility, &equipKeyword) &&
-                                    !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+        const bool equipActivated =
+            abilityIndex >= face.abilities.size() &&
+            rules::AttachSpec::activatedAbility(face, abilityIndex, keywordAbility, &equipKeyword) &&
+            !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
         noteActivation(player, library, source, token, face, ability, restriction, equipActivated);
     }
     if (combatNumberUnsure) {

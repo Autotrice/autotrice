@@ -342,9 +342,9 @@ TEST(EquipFirstFreeSupport, OtherFormsStayRefused)
 
 TEST(EquipFirstFreeSupport, TheCountOfEquipActivationsIsRead)
 {
-    const auto support = supportOfLines(
-        QStringLiteral("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X | Description$ d\n"
-                       "SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n"));
+    const auto support =
+        supportOfLines(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X | Description$ d\n"
+                                      "SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n"));
     EXPECT_FALSE(support.vetoedByStatic);
 }
 

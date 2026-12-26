@@ -13,13 +13,17 @@ namespace
 /// Whether @p keyword (`Cycling`, `Cycling:1`) is one of the words an activation records (TurnActivation::kinds).
 bool isActivationKind(const QString &keyword)
 {
-    static const QStringList kinds = {
-        QStringLiteral("Boast"),          QStringLiteral("CountersRemovedToPayGE2"),
-        QStringLiteral("Cycling"),        QStringLiteral("Equip"),
-        QStringLiteral("Exhaust"),
-        QStringLiteral("Loyalty"),        QStringLiteral("ManaAbility"),
-        QStringLiteral("PowerUp"),        QStringLiteral("SacrificedToPay"),
-        QStringLiteral("TapCost"),        QStringLiteral("XCost")};
+    static const QStringList kinds = {QStringLiteral("Boast"),
+                                      QStringLiteral("CountersRemovedToPayGE2"),
+                                      QStringLiteral("Cycling"),
+                                      QStringLiteral("Equip"),
+                                      QStringLiteral("Exhaust"),
+                                      QStringLiteral("Loyalty"),
+                                      QStringLiteral("ManaAbility"),
+                                      QStringLiteral("PowerUp"),
+                                      QStringLiteral("SacrificedToPay"),
+                                      QStringLiteral("TapCost"),
+                                      QStringLiteral("XCost")};
     return kinds.contains(keyword.section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0).trimmed());
 }
 

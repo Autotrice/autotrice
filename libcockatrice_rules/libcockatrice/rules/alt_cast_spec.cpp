@@ -1001,7 +1001,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
     if (validSA == QLatin1String("Activated.Equip")) {
         // The first-equip-each-turn form, and only that: every other part must be the one shape the server prices.
-        static const QStringList equipKnown = {"Mode",      "ValidSA",    "ValidPlayer", "Cost",
+        static const QStringList equipKnown = {"Mode",      "ValidSA",     "ValidPlayer", "Cost",
                                                "CheckSVar", "SVarCompare", "Condition",   "Description"};
         for (const auto &pair : line.params) {
             if (!equipKnown.contains(pair.first)) {
