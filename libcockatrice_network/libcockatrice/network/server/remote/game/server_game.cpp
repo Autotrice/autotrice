@@ -723,6 +723,10 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         untapOptionalCard(pending, ges);
         askOptionalUntaps(ges);
     }
+    // KW-OPENING-HAND: no answer declines; the next queued card is asked about.
+    if (pending.openingHand && reason != Event_PromptClosed::ANSWERED) {
+        askOpeningHand(ges);
+    }
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
@@ -1520,6 +1524,8 @@ void Server_Game::resetRulesForNewGame()
     rules->stopsNotifiedThisTurn = 0;
     rules->mainTwoEndedThisTurn = false;
     rules->beginChainHeld = false;
+    openingHandOffered = false;
+    openingHandAsk.clear();
     rules->turnStartPending = false;
     serverUntapTurn = -1;
     serverUntapKeptTapped.clear();
@@ -6201,6 +6207,90 @@ void Server_Game::holdUntapRestricted()
         }
     }
     ges.sendToGame(this);
+}
+
+void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
+{
+    if (openingHandOffered || !automateCardEffects || !gameStarted) {
+        return;
+    }
+    openingHandOffered = true;
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    const auto all = getPlayers();
+    for (Server_AbstractPlayer *owner : all) {
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = serverrules::faceOf(*library, card);
+            for (const QString &line : face ? face->keywords : QStringList()) {
+                if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
+                    continue;
+                }
+                // The Leyline form: "you may begin the game with it on the battlefield". Other forms (reveal it, and
+                // an effect at the first upkeep) stay manual.
+                const QString effect = face->svars.value(line.section(QLatin1Char(':'), 1, 1));
+                if (effect.contains(QLatin1String("DB$ ChangeZone")) &&
+                    effect.contains(QLatin1String("Destination$ Battlefield")) &&
+                    effect.contains(QLatin1String("Origin$ Hand"))) {
+                    openingHandAsk.append({owner->getPlayerId(), card->getId()});
+                } else {
+                    gaplog::recordGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
+                                      QStringLiteral("only the begin-on-the-battlefield form is automated"));
+                }
+                break;
+            }
+        }
+    }
+    askOpeningHand(ges);
+}
+
+void Server_Game::askOpeningHand(GameEventStorage &ges)
+{
+    while (!openingHandAsk.isEmpty() && !rules->pendingResolve) {
+        const auto [ownerId, cardId] = openingHandAsk.takeFirst();
+        auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+        Server_Card *card = hand ? hand->getCard(cardId) : nullptr;
+        if (!card || owner->getConceded()) {
+            continue;
+        }
+        PendingResolve pending;
+        pending.promptId = newPromptId();
+        pending.casterId = ownerId;
+        pending.responderId = ownerId;
+        pending.cardId = cardId;
+        pending.cardName = card->getName();
+        pending.openingHand = true;
+        pending.deadline = promptDeadline();
+        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.responderId = ownerId;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Begin the game with %1 on the battlefield?").arg(card->getName());
+        pending.spec.options = {{QStringLiteral("yes"), QStringLiteral("Put it onto the battlefield")},
+                                {QStringLiteral("no"), QStringLiteral("Keep it in hand")}};
+        openPrompt(pending, ges);
+        return;
+    }
+}
+
+Response::ResponseCode
+Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (hand && table && hand->getCard(pending.cardId) && !keys.isEmpty() && keys.first() == QLatin1String("yes")) {
+        CardToMove move;
+        move.set_card_id(pending.cardId);
+        owner->moveCard(ges, hand, {&move}, table, 0, 0);
+        offerTriggers(ges);
+    }
+    askOpeningHand(ges);
+    return Response::RespOk;
 }
 
 void Server_Game::askOptionalUntaps(GameEventStorage &ges)
