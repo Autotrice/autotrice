@@ -9,6 +9,7 @@
 #include "game/server_cant_actions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -516,4 +517,26 @@ TEST_F(AnimateCombatStaticsTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndUnd
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_FALSE(game->eotSetPtOf(other, theirs->getId(), power, toughness));
     EXPECT_TRUE(game->eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "the first animation stays";
+}
+
+TEST_F(AnimateCombatStaticsTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnTheControllersTurn)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    ASSERT_GE(active, 0);
+    const int other = (active + 1) % 3;
+    Server_Card *mine = put(players[active], "Test Bear");
+    Server_Card *theirs = put(players[other], "Test Bear");
+    for (Server_Card *target : {mine, theirs}) {
+        Server_Card *card = put(players[0], "Test Spire", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], card, target), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], card, ges), Response::RespOk) << noticeText(ges).toStdString();
+    }
+    EXPECT_TRUE(combatKeywordsOf(server.library, mine).contains("First Strike"));
+    EXPECT_FALSE(combatKeywordsOf(server.library, theirs).contains("First Strike"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, theirs).contains("First Strike"));
+    EXPECT_TRUE(combatKeywordsOf(server.library, mine).contains("First Strike"));
 }

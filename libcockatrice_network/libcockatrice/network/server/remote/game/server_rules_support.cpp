@@ -2419,7 +2419,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         return found;
     };
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+        if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return finish(true);
         }
     }

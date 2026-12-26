@@ -148,7 +148,8 @@ QStringList gateKeywordsRead(const rules::StaticCondition &condition)
 bool otherSourceOf(Server_Game *game, const QString &name)
 {
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.removeKeywords, name)) {
+        if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.controllerTurnKeywords, name) ||
+            anyKeywordIs(buff.removeKeywords, name)) {
             return true;
         }
     }
