@@ -106,14 +106,14 @@ TEST(EffectEndTriggerSpecTest, UntapStepOfARememberedPlayerEndsTheEffect)
     }
 }
 
-TEST(EffectEndTriggerSpecTest, UntapStepOfTheRememberedCardsControllerStaysManual)
+TEST(EffectEndTriggerSpecTest, UntapStepOfTheRememberedCardsControllerIsRead)
 {
-    // Player.controlsCard.IsRemembered needs the turn player's board read; not part of this slice.
+    // Player.controlsCard.IsRemembered: the server reads the remembered cards' controller (t8-905).
     const QString svars = QStringLiteral("SVar:Gone:Mode$ Phase | Phase$ Untap | ValidPlayer$ "
                                          "Player.controlsCard.IsRemembered | TriggerZones$ Command "
                                          "| Static$ True | Execute$ ExileEffect\n") +
                           kExile;
-    EXPECT_FALSE(reasonsOf("Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | "
+    EXPECT_TRUE(reasonsOf("Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | "
                            "Triggers$ Gone | Duration$ Permanent",
                            svars)
                      .isEmpty());

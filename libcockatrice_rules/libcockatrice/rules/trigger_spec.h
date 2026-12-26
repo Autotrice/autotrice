@@ -156,6 +156,7 @@ struct TriggerSpec
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
+        ControlsRememberedCreature, ///< `Player.controlsCreature.IsRemembered_GE1`: controls a remembered creature
         Chosen,                 ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
         CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
