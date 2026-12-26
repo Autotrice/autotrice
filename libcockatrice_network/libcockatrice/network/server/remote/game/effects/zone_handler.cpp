@@ -69,6 +69,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 #include <utility>
 
 using effecthandlers::enterCounterCount;
@@ -1642,6 +1643,32 @@ private:
     QString reason;
 };
 
+const char *const kSourceGone = "its source is no longer the permanent it was, so that card is not moved";
+
+/// Tells the players that an ability's "put CARDNAME ..." step did nothing, because its source has left the
+/// battlefield. The rest of the ability resolved; nothing is left to do by hand.
+class SourceGoneNoticeEffect : public PlannedEffect
+{
+public:
+    SourceGoneNoticeEffect(Server_Player *_caster, QString _name) : caster(_caster), name(std::move(_name))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(name.toStdString());
+        notice.set_value(1);
+        notice.set_reason(kSourceGone);
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    QString name;
+};
+
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
                                       Server_Player *controller,
                                       const QString &initialFace,
@@ -3114,7 +3141,7 @@ public:
         }
         if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
             origin == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::EXILE)) {
-            return planSelfExile(spec, ctx, out);
+            return planSelfExile(link, spec, ctx, out);
         }
         // KW-NINJUTSU: the source card itself, in its owner's hand, goes to the battlefield (tapped, attacking).
         if (handSelf && destination == QLatin1String(ZoneNames::TABLE)) {
@@ -3159,6 +3186,12 @@ public:
             }
             if (!defined.reasons(QStringLiteral("ChangeZone"), true).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
+            }
+            if (spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::TABLE) &&
+                spec.origins.size() == 1) {
+                if (const std::optional<QString> gone = planGoneSource(link, spec, ctx, out)) {
+                    return *gone;
+                }
             }
             const TriggerEventRecord *event =
                 triggeredGrave && ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
@@ -4331,8 +4364,62 @@ private:
         ctx.remembered->produced = true;
     }
 
-    static QString planSelfExile(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+    /// Whether a link after @p link names the ability's source, so it can't be judged once the source's move is skipped
+    /// (Shorecrasher Elemental: exile it, then return it).
+    static bool laterLinkNamesSource(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
     {
+        QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        QSet<QString> seen;
+        while (!next.isEmpty() && !seen.contains(next)) {
+            seen.insert(next);
+            if (!ctx.svars || !ctx.svars->contains(next)) {
+                return true; // can't be read
+            }
+            const QString line = ctx.svars->value(next);
+            if (line.contains(QLatin1String("Self"))) {
+                return true;
+            }
+            next = rules::ScriptAbility::parse(line).param(QStringLiteral("SubAbility")).trimmed();
+        }
+        return false;
+    }
+
+    /// An ability that moves its own source from the battlefield (CR 400.7): once the source has left, that move does
+    /// nothing and the other links still resolve; a source that left and came back is a new object. Returns nullopt
+    /// when the source is still that permanent (or the server doesn't know), an empty string when the move is skipped
+    /// (the notice is planned), or why it is left by hand: something else in the chain needs the moved card.
+    static std::optional<QString> planGoneSource(const rules::ScriptAbility &link,
+                                                 const rules::ZoneMoveSpec &spec,
+                                                 const EffectPlanContext &ctx,
+                                                 EffectPlan &out)
+    {
+        if (!ctx.spell || !ctx.caster || !ctx.spell->isOfferedTrigger() ||
+            ctx.spell->getOfferedSourceZoneChanges() < 0) {
+            return std::nullopt;
+        }
+        const Server_Card *source = ctx.spell->getOfferedTriggerSource();
+        if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            source->getZoneChanges() == ctx.spell->getOfferedSourceZoneChanges()) {
+            return std::nullopt;
+        }
+        if (spec.rememberChanged || spec.rememberTargets || spec.rememberLki || spec.imprint ||
+            laterLinkNamesSource(link, ctx)) {
+            return QStringLiteral("%1 is no longer the permanent this ability came from; resolve it by hand")
+                .arg(nameOf(ctx.spell));
+        }
+        forgetOthers(spec, ctx);
+        out.effects.append(std::make_shared<SourceGoneNoticeEffect>(ctx.caster, nameOf(ctx.spell)));
+        return QString();
+    }
+
+    static QString planSelfExile(const rules::ScriptAbility &link,
+                                 const rules::ZoneMoveSpec &spec,
+                                 const EffectPlanContext &ctx,
+                                 EffectPlan &out)
+    {
+        if (const std::optional<QString> gone = planGoneSource(link, spec, ctx, out)) {
+            return *gone;
+        }
         Server_Card *card = ctx.sourcePermanent;
         if (spec.rememberChanged && !ctx.remembered) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
