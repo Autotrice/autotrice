@@ -138,6 +138,11 @@ bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
 /// `| $ : <` (left manual).
 QString graveyardTokenCopyAbility(const QString &family, const QString &cost);
 
+/// The ability line for a graveyard keyword, printed or granted (one text source): `Embalm` (graveyardTokenCopyAbility)
+/// or `Encore` (CR 702.141). For Encore the SVar its RepeatSubAbility$ names is written into @p svars when given.
+/// Empty when @p family is another keyword or @p cost is empty or has `| $ : <`.
+QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap<QString, QString> *svars = nullptr);
+
 QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 
 struct CardScript
