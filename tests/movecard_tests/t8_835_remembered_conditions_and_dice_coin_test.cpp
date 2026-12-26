@@ -6,12 +6,11 @@
 #include <QString>
 #include <QStringList>
 #include <gtest/gtest.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -64,8 +63,7 @@ TEST(T8835Remembered, PlayThatReadsAndRemembersItsOwnMemoryIsSupported)
         "Static$ True\n"
         "T:Mode$ TurnBegin | ValidPlayer$ Player | Execute$ DBCleanup | Static$ True\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
-    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:Remembered-without-producer")))
-        << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
 // Undo/state: the support check changes no game state; a writer with any other defect keeps the card manual.
