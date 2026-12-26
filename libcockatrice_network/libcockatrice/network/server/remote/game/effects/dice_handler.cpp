@@ -41,7 +41,10 @@ public:
                QList<int> _kept,
                bool _called,
                int _highest,
-               QList<EndOfTurnBuff> _basePt, int _hostPlayerId = -1, int _hostCardId = -1, bool _storeAll = false,
+               QList<EndOfTurnBuff> _basePt,
+               int _hostPlayerId = -1,
+               int _hostCardId = -1,
+               bool _storeAll = false,
                QList<QPair<int, int>> _rerolls = {})
         : roller(_roller), sides(_sides), value(_value), highest(_highest), isDie(_isDie), dice(std::move(_dice)),
           kept(std::move(_kept)), called(_called), basePt(std::move(_basePt)), hostPlayerId(_hostPlayerId),
@@ -73,7 +76,7 @@ public:
             Server_Card *host = table ? table->getCard(hostCardId, nullptr) : nullptr;
             if (host) {
                 const QList<int> before = host->getStoredDice();
-                QList<int> after = storeAll ? dice : before;
+                QList<int> after = storeAll ? (kept.isEmpty() ? dice : kept) : before;
                 for (const auto &[index, one] : std::as_const(rerolls)) {
                     if (index >= 0 && index < after.size()) {
                         after[index] = one;

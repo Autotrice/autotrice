@@ -398,8 +398,9 @@ TEST_F(CentaurTest, LeavingTheBattlefieldForgetsTheResults)
     GameEventStorage ges;
     CardToMove move;
     move.set_card_id(centaur->getId());
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
     Server_Card *back = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
         if (card->getName() == "Test Centaur") {
@@ -408,4 +409,18 @@ TEST_F(CentaurTest, LeavingTheBattlefieldForgetsTheResults)
     }
     ASSERT_NE(back, nullptr);
     EXPECT_TRUE(back->getStoredDice().isEmpty());
+}
+
+TEST_F(CentaurTest, RepositioningOnTheBattlefieldKeepsTheResults)
+{
+    startGame();
+    Server_Card *centaur = enter({2, 5, 2, 2, 6});
+    ASSERT_NE(centaur, nullptr);
+    GameEventStorage ges;
+    CardToMove move;
+    move.set_card_id(centaur->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::TABLE),
+                                   3, 1),
+              Response::RespOk);
+    EXPECT_EQ(centaur->getStoredDice(), (QList<int>{2, 5, 2, 2, 6}));
 }
