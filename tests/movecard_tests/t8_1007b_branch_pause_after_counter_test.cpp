@@ -566,8 +566,9 @@ TEST_F(T8BranchPauseTest, RefusedWhenThePlanCannotPause)
     // The plan loop's own refusal (not expandLink's): it records the arm link it stopped at.
     bool planLoopGap = false;
     for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
-        planLoopGap = planLoopGap || (gap.code == QStringLiteral("refused:resolve") && gap.api == QStringLiteral("TapAll") &&
-                                      gap.detail == QStringLiteral("branch:after-putcounter"));
+        planLoopGap =
+            planLoopGap || (gap.code == QStringLiteral("refused:resolve") && gap.api == QStringLiteral("TapAll") &&
+                            gap.detail == QStringLiteral("branch:after-putcounter"));
     }
     EXPECT_TRUE(planLoopGap) << gaps().join('\n').toStdString();
 }
