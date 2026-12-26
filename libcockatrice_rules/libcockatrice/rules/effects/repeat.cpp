@@ -340,7 +340,8 @@ bool checkStop(const ScriptAbility &repeat,
         // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
         // not modelled by that expansion.
         for (const ScriptAbility &link : pass) {
-            if (link.has(QStringLiteral("ValidTgts"))) {
+            QSet<QString> seenBranches;
+            if (linkOrBranchTargets(link, svars, seenBranches)) {
                 reasons << QStringLiteral("repeat:late-pass:ValidTgts");
                 break;
             }

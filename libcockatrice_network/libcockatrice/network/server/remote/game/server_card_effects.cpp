@@ -4939,14 +4939,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // later pass is spliced in the resumed segment).
             bool late = false;
             if (!same && !rules::isOptionalRepeat(link)) {
-                late = std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
-                    return one.api == QLatin1String("RollDice") || one.api == QLatin1String("FlipCoin") ||
-                           one.api == QLatin1String("GenericChoice");
-                }) && std::none_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
-                    return one.has(QStringLiteral("ValidTgts")) || one.has(QStringLiteral("Optional")) ||
-                           one.has(QStringLiteral("UnlessCost")) || one.api == QLatin1String("RepeatEach") ||
-                           one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
-                });
+                late = std::any_of(raw.cbegin(), raw.cend(),
+                                   [](const rules::ScriptAbility &one) {
+                                       return one.api == QLatin1String("RollDice") ||
+                                              one.api == QLatin1String("FlipCoin") ||
+                                              one.api == QLatin1String("GenericChoice");
+                                   }) &&
+                       std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
+                           QSet<QString> seenBranches;
+                           return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
+                                  one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost")) ||
+                                  one.api == QLatin1String("RepeatEach") || one.api == QLatin1String("Repeat") ||
+                                  one.api == QLatin1String("Clash");
+                       });
             }
             if (!same && !late) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -16508,6 +16513,9 @@ QString runResolveSegment(SegmentContext &seg,
             resume->remembered.playerIds.append(each->getPlayerId());
         }
         resume->splicedSvars = seg.splicedSvars;
+        resume->rollsPlanned = seg.rollsPlanned;
+        resume->offersPlanned = seg.offersPlanned;
+        resume->randomCharmsPlanned = seg.randomCharmsPlanned;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -16732,6 +16740,9 @@ QString resumeSegment(Server_Game *game,
         }
     }
     seg.splicedSvars = st.splicedSvars;
+    seg.rollsPlanned = st.rollsPlanned;
+    seg.offersPlanned = st.offersPlanned;
+    seg.randomCharmsPlanned = st.randomCharmsPlanned;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);

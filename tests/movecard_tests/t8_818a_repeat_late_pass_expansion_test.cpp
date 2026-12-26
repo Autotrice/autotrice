@@ -14,16 +14,15 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <deque>
-
 #include <QList>
 #include <QString>
+#include <deque>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -297,17 +296,19 @@ TEST_F(T8818aRepeatLatePassExpansionTest, CoinPassesStopOnTheSecondTails)
 TEST(T8818aRepeatLatePassSupport, CoinDiceAndChoicePassesRaiseNoSplicedPassReason)
 {
     const auto reasons = [](const char *body) {
-        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBP | "
-                                            "RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1\nSVar:Z:Count$Valid Creature.YouCtrl\n") +
-                             QString::fromLatin1(body);
+        const QString text =
+            QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBP | "
+                           "RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1\nSVar:Z:Count$Valid Creature.YouCtrl\n") +
+            QString::fromLatin1(body);
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.isEmpty() ? QStringList() : s.abilities[0].reasons;
     };
-    for (const char *body : {"SVar:DBP:DB$ FlipCoin | WinSubAbility$ DBL\nSVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n",
-                             "SVar:DBP:DB$ RollDice | Sides$ 6 | ResultSubAbilities$ 1-6:DBL\n"
-                             "SVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n",
-                             "SVar:DBP:DB$ GenericChoice | Defined$ You | Choices$ DBL,DBL\n"
-                             "SVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | ChoiceDescription$ Lose\n"}) {
+    for (const char *body :
+         {"SVar:DBP:DB$ FlipCoin | WinSubAbility$ DBL\nSVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n",
+          "SVar:DBP:DB$ RollDice | Sides$ 6 | ResultSubAbilities$ 1-6:DBL\n"
+          "SVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n",
+          "SVar:DBP:DB$ GenericChoice | Defined$ You | Choices$ DBL,DBL\n"
+          "SVar:DBL:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | ChoiceDescription$ Lose\n"}) {
         const QStringList r = reasons(body);
         EXPECT_FALSE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
     }
@@ -316,6 +317,11 @@ TEST(T8818aRepeatLatePassSupport, CoinDiceAndChoicePassesRaiseNoSplicedPassReaso
         reasons("SVar:DBP:DB$ FlipCoin | WinSubAbility$ DBL | SubAbility$ DBT\nSVar:DBL:DB$ LoseLife | Defined$ You | "
                 "LifeAmount$ 1\nSVar:DBT:DB$ Pump | ValidTgts$ Creature | NumAtt$ 1\n");
     EXPECT_TRUE(targeted.contains(QStringLiteral("repeat:late-pass:ValidTgts"))) << targeted.join(',').toStdString();
+    // a target inside a branch the coin picks is refused too: the later passes have no pick for it
+    const QStringList branchTargeted =
+        reasons("SVar:DBP:DB$ FlipCoin | WinSubAbility$ DBT\nSVar:DBT:DB$ Pump | ValidTgts$ Creature | NumAtt$ 1\n");
+    EXPECT_TRUE(branchTargeted.contains(QStringLiteral("repeat:late-pass:ValidTgts")))
+        << branchTargeted.join(',').toStdString();
     const QStringList clash = reasons("SVar:DBP:DB$ Clash | WinSubAbility$ DBL\nSVar:DBL:DB$ LoseLife | Defined$ You | "
                                       "LifeAmount$ 1\n");
     EXPECT_TRUE(clash.contains(QStringLiteral("repeat:until.spliced-pass"))) << clash.join(',').toStdString();
