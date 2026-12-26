@@ -123,6 +123,14 @@ void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rule
 /// cleared; types, cost, P/T and SVars kept).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// The cards @p source's stored memory holds, for a presence test, or nullopt when the memory is unknown. A permanent
+/// whose memory was never written is not unknown when its script's writers are all automated: it remembers nothing.
+/// A remembered card that has since left the zone it was recorded in (a spell that resolved) still counts when it was
+/// cast this turn, so a `ThisTurnCast` test sees it (its cast stays on record by identity).
+std::optional<QList<Server_Card *>> storedMemoryCards(const rules::CardScriptLibrary &library,
+                                                      const Server_Card *source,
+                                                      Server_Game *game);
+
 /// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
 /// nullptr. faceOf returns it merged into the card's own face; the trigger watchers, which look scripts up by name,
 /// watch the card as the card that face belongs to.

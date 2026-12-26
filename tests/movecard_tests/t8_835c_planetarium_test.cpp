@@ -21,10 +21,14 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -105,7 +109,13 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Planetarium of Wan Shi Tong", "main");
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 12; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Scry Two", "main");
+    }
+    for (int i = 0; i < 14; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -127,6 +137,8 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("planetarium", kPlanetarium);
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        server.library.addScript("scrytwo", "Name:Test Scry Two\nManaCost:1\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -225,6 +237,67 @@ protected:
         return send(player, command);
     }
 
+    /// Resolves @p card (a spell or an offered trigger) and answers every prompt it opens: a yes/no with
+    /// @p confirmOption (0: yes), any other pick with nothing chosen. Returns whether a prompt was opened.
+    bool resolveAnswering(Server_Player *player, Server_Card *card, int confirmOption)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        bool opened = false;
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        for (int guard = 0; guard < 8; ++guard) {
+            ServerInfo_Prompt prompt;
+            for (const auto *item : ges.getGameEventList()) {
+                const GameEvent &event = item->getGameEvent();
+                if (event.HasExtension(Event_PromptRequest::ext) &&
+                    !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                    prompt = event.GetExtension(Event_PromptRequest::ext).prompt();
+                }
+            }
+            ges.sendToGame(game);
+            if (prompt.prompt_id() == 0u) {
+                break;
+            }
+            opened = true;
+            GameCommand answer;
+            auto *response = answer.MutableExtension(Command_PromptResponse::ext);
+            response->set_prompt_id(prompt.prompt_id());
+            if (prompt.kind() == ServerInfo_Prompt::CONFIRM && confirmOption >= 0) {
+                response->add_option(static_cast<unsigned>(confirmOption));
+            }
+            if (prompt.kind() == ServerInfo_Prompt::ORDER_CARDS) {
+                for (int i = 0; i < prompt.options_size(); ++i) {
+                    response->add_option(static_cast<unsigned>(i)); // keep the order shown
+                }
+            }
+            ges = GameEventStorage();
+            EXPECT_EQ(player->processGameCommand(answer, rc, ges), Response::RespOk);
+        }
+        ges.sendToGame(game);
+        return opened;
+    }
+
+    static QList<Server_Card *> offeredTriggers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    static int bearsOnStack(Server_Player *player)
+    {
+        int count = 0;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            count += card->getName() == QLatin1String("Test Bear") ? 1 : 0;
+        }
+        return count;
+    }
+
     Response::ResponseCode undoCmd(Server_Player *player)
     {
         GameCommand command;
@@ -269,4 +342,59 @@ TEST_F(PlanetariumTest, TurnBeginForgetsWhatThePermanentRemembered)
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(planetarium->getRememberedCards(), QList<Server_Card *>{forest});
     EXPECT_TRUE(planetarium->isRememberedKnown());
+}
+
+TEST_F(PlanetariumTest, ScryTriggerCastsTheTopCardOnTheTurnItEntersWithNoMemoryYet)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Planetarium of Wan Shi Tong", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QString("Test Bear"));
+    Server_Card *scry = place(players[0], "Test Scry Two", ZoneNames::STACK);
+    ASSERT_NE(scry, nullptr);
+    resolveAnswering(players[0], scry, 0);
+    const QList<Server_Card *> offers = offeredTriggers(players[0]);
+    ASSERT_EQ(offers.size(), 1) << "the scry offers Planetarium's trigger";
+    resolveAnswering(players[0], offers.first(), 0);
+    EXPECT_EQ(bearsOnStack(players[0]), 1) << "the top card is cast free: the empty memory is not 'unknown'";
+}
+
+TEST_F(PlanetariumTest, ASpellCastThisTurnStillBlocksAnotherFreeCastAfterItResolved)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Planetarium of Wan Shi Tong", ZoneNames::TABLE), nullptr);
+    resolveAnswering(players[0], place(players[0], "Test Scry Two", ZoneNames::STACK), -1);
+    ASSERT_EQ(offeredTriggers(players[0]).size(), 1);
+    resolveAnswering(players[0], offeredTriggers(players[0]).first(), 0);
+    ASSERT_EQ(bearsOnStack(players[0]), 1);
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        bear = card->getName() == QLatin1String("Test Bear") ? card : bear;
+    }
+    ASSERT_NE(bear, nullptr);
+    resolveAnswering(players[0], bear, -1); // the cast spell leaves the stack: a new object
+    ASSERT_EQ(bearsOnStack(players[0]), 0);
+
+    resolveAnswering(players[0], place(players[0], "Test Scry Two", ZoneNames::STACK), -1);
+    const QList<Server_Card *> offers = offeredTriggers(players[0]);
+    for (Server_Card *offer : offers) {
+        resolveAnswering(players[0], offer, 0);
+    }
+    EXPECT_EQ(bearsOnStack(players[0]), 0) << "Do this only once each turn";
+}
+
+TEST_F(PlanetariumTest, TurnBeginClearOfMemoryAlreadyLostIsAccepted)
+{
+    startGame();
+    Server_Card *planetarium = place(players[0], "Planetarium of Wan Shi Tong", ZoneNames::TABLE);
+    ASSERT_NE(planetarium, nullptr);
+    planetarium->markRememberedMissed(); // a hand-resolved write: the memory is unknown for good
+
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+
+    EXPECT_TRUE(offeredTriggers(players[0]).isEmpty()) << "the clear ran: nothing is left for a player to resolve";
+    EXPECT_TRUE(planetarium->isRememberedMissed());
+    EXPECT_FALSE(planetarium->isRememberedKnown());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(planetarium->isRememberedMissed());
+    EXPECT_FALSE(planetarium->isRememberedKnown());
 }

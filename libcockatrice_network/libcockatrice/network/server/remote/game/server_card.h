@@ -2178,6 +2178,10 @@ public:
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
+    /// Every remembered object that still exists, including those that have since moved (a new object by CR 400.7).
+    /// A reader that asks about the old object's history (it was cast this turn) needs them; the rest use
+    /// getRememberedCards.
+    QList<Server_Card *> getRememberedCardsEvenMoved() const;
     /// How many objects were remembered, counting those that have since moved or been deleted.
     int getRememberedRecordCount() const
     {

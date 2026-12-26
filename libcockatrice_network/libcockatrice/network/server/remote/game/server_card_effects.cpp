@@ -15416,7 +15416,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (use.persistsRemembered && (forgetsStoredMemory || rules::chainRemembers(face, firstLink))) {
             if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
-                // already unknown for good: nothing to write
+                // already unknown for good: nothing to write, and forgetting it again changes nothing
+                if (forgetsStoredMemory) {
+                    ++supportedEffects;
+                }
             } else {
                 const auto addStep = [&steps](const std::shared_ptr<PlannedEffect> &effect) {
                     Step step{Step::Handler, {}, 0};
