@@ -139,6 +139,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     if (!keepAnnotations) {
         chosenType.clear();
         chosenColor.clear();
+        notedMana.clear();
         chosenName.clear();
         chosenNameSecret = false;
         chosenNames.clear();
