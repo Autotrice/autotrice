@@ -104,18 +104,18 @@ TEST(T6ExprBuiltinAmounts, SingleUntapTriggerHasNoBatchAmount)
     EXPECT_TRUE(reasons.contains(QStringLiteral("expr:PutCounter.CounterNum")));
 }
 
-// The shapes that need a value the server does not keep yet stay manual (a later slice, not a silent lie).
-TEST(T6ExprBuiltinAmounts, CostCountersAreReadButFlipCoinResultsStayManual)
+// Amounts the server fills while it pays the cost or flips the coins.
+TEST(T6ExprBuiltinAmounts, CostCountersAndFlipCoinWinsAreRead)
 {
     // CostCountersRemoved is filled by the cost payment, which records the counters it removed.
     const QStringList counters = faceReasons(
         card(QStringLiteral("A:AB$ GainLife | Cost$ T SubCounter<All/ELIXIR> | Defined$ You | LifeAmount$ X\n"
                             "SVar:X:SVar$CostCountersRemoved/Twice\n")));
     EXPECT_TRUE(counters.isEmpty()) << counters.join(' ').toStdString();
-    // A flip's win count is not stored under `Wins`.
+    // #3893: with FlipUntilYouLose$ the win branch runs once, with the flips won stored under `Wins`.
     const QStringList wins = faceReasons(card(QStringLiteral(
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigFlip\n"
         "SVar:TrigFlip:DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ DBPutCounter\n"
         "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Wins\n")));
-    EXPECT_TRUE(wins.contains(QStringLiteral("expr:PutCounter.CounterNum"))) << wins.join(' ').toStdString();
+    EXPECT_TRUE(wins.isEmpty()) << wins.join(' ').toStdString();
 }

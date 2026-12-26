@@ -151,7 +151,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Ravenous)", K::Read);
     add(R"(MayFlashSac)", K::Manual, R"(work around the refusal; pay the extra mana or sacrifice at clean-up)");
     add(R"(Haunt)", K::Read);
-    add(R"(Companion)", K::Partly, R"(pay {3} and move it to hand)");
+    add(R"(Companion)", K::Read);
     add(R"(Beam me up)", K::Manual, R"(cast from the graveyard with the extra cost (and exile it, except Retrace))");
     add(R"(Afterlife)", K::Read);
     add(R"(Afflict)", K::Read);

@@ -172,6 +172,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "9a39cd91 support_mismatch (Omen of Fire): RESOLVE_REFUSED: Omen of Fire code : this counts cards an earlier part of the effect may change; resolve it by hand"
+    ]
 }
