@@ -219,7 +219,10 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 {
     QList<GrantedStatic> result;
     const Server_CardZone *zone = receiver->getZone();
-    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(receiver)) {
+    // A card kept in exile holds an Animate's grants too (KEPT-IN-EXILE, t8-507), but only the play-permission reader
+    // asks for them (Monk Class: "it has `You may cast this card from exile ...`").
+    const bool inExile = playLines && zone && zone->getName() == ZoneNames::EXILE;
+    if (empty() || !zone || (zone->getName() != ZoneNames::TABLE && !inExile) || !serverrules::exists(receiver)) {
         return result;
     }
     if (anyAnimated && zone->getPlayer()) {
@@ -230,6 +233,11 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.addStatics.isEmpty() || buff.targetCardId != receiver->getId() ||
                 buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            // CR 400.7: in exile the buff belongs to this object only until it next changes zones.
+            if (inExile && (buff.keptOnZoneChanges < 0 || buff.targetCard.data() != receiver ||
+                            buff.keptOnZoneChanges != receiver->getZoneChanges())) {
                 continue;
             }
             const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
@@ -251,7 +259,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         }
     }
     // A face-down permanent keeps what an animation gave it (above); other grants don't reach it here.
-    if (grantors.isEmpty() || receiver->getFaceDown()) {
+    if (inExile || grantors.isEmpty() || receiver->getFaceDown()) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);

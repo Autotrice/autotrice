@@ -449,8 +449,9 @@ void addStaticPermissions(Server_Game *game,
                 for (int si = 0; si < live.size(); ++si) {
                     handleStatic(*face, live[si], si, {});
                 }
-                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one.
-                if (onTable && !playGrants.empty()) {
+                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and (t8-1036) the
+                // `staticAbilities$` MayPlay line an Animate gave a card kept in exile (Monk Class).
+                if ((onTable || hostZoneName == ZoneNames::EXILE) && !playGrants.empty()) {
                     for (const GrantedStatic &granted : playGrants.of(source)) {
                         if (!granted.uncertain && granted.face) {
                             handleStatic(*granted.face, granted.ability, -1, granted.svar);
