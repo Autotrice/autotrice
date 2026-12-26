@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -104,12 +105,25 @@ const char *kScripts[][2] = {
              "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
              "Execute$ DBCleanup2\n"
              "SVar:DBCleanup2:DB$ Cleanup | ClearImprinted$ True\n"},
+    {"amulet", "Name:Test Amulet\nManaCost:1 G\nTypes:Artifact\n"
+             "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Command | Destination$ Exile | "
+             "SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True | SubAbility$ DBExile\n"
+             "SVar:DBExile:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+             "RememberChanged$ True | SubAbility$ DBEffect\n"
+             "SVar:DBEffect:DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play | Duration$ Permanent | "
+             "ForgetOnMoved$ Exile | ImprintOnHost$ True\n"
+             "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"
+             "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+             "Execute$ DBCleanup2\n"
+             "SVar:DBCleanup2:DB$ Cleanup | ClearImprinted$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Foes", "main");
+    deck.addCard("Test Amulet", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -383,6 +397,75 @@ TEST_F(T8917Run, PermissionOnTheLatestCardStaysWhenTheHostLeaves)
         players[0]->moveCard(mv, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
         Response::RespOk);
     EXPECT_TRUE(mayPlay(a));
+}
+
+TEST_F(T8917Run, HostLeavingPutsNoCleanupTriggerOnTheStack)
+{
+    begin();
+    foes = put(players[0], QStringLiteral("Test Amulet"));
+    ASSERT_NE(foes, nullptr);
+    activateAndResolve();
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(players[0]->getPlayerId());
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(foes->getId());
+    move->set_target_player_id(players[0]->getPlayerId());
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    // The script's own ChangesZone trigger is only `Cleanup | ClearImprinted` (no `Static$ True`): bookkeeping, not
+    // a stack object.
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+}
+
+TEST_F(T8917Run, TokenHostGoneBeforeResolutionStillGrantsThePermission)
+{
+    begin();
+    {
+        Command_CreateToken token;
+        token.set_zone(ZoneNames::TABLE);
+        token.set_card_name("Test Foes");
+        token.set_pt("2/2");
+        token.set_destroy_on_zone_change(true);
+        ResponseContainer trc(0);
+        GameEventStorage setup;
+        ASSERT_EQ(players[0]->cmdCreateToken(token, trc, setup), Response::RespOk);
+        foes = nullptr;
+        for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            foes = c->getName() == "Test Foes" && c->getDestroyOnZoneChange() ? c : foes;
+        }
+        ASSERT_NE(foes, nullptr);
+    }
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(foes->getId());
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *ability = stack.last();
+    // The host leaves while its ability is on the stack (a token copy ceases to exist).
+    CardToMove move;
+    move.set_card_id(foes->getId());
+    GameEventStorage mv;
+    ASSERT_EQ(
+        players[0]->moveCard(mv, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
+    GameEventStorage res;
+    const Response::ResponseCode code = resolve(players[0], ability, res);
+    ASSERT_EQ(code, Response::RespOk);
+    Server_Card *a = exiledOtherThan(nullptr);
+    ASSERT_NE(a, nullptr);
+    EXPECT_TRUE(mayPlay(a));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(mayPlay(a));
 }
 
 } // namespace

@@ -776,6 +776,19 @@ public:
         // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
         // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
+        // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
+        // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
+        // names the host, so its printed face is read by name.
+        if ((!source || !source->getZone() || !source->getZone()->getPlayer()) && !detachedParent &&
+            spec.imprintOnHost && ctx.caster && ctx.spell && !ctx.spell->getName().isEmpty()) {
+            departed.detachedSource = true;
+            departed.sourceName = ctx.spell->getName();
+            departed.sourceProviderId = ctx.spell->getProviderId();
+            departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourcePlayerId = ctx.caster->getPlayerId();
+            detachedParent = &departed;
+            source = nullptr;
+        }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
             ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
             spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
@@ -1363,11 +1376,10 @@ public:
             moved = QStringLiteral("Battlefield");
         }
         const QStringList zones = zoneNamesOf(moved);
-        if (spec.imprintOnHost && !ctx.sourcePermanent) {
-            return QStringLiteral("the host of this effect has left; apply it by hand");
-        }
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
-        if (spec.imprintOnHost) {
+        // A host that is gone by now (a token copy that ceased to exist) imprints nothing: no later trigger of it can
+        // end the permission, which is what Forge's imprint on a vanished card amounts to.
+        if (spec.imprintOnHost && ctx.sourcePermanent) {
             effect->setImprintHost(ctx.sourcePermanent);
         }
         effect->setStackable(spec.stackable);

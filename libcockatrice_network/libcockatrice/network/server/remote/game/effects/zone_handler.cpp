@@ -1911,10 +1911,10 @@ public:
         if (link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted") &&
             link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
-            if (!ctx.sourcePermanent) {
-                return QStringLiteral("the host of this effect has left; apply it by hand");
+            // A host that is gone (a token copy that ceased to exist) holds no earlier permission to end.
+            if (ctx.sourcePermanent) {
+                out.effects.append(std::make_shared<EndImprintedPermissionsEffect>(ctx.game, ctx.sourcePermanent));
             }
-            out.effects.append(std::make_shared<EndImprintedPermissionsEffect>(ctx.game, ctx.sourcePermanent));
             return {};
         }
         if (link.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True")) {

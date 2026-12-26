@@ -193,6 +193,11 @@ bool isIgnoredParam(const QString &key);
 /// Cost$ (an as-enters optional cost). The server offers it as an ordinary enters trigger instead of a static run.
 bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger);
 
+/// A `Origin$ Battlefield | ValidCard$ Card.Self` line (with or without `Static$ True`) whose chain is only
+/// `Cleanup | ClearImprinted$ True`: a permanent that leaves is a new object holding no imprints (Server_Card), so
+/// there is nothing to run and the line must not reach the stack as an offer.
+bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger);
+
 /// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
 /// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
 /// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
