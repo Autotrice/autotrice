@@ -571,3 +571,25 @@ TEST(T832GameLossBody, PuresteelAngelStaysManualForItsPoisonRemoval)
     }
     EXPECT_FALSE(realCardProblems("puresteel_angel").isEmpty());
 }
+
+TEST(T832GameLossBody, NefariousLichDamageReplacementWithALossLinkIsSupported)
+{
+    // t8-963: the gated graveyard exile and the loss that follows it are a damage replacement the server runs.
+    const QString lich = QStringLiteral(
+        "Name:Test Lich\nManaCost:3 B B\nTypes:Enchantment\n"
+        "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ ExileCards\n"
+        "SVar:ExileCards:DB$ ChangeZone | Hidden$ True | Mandatory$ True | ChangeType$ Card | ChangeNum$ X | "
+        "DefinedPlayer$ ReplacedTarget | Origin$ Graveyard | Destination$ Exile | ConditionCheckSVar$ CheckYard | "
+        "ConditionSVarCompare$ GEX | SubAbility$ DBLose | RememberChanged$ True\n"
+        "SVar:DBLose:DB$ LosesGame | Defined$ You | ConditionCheckSVar$ CheckExile | ConditionSVarCompare$ LTX | "
+        "SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:CheckYard:Count$ValidGraveyard Card.YouOwn\n"
+        "SVar:CheckExile:Count$ValidExile Card.IsRemembered\n"
+        "SVar:X:ReplaceCount$DamageAmount\n");
+    EXPECT_TRUE(problemsOf(lich).isEmpty());
+    // A loss with no gate is a different card: it stays manual.
+    QString ungated = lich;
+    ungated.replace(QStringLiteral(" | ConditionCheckSVar$ CheckExile | ConditionSVarCompare$ LTX"), QString());
+    EXPECT_FALSE(problemsOf(ungated).isEmpty());
+}
