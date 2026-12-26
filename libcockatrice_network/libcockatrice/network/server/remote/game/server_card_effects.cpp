@@ -3072,8 +3072,10 @@ int tokenCopyPassLinks(const rules::CardFace &face,
 
 /// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
 /// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
-/// (plainBeforePause), so the pause a later marker makes comes after all of them (Guff Rewrites History's dig per
-/// owner). Returns how many links they take, 0 when there are none.
+/// (plainBeforePause), so the pause a later RepeatCards$ marker makes comes after all of them (Guff Rewrites History's
+/// dig per owner). Returns how many links they take, 0 when there are none, when no such marker follows, or when a
+/// pass could pause itself: a resolve can't stop between two passes, because the resumed part doesn't know them as
+/// passes any more, and every player chooses before anything is sacrificed or discarded (CR 101.4).
 int playerPassLinks(const rules::CardFace &face,
                     const rules::ScriptAbility &loop,
                     const QList<rules::ScriptAbility> &links,
@@ -3085,23 +3087,30 @@ int playerPassLinks(const rules::CardFace &face,
     QStringList body;
     for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || body.size() >= links.size()) {
+        static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
+            rules::asksRememberedExileMove(inPass) || body.size() >= links.size()) {
             return 0;
         }
         body.append(inPass.api);
         key = inPass.param(QStringLiteral("SubAbility")).trimmed();
     }
+    const auto markerFollows = [&links](int from) {
+        return std::any_of(links.cbegin() + from, links.cend(), [](const rules::ScriptAbility &later) {
+            return later.api == QLatin1String("RepeatEach") && later.has(QStringLiteral("RepeatCards"));
+        });
+    };
     int taken = 0;
     const int length = int(body.size());
     while (length > 0 && at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             if (links.at(at + taken + i).api != body.at(i)) {
-                return taken;
+                return markerFollows(at + taken) ? taken : 0;
             }
         }
         taken += length;
     }
-    return taken;
+    return markerFollows(at + taken) ? taken : 0;
 }
 
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
