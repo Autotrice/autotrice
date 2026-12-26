@@ -818,7 +818,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                        shared.isSupported() && !shared.hasPlayerPart() &&
                        (shared.kind == DefinedSpec::Targeted || shared.kind == DefinedSpec::Self ||
                         shared.kind == DefinedSpec::Remembered ||
-                        (shared.kind == DefinedSpec::ValidCards && shared.reasons(QStringLiteral("Animate"), true).isEmpty()))) {
+                        (shared.kind == DefinedSpec::ValidCards &&
+                         shared.reasons(QStringLiteral("Animate"), true).isEmpty()))) {
                 // MEMORY-DEFINED: every other card form the shared reader resolves names the card the same way
                 // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`, `Valid <selector>` battlefield cards).
                 spec.defineMemory = true;

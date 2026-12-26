@@ -26,29 +26,29 @@ QStringList reasonsOf(const QString &lines)
 
 TEST(T8346P5, SetStateValidIncubatorToken)
 {
-    const QStringList r = reasonsOf(
-        "A:AB$ SetState | Cost$ T | Defined$ Valid Incubator.token+YouCtrl | Mode$ Transform\n");
+    const QStringList r =
+        reasonsOf("A:AB$ SetState | Cost$ T | Defined$ Valid Incubator.token+YouCtrl | Mode$ Transform\n");
     EXPECT_TRUE(r.isEmpty()) << r.join(", ").toStdString();
 }
 
 TEST(T8346P5, AnimateValidCreatureOther)
 {
-    const QStringList r = reasonsOf(
-        "A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ Valid Creature.YouCtrl+Other\n");
+    const QStringList r =
+        reasonsOf("A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ Valid Creature.YouCtrl+Other\n");
     EXPECT_TRUE(r.isEmpty()) << r.join(", ").toStdString();
 }
 
 TEST(T8346P5, AnimateValidGraveyardStaysManual)
 {
-    const QStringList r = reasonsOf(
-        "A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ ValidGraveyard Creature.YouOwn\n");
+    const QStringList r =
+        reasonsOf("A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ ValidGraveyard Creature.YouOwn\n");
     EXPECT_FALSE(r.isEmpty());
 }
 
 TEST(T8346P5, AnimateValidWithUnreadSelectorStaysManual)
 {
-    const QStringList r = reasonsOf(
-        "A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ Valid Creature.NoSuchProperty\n");
+    const QStringList r =
+        reasonsOf("A:AB$ Animate | Cost$ T | Power$ 3 | Toughness$ 3 | Defined$ Valid Creature.NoSuchProperty\n");
     EXPECT_FALSE(r.isEmpty());
 }
 
@@ -64,9 +64,10 @@ TEST(T8346P5, GlissaHeraldOfPredation)
 
 TEST(T8346P5, SitaVarmaMaskedRacer)
 {
-    const QStringList r = reasonsOf(
-        "A:AB$ PutCounter | Cost$ X G G U | Defined$ Self | CounterType$ P1P1 | CounterNum$ X | SubAbility$ DBAnimateAll\n"
-        "SVar:DBAnimateAll:DB$ Animate | Power$ Y | Toughness$ Y | Defined$ Valid Creature.YouCtrl+Other | Optional$ True\n"
-        "SVar:X:Count$xPaid\nSVar:Y:Count$CardPower\n");
+    const QStringList r = reasonsOf("A:AB$ PutCounter | Cost$ X G G U | Defined$ Self | CounterType$ P1P1 | "
+                                    "CounterNum$ X | SubAbility$ DBAnimateAll\n"
+                                    "SVar:DBAnimateAll:DB$ Animate | Power$ Y | Toughness$ Y | Defined$ Valid "
+                                    "Creature.YouCtrl+Other | Optional$ True\n"
+                                    "SVar:X:Count$xPaid\nSVar:Y:Count$CardPower\n");
     EXPECT_TRUE(r.isEmpty()) << r.join(", ").toStdString();
 }
