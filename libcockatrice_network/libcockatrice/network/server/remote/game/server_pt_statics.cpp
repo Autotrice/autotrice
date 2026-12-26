@@ -413,6 +413,7 @@ void recomputePtStatics(Server_Game *game,
                     if (survival == GrantedSurvival::Lost) {
                         continue;
                     }
+                    // Lost was skipped above; Unknown (not Survives) marks the holder's grant as uncertain.
                     holders.append({player,
                                     holderCard,
                                     &buffFace,

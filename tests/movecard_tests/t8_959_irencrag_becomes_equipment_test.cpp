@@ -17,8 +17,10 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
+#include <cstdlib>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -258,8 +260,7 @@ protected:
         return {};
     }
 
-    /// Plays a legendary creature so the Rock's trigger is on the stack, resolves it and returns the prompt ID (0:
-    /// none).
+    /// Returns the offered-trigger card on the stack (nullptr: none).
     Server_Card *triggerStack(Server_Player *player)
     {
         for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
@@ -352,16 +353,27 @@ TEST_F(T8959IrencragTest, CoverageNoLongerReportsStaticGrantsForTheCard)
     for (const auto &[path, text] : kScripts) {
         server.library.addScript(path, text);
     }
-    const auto lookup = server.library.find(QStringLiteral("Test Rock"));
-    ASSERT_TRUE(lookup);
-    const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
-    bool trigger = false;
-    for (const rules::AbilitySupport &ability : support.abilities) {
-        trigger = trigger || ability.source.startsWith(QLatin1String("T:"));
-        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
-                                       << ability.reasons.join(",").toStdString();
+    const char *forge = std::getenv("FORGE_CARDSFOLDER");
+    QFile real(QString::fromUtf8(forge ? forge : "") + QStringLiteral("/t/the_irencrag.txt"));
+    const bool haveReal = forge && real.open(QIODevice::ReadOnly | QIODevice::Text);
+    if (haveReal) {
+        server.library.addScript(QStringLiteral("the_irencrag"), QString::fromUtf8(real.readAll()));
     }
-    EXPECT_TRUE(trigger);
+    for (const QString &name : {QStringLiteral("Test Rock"), QStringLiteral("The Irencrag")}) {
+        if (name == QLatin1String("The Irencrag") && !haveReal) {
+            continue;
+        }
+        const auto lookup = server.library.find(name);
+        ASSERT_TRUE(lookup) << name.toStdString();
+        const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
+        bool trigger = false;
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            trigger = trigger || ability.source.startsWith(QLatin1String("T:"));
+            EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
+                                           << ability.reasons.join(",").toStdString();
+        }
+        EXPECT_TRUE(trigger) << name.toStdString();
+    }
 }
 
 TEST_F(T8959IrencragTest, AcceptingBecomesAnEquipmentThatPumpsTheEquippedCreature)
@@ -385,7 +397,8 @@ TEST_F(T8959IrencragTest, AcceptingBecomesAnEquipmentThatPumpsTheEquippedCreatur
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     EXPECT_EQ(game->getEotBuffs().value(0).newName, QStringLiteral("Test Blade"));
 
-    // It lost its mana ability with the other abilities.
+    // It lost its mana ability with the other abilities: the removal is reported and the ability does not run.
+    EXPECT_EQ(abilityLossOf(game, lib, rock).kind, AbilityLossKind::Lost);
     {
         Command_ActivateAbility act;
         act.set_card_id(rock->getId());
@@ -406,6 +419,37 @@ TEST_F(T8959IrencragTest, AcceptingBecomesAnEquipmentThatPumpsTheEquippedCreatur
     rock->setParentCard(nullptr);
     GameEventStorage recompute2;
     recomputePtStatics(game, lib, recompute2);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(T8959IrencragTest, LeavingAndReturningDropsThePermanentBuffAndThePump)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(enter(players[0], "Test Hero"), nullptr);
+    Server_Card *trigger = triggerStack(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, 0), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+
+    // Out to the graveyard and back onto the battlefield: a new object, no longer an Equipment.
+    GameEventStorage out;
+    CardToMove move;
+    move.set_card_id(rock->getId());
+    ASSERT_EQ(players[0]->moveCard(out, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_EQ(game->getEotBuffs().size(), 0);
+    Server_Card *back = put(players[0], "Test Rock", ZoneNames::TABLE);
+    (void)back;
+    GameEventStorage recompute;
+    recomputePtStatics(game, server.library, recompute);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
