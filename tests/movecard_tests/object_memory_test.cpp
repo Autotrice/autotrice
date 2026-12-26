@@ -888,14 +888,14 @@ TEST_F(ObjectMemoryTest, TwoCopiesOfThePermanentKeepSeparateMemory)
     ASSERT_NE(first, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(activateAndResolve(first, 0, ges), Response::RespOk);
-    // a second copy that wrote nothing has no memory, so its read is refused while the first still reads its own
+    // a second copy that wrote nothing remembers nothing, so its gate is false while the first still reads its own
     Server_Card *second = put(players[0], "Test Gater");
     ASSERT_NE(second, nullptr);
     ASSERT_NE(second, first);
     EXPECT_FALSE(second->isRememberedKnown());
     const int before = life(players[0]);
     GameEventStorage ges2;
-    EXPECT_EQ(activateAndResolve(second, 1, ges2), Response::RespContextError);
+    ASSERT_EQ(activateAndResolve(second, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(life(players[0]), before);
     GameEventStorage ges3;
     ASSERT_EQ(activateAndResolve(first, 1, ges3), Response::RespOk);
@@ -1238,11 +1238,23 @@ TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKICombatStateSelectorsAreUns
     }
 }
 
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnUnwrittenMemoryDoesNothing)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 1, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before);
+}
+
 TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnUnknownMemoryRefuses)
 {
     startGame();
     Server_Card *source = put(players[0], "Test LkiGater");
     ASSERT_NE(source, nullptr);
+    source->markRememberedMissed(); // a player did the remembering by hand
     const int before = life(players[0]);
     GameEventStorage ges;
     EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
