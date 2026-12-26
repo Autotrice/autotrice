@@ -1729,9 +1729,23 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect",
+                                           "Fizzle"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
+    }
+    // Fizzle$ False (Rod of Absorption): "the spell is exiled instead of going to the graveyard as it finishes
+    // resolving". Only the resolve path moves a spell stack to graveyard without being countered or fizzled, and only
+    // for a remembered spell going from the stack to the graveyard.
+    if (r.has(QStringLiteral("Fizzle"))) {
+        if (r.param(QStringLiteral("Fizzle")).trimmed() != QLatin1String("False") ||
+            r.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Stack") ||
+            r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Graveyard") ||
+            (r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.IsRemembered") &&
+             r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.IsRemembered+YouOwn"))) {
+            return false;
+        }
+        out.notFizzled = true;
     }
     // An Effect-held line may name the Command zone as where its source sits (Yawgmoth's Will and the like); only the
     // Effect that holds it decides when it is active, and the server reads it from there. A permanent's own line is
@@ -1763,13 +1777,32 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     const ScriptAbility change =
         ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Defined",    "Destination",     "Origin",           "Hidden",
-                                           "Reveal",     "Shuffle",         "NoShuffle",        "LibraryPosition",
-                                           "SubAbility", "RememberChanged", "WithCountersType", "WithCountersAmount"};
+    static const QSet<QString> bodyKeys = {"Defined",
+                                           "Destination",
+                                           "Origin",
+                                           "Hidden",
+                                           "Reveal",
+                                           "Shuffle",
+                                           "NoShuffle",
+                                           "LibraryPosition",
+                                           "SubAbility",
+                                           "RememberChanged",
+                                           "WithCountersType",
+                                           "WithCountersAmount",
+                                           "ExiledWithEffectSource"};
     if (!change.isValid() || change.kind != QLatin1String("DB") || change.api != QLatin1String("ChangeZone") ||
         !onlyKeys(change, bodyKeys) ||
         change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
         return false;
+    }
+    // ExiledWithEffectSource$ True: the exiled card is recorded as exiled with the Effect's source (the server writes
+    // the link where the spell leaves the stack), and only for the spell leaving the stack to exile as it resolves.
+    if (change.has(QStringLiteral("ExiledWithEffectSource"))) {
+        if (change.param(QStringLiteral("ExiledWithEffectSource")).trimmed() != QLatin1String("True") ||
+            change.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") || !out.notFizzled) {
+            return false; // only the resolve path (`Fizzle$ False`) writes the link
+        }
+        out.exiledWithEffectSource = true;
     }
     // RememberChanged$: the moved card is the chain's Remembered card. Only meaningful with a follow-up link.
     if (change.has(QStringLiteral("RememberChanged"))) {

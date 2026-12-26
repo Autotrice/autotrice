@@ -3589,10 +3589,14 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     QList<MoveChoice> results;
     auto addResult = [&results, &verdict](const Server_Card *redirector, const QString &zone, int position,
                                           bool madness, bool replaceSame, bool shuffle = false,
-                                          const MoveFollowUp &followUp = {}) {
+                                          const MoveFollowUp &followUp = {}, int effectId = -1,
+                                          bool retiresEffect = false, bool exiledWithEffect = false) {
         for (MoveChoice &have : results) {
+            // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
+            // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
-                have.shuffle == shuffle) {
+                have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
+                have.exiledWithEffect == exiledWithEffect) {
                 if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
@@ -3609,6 +3613,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.shuffle = shuffle;
         result.madness = madness;
         result.followUp = followUp;
+        result.effectId = effectId;
+        result.retiresEffect = retiresEffect;
+        result.exiledWithEffect = exiledWithEffect;
         results.append(result);
     };
     // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
@@ -3618,7 +3625,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     // @p p controls. Returns true when the verdict is settled (a blocker was set).
     auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
                         const rules::ScriptAbility &r, bool fromEffect,
-                        const QList<const Server_Card *> *remembered = nullptr, int rememberedCount = 0) {
+                        const QList<const Server_Card *> *remembered = nullptr, int rememberedCount = 0,
+                        int effectId = -1) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
         const bool graveyard = spec.kind == rules::ReplacementSpec::GraveyardRedirect;
         const bool body = spec.kind == rules::ReplacementSpec::MoveBodyLine;
@@ -3637,6 +3645,13 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const bool shuffle = body && spec.moveBody.shuffle;
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
+        }
+        if (body && spec.moveBody.exiledWithEffectSource && !fromEffect) {
+            verdict.blocker = holder; // the link is the Effect's: a permanent's own line has none to write
+            return true;
+        }
+        if (body && spec.moveBody.notFizzled && cause == DiscardCause::Countered) {
+            return false; // `Fizzle$ False`: a countered or fizzled spell is not redirected
         }
         if (graveyard && spec.redirect.opponentCauseOnly && causeControllerId == p->getPlayerId()) {
             return false; // its controller's own spell or ability made the discard
@@ -3736,7 +3751,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             followUp.counterType = spec.moveBody.counterType;
             followUp.counterAmount = spec.moveBody.counterAmount;
         }
-        addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
+        addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp,
+                  fromEffect && body ? effectId : -1, body && r.has(QStringLiteral("RetiresEffect")),
+                  body && spec.moveBody.exiledWithEffectSource);
         if (verdict.blocker) {
             return true;
         }
@@ -3789,7 +3806,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 if (consider(source.controller, source.card, *source.face, r, true, &source.remembered,
-                             source.rememberedCount)) {
+                             source.rememberedCount, source.effectId)) {
                     return verdict;
                 }
             }
@@ -3879,6 +3896,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.madness = results.first().madness;
         verdict.reveal = results.first().reveal;
         verdict.followUp = results.first().followUp;
+        verdict.effectId = results.first().effectId;
+        verdict.retiresEffect = results.first().retiresEffect;
+        verdict.exiledWithEffect = results.first().exiledWithEffect;
         planMoveFollowUp(verdict, planFollowUp);
     } else if (results.size() > 1) {
         // CR 616.1: no line comes first by rule (all rank equally) and the results differ: the affected player picks.
@@ -3893,6 +3913,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                                                     : QStringLiteral("Put it on top of its owner's library");
             if (!each.followUp.svar.isEmpty()) {
                 each.label += QStringLiteral(" and run its extra effect");
+            }
+            if (each.exiledWithEffect && each.redirector) {
+                each.label += QStringLiteral(" (exiled with %1)").arg(each.redirector->getName());
             }
         }
         verdict.choices = results;
@@ -3957,6 +3980,9 @@ bool askMoveChoice(MoveVerdict &verdict,
     verdict.madness = picked.madness;
     verdict.reveal = picked.reveal;
     verdict.followUp = picked.followUp;
+    verdict.effectId = picked.effectId;
+    verdict.retiresEffect = picked.retiresEffect;
+    verdict.exiledWithEffect = picked.exiledWithEffect;
     verdict.blocker = nullptr;
     verdict.choices.clear();
     return true;

@@ -724,6 +724,37 @@ lineParams(const QMap<QString, QString> &svars, const QString &name, const char 
 void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.size() == 2) {
+        // The can't-lose / can't-win pair: GameLoss for You and GameWin for Opponent, both CantHappen.
+        bool loss = false;
+        bool win = false;
+        for (const QString &raw : names) {
+            const QString part = raw.trimmed();
+            QMap<QString, QString> lossLine = lineParams(svars, part, "Event", "GameLoss");
+            QMap<QString, QString> winLine = lineParams(svars, part, "Event", "GameWin");
+            for (QMap<QString, QString> *line : {&lossLine, &winLine}) {
+                line->remove(QStringLiteral("Secondary"));
+                if (line->value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
+                    line->remove(QStringLiteral("ActiveZones"));
+                }
+            }
+            const QMap<QString, QString> wantedLoss = {{QStringLiteral("ValidPlayer"), QStringLiteral("You")},
+                                                       {QStringLiteral("Layer"), QStringLiteral("CantHappen")}};
+            const QMap<QString, QString> wantedWin = {{QStringLiteral("ValidPlayer"), QStringLiteral("Opponent")},
+                                                      {QStringLiteral("Layer"), QStringLiteral("CantHappen")}};
+            if (lossLine == wantedLoss && !loss) {
+                loss = true;
+            } else if (winLine == wantedWin && !win) {
+                win = true;
+            }
+        }
+        if (!loss || !win) {
+            refuse(spec, QStringLiteral("grants:Replacements"));
+            return;
+        }
+        spec.grantsCantLoseShield = true;
+        return;
+    }
     if (names.size() != 1) {
         refuse(spec, QStringLiteral("grants:Replacements"));
         return;

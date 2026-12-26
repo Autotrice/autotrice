@@ -639,6 +639,7 @@ public:
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
         buff.untapHeldCounter = spec.untapHeldCounter;
+        buff.cantLoseShield = spec.grantsCantLoseShield;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent ||
