@@ -3396,6 +3396,25 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
             rules->effectStatics.removeAt(i);
         }
     }
+    // T8-834: the command-zone card of an ended lasting Effect that carried abilities goes away with it (a token: it
+    // just ceases to exist).
+    for (int i = rules->abilityEmblems.size() - 1; i >= 0; --i) {
+        const QPair<int, int> shown = rules->abilityEmblems.at(i);
+        const bool live = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                                      [&](const EffectStatic &e) { return e.emblemCardId == shown.second; });
+        if (live) {
+            continue;
+        }
+        rules->abilityEmblems.removeAt(i);
+        auto *owner = qobject_cast<Server_Player *>(getPlayers().value(shown.first, nullptr));
+        Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+        Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+        if (command && grave && command->getCard(shown.second)) {
+            CardToMove move;
+            move.set_card_id(shown.second);
+            mutators::moveCard(owner, ges, command, {&move}, grave, 0, 0);
+        }
+    }
 }
 
 void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const
@@ -9875,6 +9894,9 @@ int Server_Game::addEffectStatic(EffectStatic entry)
         entry.timestamp = nextTimestamp();
     }
     rules->effectStatics.append(entry);
+    if (entry.emblemCardId >= 0 && !entry.isPermanent()) {
+        rules->abilityEmblems.append({entry.controllerId, entry.emblemCardId});
+    }
     return entry.id;
 }
 
