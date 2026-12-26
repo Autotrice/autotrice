@@ -352,13 +352,6 @@ protected:
     }
 };
 
-/// A fixture helper: sets the player's pool counters.
-#define POOL(p, w, g)                                                                                                  \
-    do {                                                                                                               \
-        setPool(p, "w", w);                                                                                            \
-        setPool(p, "g", g);                                                                                            \
-    } while (0)
-
 TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
 {
     startGame();
@@ -376,7 +369,8 @@ TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
     EXPECT_FALSE(golem1->getTapped());
     EXPECT_FALSE(golem2->getTapped());
     EXPECT_FALSE(bear->getTapped());
-    // Colourless mana from the pool pays the {C}; the creatures pay the {2}.
+    // Each convoked colourless creature adds one {C} unit to the pool: 1 held + 2 convoked = 3 {C}, which pays the {C}
+    // pip with the held mana and the {2} with the creatures' units.
     setPool(p, "x", 1);
     paid = pay(p, spell, ges, Pay{.hasPayment = true, .c = 3, .convoke = {golem1->getId(), golem2->getId()}});
     EXPECT_TRUE(paid.response.paid());
