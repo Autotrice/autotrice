@@ -1048,6 +1048,7 @@ public:
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = chooser->getPlayerId();
+                confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
                 confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
                                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
                 confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});

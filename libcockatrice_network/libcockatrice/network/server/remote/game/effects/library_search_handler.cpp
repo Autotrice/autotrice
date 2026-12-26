@@ -1389,12 +1389,14 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::Confirm;
         QStringList names;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
+            // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
+            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(card);
         }
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         spec.text = QStringLiteral("Move %1 from your library to %2?")
                         .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
                                                                    ? QStringLiteral("the battlefield")

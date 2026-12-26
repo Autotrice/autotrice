@@ -211,6 +211,7 @@ public:
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = ctx.caster->getPlayerId();
                 confirm.text = QStringLiteral("Reveal from the top of your library?");
+                confirm.hidesAmounts = peek; // the number of options would tell the others whether a card matches
                 if (!peek || !revealed.isEmpty()) {
                     confirm.options.append({QStringLiteral("yes"), QStringLiteral("Reveal")});
                 }
