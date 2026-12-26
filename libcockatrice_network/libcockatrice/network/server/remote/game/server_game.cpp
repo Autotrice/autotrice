@@ -5356,8 +5356,8 @@ void emptyManaPools(Server_Game *game)
             bool ambiguous = false;
             convertTo = loseManaConvertFor(game, *library, player, ambiguous);
             if (ambiguous) {
-                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), player->getPlayerName(), {},
-                                  QStringLiteral("LoseMana"),
+                // No single card is at fault, so the record has none.
+                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), {}, {}, QStringLiteral("LoseMana"),
                                   QStringLiteral("several LoseMana replacements apply and the player chooses one"),
                                   QStringLiteral("emptyManaPools"));
                 continue;
