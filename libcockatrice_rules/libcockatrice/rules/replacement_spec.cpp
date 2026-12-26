@@ -3712,8 +3712,8 @@ static bool drawChainLinkOk(const CardFace &face, const ScriptAbility &link, con
         !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
         return false;
     }
-    static const QSet<QString> apis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
-                                       "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    static const QSet<QString> apis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
+                                       "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife"};
     if (!apis.contains(link.api)) {
         return false;
     }
@@ -5137,8 +5137,8 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
     static const QSet<QString> none;
-    static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
-                                           "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    static const QSet<QString> drawApis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
+                                           "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
