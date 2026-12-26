@@ -19,7 +19,8 @@ QString planRecordingExile(const rules::ScriptAbility &link,
 
 /// `ExiledWithSource` in a selector: the cards the source's exiled-with records name, for the pick or sweep out of
 /// exile. A non-empty return is why the server can't tell (the source exiles by a route that isn't recorded).
-QString exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out);
+/// With @p noneIsFine an empty set is not a refusal (a restart that keeps nothing).
+QString exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine = false);
 
 } // namespace effecthandlers
 

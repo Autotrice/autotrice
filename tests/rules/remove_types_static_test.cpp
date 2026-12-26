@@ -56,6 +56,35 @@ TEST(RemoveTypesStatic, ReadsEachRemoveKey)
                     .supported());
 }
 
+// #3955: only a line about its own permanent, gated by devotion alone, is settled by counting the devotion.
+TEST(RemoveTypesStatic, TellsADevotionGateFromOthers)
+{
+    const auto decided = [](const char *line) {
+        const ScriptAbility ability = ScriptAbility::parse(line);
+        const QMap<QString, QString> svars = {{"X", "Count$Devotion.Black"},
+                                              {"D", "Count$DevotionDual.Green.White"},
+                                              {"C", "Count$Devotion.Chosen"},
+                                              {"N", "Count$Valid Creature.YouCtrl"}};
+        return TypeGrant::parse(ability, svars).decidedByDevotion(ability, svars);
+    };
+    const char *self = "Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature";
+    const auto gated = [&](const char *gate) { return decided((std::string(self) + " | " + gate).c_str()); };
+    EXPECT_TRUE(gated("CheckSVar$ X | SVarCompare$ LT5"));
+    EXPECT_TRUE(gated("CheckSVar$ D | SVarCompare$ LT7"));
+    EXPECT_TRUE(decided("Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | CheckSVar$ X | "
+                        "SVarCompare$ LT5"));
+    EXPECT_FALSE(decided(self));
+    EXPECT_FALSE(gated("CheckSVar$ C | SVarCompare$ LT5"));
+    EXPECT_FALSE(gated("CheckSVar$ N | SVarCompare$ LT5"));
+    EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LTN"));
+    EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LT5 | IsPresent$ Creature.YouCtrl"));
+    EXPECT_FALSE(gated("IsPresent$ Permanent.YouCtrl | PresentCompare$ LT3"));
+    EXPECT_FALSE(decided("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Legendary | CheckSVar$ X | "
+                         "SVarCompare$ LT5"));
+    EXPECT_FALSE(decided("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveType$ Creature | CheckSVar$ X | "
+                         "SVarCompare$ LT5"));
+}
+
 // CONT-GRANTS-4: `AddAllCreatureTypes$ True` is the Changeling grant: every creature type, on creatures alone.
 TEST(RemoveTypesStatic, ReadsAddAllCreatureTypes)
 {

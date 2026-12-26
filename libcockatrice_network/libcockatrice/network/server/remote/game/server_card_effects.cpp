@@ -92,6 +92,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -124,6 +125,36 @@ using serverrules::livePlayers;
 
 namespace
 {
+
+/// KW-PARADIGM (CR 702.192a): makes the rest-of-game effect that offers @p controller a free copy of a spell named
+/// like @p name at each of their first main phases, unless they already have one for that name. It belongs to the
+/// player and the name, not to a card: it outlives the exiled card, and a second copy does not add another. Returns
+/// the id of the new effect, or -1 when there was nothing to make.
+int armParadigm(Server_Game *game,
+                const Server_Player *controller,
+                const QString &name,
+                const QString &providerId,
+                const QString &activeFace)
+{
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.detachedSource && entry.controllerId == controller->getPlayerId() && entry.sourceName == name &&
+            entry.triggers == QStringList{QStringLiteral("ParadigmTrigger")}) {
+            return -1;
+        }
+    }
+    EffectStatic entry;
+    entry.controllerId = controller->getPlayerId();
+    entry.sourcePlayerId = controller->getPlayerId();
+    entry.sourceCardId = -1;
+    entry.triggers = {QStringLiteral("ParadigmTrigger")};
+    entry.detachedSource = true;
+    entry.sourceName = name;
+    entry.sourceProviderId = providerId;
+    entry.sourceActiveFace = activeFace;
+    entry.duration = serverrules::Duration::permanent();
+    entry.armed = true;
+    return game->addEffectStatic(entry);
+}
 
 /// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
 /// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
@@ -3072,8 +3103,10 @@ int tokenCopyPassLinks(const rules::CardFace &face,
 
 /// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
 /// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
-/// (plainBeforePause), so the pause a later marker makes comes after all of them (Guff Rewrites History's dig per
-/// owner). Returns how many links they take, 0 when there are none.
+/// (plainBeforePause), so the pause a later RepeatCards$ marker makes comes after all of them (Guff Rewrites History's
+/// dig per owner). Returns how many links they take, 0 when there are none, when no such marker follows, or when a
+/// pass could pause itself: a resolve can't stop between two passes, because the resumed part doesn't know them as
+/// passes any more, and every player chooses before anything is sacrificed or discarded (CR 101.4).
 int playerPassLinks(const rules::CardFace &face,
                     const rules::ScriptAbility &loop,
                     const QList<rules::ScriptAbility> &links,
@@ -3085,23 +3118,30 @@ int playerPassLinks(const rules::CardFace &face,
     QStringList body;
     for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || body.size() >= links.size()) {
+        static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
+            rules::asksRememberedExileMove(inPass) || body.size() >= links.size()) {
             return 0;
         }
         body.append(inPass.api);
         key = inPass.param(QStringLiteral("SubAbility")).trimmed();
     }
+    const auto markerFollows = [&links](int from) {
+        return std::any_of(links.cbegin() + from, links.cend(), [](const rules::ScriptAbility &later) {
+            return later.api == QLatin1String("RepeatEach") && later.has(QStringLiteral("RepeatCards"));
+        });
+    };
     int taken = 0;
     const int length = int(body.size());
     while (length > 0 && at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             if (links.at(at + taken + i).api != body.at(i)) {
-                return taken;
+                return markerFollows(at + taken) ? taken : 0;
             }
         }
         taken += length;
     }
-    return taken;
+    return markerFollows(at + taken) ? taken : 0;
 }
 
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
@@ -4011,9 +4051,14 @@ void moveSpellOffStack(Server_Game *game,
                        const effectsupport::MoveVerdict &spellVerdict,
                        ResolveRecord &record,
                        GameEventStorage &ges,
-                       const QList<std::shared_ptr<PlannedEffect>> &followUps)
+                       const QList<std::shared_ptr<PlannedEffect>> &followUps,
+                       bool paradigmArm = false)
 {
     const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+    // KW-PARADIGM: what the effect names, read before the move (a copy is gone once it leaves the stack).
+    const QString armedName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
+    const QString armedProviderId = card->getProviderId();
+    const QString armedFace = card->getActiveFace();
     // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
     // stack order.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
@@ -4129,6 +4174,18 @@ void moveSpellOffStack(Server_Game *game,
         mutators::moveCard(caster, ges, stack, {&spellMove}, spellOwner->getZones().value(ZoneNames::GRAVE), 0, 0);
         if (spellOwner != caster) {
             record.spellMovedCardId = card->getId();
+        }
+    }
+    // KW-PARADIGM: the caster's trigger for this name, armed once however the spell (or its copy) left the stack.
+    if (paradigmArm) {
+        const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
+        if (effectId >= 0) {
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = QStringLiteral("DelayedTrigger"); // its undo removes the effect by id
+            undoStep.playerId = caster->getPlayerId();
+            undoStep.data.insert(QStringLiteral("effectId"), effectId);
+            record.steps.append(undoStep);
         }
     }
     // S2a1: the links after the move (their undo steps follow the move's, so undo takes them back first).
@@ -4505,6 +4562,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
     int &rollsPlanned = state.rollsPlanned;
     QHash<const Server_Card *, QPair<int, int>> &plannedBasePt = state.plannedBasePt;
+    QHash<const Server_Card *, QPair<int, int>> &plannedAdjust = state.plannedAdjust;
+    QHash<int, int> &plannedLifePaid = state.plannedLifePaid;
     int &offersPlanned = state.offersPlanned;
     int &randomCharmsPlanned = state.randomCharmsPlanned;
     QMap<QString, QString> &expandedSvars = state.expandedSvars;
@@ -5390,8 +5449,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // each later pass the same way instead of splicing the raw SVars. An optional loop does it once the
             // player has said yes (t8-818d), so the next coin is not flipped before the answer.
             bool late = false;
-            if ((!same || askingPass) && !rules::isOptionalRepeat(link)) {
-                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then).
+            const bool optionalLoop = rules::isOptionalRepeat(link);
+            if (!same || (askingPass && !optionalLoop)) {
+                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then), but not in
+                // an optional loop: there such a link stays by hand.
                 late = std::any_of(raw.cbegin(), raw.cend(),
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
@@ -5401,11 +5462,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               one.has(QStringLiteral("UnlessCost")) ||
                                               one.api == QLatin1String("RepeatEach");
                                    }) &&
-                       std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
-                           QSet<QString> seenBranches;
-                           return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
-                                  one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
-                       });
+                       std::none_of(raw.cbegin(), raw.cend(),
+                                    [&expandedSvars, optionalLoop](const rules::ScriptAbility &one) {
+                                        QSet<QString> seenBranches;
+                                        return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
+                                               (optionalLoop && (one.has(QStringLiteral("Optional")) ||
+                                                                 one.has(QStringLiteral("UnlessCost")))) ||
+                                               one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
+                                    });
             }
             if (!same && !late) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -6085,6 +6149,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
         int extraDice = 0;
         QList<const Server_Card *> exchangers; // may each exchange one d6 result with their base P/T
+        QList<QPair<const Server_Card *, rules::RollAdjustStatic>> adjusters; // may each pay to move the result by 1
         if (!dice.isCoin && diceCount > 0) {
             const Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -6111,6 +6176,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
+                for (const rules::ScriptAbility &line : heldFace ? heldFace->statics : QList<rules::ScriptAbility>()) {
+                    const rules::RollAdjustStatic adjust = rules::RollAdjustStatic::parse(line);
+                    if (adjust.isSupported()) {
+                        adjusters.append({permanent, adjust});
+                    } else if (adjust.present) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(permanent), {},
+                                          QStringLiteral("RollDiceIncrement"),
+                                          QStringLiteral("unsupported roll adjustment"), QStringLiteral("resolve"));
+                        refuseRoll(QStringLiteral("%1 changes the result of a die in a way that isn't automated; "
+                                                  "resolve it by hand")
+                                       .arg(nameOf(permanent)));
+                        return;
+                    }
+                }
             }
         }
         for (const Server_Card *exchanger : std::as_const(exchangers)) {
@@ -6119,6 +6198,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 refuseRoll(QStringLiteral("%1 may exchange a result of this roll with its base power or toughness, "
                                           "which isn't automated here; resolve it by hand")
                                .arg(nameOf(exchanger)));
+                return;
+            }
+        }
+        if (!adjusters.isEmpty()) {
+            // Mode$ RollDiceIncrement: the result of a single die may move by 1. Several dice (the one to change
+            // isn't asked), a reroll, an ignored die or an exchange change which result that is.
+            bool clash = dice.rerollResults || diceCount != 1 || extraDice > 0 || dice.ignoreLower > 0 ||
+                         !dice.chosenSVar.isEmpty() || dice.useHighestRoll;
+            clash = clash || !exchangers.isEmpty();
+            if (clash) {
+                refuseRoll(QStringLiteral("%1 may change the result of a die, which isn't automated for this roll; "
+                                          "resolve it by hand")
+                               .arg(nameOf(adjusters.first().first)));
                 return;
             }
         }
@@ -6329,6 +6421,65 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                       .arg(power ? QLatin1Char('P') : QLatin1Char('T'))
                                       .arg(rolled));
             }
+            // Each adjuster may pay its cost to move the single die's result by 1 (any number of times unless it
+            // is limited to once a turn), before anything reads it. The cost is paid when the roll is announced
+            // (the handler), so what earlier rolls of this pass already planned to spend is kept in state.
+            QStringList adjustSets;
+            for (const auto &[holder, adjust] : std::as_const(adjusters)) {
+                const bool counter = adjust.cost == rules::RollAdjustStatic::RemoveCounter;
+                while (kept.size() == 1 && rolledDice.size() == 1) {
+                    QPair<int, int> spent = plannedAdjust.value(holder, QPair<int, int>(0, 0));
+                    if (counter ? holder->getCounter(holder->counterIdForType(QStringLiteral("P1P1"))) - spent.first < 1
+                                : (!serverrules::canPayLife(caster) || !serverrules::canLoseLife(caster) ||
+                                   caster->getLifeTotal() - plannedLifePaid.value(caster->getPlayerId()) < 1)) {
+                        break;
+                    }
+                    if (adjust.oncePerTurn &&
+                        (spent.second > 0 ||
+                         holder->getActivationCount(rules::rollAdjustActivationKey(), game->getTurnEpoch()) > 0)) {
+                        break;
+                    }
+                    const int die = kept.first();
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::PickMode;
+                    spec.text =
+                        counter
+                            ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?").arg(nameOf(holder))
+                            : QStringLiteral("Pay 1 life (%1) to change the result?").arg(nameOf(holder));
+                    spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
+                    // CR 706.2: the result may leave the die's own range.
+                    spec.options.append({QStringLiteral("up"), QStringLiteral("Make it %1").arg(die + 1)});
+                    if (die > 0) { // the event carries unsigned results: a result never goes below 0
+                        spec.options.append({QStringLiteral("down"), QStringLiteral("Make it %1").arg(die - 1)});
+                    }
+                    spec.min = 1;
+                    spec.max = 1;
+                    if (!ask(spec, keys)) {
+                        return;
+                    }
+                    const QString choice = keys.first();
+                    if (choice == QLatin1String("keep")) {
+                        break;
+                    }
+                    const int moved = choice == QLatin1String("up") ? die + 1 : die - 1;
+                    kept[0] = moved;
+                    rolledDice[0] = moved;
+                    diceValues[0] = QString::number(moved);
+                    spent.first += 1;
+                    if (adjust.oncePerTurn) {
+                        spent.second = 1;
+                    }
+                    plannedAdjust.insert(holder, spent);
+                    if (!counter) {
+                        plannedLifePaid[caster->getPlayerId()] += 1;
+                    }
+                    adjustSets.append(QStringLiteral("%1:%2:%3:%4")
+                                          .arg(caster->getPlayerId())
+                                          .arg(holder->getId())
+                                          .arg(counter ? QLatin1Char('C') : QLatin1Char('L'))
+                                          .arg(adjust.oncePerTurn ? 1 : 0));
+                }
+            }
             for (const int one : std::as_const(kept)) {
                 result += one;
             }
@@ -6434,6 +6585,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!stores.isEmpty()) {
                 rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
             }
+            // The adjustments' `playerId:cardId:C|L:once` entries ride in the same param as the base P/T ones.
+            basePtSets.append(adjustSets);
             if (!basePtSets.isEmpty()) {
                 rolled.params.append({rules::rolledBasePtParam(), basePtSets.join(',')});
             }
@@ -10203,7 +10356,7 @@ QString runResolveSegment(SegmentContext &seg,
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; // the most one damage hit (one source) puts on a creature in this plan
-    QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
+    QMap<Server_Card *, int> plannedPrevented; // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
     QList<Server_Card *> damageOrder;
@@ -13570,6 +13723,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.placesSpell) {
                 spellPlaced = true;
             }
+            if (plan.endsChain) {
+                break;
+            }
             if (!plan.continuation.isEmpty()) {
                 // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
                 // again, so the list may move.
@@ -16775,26 +16931,39 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-REBOUND (CR 702.88): a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
     // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and a
     // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
+    // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
+    // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
+    // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
+                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+                             face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-        card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-        face.keywords.contains(QStringLiteral("Rebound"))) {
+        ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+          face.keywords.contains(QStringLiteral("Rebound"))) ||
+         paradigmArm)) {
+        // KW-PARADIGM: the same exile, from any zone, into its owner's exile.
+        const bool paradigmExile = paradigmArm;
+        const char *keywordName = paradigmExile ? "Paradigm" : "Rebound";
         if (buybackToHand || spellToExile) {
-            return QStringLiteral("%1 has Rebound and also moves itself; resolve it by hand").arg(nameOf(card));
+            return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
+                .arg(nameOf(card), QString::fromLatin1(keywordName));
         }
         const effectsupport::MoveVerdict reboundVerdict =
             moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
         if (reboundVerdict.blocker || reboundVerdict.redirector) {
             const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
-            return QStringLiteral("%1 changes where the spell goes and it has Rebound; resolve it by hand")
-                .arg(nameOf(replacer));
+            return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
+                .arg(nameOf(replacer), QString::fromLatin1(keywordName));
         }
         spellVerdict = reboundVerdict;
         spellVerdict.zone = ZoneNames::EXILE;
         spellToExile = true;
         exileCounters = rules::ZoneMoveSpec();
-        exileCounters.withCountersType = QStringLiteral("REBOUND");
-        exileCounters.withCountersAmount = 1;
+        if (!paradigmExile) {
+            exileCounters.withCountersType = QStringLiteral("REBOUND");
+            exileCounters.withCountersAmount = 1;
+        }
     }
 
     evalScope.reset();
@@ -17811,7 +17980,7 @@ QString runResolveSegment(SegmentContext &seg,
     } else if (!spellPlaced && !pausing && !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
         moveSpellOffStack(game, library, card, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                           adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges,
-                          spellFollowUp);
+                          spellFollowUp, paradigmArm);
     }
 
     // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
@@ -18264,6 +18433,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     bool adventureExile = false;
     bool buybackToHand = false;
     bool spellToExile = false;
+    bool paradigmArm = false; // KW-PARADIGM: the resolved spell arms its caster's rest-of-game trigger
     rules::ZoneMoveSpec exileCounters = st ? st->exileCounters : rules::ZoneMoveSpec();
     const bool fizzled = st ? st->fizzled : false;
     QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
@@ -18329,18 +18499,23 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             }
         }
         // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
+        paradigmArm = st && !fizzled && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
+                      st->face.keywords.contains(QStringLiteral("Paradigm"));
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
-            spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-            st->face.keywords.contains(QStringLiteral("Rebound"))) {
+            ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+              st->face.keywords.contains(QStringLiteral("Rebound"))) ||
+             paradigmArm)) {
             const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
             if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
                 spellToExile = true;
                 spellVerdict = reboundVerdict;
                 spellVerdict.zone = ZoneNames::EXILE;
-                exileCounters.withCountersType = QStringLiteral("REBOUND");
-                exileCounters.withCountersAmount = 1;
+                if (!paradigmArm) {
+                    exileCounters.withCountersType = QStringLiteral("REBOUND");
+                    exileCounters.withCountersAmount = 1;
+                }
             }
         }
         if (spellVerdict.blocker ||
@@ -18356,7 +18531,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                       adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
-                      ges, spellFollowUp);
+                      ges, spellFollowUp, paradigmArm);
 }
 
 } // namespace resolvepause

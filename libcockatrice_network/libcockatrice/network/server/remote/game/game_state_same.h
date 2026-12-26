@@ -175,10 +175,10 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.etbReplacementApplied, b.etbReplacementApplied) && same(a.etbCountersApplied, b.etbCountersApplied) &&
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
            same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.chosenName, b.chosenName) &&
-           same(a.chosenMode, b.chosenMode) && same(a.chosenPlayerId, b.chosenPlayerId) &&
-           a.chosenNumber == b.chosenNumber && same(a.chosenNumberSecret, b.chosenNumberSecret) &&
-           same(a.chosenParity, b.chosenParity) && same(a.pairedWith, b.pairedWith) &&
-           same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
+           a.chosenNameSecret == b.chosenNameSecret && same(a.chosenMode, b.chosenMode) &&
+           same(a.chosenPlayerId, b.chosenPlayerId) && a.chosenNumber == b.chosenNumber &&
+           same(a.chosenNumberSecret, b.chosenNumberSecret) && same(a.chosenParity, b.chosenParity) &&
+           same(a.pairedWith, b.pairedWith) && same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
            same(a.imprintedCards, b.imprintedCards) && same(a.rememberedCards, b.rememberedCards) &&
            same(a.rememberedPlayers, b.rememberedPlayers) && same(a.rememberedKnown, b.rememberedKnown) &&
            same(a.rememberedMissed, b.rememberedMissed) && same(a.departedMemory, b.departedMemory) &&
@@ -188,14 +188,14 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
            same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
            same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.escapeCast, b.escapeCast) &&
-           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.castModes, b.castModes) &&
-           same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
-           same(a.announcedNumber, b.announcedNumber) && same(a.announcedCounts, b.announcedCounts) &&
-           same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
-           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
-           same(a.manaSpent, b.manaSpent) && same(a.convoked, b.convoked) &&
-           same(a.convokedObjects, b.convokedObjects) && same(a.spentFrom, b.spentFrom) &&
-           same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
+           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
+           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
+           same(a.announcedCounts, b.announcedCounts) && same(a.splicedCardIds, b.splicedCardIds) &&
+           same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
+           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
+           same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
+           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
            same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
            same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
            same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&

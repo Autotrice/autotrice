@@ -48,4 +48,19 @@ QList<AnnouncedCost> announcedCosts(const CardFace &face)
     return costs;
 }
 
+bool isChorusKeyword(const QString &line)
+{
+    return line.trimmed().startsWith(
+        QLatin1String("As an additional cost to cast creature spells, you may pay any amount of mana."));
+}
+
+QList<AnnouncedCost> announcedCostsWith(const CardFace &face, bool chorus)
+{
+    QList<AnnouncedCost> costs = announcedCosts(face);
+    if (chorus) {
+        costs.append({QStringLiteral("1"), Cost::parse(QStringLiteral("1"))});
+    }
+    return costs;
+}
+
 } // namespace rules

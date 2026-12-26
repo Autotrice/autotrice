@@ -97,6 +97,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Split second)", K::Read);
     add(R"(Prototype)", K::Read);
     add(R"(Offspring)", K::Read);
+    add(R"(Reflect)", K::Read);
     add(R"(Mentor)", K::Read);
     add(R"(Vanishing)", K::Read);
     add(R"(Strive)", K::Read);
@@ -109,6 +110,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Spend only colored mana on X. No more than one mana of each color may be spent this way.)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
+    add(R"(As an additional cost to cast creature spells, you may pay any amount of mana. If you do, that creature enters with that many additional +1/+1 counters on it.)",
+        K::Read);
     add(R"(Squad)", K::Read);
     add(R"(Fading)", K::Read);
     add(R"(Double team)", K::Read);
@@ -119,12 +122,13 @@ QList<KeywordAutomation> buildTable()
     add(R"(Hideaway)", K::Read);
     add(R"(Embalm)", K::Read);
     add(R"(Cipher)", K::Read);
-    add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Casualty)", K::Read);
     add(R"(Unleash)", K::Read);
     add(R"(Transmute)", K::Read);
     add(R"(Skulk)", K::Read);
     add(R"(Scavenge)", K::Read);
-    add(R"(Hidden agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
+    add(R"(Hidden agenda)", K::Partly,
+        R"(the server picks the secret name (your most numerous creature); turn face up by hand)");
     add(R"(Emerge)", K::Read);
     add(R"(Phasing)", K::Read);
     add(R"(More Than Meets the Eye)", K::Read);
@@ -175,9 +179,9 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't attack or block alone.)", K::Read);
     add(R"(Ripple)", K::Manual, R"(make the copies / free casts)");
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
-    add(R"(Paradigm)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
+    add(R"(Paradigm)", K::Read);
     add(R"(Impending)", K::Read);
-    add(R"(Epic)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
+    add(R"(Epic)", K::Read);
     add(R"(CARDNAME can't attack alone.)", K::Read);
     add(R"(CARDNAME can be your commander.)", K::Ignored);
     add(R"(DeckLimit)", K::Ignored);
@@ -192,7 +196,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Prevent all combat damage that would be dealt to and dealt by CARDNAME.)", K::Read);
     add(R"(MayEffectFromOpeningDeck)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Fortify)", K::Read);
-    add(R"(Double agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
+    add(R"(Double agenda)", K::Partly, R"(the server picks the two secret names; turn it face up by hand)");
     add(R"(Decayed)", K::Read);
     add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
     add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);

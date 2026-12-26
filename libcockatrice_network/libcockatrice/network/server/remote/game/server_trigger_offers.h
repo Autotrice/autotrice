@@ -8,6 +8,10 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
+namespace rules
+{
+struct CardFace;
+}
 class GameEventStorage;
 class QObject;
 class Server_Game;
@@ -40,10 +44,27 @@ struct SpellTargetRecord
     int playerId = -1;
 };
 
+/// An `AddTrigger$` line a static was giving a card as it left the battlefield (CONT-ADDTRIGGER), read before the move
+/// so a leaves-the-battlefield / dies trigger it granted is still judged once the card has gone.
+struct DepartedGrant
+{
+    QPointer<QObject> grantor; ///< the card whose static grants (a Server_Card)
+    const rules::CardFace *face = nullptr;
+    QStringList svars;
+    QList<int> hostPlayers;
+    bool hostPlayersKnown = false;
+    bool operator==(const DepartedGrant &o) const
+    {
+        return grantor == o.grantor && face == o.face && svars == o.svars && hostPlayers == o.hostPlayers &&
+               hostPlayersKnown == o.hostPlayersKnown;
+    }
+};
+
 /// Something that happened during one gated command and may trigger cards. The subject is held weakly (a token
 /// is destroyed on the way to the graveyard); everything a trigger needs about it is captured at event time.
 struct TriggerEvent
 {
+    QList<DepartedGrant> departedGrants; ///< Dies / ZoneChanged events: triggers statics granted the card as it left
     rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::None;
     QPointer<QObject> subject; ///< a Server_Card
     int subjectZoneChanges =
@@ -83,9 +104,9 @@ struct TriggerEvent
     /// AbilityActivated: the cost taps cards (`tapXType`) that are not chosen yet. A static line that remembers them
     /// (`TriggeredSpellAbility>TappedCards`) waits for the event noted once they are.
     bool tappedCostPending = false;
-    bool tappedCostPaid = false;    ///< AbilityActivated: the second note, made when the cost's tapped cards are known
-    rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
-    rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
+    bool tappedCostPaid = false; ///< AbilityActivated: the second note, made when the cost's tapped cards are known
+    rules::CardFacts facts;      ///< last-known facts (for watchers, later slices)
+    rules::SpellFacts spell;     ///< SpellCast events: the spell as cast; controllerId is the caster
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
     bool spellTargetEvent = false;
     bool spellPaidEvent = false;           ///< SpellCast events: the cost was paid (`spell` has it); not a cast

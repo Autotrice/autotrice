@@ -1381,6 +1381,27 @@ bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
     return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
 }
 
+bool TypeGrant::decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const
+{
+    if (!supported() || chosenType || station > 0 || !condition.hasSVarCheck || condition.hasSecondSVarCheck ||
+        condition.hasThirdSVarCheck || condition.hasPresence || condition.secondPresence ||
+        !condition.named.isEmpty() || !condition.phases.isEmpty() || !condition.svarCompare.operandSVar.isEmpty()) {
+        return false;
+    }
+    if (!types.isEmpty() || allCreatureTypes || allNonBasicLandTypes || removal.cardTypes || removal.creatureTypes ||
+        removal.artifactTypes || removal.words != QStringList{QStringLiteral("Creature")}) {
+        return false;
+    }
+    const bool selfOnly = ability.has(QStringLiteral("AffectedDefined"))
+                              ? ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self") &&
+                                    !ability.has(QStringLiteral("Affected"))
+                              : ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
+    static const QRegularExpression devotion(
+        QStringLiteral("^Count\\$Devotion(Dual\\.(White|Blue|Black|Red|Green))?\\.(White|Blue|Black|Red|Green)$"));
+    const QString count = svars.value(condition.svarName.trimmed(), condition.svarName).trimmed();
+    return selfOnly && devotion.match(count).hasMatch();
+}
+
 TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool anyZone)
 {
     TypeGrant result;

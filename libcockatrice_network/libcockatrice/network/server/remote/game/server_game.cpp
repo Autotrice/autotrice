@@ -724,7 +724,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         untapOptionalCard(pending, ges);
         askOptionalUntaps(ges);
     }
-    // KW-OPENING-HAND: no answer declines; the next queued card is asked about.
+    // KW-OPENING-HAND: no answer declines; the next player is asked.
     if (pending.openingHand && reason != Event_PromptClosed::ANSWERED) {
         askOpeningHand(ges);
     }
@@ -4265,6 +4265,11 @@ void Server_Game::requestRestart(const RestartRequest &request)
     rules->pendingRestart = request;
 }
 
+void Server_Game::cancelRestart()
+{
+    rules->pendingRestart.reset();
+}
+
 bool Server_Game::hasPendingRestart() const
 {
     return rules->pendingRestart.has_value();
@@ -4314,6 +4319,8 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                 if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
+                // #3911: one view of the board per player.
+                const serverrules::BoardEvalScope evalScope(this, *library);
                 int story = 0;
                 bool unreadable = false;
                 for (const Server_Card *card : table->getCards()) {
@@ -5936,6 +5943,12 @@ void Server_Game::untapActivePlayer()
     serverUntapKeptTapped.clear();
     if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
         Response::RespOk) {
+        // #3911: everything has untapped by now and noting an event changes nothing on the board, so the facts of all
+        // of them are read from one view of it.
+        std::optional<serverrules::BoardEvalScope> evalScope;
+        if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(this, *library);
+        }
         for (Server_Card *card : candidates) {
             if (!card->getTapped()) {
                 noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
@@ -6275,6 +6288,27 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
     for (const int ownerId : order) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        // The pre-game forms that run before the opening hand is drawn (a reveal from the deck, a choice made
+        // before the draw, a starting hand size) are not automated: on record rather than silent.
+        for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND, ZoneNames::HAND, ZoneNames::SIDEBOARD}) {
+            Server_CardZone *pregame = owner ? owner->getZones().value(zoneName, nullptr) : nullptr;
+            for (Server_Card *card : pregame ? pregame->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = serverrules::faceOf(*library, card);
+                for (const QString &line : face ? face->keywords : QStringList()) {
+                    const bool deckEffect = line.startsWith(QLatin1String("MayEffectFromOpeningDeck:"));
+                    const bool preDraw = line.startsWith(QLatin1String("Before drawing your opening hand"));
+                    const bool handSize = line.startsWith(QLatin1String("Your starting hand size is"));
+                    if (deckEffect || preDraw || handSize) {
+                        gaplog::recordGap(this,
+                                          deckEffect ? QStringLiteral("manual:opening-deck-effect")
+                                          : preDraw  ? QStringLiteral("manual:pre-draw-choice")
+                                                     : QStringLiteral("manual:starting-hand-size"),
+                                          card->getName(), {}, {},
+                                          QStringLiteral("the pre-game step is not automated"));
+                    }
+                }
+            }
+        }
         for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = serverrules::faceOf(*library, card);
             for (const QString &line : face ? face->keywords : QStringList()) {
@@ -6304,28 +6338,50 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
 void Server_Game::askOpeningHand(GameEventStorage &ges)
 {
     while (!rules->openingHandAsk.isEmpty() && !rules->pendingResolve) {
-        const auto [ownerId, cardId] = rules->openingHandAsk.takeFirst();
+        // One question for all of a player's cards: a question for each would tell the others how many there are.
+        const int ownerId = rules->openingHandAsk.first().first;
         auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
-        Server_Card *card = hand ? hand->getCard(cardId) : nullptr;
-        if (!card || owner->getConceded()) {
+        QList<Server_Card *> cards;
+        while (!rules->openingHandAsk.isEmpty() && rules->openingHandAsk.first().first == ownerId) {
+            const int cardId = rules->openingHandAsk.takeFirst().second;
+            if (Server_Card *card = hand ? hand->getCard(cardId) : nullptr) {
+                cards.append(card);
+            }
+        }
+        if (cards.isEmpty() || owner->getConceded()) {
             continue;
         }
         PendingResolve pending;
         pending.promptId = newPromptId();
         pending.casterId = ownerId;
         pending.responderId = ownerId;
-        pending.cardId = cardId;
-        pending.cardName = card->getName();
+        if (cards.size() == 1) {
+            pending.cardId = cards.first()->getId();
+            pending.cardName = cards.first()->getName();
+        } else {
+            pending.cardName = QStringLiteral("Opening hand");
+        }
         pending.openingHand = true;
         pending.deadline = promptDeadline();
-        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.kind = PromptSpec::PickCards;
         pending.spec.responderId = ownerId;
-        pending.spec.min = 1;
-        pending.spec.max = 1;
-        pending.spec.text = QStringLiteral("Begin the game with %1 on the battlefield?").arg(card->getName());
-        pending.spec.options = {{QStringLiteral("yes"), QStringLiteral("Put it onto the battlefield")},
-                                {QStringLiteral("no"), QStringLiteral("Keep it in hand")}};
+        pending.spec.min = 0;
+        pending.spec.max = int(cards.size());
+        pending.spec.text = QStringLiteral("Choose any cards from your opening hand to begin the game with on the "
+                                           "battlefield. The others stay in your hand.");
+        // The cards are in a hand: the others only learn that this player is deciding.
+        pending.spec.hidesSource = true;
+        pending.spec.hidesAmounts = true;
+        for (const Server_Card *card : cards) {
+            PromptOption option;
+            option.key = effectsupport::cardOptionKey(card);
+            option.label = card->getName();
+            option.playerId = ownerId;
+            option.zoneName = ZoneNames::HAND;
+            option.cardId = card->getId();
+            pending.spec.options.append(option);
+        }
         openPrompt(pending, ges);
         return;
     }
@@ -6338,11 +6394,24 @@ Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList 
     auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
     Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (hand && table && hand->getCard(pending.cardId) && !keys.isEmpty() && keys.first() == QLatin1String("yes")) {
-        CardToMove move;
-        move.set_card_id(pending.cardId);
-        owner->moveCard(ges, hand, {&move}, table, 0, 0);
-        // Enter replacements and triggers run in processGameCommand; openDeferredEnterPrompt asks the next card.
+    if (!hand || !table) {
+        return Response::RespOk;
+    }
+    QList<CardToMove> moves;
+    for (const QString &key : keys) {
+        if (const Server_Card *card = effectsupport::cardOfOptionKey(this, key, ZoneNames::HAND)) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            moves.append(move);
+        }
+    }
+    QList<const CardToMove *> chosen;
+    for (const CardToMove &move : std::as_const(moves)) {
+        chosen.append(&move);
+    }
+    if (!chosen.isEmpty()) {
+        owner->moveCard(ges, hand, chosen, table, 0, 0);
+        // Enter replacements and triggers run in processGameCommand; openDeferredEnterPrompt asks the next player.
     }
     return Response::RespOk;
 }

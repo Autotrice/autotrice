@@ -147,6 +147,10 @@ const char *kEffectZoneScripts[][2] = {
                   "Execute$ TrigMore\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"
                   "SVar:TrigMore:DB$ GainLife | LifeAmount$ 5\n"},
+    // Summoner's Bond style: a Conspiracy whose trigger names no zone at all watches from the command zone.
+    {"bond", "Name:Test Bond\nManaCost:no cost\nTypes:Conspiracy\n"
+             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 4\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -163,7 +167,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test No Recheck", "Test With Recheck", "Test Mana Not W", "Test First Draw",
-                             "Test Not First Draw", "Test Perimeter"}) {
+                             "Test Not First Draw", "Test Perimeter", "Test Bond"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Veilborn Ghoul", "Rofellos", "Pacifism", "Test Perimeter"}) {
@@ -557,6 +561,15 @@ TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsOfferedOnAnOpponentsUpke
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(life(players[0]), before + 5);
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(TriggerZonesTest, ConspiracyTriggerNamingNoZoneWatchesFromTheCommandZone)
+{
+    startGame(true, true);
+    ASSERT_NE(place(players[0], "Test Bond", ZoneNames::COMMAND), nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), "Test Bond");
 }
 
 TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsQuietOutsideTheCommandZone)

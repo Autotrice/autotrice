@@ -254,7 +254,92 @@ void Server_Player::setupZones()
         }
     }
 
+    seedHiddenAgendas(deckZone, sbZone, commandZone);
+
     deckZone->shuffle();
+}
+
+void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone *sbZone, Server_CardZone *commandZone)
+{
+    // Hidden agenda / Double agenda (CR 717.2): the conspiracy starts face down in the command zone with a card name
+    // chosen secretly. The name is stored on the card and never sent to the other players. The server picks it
+    // (the deck's most numerous creature, the AI's BestCreatureInComputerDeck rule); a typed pre-game name is manual.
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    const auto agendaCount = [&](const QString &cardName) {
+        const rules::CardScriptLibrary::Lookup lookup = library->find(cardName);
+        if (!lookup || lookup.script->faces.isEmpty()) {
+            return 0;
+        }
+        for (const QString &keyword : lookup.script->faces.value(qMax(0, lookup.face)).keywords) {
+            if (keyword.trimmed().compare(QLatin1String("Hidden agenda"), Qt::CaseInsensitive) == 0) {
+                return 1;
+            }
+            if (keyword.trimmed().compare(QLatin1String("Double agenda"), Qt::CaseInsensitive) == 0) {
+                return 2;
+            }
+        }
+        return 0;
+    };
+    QList<Server_Card *> agendas;
+    QHash<QString, int> copies;
+    QStringList order;
+    for (Server_Card *card : deckZone->getCards()) {
+        if (agendaCount(card->getName()) > 0) {
+            agendas.append(card);
+            continue;
+        }
+        const rules::CardScriptLibrary::Lookup lookup = library->find(card->getName());
+        if (lookup && !lookup.script->faces.isEmpty() &&
+            lookup.script->faces.value(qMax(0, lookup.face))
+                .types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                .contains(QStringLiteral("Creature"))) {
+            if (!copies.contains(card->getName())) {
+                order.append(card->getName());
+            }
+            ++copies[card->getName()];
+        }
+    }
+    if (sbZone) {
+        for (Server_Card *card : sbZone->getCards()) {
+            if (agendaCount(card->getName()) > 0) {
+                agendas.append(card);
+            }
+        }
+    }
+    if (agendas.isEmpty()) {
+        return;
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [&copies](const QString &a, const QString &b) { return copies.value(a) > copies.value(b); });
+    if (!commandZone) {
+        commandZone = new Server_CardZone(this, ZoneNames::COMMAND, false, ServerInfo_Zone::PublicZone);
+        addZone(commandZone);
+    }
+    for (Server_Card *agenda : agendas) {
+        Server_CardZone *from = agenda->getZone();
+        if (!from) {
+            continue;
+        }
+        const int index = from->getCards().indexOf(agenda);
+        if (index < 0) {
+            continue;
+        }
+        Server_Card *card = from->getCard(index, nullptr, true);
+        // CR 702.106a-b: the conspiracy starts face down in the command zone, so its identity and abilities stay
+        // hidden until its owner turns it face up (by hand).
+        card->setFaceDown(true);
+        commandZone->insertCard(card, -1, 0);
+        const int wanted = agendaCount(card->getName());
+        QStringList names = order.mid(0, wanted);
+        if (!names.isEmpty()) {
+            card->setChosenName(names.first());
+            card->setChosenNames(names);
+            card->setChosenNameSecret(true);
+        }
+    }
 }
 
 namespace
@@ -1827,6 +1912,7 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
     if (!library || !card) {
         return {};
     }
+    const serverrules::BoardEvalScope evalScope(game, *library); // #3911: only reads, so the board is worked out once
     // A split card in hand has no single face (CR 709.4), but a static can still give it miracle.
     const rules::CardFace *face = serverrules::faceOf(*library, card);
     for (const QString &line : face ? face->keywords : QStringList()) {
@@ -2820,6 +2906,39 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     return Response::RespOk;
 }
 
+bool Server_Player::chorusApplies(const Server_Card *spell) const
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library || spell->getFaceDown() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        return false;
+    }
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(*library, spell);
+    if (!chosen) {
+        return false;
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    if (spell->getAnnouncedCounts().size() > rules::announcedCosts(face).size()) {
+        return true; // announced while Chorus was out; paying and resolving read that answer
+    }
+    if (!face.types.contains(QLatin1String("Creature"))) {
+        return false;
+    }
+    // Only the caster's own Chorus lets them pay the extra cost (CR 109.5 "you"), never an opponent's.
+    const Server_CardZone *table = getZones().value(ZoneNames::TABLE);
+    for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (card->getFaceDown() || !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFace *held = serverrules::faceOf(*library, card);
+        for (const QString &line : held ? held->keywords : QStringList()) {
+            if (rules::isChorusKeyword(line)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Server_Player::castNumberUnanswered(const Server_Card *spell) const
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -2832,7 +2951,7 @@ bool Server_Player::castNumberUnanswered(const Server_Card *spell) const
     }
     const rules::CardFace &face = chosen.script->faces[chosen.face];
     return (rules::castNumberRange(face) && spell->getAnnouncedNumber() < 0) ||
-           spell->getAnnouncedCounts().size() < rules::announcedCosts(face).size();
+           spell->getAnnouncedCounts().size() < rules::announcedCostsWith(face, chorusApplies(spell)).size();
 }
 
 bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
@@ -2861,7 +2980,8 @@ bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
         }
     } else {
         // How often the next additional cost is paid: any number from 0.
-        const QString cost = rules::announcedCosts(face).at(spell->getAnnouncedCounts().size()).text;
+        const QString cost =
+            rules::announcedCostsWith(face, chorusApplies(spell)).at(spell->getAnnouncedCounts().size()).text;
         pending.spec.kind = PromptSpec::PickAmounts;
         pending.spec.min = 0;
         pending.spec.max = rules::kMaxAnnouncedPayments;
@@ -3148,7 +3268,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         } else {
             QList<int> counts = spell->getAnnouncedCounts();
             const QList<rules::AnnouncedCost> costs =
-                face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
+                face ? rules::announcedCostsWith(*face, chorusApplies(spell)) : QList<rules::AnnouncedCost>();
             if (counts.size() < costs.size()) { // name the cost, so several counts can be told apart
                 announced = QStringLiteral("Announced (%1): %2").arg(costs.at(counts.size()).text).arg(value);
             }
@@ -3179,7 +3299,8 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
             if (answered.teamworkPower > 0) {
                 spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
             } else if (answered.optional) {
-                spell->setBargained(index == 0 ? 1 : 0);
+                // Casualty: the copy needs the sacrifice itself, so it is recorded when the payment makes it.
+                spell->setBargained(index == 0 && !answered.casualty ? 1 : 0);
             }
         }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
@@ -5422,8 +5543,8 @@ QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, b
     }
     while (!payments.isEmpty()) {
         const int serial = manaHistory.last().serial;
-        const QString problem = newerToo || payments.contains(serial) ? undoNewestMana(ges)
-                                                                      : QStringLiteral("other mana was spent since");
+        const QString problem =
+            newerToo || payments.contains(serial) ? undoNewestMana(ges) : QStringLiteral("other mana was spent since");
         if (!problem.isEmpty()) {
             return QStringLiteral("its payment can't be taken back: %1").arg(problem);
         }

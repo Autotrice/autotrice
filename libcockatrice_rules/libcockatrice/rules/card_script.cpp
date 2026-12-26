@@ -11,6 +11,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "roll_adjust_static.h"
 #include "target_spec.h"
 #include "unless_spec.h"
 
@@ -2165,7 +2166,12 @@ CardScript CardScript::parse(const QString &text)
                                "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
                                "WhenNotPaid | SubAbility$ %2")
                     .arg(cost, QStringLiteral("RecoverExile") + suffix));
-            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
                 continue;
             }
             face.triggers.append(ScriptAbility::parse(
@@ -2217,6 +2223,32 @@ CardScript CardScript::parse(const QString &text)
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ ReplicateCopy | "
                                                 "TriggerDescription$ Replicate")));
     }
+    // CASUALTY (CR 702.153) N: "as you cast this spell, you may sacrifice a creature with power N or greater. When
+    // you do, copy this spell." The optional sacrifice is the cast's additional-cost question (ExtraCostChoice, kept
+    // as the spell's bargained answer); the copy trigger reads whether it was paid, the copy's targets chosen anew.
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("CasualtyCopy"))) {
+            continue;
+        }
+        const bool casualty = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &line) {
+            // Only `Casualty:N` (a whole number): ExtraCostChoice refuses any other shape, so no copy trigger either.
+            const QStringList fields = line.split(QLatin1Char(':'));
+            bool numeric = false;
+            return fields.size() == 2 && fields.first().trimmed() == QLatin1String("Casualty") &&
+                   fields.at(1).trimmed().toInt(&numeric) > 0 && numeric;
+        });
+        if (!casualty) {
+            continue;
+        }
+        face.svars.insert(
+            QStringLiteral("CasualtyCopy"),
+            QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ CasualtyCount | "
+                           "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("CasualtyCount"), QStringLiteral("TriggeredCard$Casualty"));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ CasualtyCopy | "
+                                                "TriggerDescription$ Casualty")));
+    }
     // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
     // records the count as timesCostRepeated, never as a kick; it stays on the permanent), and "when this creature
     // enters, if its squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base
@@ -2243,6 +2275,46 @@ CardScript CardScript::parse(const QString &text)
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
                                "Card.Self+extraCostRepeated | Execute$ %1 | TriggerDescription$ %2")
                     .arg(copy, squad ? QStringLiteral("Squad") : QStringLiteral("Offspring"))));
+            break;
+        }
+    }
+    // REFLECT: "as this enters, each opponent may pay the cost; when they do, they create a token copy of it that lacks
+    // this ability". Read as an enter trigger whose copy is made only when an opponent pays (UnlessSwitched), the token
+    // losing Reflect. A token never reflects again (the copy's own enter would otherwise ask again).
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("ReflectCopy"))) {
+            continue;
+        }
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            if (!line.startsWith(QLatin1String("Reflect:"))) {
+                continue;
+            }
+            const QString cost = line.mid(8).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                break;
+            }
+            const ScriptAbility link = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | RemoveKeywords$ Reflect | "
+                               "Controller$ Player.IsRemembered | UnlessCost$ %1 | "
+                               "UnlessPayer$ Player.IsRemembered | UnlessSwitched$ True")
+                    .arg(cost));
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
+                break;
+            }
+            // Each opponent in turn is asked and the copy is theirs: one RepeatEach pass per opponent.
+            face.svars.insert(QStringLiteral("ReflectCopyOne"), abilityText(link));
+            face.svars.insert(QStringLiteral("ReflectCopy"),
+                              QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | "
+                                             "RepeatSubAbility$ ReflectCopyOne"));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                               "Card.Self+nonToken | Execute$ ReflectCopy | TriggerDescription$ Reflect")));
             break;
         }
     }
@@ -2789,6 +2861,64 @@ CardScript CardScript::parse(const QString &text)
             "combat damage to a player, its controller may cast a copy of the encoded card without paying its mana "
             "cost.")));
     }
+    // KW-EPIC (CR 702.50): a bare `K:Epic` on an instant or sorcery with one `SP$` line. As the spell resolves its
+    // controller can't cast spells for the rest of the game (a permanent Effect carrying the CantBeCast static) and the
+    // Effect's upkeep trigger copies the spell each of their upkeeps (CopySpellAbility of the remembered spell card,
+    // new targets allowed). A copy is a token and doesn't add the Effect again, so it has no epic ability.
+    for (CardFace &face : script.faces) {
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (!spell || !face.keywords.contains(QLatin1String("Epic")) ||
+            face.svars.contains(QStringLiteral("EpicEffect"))) {
+            continue;
+        }
+        int spellIndex = -1;
+        int spells = 0;
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].kind == QLatin1String("SP")) {
+                spellIndex = i;
+                ++spells;
+            }
+        }
+        if (spells != 1) {
+            continue;
+        }
+        QString tail; // empty: the SP$ line itself
+        QSet<QString> seen;
+        bool walkable = true;
+        QString next = face.abilities[spellIndex].param(QStringLiteral("SubAbility"));
+        while (!next.isEmpty()) {
+            const auto found = face.svars.constFind(next);
+            if (found == face.svars.constEnd() || seen.contains(next)) {
+                walkable = false;
+                break;
+            }
+            seen.insert(next);
+            tail = next;
+            next = ScriptAbility::parse(found.value()).param(QStringLiteral("SubAbility"));
+        }
+        if (!walkable) {
+            continue;
+        }
+        if (tail.isEmpty()) {
+            face.abilities[spellIndex].params.append({QStringLiteral("SubAbility"), QStringLiteral("EpicEffect")});
+        } else {
+            face.svars[tail] += QStringLiteral(" | SubAbility$ EpicEffect");
+        }
+        face.svars.insert(QStringLiteral("EpicEffect"),
+                          QStringLiteral("DB$ Effect | StaticAbilities$ EpicLock | Triggers$ EpicUpkeep | "
+                                         "RememberObjects$ Self | Duration$ Permanent | ConditionDefined$ Self | "
+                                         "ConditionPresent$ Card.token | ConditionCompare$ EQ0"));
+        face.svars.insert(QStringLiteral("EpicLock"),
+                          QStringLiteral("Mode$ CantBeCast | ValidCard$ Card | Caster$ You | Description$ For the "
+                                         "rest of the game, you can't cast spells."));
+        face.svars.insert(QStringLiteral("EpicUpkeep"),
+                          QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | "
+                                         "Execute$ EpicCopy | TriggerDescription$ At the beginning of each of your "
+                                         "upkeeps, copy this spell except for its epic ability."));
+        face.svars.insert(QStringLiteral("EpicCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ Remembered | MayChooseTarget$ True"));
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.
@@ -2934,6 +3064,16 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(svar,
                               QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(counted));
             ++instance;
+        }
+    }
+    // ROLL-ADJUST keyword form: `K:After you roll a die, you may <pay>. If you do, increase or decrease the result
+    // by 1.` with RollModifyCost / RollModificationsLimit / ModsThisTurn SVars is the `S:Mode$ RollDiceIncrement` line
+    // (rollAdjustKeywordStaticText), so the static check and the roll resolver read both forms the same way.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (isRollAdjustKeyword(keyword)) {
+                face.statics.append(ScriptAbility::parse(rollAdjustKeywordStaticText(keyword, face.svars)));
+            }
         }
     }
     // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
@@ -3188,6 +3328,22 @@ CardScript CardScript::parse(const QString &text)
                                          "SubAbility$ ReboundPlay"));
         face.svars.insert(QStringLiteral("ReboundPlay"),
                           QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True"));
+    }
+    // KW-PARADIGM (CR 702.192a): a bare `K:Paradigm`. The server exiles the resolving spell and, the first time its
+    // controller resolves a spell of that name, makes a permanent effect for the rest of the game (controller + name,
+    // not tied to any card). The effect's trigger SVar below runs at the beginning of each of that player's first main
+    // phases and offers a free cast of a copy. The face has no card-bound trigger: the effect carries it.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Paradigm")) || face.svars.contains(QStringLiteral("ParadigmCast"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("ParadigmTrigger"),
+                          QStringLiteral("Mode$ Phase | Phase$ Main1 | ValidPlayer$ You | Execute$ ParadigmCast | "
+                                         "TriggerDescription$ Paradigm (At the beginning of each of your first main "
+                                         "phases, you may cast a copy of this spell without paying its mana cost.)"));
+        face.svars.insert(QStringLiteral("ParadigmCast"),
+                          QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | CopyCard$ True | "
+                                         "Optional$ True"));
     }
     // KW-AMPLIFY (CR 702.38): `K:Amplify:N` is "as this enters, reveal any number of cards from your hand that share a
     // creature type with it; it enters with N +1/+1 counters for each". Written out as the enter prompt line the

@@ -2009,8 +2009,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     // t8-438b: `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` is a copy of the one permanent the
-    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read too
-    // (t8-438c: the server asks which one).
+    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read
+    // too (t8-438c: the server asks which one).
     const QString validChoices = replace.param(QStringLiteral("ValidChoices")).trimmed();
     const bool copyChosen = !choice && type == QLatin1String("ReplaceToken") &&
                             replace.param(QStringLiteral("TokenScript")).trimmed() == QLatin1String("Chosen");
@@ -2068,8 +2068,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.addAmount = n;
     } else if (type == QLatin1String("ReplaceToken")) {
         // "instead create one of each": every matching token becomes one of these scripts (Divine Visitation, Academy
-        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is asked
-        // (t8-438c).
+        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is
+        // asked (t8-438c).
         if (!amount.isEmpty()) {
             return false;
         }
@@ -2957,6 +2957,57 @@ static bool parseRepeatEvent(const CardFace &face, const ScriptAbility &r, int &
     }
     times = 2;
     return true;
+}
+
+/// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar> | ReplacementResult$
+/// Updated` whose body is the one-land pick from the exiled cards onto the battlefield tapped (Averna). Any other body
+/// or recipient is not read.
+static bool parseCascadeLand(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Description", "ReplacementResult"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Cascade") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Hidden",    "Origin",      "ChooseFromDefined",
+                                           "ChangeNum", "Destination", "Tapped"};
+    const auto is = [&](const QString &key, const QString &value) { return body.param(key).trimmed() == value; };
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           onlyKeys(body, bodyKeys) && is(QStringLiteral("Hidden"), QStringLiteral("True")) &&
+           is(QStringLiteral("Origin"), QStringLiteral("Exile")) &&
+           is(QStringLiteral("ChooseFromDefined"), QStringLiteral("ReplacedCards.Land")) &&
+           is(QStringLiteral("ChangeNum"), QStringLiteral("1")) &&
+           is(QStringLiteral("Destination"), QStringLiteral("Battlefield")) &&
+           is(QStringLiteral("Tapped"), QStringLiteral("True"));
+}
+
+/// t8-638c: `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar> |
+/// IsPresent$ Card.Self | PresentZone$ Graveyard` whose body returns the card itself from the graveyard to the
+/// battlefield (Retriever Phoenix). Any other body, recipient or zone is not read.
+static bool parseLearnReturn(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "Optional",
+                                           "ReplaceWith", "IsPresent",   "PresentZone", "Description"};
+    const auto lineIs = [&](const QString &key, const QString &value) { return r.param(key).trimmed() == value; };
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Learn") || !onlyKeys(r, lineKeys) ||
+        !lineIs(QStringLiteral("ActiveZones"), QStringLiteral("Graveyard")) ||
+        !lineIs(QStringLiteral("ValidPlayer"), QStringLiteral("You")) ||
+        !lineIs(QStringLiteral("Optional"), QStringLiteral("True")) ||
+        (r.has(QStringLiteral("IsPresent")) && !lineIs(QStringLiteral("IsPresent"), QStringLiteral("Card.Self"))) ||
+        (r.has(QStringLiteral("PresentZone")) && !lineIs(QStringLiteral("PresentZone"), QStringLiteral("Graveyard")))) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
+    const auto is = [&](const QString &key, const QString &value) { return body.param(key).trimmed() == value; };
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           onlyKeys(body, bodyKeys) && is(QStringLiteral("Defined"), QStringLiteral("Self")) &&
+           is(QStringLiteral("Origin"), QStringLiteral("Graveyard")) &&
+           is(QStringLiteral("Destination"), QStringLiteral("Battlefield"));
 }
 
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
@@ -5142,6 +5193,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Mill", MillEvent},
         {"Proliferate", ProliferateEvent},
         {"Explore", ExploreEvent},
+        {"Cascade", CascadeEvent},
+        {"Learn", LearnEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -5351,6 +5404,16 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseRepeatEvent(face, line, spec.repeatTimes)) {
         spec.kind = RepeatEventLine;
+        return spec;
+    }
+
+    if (parseCascadeLand(face, line)) {
+        spec.kind = CascadeLandLine;
+        return spec;
+    }
+
+    if (parseLearnReturn(face, line)) {
+        spec.kind = LearnReturnLine;
         return spec;
     }
 

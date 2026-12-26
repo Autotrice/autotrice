@@ -1067,6 +1067,8 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
     if (!game || !card || !zone || zone->getName() != ZoneNames::HAND || (!asHand && card->getFaceDown())) {
         return result;
     }
+    // #3911: the walk only reads, and each line judges the same card on the same board.
+    const serverrules::BoardEvalScope evalScope(game, library);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);

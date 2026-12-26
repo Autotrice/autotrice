@@ -618,6 +618,10 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword)
     if (lost == QLatin1String("Ward")) {
         return keyword.startsWith(QLatin1String("Ward"));
     }
+    // `Reflect` names the keyword whatever its cost (`Reflect:0`): the token copy lacks the ability.
+    if (lost == QLatin1String("Reflect")) {
+        return keyword.startsWith(QLatin1String("Reflect:"));
+    }
     // `AllSuffixKeywords$ walk` ("loses all landwalk abilities"): every keyword of the family ends with the suffix.
     // The family is dynamic (`Forestwalk`, `Landwalk:Forest`, `Landwalk:ChosenType`), so the suffix is matched
     // against the keyword the reader has, case-insensitively like Forge.

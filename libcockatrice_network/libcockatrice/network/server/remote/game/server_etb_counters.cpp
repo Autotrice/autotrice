@@ -19,6 +19,7 @@
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost_payment.h>
@@ -283,6 +284,27 @@ void applyEtbCounters(Server_Game *game,
                                   .arg(loyalty - lowered)
                                   .toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
+    }
+    // KW-CHORUS: the {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
+    // each count is one more +1/+1 counter as the creature enters (through the counter replacements).
+    {
+        const QList<int> &counts = card->getEnteredAnnouncedCounts();
+        const int own = static_cast<int>(rules::announcedCosts(face).size());
+        int paid = counts.size() > own ? counts.at(own) : 0;
+        if (paid > 0) {
+            paid = effectsupport::replacedCounterCount(library, ctx.players, card, controller, QStringLiteral("P1P1"),
+                                                       paid, controller, enteringSet);
+        }
+        if (paid > 0) {
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(card->getId());
+            cmd.set_counter_type("P1P1");
+            cmd.set_counter_value(card->getCounter(card->counterIdForType(QStringLiteral("P1P1"))) + paid);
+            ResponseContainer rc(0);
+            controller->cmdSetCardCounter(cmd, rc, ges);
+            serverrules::invalidateActiveEvalCache(game);
         }
     }
     for (const QString &keyword : face.keywords) {

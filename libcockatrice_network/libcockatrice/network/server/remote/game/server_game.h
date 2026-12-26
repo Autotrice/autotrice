@@ -455,6 +455,8 @@ public:
     /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
     /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
+    /// Drops a request that has not run (undo of the effect that made it); does nothing once it has run.
+    void cancelRestart();
     bool hasPendingRestart() const;
     /// Whether the pending restart may run now: the stack is empty and no resolve waits.
     bool restartReady() const;
@@ -1068,11 +1070,12 @@ public:
     /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
     void askOptionalUntaps(GameEventStorage &ges);
     /// KW-OPENING-HAND: once, when the first turn gets going (the mulligans are over), queues each card in an opening
-    /// hand with MayEffectFromOpeningHand and asks its owner, one at a time.
+    /// hand with MayEffectFromOpeningHand and asks the owners, one player at a time.
     void offerOpeningHandEffects(GameEventStorage &ges);
-    /// KW-OPENING-HAND: opens the question for the next queued card still in its owner's hand.
+    /// KW-OPENING-HAND: opens one question for all queued cards of the next player. The others don't see which cards or
+    /// how many.
     void askOpeningHand(GameEventStorage &ges);
-    /// KW-OPENING-HAND: applies the answer (pending.openingHand): yes puts the card onto the battlefield.
+    /// KW-OPENING-HAND: applies the answer (pending.openingHand): the chosen cards go onto the battlefield.
     Response::ResponseCode
     answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// OPTIONAL-UNTAP: applies the answer to an optional-untap prompt (pending.optionalUntap).

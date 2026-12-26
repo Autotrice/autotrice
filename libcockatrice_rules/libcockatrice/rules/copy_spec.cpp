@@ -714,7 +714,7 @@ struct Parser
             // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
             static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
                                                 "ChosenPlayer", "ParentTarget"};
-            ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
+            ok = named.contains(who) || iterationPlayer;
             if (!ok && who == QLatin1String("NonTargetedController")) {
                 // Every player but the target's controller (Fractured Identity): the target is this link's own or
                 // one an earlier link took (Defined$ Targeted).

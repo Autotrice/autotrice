@@ -109,8 +109,10 @@ std::string makeDeck()
 
 QStringList reasonsOf(const QString &file)
 {
-    const QString root = qEnvironmentVariable("FORGE_CARDSFOLDER", QStringLiteral("C:/Users/Danie/Documents/Projects/"
-                                                                                  "forge/forge-gui/res/cardsfolder"));
+    const QString root = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (root.isEmpty()) {
+        return {QStringLiteral("SKIP")};
+    }
     QFile f(root + QLatin1Char('/') + file.left(1) + QLatin1Char('/') + file + QStringLiteral(".txt"));
     if (!f.open(QIODevice::ReadOnly)) {
         return {QStringLiteral("SKIP")};
@@ -254,7 +256,7 @@ TEST(T8811OriginWords, BottomOfLibraryRememberedChainStaysRefused)
 {
     const QStringList reasons = reasonsOf(QStringLiteral("grenzo_dungeon_warden"));
     if (reasons == QStringList{QStringLiteral("SKIP")}) {
-        GTEST_SKIP() << "no Forge card scripts";
+        GTEST_SKIP() << "no Forge card scripts (FORGE_CARDSFOLDER)";
     }
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.RememberChanged")))
         << reasons.join(',').toStdString();

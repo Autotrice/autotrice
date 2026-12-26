@@ -41,6 +41,7 @@
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
+#include "roll_adjust_static.h"
 #include "static_condition.h"
 #include "statics/static_checks.h"
 #include "target_spec.h"
@@ -6680,11 +6681,12 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
         statics::checkLandPlays(face, ability, reasons) || statics::checkUntapOther(face, ability, reasons) ||
-        statics::checkPanharmonicon(face, ability, reasons) || statics::checkCostModifier(face, ability, reasons) ||
-        statics::checkAlternativeCost(face, ability, reasons) || statics::checkSpendRules(face, ability, reasons) ||
-        statics::checkMayPlay(face, ability, reasons) || statics::checkMayLookAt(face, ability, reasons) ||
-        statics::checkCastRestriction(face, ability, reasons) || statics::checkCantTarget(face, ability, reasons) ||
-        statics::checkCantAttach(face, ability, reasons) || statics::checkManaConvert(face, ability, reasons)) {
+        statics::checkRollAdjust(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
+        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
+        statics::checkSpendRules(face, ability, reasons) || statics::checkMayPlay(face, ability, reasons) ||
+        statics::checkMayLookAt(face, ability, reasons) || statics::checkCastRestriction(face, ability, reasons) ||
+        statics::checkCantTarget(face, ability, reasons) || statics::checkCantAttach(face, ability, reasons) ||
+        statics::checkManaConvert(face, ability, reasons)) {
         return;
     }
     if (ability.api == QLatin1String("CantRegenerate")) {
@@ -8760,8 +8762,10 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
                Cost::parse(parts[1]).isSupported();
     }
-    if (family == QLatin1String("Rebound") || family == QLatin1String("Cipher") || family == QLatin1String("Decayed") ||
-        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
+        family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
+        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
@@ -9262,6 +9266,10 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (sentences.contains(text)) {
         return true;
     }
+    // KW-CHORUS: the server asks a creature spell's caster how much extra mana is paid and adds that many counters.
+    if (isChorusKeyword(text)) {
+        return true;
+    }
     // OPTIONAL-UNTAP: the server asks the controller in the untap step (Server_Game::askOptionalUntaps).
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         return true;
@@ -9635,6 +9643,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (parseStickerSheet(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
             }
+        } else if (isRollAdjustKeyword(line)) {
+            // ROLL-ADJUST: CardScript::parse expands the keyword into a `Mode$ RollDiceIncrement` static, which the
+            // `S:` check judges (a missing or malformed SVar shows up there).
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
@@ -9795,6 +9807,24 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Rebound")) {
                 entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+            }
+        } else if (entry.family == QLatin1String("Paradigm")) {
+            // KW-PARADIGM: CardScript::parse expands the bare keyword into the ParadigmTrigger / ParadigmCast SVars;
+            // the server exiles the resolving spell and arms a per-player, per-name effect that runs them each first
+            // main phase. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Paradigm")) {
+                entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
+            }
+        } else if (entry.family == QLatin1String("Epic")) {
+            // KW-EPIC: CardScript::parse expands the bare keyword on an instant or sorcery with one spell line into the
+            // permanent cast lock and the upkeep copy. Any other shape stays manual.
+            entry.recognised = true;
+            const bool spell =
+                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+            if (line.trimmed() != QLatin1String("Epic") || !spell ||
+                !face.svars.contains(QStringLiteral("EpicEffect"))) {
+                entry.reasons.append(QStringLiteral("keyword:Epic.shape"));
             }
         } else if (entry.family == QLatin1String("Cipher")) {
             // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution
@@ -10254,6 +10284,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+            }
+        } else if (entry.family == QLatin1String("Casualty")) {
+            // CASUALTY (CR 702.153): the optional sacrifice is asked as the spell is cast (ExtraCostChoice); the
+            // copy trigger is written by CardScript::parse.
+            entry.recognised = true;
+            if (!ExtraCostChoice::forFace(face).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Casualty.shape"));
             }
         } else if (entry.family == QLatin1String("Teamwork")) {
             // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
