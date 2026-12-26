@@ -3637,6 +3637,9 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             out.redirectTo = ReplacementSpec::DamageBody::Controller;
         } else if (redirect == QLatin1String("ReplacedSourceController")) {
             out.redirectTo = ReplacementSpec::DamageBody::SourceController;
+        } else if (redirect == QLatin1String("ReplacedTargetController")) {
+            // t8-904: Treacherous Link sends damage to the damaged card's controller.
+            out.redirectTo = ReplacementSpec::DamageBody::VictimController;
         } else if (redirect == QLatin1String("Remembered")) {
             out.redirectTo = ReplacementSpec::DamageBody::Remembered;
         } else if (redirect == QLatin1String("Enchanted") || redirect == QLatin1String("Equipped")) {
@@ -3680,12 +3683,19 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         out.filter.condition = gate;
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
+    const bool redirectToSourceController = redirect == QLatin1String("ReplacedSourceController");
     const bool hasVictim =
         f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
-    if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
+    // t8-904: an Effect's redirect to the damage source's controller may name no victim (Reverberation: damage from
+    // the remembered source to anything); the source is what it filters.
+    const bool victimless = effectHost && f.anyTarget && redirectToSourceController &&
+                            r.has(QStringLiteral("ValidSource")) && !hasVictim;
+    const bool redirectToVictimController = redirect == QLatin1String("ReplacedTargetController");
+    if ((!victimless && (f.anyTarget || !hasVictim)) || (f.hasTargetCard && redirect.isEmpty()) ||
+        (redirectToVictimController && (!f.hasTargetCard || effectHost)) ||
         (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||
-        (f.hasTargetCard && !redirectToRemembered && !effectHost)) {
+        (f.hasTargetCard && !redirectToRemembered && !redirectToVictimController && !effectHost)) {
         return false;
     }
     if (!redirect.isEmpty()) {

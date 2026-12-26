@@ -780,6 +780,14 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
             }
             return planFor(who);
         }
+        case Body::VictimController: {
+            // t8-904: the damaged card's controller (the player whose battlefield holds it).
+            if (!request.replacedPlayer) {
+                return refuse(request, {},
+                              QStringLiteral("the controller of the damaged card can't be found; deal it by hand"));
+            }
+            return planFor(request.replacedPlayer);
+        }
         case Body::AttachedTo: {
             // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to what the aura or equipment enchants
             // or equips.
