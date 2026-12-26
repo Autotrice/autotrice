@@ -325,8 +325,8 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
             }
             if (term.plotting) {
                 // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
-                result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes
-                                                                                                    : Match::No);
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);
