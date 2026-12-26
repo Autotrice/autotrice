@@ -835,7 +835,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
                                               QStringLiteral("Max"),      QStringLiteral("ListTitle"),
                                               QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
-                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription")};
+                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription"),
+                                              QStringLiteral("Random")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
                 return out;
@@ -852,7 +853,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         }
         const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
         // The kept number is the one named on entry: a face that names another later stays manual.
-        if (!number.reasons.isEmpty() || choosesAnotherNumber(face, parts.value(2).trimmed())) {
+        if (!number.reasons.isEmpty() || (number.random && number.unbounded) ||
+            choosesAnotherNumber(face, parts.value(2).trimmed())) {
             return out;
         }
         out.present = true;
@@ -861,6 +863,24 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         out.numberChoice = true;
         out.secretNumber = flag("KeepSecret");
         out.number = number;
+        return out;
+    }
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseEvenOdd")) {
+        static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("AILogic"),
+                                              QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        if (parts.size() != 3 ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.evenOddChoice = true;
         return out;
     }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
@@ -973,6 +993,8 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         out.svar = spec.enterPrompt.svar;
         out.link = ScriptAbility::parse(face.svars.value(out.svar));
         out.branchSvars = spec.enterPrompt.choices;
+        out.coinFlip = spec.enterPrompt.coinFlip;
+        out.sacrificeAll = spec.enterPrompt.sacrificeAll;
         out.unsupported.append(spec.enterPrompt.reasons);
     }
     return out;

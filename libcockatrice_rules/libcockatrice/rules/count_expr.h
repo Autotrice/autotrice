@@ -329,6 +329,9 @@ struct BoardView
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
     std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
+    /// T8-610: for each remembered card that is in a hand, the player id of that hand
+    /// (`ValidHand Card.IsRemembered+RememberedPlayerCtrl`); unset when no earlier link's memory is known.
+    std::optional<QList<int>> rememberedHandOwnerIds;
     /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
     std::optional<QList<int>> rememberedControllerIds;
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the

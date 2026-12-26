@@ -29,6 +29,7 @@ struct DiscardRedirect
 {
     QString zone;            ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
     bool madness = false;    ///< exiled by madness: the owner is asked whether to cast it
+    bool reveal = false;     ///< the replacement reveals the card (library top only)
 };
 
 struct Step
@@ -124,6 +125,8 @@ struct Step
     /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
     QString tokenChosenType;
     QString tokenChosenColor;
+    /// CreateTokens: AddTriggersFrom: {card name, "#T<n>"} of the triggered abilities each token is made with.
+    QList<QPair<QString, QString>> tokenGainedTriggers = {};
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;

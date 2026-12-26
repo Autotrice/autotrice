@@ -313,6 +313,7 @@ struct EffectsBeforeDeaths
 {
     QList<EndOfTurnBuff> buffs;
     QList<EffectStatic> effects;
+    int effectsNextMoment = 0; ///< Server_Game::effectsNextMoment then
     int recordId = -1; ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
@@ -339,6 +340,8 @@ struct CombatAdvance
     };
     int phaseBefore = -1;
     int phaseAfter = -1;
+    int momentBefore = 0; ///< Server_Game::nextMomentId before and after the hops
+    int momentAfter = 0;
     int activePlayer = -1;
     int turnEpoch = -1;
     int offeredPhases = 0;                  ///< Server_Game::offeredPhasesThisTurn before the hops

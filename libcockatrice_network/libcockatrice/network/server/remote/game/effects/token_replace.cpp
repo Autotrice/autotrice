@@ -11,6 +11,7 @@
 #include "replacement_order.h"
 
 #include <QMap>
+#include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -513,6 +514,27 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             break;
     }
     const TokenEvent &chosen = result.state;
+    // AddTriggersFrom: only the tokens this ability itself creates carry the exiled cards' triggers (CR 111.3). A
+    // token another effect adds or swaps in is not one of them, and the plan holds no per-token marking, so a changed
+    // set of scripts stays manual.
+    if (plan.addTriggersFromExiled) {
+        QSet<QString> asPlanned;
+        QSet<QString> asChosen;
+        for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
+            if (it.value() > 0) {
+                asPlanned.insert(it.key());
+            }
+        }
+        for (auto it = chosen.counts.begin(); it != chosen.counts.end(); ++it) {
+            if (it.value() > 0) {
+                asChosen.insert(it.key());
+            }
+        }
+        if (chosen.adderUsed || asPlanned != asChosen) {
+            return QStringLiteral("%1 adds or replaces tokens made with another card's triggers; create them by hand")
+                .arg(firstHolder);
+        }
+    }
     // The added token takes none of this link's options (enters tapped, attacking, at end of turn, remembered, P/T).
     if (chosen.adderUsed &&
         (plan.tapped || plan.attacking != rules::TokenEffect::Attacking::None ||

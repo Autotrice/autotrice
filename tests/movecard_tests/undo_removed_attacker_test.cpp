@@ -17,11 +17,15 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
@@ -29,9 +33,12 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -778,6 +785,264 @@ TEST_F(UndoRemovedAttackerTest, AttackersOfTheFirstCombatDoNotJoinTheSecond)
     EXPECT_FALSE(bear->getAttacking());
     ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
     EXPECT_NE(attackOf(squirrel), nullptr);
+}
+
+// A creature sacrificed for mana keeps the number of its combat, also when an undo goes back to before that combat. The
+// combat begun after that is another one.
+TEST_F(UndoRemovedAttackerTest, CombatBegunAgainAfterAnUndoHasANewNumber)
+{
+    startGame();
+    goTo(kDeclareAttackers - 2);
+    const int before = game->getCombatSerial();
+    goTo(kDeclareAttackers - 1);
+    const int first = game->getCombatSerial();
+    EXPECT_NE(first, before);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kDeclareAttackers - 2);
+    EXPECT_EQ(game->getCombatSerial(), before);
+    goTo(kDeclareAttackers - 1);
+    EXPECT_NE(game->getCombatSerial(), before);
+    EXPECT_NE(game->getCombatSerial(), first);
+}
+
+/// #3686: the tap's entry names the creature and what was attached to it, and restores no zone.
+TEST_F(UndoRemovedAttackerTest, UndoOfATapIsRefusedWhileTheEquippedCreatureIsSacrificedForMana)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *sword = put(players[0], "Test Altar");
+    Server_Card *bear = put(players[0], "Test Bear");
+    GameCommand attach;
+    auto *link = attach.MutableExtension(Command_AttachCard::ext);
+    link->set_start_zone(ZoneNames::TABLE);
+    link->set_card_id(sword->getId());
+    link->set_target_player_id(players[0]->getPlayerId());
+    link->set_target_zone(ZoneNames::TABLE);
+    link->set_target_card_id(bear->getId());
+    ASSERT_EQ(send(players[0], attach), Response::RespOk);
+    GameCommand tap;
+    auto *attr = tap.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(bear->getId());
+    attr->set_attribute(AttrTapped);
+    attr->set_attr_value("1");
+    ASSERT_EQ(send(players[0], tap), Response::RespOk);
+    ASSERT_EQ(sacrificeForMana(altar, bear), Response::RespOk);
+    ASSERT_EQ(sword->getParentCard(), nullptr);
+
+    EXPECT_NE(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::GRAVE));
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+    EXPECT_EQ(undoMana(), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    undo(players[0]);
+    for (const Server_Card *attached : bear->getAttachedCards()) {
+        EXPECT_EQ(attached->getParentCard(), bear);
+    }
+    EXPECT_EQ(sword->getParentCard() == bear, bear->getAttachedCards().contains(sword));
+}
+
+/// #3688: the land's entry was made while the creature was in the graveyard.
+TEST_F(UndoRemovedAttackerTest, CreatureBackFromAManaSacrificeStaysWhenAnOlderActionIsUndone)
+{
+    startGame();
+    goTo(3);
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_EQ(sacrificeForMana(altar, bear), Response::RespOk);
+    GameCommand move;
+    auto *cmd = move.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(put(players[0], "Test Ogre", ZoneNames::HAND)->getId());
+    ASSERT_EQ(send(players[0], move), Response::RespOk);
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_NE(undo(players[0]), Response::RespOk) << "the land's entry doesn't know of the creature";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+}
+
+/// A player who is out of the game takes their cards along at once. Entries, arrows and attachments still name them.
+class UndoAfterAPlayerIsOutTest : public UndoRemovedAttackerTest
+{
+protected:
+    int argc = 0;
+    QCoreApplication app{argc, nullptr}; // deleteLater does nothing without one
+
+    /// @p start on the battlefield of @p player points at @p target of @p owner, or at that player.
+    void point(Server_Player *player, const Server_Card *start, const Server_Player *owner, const Server_Card *target)
+    {
+        GameCommand command;
+        auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+        arrow->set_start_player_id(player->getPlayerId());
+        arrow->set_start_zone(ZoneNames::TABLE);
+        arrow->set_start_card_id(start->getId());
+        arrow->set_target_player_id(owner->getPlayerId());
+        if (target) {
+            arrow->set_target_zone(ZoneNames::TABLE);
+            arrow->set_target_card_id(target->getId());
+        }
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    void attach(Server_Player *player, const Server_Card *card, const Server_Player *owner, const Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_AttachCard::ext);
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_target_player_id(owner->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    /// Arrows, attachments and a token that an undo made again, between the first two players in both directions.
+    void setUpBoard()
+    {
+        startGame();
+        Server_Player *a = players[0];
+        Server_Player *b = players[1];
+        Server_Card *ogreA = put(a, "Test Ogre");
+        Server_Card *ogreB = put(b, "Test Ogre");
+        attach(a, put(a, "Test Altar"), b, ogreB);
+        attach(b, put(b, "Test Altar"), a, ogreA);
+        Server_Card *tokenA = bearToken(0);
+        Server_Card *tokenB = bearToken(1);
+        ASSERT_NE(tokenA, nullptr);
+        ASSERT_NE(tokenB, nullptr);
+        point(a, ogreA, b, tokenB);
+        point(b, ogreB, a, tokenA);
+        ASSERT_EQ(resolve(a, put(a, "Test Wrath", ZoneNames::STACK)), Response::RespOk);
+        ASSERT_EQ(undo(a), Response::RespOk);
+        tokenA = onTableCalled(a, "Test Bear");
+        tokenB = onTableCalled(b, "Test Bear");
+        ASSERT_NE(tokenA, nullptr);
+        ASSERT_NE(tokenB, nullptr);
+        point(a, ogreA, b, ogreB);
+        point(a, tokenA, b, tokenB);
+        point(a, ogreA, b, nullptr);
+        point(b, ogreB, a, ogreA);
+        point(b, tokenB, a, tokenA);
+        point(b, ogreB, a, nullptr);
+    }
+
+    /// The one who stays, and the third player, take back whatever they can. Then the game ends.
+    void undoAllAndEnd(int stays)
+    {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        ASSERT_TRUE(game->getGameStarted());
+        for (int i = 0; i < 20; ++i) {
+            undo(players[stays]);
+            undo(players[2]);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        for (const Server_Arrow *arrow : players[stays]->getArrows()) {
+            EXPECT_TRUE(zone(players[stays], ZoneNames::TABLE)->getCards().contains(arrow->getStartCard()));
+        }
+        GameCommand concede;
+        concede.MutableExtension(Command_Concede::ext);
+        EXPECT_EQ(send(players[2], concede), Response::RespOk);
+        EXPECT_FALSE(game->getGameStarted());
+    }
+};
+
+TEST_F(UndoAfterAPlayerIsOutTest, Conceded)
+{
+    for (const int out : {0, 1}) {
+        SCOPED_TRACE(out);
+        setUpBoard();
+        GameCommand concede;
+        concede.MutableExtension(Command_Concede::ext);
+        ASSERT_EQ(send(players[out], concede), Response::RespOk);
+        undoAllAndEnd(1 - out);
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST_F(UndoAfterAPlayerIsOutTest, Left)
+{
+    setUpBoard();
+    GameCommand leave;
+    leave.MutableExtension(Command_LeaveGame::ext);
+    ASSERT_EQ(send(players[1], leave), Response::RespOk);
+    undoAllAndEnd(0);
+}
+
+TEST_F(UndoAfterAPlayerIsOutTest, Kicked)
+{
+    setUpBoard();
+    GameCommand kick;
+    kick.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[1]->getPlayerId());
+    ASSERT_EQ(send(players[0], kick), Response::RespOk);
+    undoAllAndEnd(0);
+}
+
+/// #3687: the zones a withdrawn concession makes anew hold a full deck, which an undo must not delete.
+TEST_F(UndoAfterAPlayerIsOutTest, ConcessionTakenBack)
+{
+    setUpBoard();
+    GameCommand concede;
+    concede.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(send(players[1], concede), Response::RespOk);
+    GameCommand unconcede;
+    unconcede.MutableExtension(Command_Unconcede::ext);
+    ASSERT_EQ(send(players[1], unconcede), Response::RespOk);
+    const auto deckSize = zone(players[1], ZoneNames::DECK)->getCards().size();
+    ASSERT_GT(deckSize, 0);
+    EXPECT_NE(undo(players[1]), Response::RespOk);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckSize);
+    put(players[1], "Test Bear"); // walks the library
+    for (const int out : {2, 1}) {
+        concede.Clear();
+        concede.MutableExtension(Command_Concede::ext);
+        EXPECT_EQ(send(players[out], concede), Response::RespOk);
+    }
+    EXPECT_FALSE(game->getGameStarted());
+}
+
+/// #3689: a spell of the player who left stays out of the stack order.
+TEST_F(UndoAfterAPlayerIsOutTest, SpellOfAPlayerWhoLeftStaysOffTheStack)
+{
+    startGame();
+    ASSERT_NE(cast(players[1], "Test Doom", put(players[0], "Test Bear"), players[0]), nullptr);
+    GameCommand move;
+    auto *cmd = move.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::STACK);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(put(players[0], "Test Doom", ZoneNames::HAND)->getId());
+    ASSERT_EQ(send(players[0], move), Response::RespOk);
+    ASSERT_EQ(game->getStackOrder().size(), 2);
+    GameCommand leave;
+    leave.MutableExtension(Command_LeaveGame::ext);
+    const int left = players[1]->getPlayerId();
+    ASSERT_EQ(send(players[1], leave), Response::RespOk);
+    undo(players[0]);
+    for (const StackRef &ref : game->getStackOrder()) {
+        EXPECT_NE(ref.playerId, left);
+    }
+}
+
+/// With two players left the concession ends the game within the same command.
+TEST_F(UndoAfterAPlayerIsOutTest, ConcededAsTheLastOpponent)
+{
+    setUpBoard();
+    for (const int out : {2, 1}) {
+        GameCommand concede;
+        concede.MutableExtension(Command_Concede::ext);
+        ASSERT_EQ(send(players[out], concede), Response::RespOk);
+    }
+    EXPECT_FALSE(game->getGameStarted());
 }
 
 } // namespace

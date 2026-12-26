@@ -638,6 +638,18 @@ QString firebendingAmount(const QString &line, const QMap<QString, QString> &sva
     return ok && n >= 1 && line.count(QLatin1Char(':')) == 1 ? QString::number(n) : QString();
 }
 
+QString graveyardTokenCopyAbility(const QString &family, const QString &cost)
+{
+    if (family != QLatin1String("Embalm") || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+        cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+        return {};
+    }
+    return QStringLiteral("AB$ CopyPermanent | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                          "SorcerySpeed$ True | Defined$ Exiled | SetColor$ White | AddTypes$ Zombie | "
+                          "SetManaCost$ None | PrecostDesc$ %2")
+        .arg(cost, family);
+}
+
 namespace
 {
 
@@ -1560,8 +1572,8 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
     // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
-    // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
-    // CopySpec has no `SetManaCost$ None` yet.
+    // cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which t8-553a2 (Eternalize)
+    // and t8-553b (granted Embalm) reuse. Eternalize stays manual here.
     for (CardFace &face : script.faces) {
         if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
             continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
@@ -1585,6 +1597,19 @@ CardScript CardScript::parse(const QString &text)
                                "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
                                "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
                     .arg(cost)));
+        }
+    }
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Embalm")) {
+                continue;
+            }
+            const QString line = graveyardTokenCopyAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed());
+            if (!line.isEmpty()) {
+                face.abilities.append(ScriptAbility::parse(line));
+            }
+            break;
         }
     }
     // KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,

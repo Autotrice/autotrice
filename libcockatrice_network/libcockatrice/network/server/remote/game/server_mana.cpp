@@ -47,6 +47,7 @@
 #include <libcockatrice/rules/mana_convert_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/triggers/event_params.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -7286,6 +7287,48 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // EXILE-COST (AddTriggersFrom): `Exile<1/CARDNAME>` / `Exile<1/Valid>` battlefield parts of an ability that reads
+    // the exiled cards' triggers. Paid only when every part has exactly one card to pay with; a token is not one of
+    // them (it ceases to exist, leaving no card to read).
+    QList<int> exileCostIds;
+    if (spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library &&
+        !altPickSpec && spellAbility.has(QStringLiteral("AddTriggersFrom")) &&
+        rules::TokenEffect::parse(spellAbility).addTriggersFromExiled) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        QList<rules::CostPart> rest;
+        for (const rules::CostPart &part : cost.parts) {
+            rules::AltCostPick pick;
+            if (!rules::readCostExilePart(part, pick)) {
+                rest.append(part);
+                continue;
+            }
+            QList<Server_Card *> candidates;
+            if (pick.self) {
+                Server_Card *source = spell->getOfferedTriggerSource();
+                if (source && table && table->getCard(source->getId()) == source && serverrules::exists(source)) {
+                    candidates.append(source);
+                }
+            } else {
+                candidates = altPickCards(game, player, *library, pick, spell);
+                candidates.removeAll(spell->getOfferedTriggerSource());
+            }
+            const QList<Server_Player *> live = serverrules::livePlayers(game);
+            candidates.removeIf([&](Server_Card *card) {
+                return exileCostIds.contains(card->getId()) || card->getDestroyOnZoneChange() ||
+                       effectsupport::blockingReplacer(*library, live, rules::ReplacementSpec::MoveEvent, card,
+                                                       QStringLiteral("Battlefield"), QStringLiteral("Exile"));
+            });
+            if (candidates.size() != 1) {
+                const QString why = candidates.isEmpty() ? QStringLiteral("there is nothing to exile for %1")
+                                                         : QStringLiteral("choose what to exile for %1");
+                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), QStringLiteral("Exile"),
+                                  why.arg(part.raw), QStringLiteral("pay"));
+                return refusedPayment(result, why.arg(result.cardName) + QStringLiteral(": pay by hand"));
+            }
+            exileCostIds << candidates.first()->getId();
+        }
+        cost.parts = rest;
+    }
     // ANNOUNCE-PICK-X: `Announce$ X` with a `Sac<1/..cmcEQX>` / `ExileFromHand<..cmcEQX>` part in the spell's or
     // ability's own cost: X is the mana value of the card the payer picked, and the effect reads it as `Count$xPaid`.
     if (abilityPicked && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() && !altNeeded.needed &&
@@ -8603,6 +8646,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                 exiled ? paidObjects : QList<RememberedObject>{});
             record.paidRecorded = true;
         }
+    }
+    if (!exileCostIds.isEmpty()) {
+        rules::AltCostPick fromTable;
+        fromTable.kind = rules::AltCostPick::ReturnToHand; // the permanent path, sent to exile instead
+        QList<rules::CardFacts> paidFacts;
+        QList<RememberedObject> paidObjects;
+        applyAltPicks(game, player, *library, fromTable, exileCostIds, *ges, record, result.issues, &paidFacts, -1,
+                      true, &paidObjects);
+        spell->setPaidCards(std::nullopt, std::nullopt, {}, {}, paidFacts, paidObjects);
+        record.paidRecorded = true;
     }
     if (!beholdChosen.isEmpty()) {
         rules::AltCostPick fromHand;

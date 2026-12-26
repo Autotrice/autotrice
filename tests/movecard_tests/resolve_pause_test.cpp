@@ -932,7 +932,8 @@ TEST_F(ResolvePauseTest, ResponderLeaves)
     ASSERT_EQ(leave(players[1]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "left to the caster";
-    EXPECT_TRUE(game->hasResolveHistory());
+    // #3687: undo entries name cards of the player who left, and those are deleted, so the history goes too.
+    EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_TRUE(partialReason(uis[0]).contains("stays on the stack")) << partialReason(uis[0]).toStdString();
 }
 
@@ -960,7 +961,7 @@ TEST_F(ResolvePauseTest, ResponderIsKicked)
     command.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[1]->getPlayerId());
     ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->hasResolveHistory()) << "the first part ended as an undoable unit";
+    EXPECT_FALSE(game->hasResolveHistory()) << "#3687: a kicked player's cards are deleted, so the history goes too";
     EXPECT_FALSE(partialReason(uis[0]).isEmpty());
 }
 

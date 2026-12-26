@@ -346,6 +346,10 @@ QString planTokens(const rules::CardScriptLibrary &library,
     }
     plan.chosenType = effect.chosenType;
     plan.chosenColor = effect.chosenColor;
+    if (effect.addTriggersFromExiled && !countersHandled) {
+        return QStringLiteral("Token with another card's triggers is not resolved by this action yet");
+    }
+    plan.addTriggersFromExiled = effect.addTriggersFromExiled;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
@@ -1647,6 +1651,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             list.append(facts);
         }
         board.remembered = list;
+        QList<int> handOwners; // T8-610
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (zone && zone->getName() == QLatin1String(ZoneNames::HAND) && zone->getPlayer()) {
+                handOwners.append(zone->getPlayer()->getPlayerId());
+            }
+        }
+        board.rememberedHandOwnerIds = handOwners;
         board.rememberedAmount = ctx.remembered->amount;
         // Forge's remembered set holds the iteration player too (RepeatEach over players, a Discard's
         // RememberDiscardingPlayers): `Count$RememberedSize` counts it. A cleared set has neither.
@@ -2154,6 +2166,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         }
         if (!kept.isEmpty()) {
             snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
+            snap.controlNextMoment = zone->getPlayer()->getGame()->controlNextMoment();
         }
         snap.combatPlace = combat::placeOf(zone->getPlayer()->getGame(), controllerId, card);
         snap.leftEffects = zone->getPlayer()->getGame()->effectsLeavingWith(card, controllerId);
@@ -3439,7 +3452,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination,
                         DiscardCause cause,
                         bool cycled,
-                        const MoveFollowUpPlanner &planFollowUp)
+                        const MoveFollowUpPlanner &planFollowUp,
+                        int causeControllerId)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -3519,12 +3533,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
         }
+        if (graveyard && spec.redirect.opponentCauseOnly && causeControllerId == p->getPlayerId()) {
+            return false; // its controller's own spell or ability made the discard
+        }
         if (graveyard && spec.redirect.effectDiscardOnly) {
             // Only a card leaving a hand can be discarded; whether an effect makes it is the caller's to say.
             if (origin != QLatin1String("Hand")) {
                 return false;
             }
-            if (cause != DiscardCause::Effect) {
+            if (cause != DiscardCause::Effect || (spec.redirect.opponentCauseOnly && causeControllerId < 0)) {
                 verdict.blocker = holder; // a cost, or a caller that can't tell: by hand
                 return true;
             }
@@ -3602,6 +3619,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
         if (verdict.blocker) {
             return true;
+        }
+        if (graveyard && spec.redirect.reveal) {
+            for (MoveChoice &have : results) {
+                have.reveal = have.reveal || have.redirector == holder;
+            }
         }
         if (graveyard && spec.redirect.optional) {
             if (optionalHolder) {
@@ -3700,6 +3722,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.libraryPosition = results.first().libraryPosition;
         verdict.shuffle = results.first().shuffle;
         verdict.madness = results.first().madness;
+        verdict.reveal = results.first().reveal;
         verdict.followUp = results.first().followUp;
         planMoveFollowUp(verdict, planFollowUp);
     } else if (results.size() > 1) {
@@ -3761,6 +3784,7 @@ bool askMoveChoice(MoveVerdict &verdict,
     verdict.libraryPosition = picked.libraryPosition;
     verdict.shuffle = picked.shuffle;
     verdict.madness = picked.madness;
+    verdict.reveal = picked.reveal;
     verdict.followUp = picked.followUp;
     verdict.blocker = nullptr;
     verdict.choices.clear();
@@ -4402,6 +4426,7 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step)
         step.cardId = entry.sourceCardId;
         step.data.insert(QStringLiteral("ended"), true);
         step.data.insert(QStringLiteral("endedIndex"), i);
+        step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
         step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
         return true;
     }

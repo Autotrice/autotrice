@@ -73,8 +73,11 @@ TEST(T5TokenGenericGates, TargetKeysAreRead)
     EXPECT_EQ(reasons("AB$ Token | Cost$ T | ValidTgts$ Opponent | TargetMax$ 2 | TokenScript$ c_a_treasure_sac | "
                       "TokenOwner$ Targeted"),
               "targets:many");
-    // No owner or host reads the target: the token can't use it. The tag names the API (#1878).
-    EXPECT_EQ(reasons("SP$ Token | ValidTgts$ Player | TokenScript$ g_1_1_squirrel"), "token-param:Token.ValidTgts");
+    // With no TokenOwner$ a player target is the owner ("target player creates a token").
+    EXPECT_TRUE(supported("SP$ Token | ValidTgts$ Player | TokenScript$ g_1_1_squirrel"));
+    // The owner is you and nothing reads the target: the token can't use it. The tag names the API (#1878).
+    EXPECT_EQ(reasons("SP$ Token | ValidTgts$ Player | TokenOwner$ You | TokenScript$ g_1_1_squirrel"),
+              "token-param:Token.ValidTgts");
 }
 
 TEST(T5TokenGenericGates, GatesOutsideAnActivatedAbilityStayManual)
