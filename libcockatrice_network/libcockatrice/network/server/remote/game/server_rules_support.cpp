@@ -409,6 +409,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
         return {};
     }
     QList<const rules::CardFace *> faces;
+    QList<std::shared_ptr<const rules::CardScript>> sources;
     QString key;
     for (int i = 0; i <= host->getMergedCards().size(); ++i) {
         const Server_Card *component = host->mergedComponent(i);
@@ -423,7 +424,9 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
             return {};
         }
         faces.append(&lookup.script->faces[lookup.face]);
-        // The script's address tells two libraries (or a reloaded one) apart, so a stale hit is impossible.
+        sources.append(lookup.script);
+        // The script's address tells two libraries (or a reloaded one) apart. The entry keeps the scripts alive, so no
+        // other script gets one of these addresses and a stale hit is impossible.
         key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') + QString::number(lookup.face) +
                QLatin1Char('|');
     }
@@ -431,9 +434,14 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     key += QString::number(top);
 
     // Callers keep the returned pointer, so the cache never evicts; std::map nodes are stable.
-    static thread_local std::map<QString, std::shared_ptr<const rules::CardScript>> cache;
+    struct Entry
+    {
+        QList<std::shared_ptr<const rules::CardScript>> sources;
+        std::shared_ptr<const rules::CardScript> merged;
+    };
+    static thread_local std::map<QString, Entry> cache;
     if (const auto it = cache.find(key); it != cache.end()) {
-        return {it->second, 0};
+        return {it->second.merged, 0};
     }
 
     rules::CardFace merged = *faces[top];
@@ -472,7 +480,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(merged);
-    return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+    return {cache.insert_or_assign(key, Entry{sources, std::move(script)}).first->second.merged, 0};
 }
 
 static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
@@ -614,58 +622,54 @@ int ownerIdOfCard(const Server_Card *card)
     return zone->getPlayer()->getPlayerId();
 }
 
+/// Whether @p kept, a copy of a face, is still what @p now says. A cache keyed by a face's address asks this on a hit,
+/// as another face may be at that address by now. The copy shares its lists with the face and keeps them alive, so a
+/// list with the same data pointer is the same list.
+bool sameFace(const rules::CardFace &kept, const rules::CardFace &now)
+{
+    return kept.abilities.constData() == now.abilities.constData() &&
+           kept.triggers.constData() == now.triggers.constData() &&
+           kept.statics.constData() == now.statics.constData() &&
+           kept.replacements.constData() == now.replacements.constData() && kept.name == now.name &&
+           kept.manaCost == now.manaCost && kept.types == now.types && kept.pt == now.pt &&
+           kept.loyalty == now.loyalty && kept.colors == now.colors && kept.oracle == now.oracle &&
+           kept.copyFaceFrom == now.copyFaceFrom && kept.keywords == now.keywords && kept.svars == now.svars &&
+           kept.unknownKeys == now.unknownKeys && kept.prepareSpell == now.prepareSpell;
+}
+
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
 /// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
-/// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
-/// other contents, and then the entry is rebuilt in place (std::map nodes are stable, so the address a caller holds
-/// stays valid and now reads the fresh face). A stale hit needs a reload that keeps name, ability count and svars
-/// identical.
+/// face's address; sameFace catches another face at the same address, and then the entry is rebuilt in place (std::map
+/// nodes are stable, so the address a caller holds stays valid and now reads the fresh face).
 const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
 {
-    static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;
+    struct Entry
+    {
+        rules::CardFace source;
+        rules::CardFace out;
+    };
+    static thread_local std::map<std::pair<const rules::CardFace *, QString>, Entry> cache;
+    const auto key = std::make_pair(copied, line);
+    if (const auto it = cache.find(key); it != cache.end() && sameFace(it->second.source, *copied)) {
+        return &it->second.out;
+    }
     // @p line holds one granted item per line: an ability (`AB$ ...`), a trigger (`T:Mode$ ...`) or an SVar
     // (`SVar:<name>:<text>`, Clone's AddSVars$ for the triggered form of GainThisAbility$).
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    int abilityCount = 0;
-    int triggerCount = 0;
     // `Without:<svar>` (DoesntHaveThisAbility$): the copy lacks the triggers that run <svar> and the abilities that
     // chain into it. `Loyalty:<n>` (SetLoyalty$): the copy's starting loyalty.
     QStringList without;
     QString loyalty;
-    int staticCount = 0;
     for (const QString &item : items) {
         if (item.startsWith(QLatin1String("Without:"))) {
             without.append(item.mid(8).trimmed());
         } else if (item.startsWith(QLatin1String("Loyalty:"))) {
             loyalty = item.mid(8).trimmed();
-        } else if (item.startsWith(QLatin1String("T:"))) {
-            ++triggerCount;
-        } else if (item.startsWith(QLatin1String("S:"))) {
-            ++staticCount;
-        } else if (!item.startsWith(QLatin1String("SVar:"))) {
-            ++abilityCount;
         }
     }
     const auto runsRemoved = [&without](const rules::ScriptAbility &ability, const char *key) {
         return without.contains(ability.param(QLatin1String(key)).trimmed());
     };
-    int removedTriggers = 0;
-    int removedAbilities = 0;
-    for (const rules::ScriptAbility &trigger : copied->triggers) {
-        removedTriggers += runsRemoved(trigger, "Execute") ? 1 : 0;
-    }
-    for (const rules::ScriptAbility &ability : copied->abilities) {
-        removedAbilities += runsRemoved(ability, "SubAbility") ? 1 : 0;
-    }
-    const auto key = std::make_pair(copied, line);
-    const auto it = cache.find(key);
-    if (it != cache.end() && it->second.name == copied->name &&
-        it->second.abilities.size() == copied->abilities.size() - removedAbilities + abilityCount &&
-        it->second.triggers.size() == copied->triggers.size() - removedTriggers + triggerCount &&
-        it->second.statics.size() == copied->statics.size() + staticCount &&
-        it->second.svars.size() >= copied->svars.size() && (loyalty.isEmpty() || it->second.loyalty == loyalty)) {
-        return &it->second;
-    }
     rules::CardFace merged = *copied;
     if (!without.isEmpty()) {
         merged.triggers.erase(std::remove_if(merged.triggers.begin(), merged.triggers.end(),
@@ -734,7 +738,7 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     }
     merged.specCache.parsed.reset();
     merged.specCache.support.reset();
-    return &(cache.insert_or_assign(key, std::move(merged)).first->second);
+    return &cache.insert_or_assign(key, Entry{*copied, std::move(merged)}).first->second.out;
 }
 
 } // namespace
@@ -764,12 +768,7 @@ const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
     static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
     auto it = cache.find(printed);
     if (it != cache.end()) {
-        const rules::CardFace &src = it->second.source;
-        if (src.name == printed->name && src.manaCost == printed->manaCost && src.pt == printed->pt &&
-            src.colors == printed->colors && src.keywords == printed->keywords && src.types == printed->types &&
-            src.loyalty == printed->loyalty && src.oracle == printed->oracle &&
-            src.copyFaceFrom == printed->copyFaceFrom && src.svars == printed->svars &&
-            src.unknownKeys == printed->unknownKeys && src.prepareSpell == printed->prepareSpell) {
+        if (sameFace(it->second.source, *printed)) {
             return &it->second.out;
         }
         cache.erase(it);
