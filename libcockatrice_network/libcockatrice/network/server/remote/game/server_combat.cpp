@@ -2641,12 +2641,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const QList<int> kwAmounts = keywordDivision.value({pid, cid});
         const QList<QPair<int, int>> kwTargets = keywordDivisionTargets.value({pid, cid});
         const bool kwDivided = power > 0 && !kwAmounts.isEmpty() && attack.defenderCardId == -1;
-        const bool asUnblocked = attack.blocked && power > 0 &&
-                                 (combatAssignsAsUnblocked(game, library, card, pid) ||
-                                  unblockedChosen.contains(QPair<int, int>(pid, cid)) || kwDivided ||
-                                  // Blockers all gone: a "divided as you choose" attacker may still hit the player.
-                                  (blockers.isEmpty() && attack.defenderCardId == -1 &&
-                                   keywords.contains(kDivideAnyKeyword)));
+        const bool asUnblocked =
+            attack.blocked && power > 0 &&
+            (combatAssignsAsUnblocked(game, library, card, pid) ||
+             unblockedChosen.contains(QPair<int, int>(pid, cid)) || kwDivided ||
+             // Blockers all gone: a "divided as you choose" attacker may still hit the player.
+             (blockers.isEmpty() && attack.defenderCardId == -1 && keywords.contains(kDivideAnyKeyword)));
         if (kwDivided) {
             int total = 0;
             for (int n : kwAmounts) {
