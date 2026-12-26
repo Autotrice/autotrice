@@ -199,6 +199,10 @@ struct EffectReplacementLine
     /// remembered cards) or `<type>.ControlledBy Player.IsRemembered` (a source a remembered player controls).
     bool sourceNotRemembered = false;
     bool sourceControllerRemembered = false;
+    /// A DamageDone line whose `ValidTarget$` was `Player.IsRemembered,Permanent.ControlledBy Player.IsRemembered`
+    /// (Lightning, Army of One): @ref line reads `Player,Permanent` and the server requires the damaged player, or
+    /// the damaged permanent's controller, to be a player the Effect remembered.
+    bool targetOrControllerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
