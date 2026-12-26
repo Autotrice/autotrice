@@ -206,11 +206,11 @@ struct CountExpr::Node
         TriggeredTargetStat, ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
                              ///< (listProp)
         TriggeredPlayerStat, ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
-        TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
-        TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
+        TriggeredPlayerDomain,        ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
+        TriggeredPlayerDamageToOpps,  ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerUntappedLands, ///< TriggeredPlayer$NumPowerSurgeLands: untapped lands as the turn began
-        TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
-        TriggeredPlayerAttackedYou,  ///< ...DefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 or 0
+        TriggeredPlayerLifeStarted,   ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
+        TriggeredPlayerAttackedYou,   ///< ...DefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 or 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
