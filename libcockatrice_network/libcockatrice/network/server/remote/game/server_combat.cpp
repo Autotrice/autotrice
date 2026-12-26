@@ -32,6 +32,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -2236,18 +2237,55 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
-/// BANDING (CR 702.22): `Banding` or `Bands with other` among the keywords. In a blocked attack a banding creature
-/// moves the damage assignment away from the default: with a banding attacker the defending player divides the
-/// attacker's damage, with a banding blocker the attacking player divides the blocker's damage. Either way the default
-/// division is wrong, so the damage stays manual.
+/// BANDING (CR 702.22): `Banding` among the keywords.
 bool hasBandingKeyword(const QStringList &keywords)
 {
-    for (const QString &keyword : keywords) {
-        if (keyword == QLatin1String("Banding") || keyword.startsWith(QLatin1String("Bands with other"))) {
+    return keywords.contains(QStringLiteral("Banding"));
+}
+
+/// BANDING (CR 702.22j/k): whether a group of creatures (the blockers of an attacker, or the attackers a blocker
+/// blocks) moves the damage assignment of the creature on the other side. That happens when one of them has Banding, or
+/// when one has `Bands with other:<quality>` and another creature of the group is of that quality. A "bands with
+/// other" creature alone changes nothing.
+bool groupHandsOverDamage(const rules::CardScriptLibrary &library, const QList<const Server_Card *> &group)
+{
+    QList<QStringList> keywords;
+    for (const Server_Card *card : group) {
+        keywords.append(combatKeywordsOf(library, card));
+        if (hasBandingKeyword(keywords.last())) {
             return true;
         }
     }
+    for (int i = 0; i < group.size(); ++i) {
+        for (const QString &kw : keywords[i]) {
+            if (!kw.startsWith(QLatin1String("Bands with other:"))) {
+                continue;
+            }
+            const rules::ValidSelector selector =
+                rules::keywordQualitySelector(kw.section(QLatin1Char(':'), 1, 1).trimmed());
+            if (!selector.isSupported()) {
+                continue;
+            }
+            for (int j = 0; j < group.size(); ++j) {
+                if (j != i && selector.matches(serverrules::factsOf(library, group[j], false)) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
     return false;
+}
+
+/// The cards of a combat side (player id, card id) that are still on the battlefield.
+QList<const Server_Card *> bandingGroupCards(Server_Game *game, const QList<QPair<int, int>> &ids)
+{
+    QList<const Server_Card *> cards;
+    for (const auto &id : ids) {
+        if (const Server_Card *card = tableCard(game, id.first, id.second)) {
+            cards.append(card);
+        }
+    }
+    return cards;
 }
 
 /// Whether the card is an attacker or a blocker in the combat.
@@ -2509,21 +2547,18 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         const QStringList keywords = combatKeywordsOf(library, card);
 
-        // BANDING: the other player divides the damage of a blocked band; that choice isn't automated.
-        if (attack.blocked) {
-            bool banding = hasBandingKeyword(keywords);
-            for (const auto &blocker : attack.blockers) {
-                const Server_Card *blockerCard = tableCard(game, blocker.first, blocker.second);
-                banding |= blockerCard && hasBandingKeyword(combatKeywordsOf(library, blockerCard));
-            }
-            banding |= attack.bandId != 0;
-            if (banding) {
-                refuse(QStringLiteral("%1's combat involves banding, so the other player assigns its damage; send "
-                                      "the damage by hand")
-                           .arg(nameOf(card)),
-                       pid, cid);
-                continue;
-            }
+        // BANDING (CR 702.22j): the defending player divides the damage of an attacker blocked by a creature with
+        // banding (or by a "bands with other" pair) among its blockers (askDivision asks them). Such an attacker with
+        // trample is the one shape left by hand.
+        if (attack.blocked && keywords.contains(QStringLiteral("Trample")) &&
+            groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers))) {
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                              QStringLiteral("attacker blocked by banding with trample"), QStringLiteral("combat"));
+            refuse(QStringLiteral("%1 is blocked by banding and tramples, so the defending player assigns its "
+                                  "damage; send the damage by hand")
+                       .arg(nameOf(card)),
+                   pid, cid);
+            continue;
         }
 
         // Each blocker that deals damage in this step deals all of it to the attacker it blocks.
@@ -2805,7 +2840,23 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             QList<int> amounts;
             int remaining = power;
-            for (int i = 0; i < blocked.size(); ++i) {
+            const QList<int> bandChosen = blockerDivisionChosen.value(key);
+            if (!bandChosen.isEmpty()) {
+                int total = 0;
+                for (int n : bandChosen) {
+                    total += n;
+                }
+                if (bandChosen.size() != blocked.size() || total != power) {
+                    refuse(QStringLiteral("the chosen division for %1 no longer fits; send the damage by hand")
+                               .arg(nameOf(blocker)),
+                           key.first, key.second);
+                    continue;
+                }
+                amounts = bandChosen;
+                remaining = 0;
+            }
+            const bool divisionKnown = !amounts.isEmpty();
+            for (int i = 0; !divisionKnown && i < blocked.size(); ++i) {
                 int need = remaining;
                 if (i + 1 < blocked.size()) {
                     int toughness = 0;
@@ -3137,6 +3188,7 @@ QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, Prompt
 QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
 {
     divisionChosen.clear();
+    blockerDivisionChosen.clear();
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
     }
@@ -3145,6 +3197,17 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     for (const CombatAttack &attack : state.getAttacks()) {
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
+        const bool banded = card && attack.blocked && attack.blockers.size() >= 2 &&
+                            groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers));
+        if (banded) {
+            // BANDING (CR 702.22j): the attacker is blocked by a creature with banding, so the defending player
+            // divides its damage, owing no lethal to anyone first.
+            if (const QString problem = askBandedDivision(attack, card, cursor);
+                !problem.isEmpty() || cursor.needed.valid) {
+                return problem;
+            }
+            continue;
+        }
         if (!card || !attack.blocked || attack.blockers.size() < 2 ||
             !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
                          {pid, attack.attackerCardId})) {
@@ -3232,6 +3295,152 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         }
         divisionChosen.insert({pid, card->getId()}, amounts);
     }
+    // BANDING (CR 702.22k): the attacking player divides the damage of a banding blocker that blocks several attackers.
+    QSet<QPair<int, int>> seen;
+    for (const CombatAttack &first : state.getAttacks()) {
+        for (const auto &key : first.blockers) {
+            if (seen.contains(key) || state.blockedAttackCount(key.first, key.second) < 2) {
+                continue;
+            }
+            seen.insert(key);
+            const Server_Card *blocker = tableCard(game, key.first, key.second);
+            if (!blocker) {
+                continue;
+            }
+            const QStringList keywords = combatKeywordsOf(library, blocker);
+            int power = 0;
+            if (!dealsInStep(keywords, info.step, state.getDamageStep(), state.getDealtFirstStrike(), key) ||
+                !combatDamageOf(game, library, blocker, key.first, power) || power <= 0) {
+                continue;
+            }
+            QList<const Server_Card *> attackers;
+            for (const CombatAttack &attack : state.getAttacks()) {
+                const Server_Card *attacker = attack.blockers.contains(key)
+                                                  ? tableCard(game, attack.attackerPlayerId, attack.attackerCardId)
+                                                  : nullptr;
+                if (attacker) {
+                    attackers.append(attacker);
+                }
+            }
+            // BANDING (CR 702.22k): only a blocker that blocks a creature with banding (or a "bands with other"
+            // pair) is divided by the attacking player.
+            if (attackers.size() < 2 || !groupHandsOverDamage(library, attackers)) {
+                continue;
+            }
+            const QString problem = askFreeDivision(
+                first.attackerPlayerId, QStringLiteral("b:%1:%2:").arg(key.first).arg(key.second), blocker, power,
+                attackers, QStringLiteral("attackers it blocks"), blockerDivisionChosen[key], cursor);
+            if (!problem.isEmpty() || cursor.needed.valid) {
+                return problem;
+            }
+        }
+    }
+    return {};
+}
+
+QString CombatResolver::askBandedDivision(const CombatAttack &attack, Server_Card *card, PromptCursor &cursor)
+{
+    const StepInfo info = stepOf(game, library);
+    const CombatState &state = game->getCombat();
+    int power = 0;
+    if (!dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
+                     {attack.attackerPlayerId, attack.attackerCardId}) ||
+        !combatDamageOf(game, library, card, attack.attackerPlayerId, power) || power <= 0) {
+        return {};
+    }
+    QList<const Server_Card *> blockerCards;
+    for (const auto &entry : attack.blockers) {
+        if (const Server_Card *blocker = tableCard(game, entry.first, entry.second)) {
+            blockerCards.append(blocker);
+        }
+    }
+    if (blockerCards.size() < 2) {
+        return {};
+    }
+    return askFreeDivision(attack.blockers.first().first,
+                           QStringLiteral("c:%1:%2:").arg(attack.attackerPlayerId).arg(attack.attackerCardId), card,
+                           power, blockerCards, QStringLiteral("blockers"),
+                           divisionChosen[{attack.attackerPlayerId, attack.attackerCardId}], cursor);
+}
+
+QString CombatResolver::askFreeDivision(int responderId,
+                                        const QString &prefix,
+                                        const Server_Card *source,
+                                        int power,
+                                        const QList<const Server_Card *> &recipients,
+                                        const QString &what,
+                                        QList<int> &chosen,
+                                        PromptCursor &cursor)
+{
+    // Every split of the damage; the choice is the banding player's, not bound to lethal-first order.
+    QList<QList<int>> divisions;
+    QList<int> current;
+    std::function<void(int, int)> go = [&](int index, int left) {
+        if (divisions.size() > 24) {
+            return;
+        }
+        if (index + 1 == recipients.size()) {
+            QList<int> done = current;
+            done.append(left);
+            divisions.append(done);
+            return;
+        }
+        for (int amount = 0; amount <= left; ++amount) {
+            current.append(amount);
+            go(index + 1, left - amount);
+            current.removeLast();
+        }
+    };
+    go(0, power);
+    chosen.clear();
+    if (divisions.size() < 2 || divisions.size() > 24) {
+        if (divisions.size() > 24) {
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
+                              QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
+            return QStringLiteral("%1's damage has too many ways to divide among its %2; send the damage by hand")
+                .arg(nameOf(source), what);
+        }
+        return {};
+    }
+    PromptSpec spec;
+    spec.kind = PromptSpec::PickMode;
+    spec.responderId = responderId;
+    spec.min = 1;
+    spec.max = 1;
+    spec.text =
+        QStringLiteral("Divide %1's %2 combat damage among its %3 (banding)").arg(nameOf(source)).arg(power).arg(what);
+    for (const QList<int> &amounts : divisions) {
+        QStringList parts;
+        QStringList numbers;
+        for (int i = 0; i < amounts.size(); ++i) {
+            parts.append(QStringLiteral("%1 to %2").arg(amounts[i]).arg(nameOf(recipients[i])));
+            numbers.append(QString::number(amounts[i]));
+        }
+        PromptOption option;
+        option.key = prefix + numbers.join(QLatin1Char(','));
+        option.label = parts.join(QStringLiteral(", "));
+        option.playerId = responderId;
+        option.zoneName = ZoneNames::TABLE;
+        option.cardId = source->getId();
+        spec.options.append(option);
+    }
+    QStringList keys;
+    if (!cursor.ask(spec, keys)) {
+        return cursor.needed.valid ? QString() : cursor.refusal;
+    }
+    const QString key = keys.value(0);
+    QList<int> amounts;
+    int total = 0;
+    if (key.startsWith(prefix)) {
+        for (const QString &text : key.mid(prefix.size()).split(QLatin1Char(','))) {
+            amounts.append(text.toInt());
+            total += amounts.last();
+        }
+    }
+    if (amounts.size() != recipients.size() || total != power || amounts.contains(-1)) {
+        return QStringLiteral("that division is not one of the choices");
+    }
+    chosen = amounts;
     return {};
 }
 
@@ -3278,7 +3487,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         problem = askDivision(cmd, cursor); // the attacking player divides a multi-blocker attacker's damage
     }
     if (problem.isEmpty() && !cursor.needed.valid) {
-        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty()) {
+        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty() || !blockerDivisionChosen.isEmpty()) {
             plan.Clear();
             this->plan(cmd, plan);
             problem = refusalOf(plan);
@@ -3762,8 +3971,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 continue;
             }
-            // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
-            // first, so Fog and an Effect's prevention don't swallow the shield's reflect.
+            // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is
+            // taken first, so Fog and an Effect's prevention don't swallow the shield's reflect.
             const bool reflectFirst =
                 game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true) > 0;
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
@@ -4333,7 +4542,8 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
                 reason = resolver.askDivision(*cmd, cursor);
             }
             if (reason.isEmpty() && !cursor.needed.valid) {
-                if (!resolver.unblockedChosen.isEmpty() || !resolver.divisionChosen.isEmpty()) {
+                if (!resolver.unblockedChosen.isEmpty() || !resolver.divisionChosen.isEmpty() ||
+                    !resolver.blockerDivisionChosen.isEmpty()) {
                     plan.Clear();
                     resolver.plan(*cmd, plan);
                     reason = refusalOf(plan);

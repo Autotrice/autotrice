@@ -84,7 +84,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Bloodthirst)", K::Read);
     add(R"(Myriad)", K::Read);
     add(R"(Intimidate)", K::Read);
-    add(R"(Banding)", K::Partly, R"(assign and send the combat damage of a banded fight)");
+    add(R"(Banding)", K::Read);
     add(R"(Doctor's companion)", K::Ignored);
     add(R"(Dash)", K::Read);
     add(R"(Undying)", K::Read);
@@ -198,7 +198,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't attack unless at least two other creatures attack.)", K::Read);
     add(R"(CARDNAME can't attack unless a creature with greater power also attacks.)", K::Read);
     add(R"(CARDNAME can't attack unless a black or green creature also attacks.)", K::Read);
-    add(R"(Bands with other)", K::Manual, R"(form the band and assign the combat damage by hand)");
+    add(R"(Bands with other)", K::Read);
     add(R"(Aura swap)", K::Manual, R"(pay and attach / exchange)");
     add(R"(Your starting hand size is five.)", K::Ignored);
     add(R"(Your deck can't have basic land cards.)", K::Ignored);
