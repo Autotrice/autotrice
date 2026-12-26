@@ -10462,8 +10462,8 @@ QString runResolveSegment(SegmentContext &seg,
     const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
     // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
     QStringList damageKeywords;
-    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
-                             const QString &damageApi = {}, const rules::CardFacts *lastKnown = nullptr) {
+    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true, const QString &damageApi = {},
+                             const rules::CardFacts *lastKnown = nullptr) {
         QStringList sourceKeywords = face.keywords;
         if (!source) {
             // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink (or another banned keyword)
@@ -14950,8 +14950,8 @@ QString runResolveSegment(SegmentContext &seg,
                         : link.param(QStringLiteral("DamageSource")).trimmed();
                 from == QLatin1String("TriggeredCardLKICopy") && card->isOfferedTrigger() &&
                 card->getOfferedEvent().departedCard) {
-                // T8-914: the creature that died (a Dies trigger) deals the damage as the object it last was. It sits in
-                // a graveyard now, still the same object (the offer drops it once it moved again); its last-known
+                // T8-914: the creature that died (a Dies trigger) deals the damage as the object it last was. It sits
+                // in a graveyard now, still the same object (the offer drops it once it moved again); its last-known
                 // keywords decide lifelink / deathtouch / infect / wither, which stay manual.
                 const DepartedEventCard &gone = *card->getOfferedEvent().departedCard;
                 Server_Card *dead = card->getOfferedEvent().newCardPtr();
@@ -14972,8 +14972,8 @@ QString runResolveSegment(SegmentContext &seg,
                 namedSource = dead;
                 namedLastKnown = &gone.facts;
                 namedSourceMine = deadController == caster;
-            } else if (const QString from2 = from; from2 == QLatin1String("TriggeredCard") ||
-                                                    from2 == QLatin1String("TriggeredCardLKICopy")) {
+            } else if (const QString from2 = from;
+                       from2 == QLatin1String("TriggeredCard") || from2 == QLatin1String("TriggeredCardLKICopy")) {
                 Server_Card *entered = handlerContext.triggeredCard;
                 Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
                 auto *enteredController =

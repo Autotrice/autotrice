@@ -95,11 +95,12 @@ const char *kScripts[][2] = {
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"leech", "Name:Test Leech\nManaCost:2 G\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
     // T8-914: "another creature you control dies: it deals damage equal to its power to target player".
-    {"avenger", "Name:Test Avenger\nManaCost:5 R R\nTypes:Creature Avatar\nPT:5/5\n"
-                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl+Other | "
-                "TriggerZones$ Battlefield | Execute$ TrigDamage\n"
-                "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Player,Planeswalker | NumDmg$ X | "
-                "DamageSource$ TriggeredCardLKICopy\nSVar:X:TriggeredCard$CardPower\n"},
+    {"avenger",
+     "Name:Test Avenger\nManaCost:5 R R\nTypes:Creature Avatar\nPT:5/5\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl+Other | "
+     "TriggerZones$ Battlefield | Execute$ TrigDamage\n"
+     "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Player,Planeswalker | NumDmg$ X | "
+     "DamageSource$ TriggeredCardLKICopy\nSVar:X:TriggeredCard$CardPower\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
@@ -127,8 +128,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name :
-             {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Leech", "Test Avenger", "Test Pinger", "Test Any Pinger"}) {
+        for (const char *name : {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Leech", "Test Avenger",
+                                 "Test Pinger", "Test Any Pinger"}) {
             deck.addCard(name, "main");
         }
     }
