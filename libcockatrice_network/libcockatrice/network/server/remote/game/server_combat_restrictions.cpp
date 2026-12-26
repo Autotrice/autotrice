@@ -729,10 +729,18 @@ bool defenderMatches(Context &ctx,
         return (restriction.defenderMask & R::ChosenPlayer) != 0 && effect->chosenPlayerId &&
                *effect->chosenPlayerId == attack.defenderPlayerId;
     }
+    const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+    if ((restriction.defenderMask & R::CardOwnerWalkers) != 0 && source && defenderCard &&
+        !defenderCard->getFaceDown() &&
+        serverrules::factsOf(ctx.library, defenderCard, true, true).types.contains(QStringLiteral("Planeswalker"))) {
+        const int ownerId = source->getOwnerPlayerId() >= 0 ? source->getOwnerPlayerId() : controllerId;
+        if (attack.defenderPlayerId == ownerId) {
+            return true;
+        }
+    }
     if (restriction.defenderSelectors.isEmpty()) {
         return false;
     }
-    const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
     if (!defenderCard || defenderCard->getFaceDown()) {
         return false;
     }

@@ -156,6 +156,8 @@ const char *kScripts[][2] = {
               "Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
     {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ "
                "Creature | Target$ You\n"},
+    {"xantcha", "Name:Test Xantcha\nManaCost:2 B R\nTypes:Creature Test\nPT:2/2\nS:Mode$ CantAttack | ValidCard$ "
+                "Card.Self | Target$ Player.CardOwner,Planeswalker.ControlledBy Player.CardOwner\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
     // TARGET-SELECTOR: Target$ as a generic permanent/planeswalker ValidCard$ selector (Jace.YouCtrl-style,
     // Planeswalker.OppCtrl), not just the literal You / Planeswalker.YouCtrl / Permanent.YouCtrl.
@@ -223,15 +225,16 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Defwall",   "Test Plain Ench",     "Test Moat",        "Test Fog Bank", "Test Veil",
-          "Test Horde",     "Test Rage",           "Test Tax",         "Test Wall",     "Test Wall",
-          "Test Condx",     "Test Swamphold",      "Test Turnwall",    "Test NegSwamp", "Test Crown",
-          "Test Swarm",     "Test CondReach",      "Armored Galleon",  "Test Reach",    "Test Cond",
-          "Test Gift",      "Test Prison",         "Test Annex",       "Test Archon",   "Test Walker",
-          "Test Tower",     "Test Global Library", "Test Small Hand",  "Test Shrink",   "Test Muse",
-          "Test Self Rock", "Test Gated Muse",     "Battering Wurm",   "Aura Gnarlid",  "Cynical Loner",
-          "Test Glimmer",   "Test Jace Guard",     "Test Jace Walker", "Test Opp Watch"}) {
+    for (const char *name : {"Test Defwall",    "Test Plain Ench", "Test Moat",        "Test Fog Bank",
+                             "Test Veil",       "Test Horde",      "Test Rage",        "Test Tax",
+                             "Test Wall",       "Test Wall",       "Test Condx",       "Test Swamphold",
+                             "Test Turnwall",   "Test NegSwamp",   "Test Crown",       "Test Swarm",
+                             "Test CondReach",  "Armored Galleon", "Test Reach",       "Test Cond",
+                             "Test Gift",       "Test Prison",     "Test Annex",       "Test Archon",
+                             "Test Walker",     "Test Xantcha",    "Test Tower",       "Test Global Library",
+                             "Test Small Hand", "Test Shrink",     "Test Muse",        "Test Self Rock",
+                             "Test Gated Muse", "Battering Wurm",  "Aura Gnarlid",     "Cynical Loner",
+                             "Test Glimmer",    "Test Jace Guard", "Test Jace Walker", "Test Opp Watch"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward",
@@ -725,6 +728,32 @@ TEST_F(RestrictionTest, CantAttackTargetYouBlocksOnlyController)
     ASSERT_EQ(onController.size(), 1);
     EXPECT_TRUE(onController[0].reason.contains("Test Bear can't attack because of Test Archon"));
     EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CantAttackOwnerAndOwnersPlaneswalkersJudgedByController)
+{
+    startGame();
+    // Xantcha is controlled by P0 but owned by P2.
+    Server_Card *xantcha = put(players[0], "Test Xantcha");
+    ASSERT_NE(xantcha, nullptr);
+    xantcha->setOwnerPlayerId(2);
+    Server_Card *own0 = put(players[0], "Test Walker");
+    Server_Card *own1 = put(players[1], "Test Walker");
+    Server_Card *own2 = put(players[2], "Test Walker");
+
+    auto onWalker = [&](int player, Server_Card *walker) {
+        CombatAttack a = attack(xantcha, 0, player);
+        a.defenderCardId = walker->getId();
+        return issues({a});
+    };
+    EXPECT_EQ(issues({attack(xantcha, 0, 2)}).size(), 1);
+    EXPECT_TRUE(issues({attack(xantcha, 0, 1)}).isEmpty());
+    EXPECT_EQ(onWalker(2, own2).size(), 1);
+    EXPECT_TRUE(onWalker(1, own1).isEmpty());
+    EXPECT_TRUE(onWalker(0, own0).isEmpty());
+    // A walker owned by P2 but controlled by P1 is judged by its controller.
+    own1->setOwnerPlayerId(2);
+    EXPECT_TRUE(onWalker(1, own1).isEmpty());
 }
 
 TEST_F(RestrictionTest, HandSizeUnlimitedSuppressesCleanupNotice)
