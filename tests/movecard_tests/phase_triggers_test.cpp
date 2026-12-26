@@ -193,6 +193,10 @@ const char *kScripts[][2] = {
     {"anvil", "Name:Test Anvil\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
               "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
+    {"dance", "Name:Test Dance\nManaCost:1 B\nTypes:Enchantment Aura\nK:Enchant creature\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedController | TriggerZones$ Battlefield | "
+              "OptionalDecider$ EnchantedController | Execute$ TrigDraw\n"
+              "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
     {"granter", "Name:Test Granter\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ TrigCombat | Description$ grants\n"
                 "SVar:TrigCombat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Battlefield | "
@@ -247,8 +251,9 @@ std::string makeDeck()
           "Test Herald",     "Test Odd",        "Test Sweeper",     "Test Swarm Bell", "Test Gated",
           "Test Landgate",   "Test History",    "Test Bear",        "Test Bear",       "Test Morbid",
           "Test Tax",        "Test Quest",      "Test AnyLifeLost", "Test Leftgrave",  "Test Anvil",
-          "Test Granter",    "Test Emblem",     "Test Phoenix",     "Test Kodama",     "Test Hand Gate",
-          "Test Exile Gate", "Test Grave Gate", "Test Descent",     "Test CZ Svar",    "Test Solved Gate"}) {
+          "Test Granter",    "Test Dance",      "Test Emblem",      "Test Phoenix",    "Test Kodama",
+          "Test Hand Gate",  "Test Exile Gate", "Test Grave Gate",  "Test Descent",    "Test CZ Svar",
+          "Test Solved Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1019,6 +1024,36 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handOwner);
 }
 
+// Dance of the Dead shape: the Aura's controller differs from the enchanted permanent's controller, and the upkeep
+// offer goes to the latter (the turn player), not to the Aura's controller.
+TEST_F(PhaseTriggersTest, EnchantedControllerDeciderGetsTheUpkeepOfferNotTheAurasController)
+{
+    startGame();
+    Server_Card *aura = put(players[0], "Test Dance");
+    Server_Card *host = put(players[1], "Forest");
+    ASSERT_NE(aura, nullptr);
+    ASSERT_NE(host, nullptr);
+    Command_AttachCard attachCmd;
+    attachCmd.set_start_zone(ZoneNames::TABLE);
+    attachCmd.set_card_id(aura->getId());
+    attachCmd.set_target_player_id(players[1]->getPlayerId());
+    attachCmd.set_target_zone(ZoneNames::TABLE);
+    attachCmd.set_target_card_id(host->getId());
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdAttachCard(attachCmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(phase(players[1], 1), Response::RespOk);
+
+    const QList<Server_Card *> tokens = offers(players[1]);
+    ASSERT_EQ(tokens.size(), 1) << "the enchanted creature's controller (the turn player) holds the offer";
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), aura);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the Aura's controller is not asked";
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+}
+
 // Teferi's Puzzle Box on another player's draw step: that player's hand goes under their library, in the order they
 // pick, and they draw that many. An empty hand draws nothing.
 TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
@@ -1310,3 +1345,22 @@ TEST_F(PhaseTriggersTest, SolvedCaseSelectorIsRead)
 }
 
 } // namespace
+
+TEST(PhaseTriggerParse, EnchantedControllerDeciderIsTheTurnPlayerWhenValidPlayerIsTheSame)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedController | TriggerZones$ Battlefield | "
+        "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.optional);
+    EXPECT_EQ(spec.optionalDecider, rules::TriggerSpec::TriggerPlayer::TriggeredPlayer);
+    EXPECT_EQ(spec.player, rules::TriggerSpec::PlayerFilter::EnchantedController);
+}
+
+TEST(PhaseTriggerParse, EnchantedControllerDeciderWithOtherValidPlayerKeepsItsReason)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(
+        rules::ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                    "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
+    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:Phase.OptionalDecider")));
+}

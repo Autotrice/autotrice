@@ -3,6 +3,7 @@
 #include "effect_support.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -2215,6 +2216,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     const bool runsOut =
         ability.sacrificesWhenEmpty &&
         card->getCounters().value(card->counterIdForType(ability.counterCostType), 0) == ability.counterCostAmount;
+    if (ability.sacrificesSelf && !serverrules::canSacrifice(card, true, player)) {
+        return refused(QStringLiteral("%1 can't be sacrificed to pay a cost").arg(card->getName()));
+    }
     if (ability.sacrificesSelf || runsOut) {
         // Sacrificing it is a move to the graveyard: refuse when a replacement the server can't apply, or one that
         // sends it elsewhere, is about (the player sacrifices it by hand and taps it for mana first).
@@ -3231,7 +3235,8 @@ QList<Server_Card *> ManaTapper::sacrificeCandidates(const rules::ManaAbility &a
         }
         rules::CardFacts facts = serverrules::factsOf(library, candidate, true, false);
         facts.isSource = candidate == source;
-        if (ability.sacSelector.matches(facts) == rules::Match::Yes) {
+        if (ability.sacSelector.matches(facts) == rules::Match::Yes &&
+            serverrules::canSacrifice(candidate, true, player)) {
             result.append(candidate);
         }
     }
@@ -5579,6 +5584,10 @@ QList<Server_Card *> altPickCards(Server_Game *game,
                     continue;
                 }
             }
+            if (tableZone && pick.kind == rules::AltCostPick::Sacrifice &&
+                !serverrules::canSacrifice(card, true, player)) {
+                continue; // "can't be sacrificed" (Angel of Jubilation, Assault Suit)
+            }
             if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold &&
                 pick.kind != rules::AltCostPick::Unattach) {
                 Server_Player *owner = nullptr;
@@ -7653,6 +7662,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                       : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
                         return refusedPayment(result, where.arg(source ? source->getName() : result.cardName));
                     }
+                    if (pick.kind == rules::AltCostPick::Sacrifice &&
+                        !serverrules::canSacrifice(source, true, player)) {
+                        return refusedPayment(
+                            result, QStringLiteral("%1 can't be sacrificed to pay a cost").arg(source->getName()));
+                    }
                     bool toExile = false;
                     if (discard && discardCostBlocked(game, player, *library, source, toExile)) {
                         return refusedPayment(
@@ -7847,6 +7861,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!source || !home || home->getCard(source->getId()) != source) {
             return refusedPayment(
                 result, QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand").arg(result.cardName));
+        }
+        if (!serverrules::canSacrifice(source, true, player)) {
+            return refusedPayment(result,
+                                  QStringLiteral("%1 can't be sacrificed to pay a cost").arg(source->getName()));
         }
         altChosen << source->getId();
     }

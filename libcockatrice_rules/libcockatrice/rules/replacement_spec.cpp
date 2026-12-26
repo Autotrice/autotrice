@@ -931,6 +931,43 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // "As this enters, choose an opponent" (Canker Abomination): the controller picks a player the permanent keeps,
+    // then `PutCounter | ETB$ True` counts what that player controls. Any other follow-up stays manual.
+    if (body.api == QLatin1String("ChoosePlayer") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        static const QSet<QString> playerKeys = {"Defined", "Choices", "AILogic", "SubAbility", "SpellDescription"};
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        if (!onlyKeys(body, playerKeys) ||
+            body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
+            body.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
+            out.reasons.append(QStringLiteral("etbchoose:player"));
+            return true;
+        }
+        out.choosePlayer = true;
+        const QString next = body.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        static const QSet<QString> putKeys = {"Defined", "ETB", "CounterType", "CounterNum"};
+        const ScriptAbility put = ScriptAbility::parse(face.svars.value(next));
+        const QString amount = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+            !onlyKeys(put, putKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            put.param(QStringLiteral("CounterType")).trimmed().isEmpty() ||
+            !amount.startsWith(QLatin1String("Count$Valid ")) ||
+            !ValidSelector::parse(amount.mid(QStringLiteral("Count$Valid ").size())).isSupported()) {
+            out.reasons.append(QStringLiteral("etbchoose:subability"));
+            return true;
+        }
+        out.chooseCounterType = put.param(QStringLiteral("CounterType")).trimmed();
+        out.chooseCounterAmount = amount;
+        return true;
+    }
+
     // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
     if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
         QSet<QString> keys = commonKeys;
@@ -5181,9 +5218,11 @@ bool parseEnchantedDestroySacrifice(const CardFace &face, const ScriptAbility &r
            pump.param(QStringLiteral("KW")).trimmed() == QLatin1String("Indestructible");
 }
 
-/// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` with `X:DB$ ChooseColor | Defined$ You`. Only read
-/// when the face has an Equip keyword and nothing else that attaches it (the choice rides on the equip ability).
-bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QString &svarOut)
+/// t8-411 / t8-965: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` whose body is a chain of one or two
+/// `DB$ ChooseColor / ChooseType / NameCard | Defined$ You` SVars linked by `SubAbility$` (Psychic Paper names a card,
+/// then a creature type). Only read when the face has an Equip keyword and nothing else that attaches it (the choice
+/// rides on the equip ability). @p svarsOut is the chain in order.
+bool parseAttachedChooseChain(const CardFace &face, const ScriptAbility &r, QStringList &svarsOut)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Attached")) {
         return false;
@@ -5195,11 +5234,26 @@ bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QStr
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
     }
-    const QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
-    static const QSet<QString> bodyKeys = {"Defined"};
-    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChooseColor") ||
-        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    static const QHash<QString, QSet<QString>> bodyKeys = {
+        {QStringLiteral("ChooseColor"), {"Defined", "SubAbility"}},
+        {QStringLiteral("ChooseType"), {"Defined", "SubAbility", "Type"}},
+        {QStringLiteral("NameCard"), {"Defined", "SubAbility", "ValidCards", "ValidDescription"}}};
+    QStringList chain;
+    QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    while (!name.isEmpty()) {
+        if (chain.size() >= 2 || chain.contains(name)) {
+            return false;
+        }
+        const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
+        if (!body.isValid() || body.kind != QLatin1String("DB") || !bodyKeys.contains(body.api) ||
+            !onlyKeys(body, bodyKeys.value(body.api)) ||
+            body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            return false;
+        }
+        chain.append(name);
+        name = body.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    if (chain.isEmpty()) {
         return false;
     }
     bool equip = false;
@@ -5227,7 +5281,7 @@ bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QStr
             return false;
         }
     }
-    svarOut = name;
+    svarsOut = chain;
     return true;
 }
 
@@ -5253,15 +5307,21 @@ bool ReplacementSpec::hasEnchantedDestroySacrifice(const CardFace &face)
     return false;
 }
 
-QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+QStringList ReplacementSpec::attachedChooseSvars(const CardFace &face)
 {
     for (const ScriptAbility &r : face.replacements) {
-        QString name;
-        if (parseAttachedChooseColor(face, r, name)) {
-            return name;
+        QStringList chain;
+        if (parseAttachedChooseChain(face, r, chain)) {
+            return chain;
         }
     }
     return {};
+}
+
+QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+{
+    const QStringList chain = attachedChooseSvars(face);
+    return chain.isEmpty() ? QString() : chain.first();
 }
 
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
@@ -5512,7 +5572,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (QString attachedSvar; parseAttachedChooseColor(face, line, attachedSvar)) {
+    if (QStringList attachedSvars; parseAttachedChooseChain(face, line, attachedSvars)) {
         spec.kind = AttachedChooseColorLine;
         return spec;
     }

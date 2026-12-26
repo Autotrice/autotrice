@@ -963,6 +963,9 @@ struct ReplacementSpec
         /// on the card once the type is chosen. Both are empty when nothing follows.
         QString chooseCounterType;
         QString chooseCounterAmount;
+        /// Choice of a player (`DB$ ChoosePlayer`, Canker Abomination): the controller picks one and the card keeps it;
+        /// the same counter fields name what is put on it, read with that player as `ChosenCtrl`.
+        bool choosePlayer = false;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
@@ -1377,6 +1380,9 @@ struct ReplacementSpec
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// t8-411: the SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
     static QString attachedChooseColorSvar(const CardFace &face);
+    /// t8-965: every SVar of the applied attach choice chain (1-2 of ChooseColor / ChooseType / NameCard) in the order
+    /// they are asked, or empty. @ref attachedChooseColorSvar is its first.
+    static QStringList attachedChooseSvars(const CardFace &face);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.
     static bool hasSelfRegeneration(const CardFace &face);

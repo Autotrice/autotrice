@@ -1880,7 +1880,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             targetedOwnerPart = targetedOwnerPart || part.form == QLatin1String("TargetedOwner") ||
                                 part.form == QLatin1String("TargetedOrController");
         }
-        if (targetedCardPart && targetedOwnerPart) {
+        // The one readable pair (Reflector Mage): exactly `Targeted & TargetedOwner`, read by a single static that bars
+        // the owner from casting spells sharing the target's last-known name. The server keeps that name, not the card.
+        const QStringList staticNames = link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','));
+        const QString nameBarLine = staticNames.size() == 1 ? svars.value(staticNames.first().trimmed()) : QString();
+        const bool nameBarStatic = nameBarLine.contains(QLatin1String("Mode$ CantBeCast")) &&
+                                   nameBarLine.contains(QLatin1String("sharesNameWith RememberedLKI")) &&
+                                   nameBarLine.contains(QLatin1String("Caster$ Player.IsRemembered"));
+        QStringList partForms;
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            partForms.append(part.form);
+        }
+        if (targetedCardPart && targetedOwnerPart && nameBarStatic &&
+            partForms == QStringList{QStringLiteral("Targeted"), QStringLiteral("TargetedOwner")}) {
+            spec.remembersTargetedNames = true;
+        } else if (targetedCardPart && targetedOwnerPart) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
         }
         for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
