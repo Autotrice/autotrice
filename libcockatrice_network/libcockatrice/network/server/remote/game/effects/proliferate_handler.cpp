@@ -315,7 +315,11 @@ public:
             if (remembers) {
                 ctx.remembered->produced = true;
             }
-            return {}; // nothing has a counter
+            // Nothing has a counter: still a proliferate action per time (CR 701.34), so its triggers fire.
+            out.effects.append(
+                std::make_shared<ProliferateEffect>(QList<ProliferateEffect::Round>(), ctx.caster, ctx.library,
+                                                    ctx.players, times));
+            return {};
         }
         if (prompt.options.size() > kMaxOptions) {
             return QStringLiteral("too many permanents have counters to list; proliferate by hand");

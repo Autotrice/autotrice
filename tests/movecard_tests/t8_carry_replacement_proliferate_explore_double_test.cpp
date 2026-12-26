@@ -107,6 +107,9 @@ const char *kScripts[][2] = {
     {"explore", "Name:Test Explore All\nManaCost:G\nTypes:Sorcery\n"
                 "A:SP$ Explore | Defined$ Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"watcher", "Name:Test Prolif Watcher\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Proliferate | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -118,6 +121,7 @@ std::string makeDeck()
     deck.addCard("Test Tekuthal", "main");
     deck.addCard("Test Tracker", "main");
     deck.addCard("Test Odd", "main");
+    deck.addCard("Test Prolif Watcher", "main");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Forest", "main");
@@ -221,13 +225,14 @@ protected:
     static Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
         for (unsigned o : options) {
-            cmd.add_option(o);
+            cmd->add_option(o);
         }
         ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -244,10 +249,10 @@ protected:
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -274,6 +279,17 @@ protected:
                 }
             }
         }
+    }
+
+    int watcherOffers(Server_Player *p) const
+    {
+        int offered = 0;
+        for (Server_Card *card : p->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                offered += card->getOfferCount();
+            }
+        }
+        return offered;
     }
 
     static int handSize(Server_Player *p)
@@ -333,6 +349,43 @@ TEST_F(DoubleReplacementTest, TekuthalProliferatesTwiceAndUndoRestores)
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 3);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 1);
+}
+
+// Each doubled proliferate is its own action (CR 701.34): its triggers fire even when a round picks nothing,
+// and even when nothing has a counter.
+TEST_F(DoubleReplacementTest, TekuthalFiresTheProliferateTriggerTwiceEvenWithNoPicks)
+{
+    startGame();
+    put(players[0], "Test Prolif Watcher", ZoneNames::TABLE);
+    put(players[0], "Test Tekuthal", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounterByType("charge", 1));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK), ges), Response::RespOk);
+    Event_PromptRequest request = requestOf(ges);
+    ASSERT_GT(request.prompt().options_size(), 0);
+    GameEventStorage first;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, first), Response::RespOk); // round 1: nothing
+    request = requestOf(first);
+    ASSERT_GT(request.prompt().options_size(), 0);
+    first.sendToGame(game);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, second), Response::RespOk); // round 2: nothing
+    second.sendToGame(game);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 1);
+    EXPECT_EQ(watcherOffers(players[0]), 2);
+}
+
+TEST_F(DoubleReplacementTest, TekuthalFiresTheProliferateTriggerTwiceWithNothingToProliferate)
+{
+    startGame();
+    put(players[0], "Test Prolif Watcher", ZoneNames::TABLE);
+    put(players[0], "Test Tekuthal", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK), ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(watcherOffers(players[0]), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
 }
 
 TEST_F(DoubleReplacementTest, AnOpponentsTekuthalDoesNotDoubleMyProliferate)
