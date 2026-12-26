@@ -347,8 +347,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
         !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
         TypeGrant::parse(ability, face.svars, true).supported()) {
-        static const QSet<QString> excludedKeys = {"CharacteristicDefining", "ExcludeZone", "Affected", "AddType",
-                                                   "SetPower", "SetToughness", "Description"};
+        static const QSet<QString> excludedKeys = {
+            "CharacteristicDefining", "ExcludeZone", "Affected", "AddType", "SetPower", "SetToughness", "Description"};
         excludedCda = true;
         for (const auto &[key, value] : ability.params) {
             bool number = true;

@@ -6,13 +6,12 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
-
-#include <libcockatrice/rng/rng_abstract.h>
 
 RNG_Abstract *rng = nullptr;
 
@@ -44,7 +43,8 @@ TEST(CdaExcludeZone, ZonesNameEveryZoneButTheExcluded)
 
 TEST(CdaExcludeZone, UnknownExcludedZoneKeepsTheDefault)
 {
-    const AffectedZones zones = AffectedZones::parse(ScriptAbility::parse(QString(kGrist).replace("Battlefield", "Nowhere")));
+    const AffectedZones zones =
+        AffectedZones::parse(ScriptAbility::parse(QString(kGrist).replace("Battlefield", "Nowhere")));
     EXPECT_FALSE(zones.isSupported());
 }
 

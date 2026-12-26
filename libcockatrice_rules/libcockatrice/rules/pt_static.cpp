@@ -136,8 +136,9 @@ AffectedZones AffectedZones::parse(const ScriptAbility &ability)
                 }
             }
             for (const QString &word : excluded) {
-                const bool known = std::any_of(knownZoneWords().cbegin(), knownZoneWords().cend(),
-                                               [&](const QString &k) { return word.compare(k, Qt::CaseInsensitive) == 0; });
+                const bool known =
+                    std::any_of(knownZoneWords().cbegin(), knownZoneWords().cend(),
+                                [&](const QString &k) { return word.compare(k, Qt::CaseInsensitive) == 0; });
                 if (!known) {
                     result.words.append(word);
                 }
