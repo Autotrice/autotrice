@@ -4,8 +4,6 @@
 // sole-blocker ranking as Markdown (docs/forge-coverage.md). FORGE_COVERAGE_NAMES=path (one card name per
 // line, kept outside the repo) adds a per-name support section to the plain-text report only.
 
-#include "keyword_docs_rows.h"
-
 #include <QDate>
 #include <QFile>
 #include <QHash>
@@ -573,7 +571,7 @@ TEST(ForgeCoverage, Report)
         // Families the engine runs through keywordAutomationTable() but that have no spec parser: show the table
         // status instead of the parser columns.
         QSet<QString> tableOnly;
-        const auto tableOnlyRows = keyword_docs::tableOnlyRows(keywordLines, parserFamilies);
+        const auto tableOnlyRows = rules::tableOnlyRows(keywordLines, parserFamilies);
         for (const auto &r : tableOnlyRows) {
             tableOnly.insert(r.family);
         }

@@ -324,8 +324,6 @@ TEST_F(KeywordStatusTest, KnownProblemRowsAreWellFormed)
     }
 }
 
-#include "rules/keyword_docs_rows.h"
-
 TEST(KeywordDocsRows, TableOnlyFamiliesShowTableStatus)
 {
     QHash<QString, int> lines;
@@ -334,7 +332,7 @@ TEST(KeywordDocsRows, TableOnlyFamiliesShowTableStatus)
     lines["Specialize"] = 3;              // has a parser row
     lines["Glorp"] = 2;                   // no row anywhere
     const QSet<QString> parser{"Specialize"};
-    const auto rows = keyword_docs::tableOnlyRows(lines, parser);
+    const auto rows = rules::tableOnlyRows(lines, parser);
     QStringList names;
     for (const auto &r : rows) {
         names << r.family;
