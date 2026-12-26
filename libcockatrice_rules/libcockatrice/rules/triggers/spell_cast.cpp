@@ -88,6 +88,7 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     caster.isTurnPlayer = context.casterIsTurnPlayer;
     caster.isEnchantedPlayer = context.casterIsEnchantedPlayer;
     caster.isRemembered = context.casterIsRemembered;
+    caster.isChosen = context.casterIsChosen;
     if ((spec.activator != TriggerSpec::PlayerFilter::Any || spec.activatorNotRemembered) &&
         !eventparams::playerAccepts(spec.activator, 0, caster, spec.activatorNotRemembered)) {
         return false;

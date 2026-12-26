@@ -54,6 +54,7 @@ struct TriggerContext
     bool casterIsTurnPlayer = false;      ///< SpellCast events: the caster is the player whose turn it is
     bool casterIsEnchantedPlayer = false; ///< SpellCast events: the caster is the player the watcher (an Aura) enchants
     bool casterIsRemembered = false;      ///< SpellCast events: the watcher remembered the caster (`+!IsRemembered`)
+    bool casterIsChosen = false;          ///< SpellCast events: the caster is the player the watcher chose
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =

@@ -43,6 +43,7 @@ enum class PlayerWords
 {
     Base,
     Event,
+    Cast, ///< Event, plus `Player.Chosen` (a SpellCast's caster is read against the watcher's chosen player)
     Phase
 };
 
@@ -116,12 +117,13 @@ inline bool playerFilter(const QString &text,
         // Only the phase's matcher fills the card-owner fact (a delayed trigger's carried card).
         out = TriggerSpec::PlayerFilter::CardOwner;
     } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
-               words != PlayerWords::Base && words != PlayerWords::Phase) {
+               words == PlayerWords::Event) {
         // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
         // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
         return false;
     } else if (words == PlayerWords::Base ||
-               (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
+               ((words == PlayerWords::Event || words == PlayerWords::Cast) &&
+                base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
     } else if (base == QLatin1String("Player.isMonarch")) {
         out = TriggerSpec::PlayerFilter::Monarch;
@@ -131,7 +133,7 @@ inline bool playerFilter(const QString &text,
         out = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (base == QLatin1String("Player.EnchantedController")) {
         out = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (base == QLatin1String("Player.Chosen") && words == PlayerWords::Phase) {
+    } else if (base == QLatin1String("Player.Chosen") && (words == PlayerWords::Phase || words == PlayerWords::Cast)) {
         out = TriggerSpec::PlayerFilter::Chosen;
     } else if (base == QLatin1String("Player.IsRemembered") || base == QLatin1String("Player.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::Remembered;

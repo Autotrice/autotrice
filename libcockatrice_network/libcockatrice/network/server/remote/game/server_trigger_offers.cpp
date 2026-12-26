@@ -1648,6 +1648,8 @@ void offerTriggers(Server_Game *game,
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
+                context.casterIsChosen = watcher.card && event.controllerId >= 0 &&
+                                         watcher.card->getChosenPlayerId() == event.controllerId;
                 context.casterIsRemembered = false;
                 if (watcher.effectId >= 0) {
                     for (const EffectStatic &entry : game->getEffectStatics()) {
