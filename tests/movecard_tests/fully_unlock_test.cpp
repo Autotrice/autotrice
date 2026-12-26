@@ -126,6 +126,8 @@ const char *kScripts[][2] = {
               "AlternateMode:Split\n\nALTERNATE\n\nName:Test Cellar\nManaCost:2 B\nTypes:Enchantment Room\n"
               "T:Mode$ UnlockDoor | ValidPlayer$ You | ValidCard$ Card.Self | ThisDoor$ True | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"chapel", "Name:Test Chapel\nManaCost:1 W\nTypes:Enchantment Room\n"
+               "AlternateMode:Split\n\nALTERNATE\n\nName:Test Vestry\nManaCost:W\nTypes:Enchantment Room\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ FullyUnlock | ValidCard$ Card.Room | ValidPlayer$ You | Secondary$ True | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 5\n"},
@@ -151,7 +153,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key", "Test Skeleton Key"}) {
+         {"Test Chapel", "Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key", "Test Skeleton Key"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -353,9 +355,9 @@ class RoomTest : public FullyUnlockTest
 {
 protected:
     /// Casts "Test Lobby" as @p face (stack, then resolve) and returns the permanent on the battlefield.
-    Server_Card *castRoom(const char *face)
+    Server_Card *castRoom(const char *face, const char *name = "Test Lobby")
     {
-        Server_Card *card = place(players[0], "Test Lobby", ZoneNames::HAND);
+        Server_Card *card = place(players[0], name, ZoneNames::HAND);
         GameCommand cast;
         auto *move = cast.MutableExtension(Command_MoveCard::ext);
         move->set_start_player_id(players[0]->getPlayerId());
@@ -727,6 +729,36 @@ TEST_F(RoomUnlockTest, TwoGlimmersTakeTwoOffAndMoreNeverGoBelowZeroGeneric)
     EXPECT_EQ(pool(players[0], "x"), 2) << "three Glimmers: the generic floors at {0}";
 }
 
+TEST_F(RoomUnlockTest, AGlimmerThatChangesNothingIsNotNamedInTheNotice)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    Server_Card *room = castRoom("Test Chapel", "Test Chapel");
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(3);
+    setPool(players[0], "w", 1);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(room->getId());
+    cmd->set_unlock_door("Test Vestry"); // {W}: no generic for the Glimmer to take
+    cmd->set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    int paidNotices = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COST_PAID) {
+            ++paidNotices;
+            EXPECT_EQ(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                          .indexOf(QStringLiteral("Test Glimmer")),
+                      -1);
+        }
+    }
+    EXPECT_EQ(paidNotices, 1);
+    ges.sendToGame(game);
+}
+
 TEST_F(RoomUnlockTest, TwoGlimmersLeaveJustTheColoredPart)
 {
     Server_Card *room = readyRoom();
@@ -752,10 +784,35 @@ TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
 {
     startGame();
     place(players[0], "Test Glimmer", ZoneNames::TABLE);
-    const int before = totalPool(players[0]);
-    Server_Card *room = castRoom("Test Lobby");
+    for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+        setPool(players[0], name, 0);
+    }
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 2);
+    Server_Card *room = castRoom("Test Lobby"); // {1}{W}
     ASSERT_NE(room, nullptr);
-    EXPECT_EQ(totalPool(players[0]), before);
+    // A move to the stack takes no mana (the player pays by hand), so the unlock line must not touch the pool
+    // either way: no discount, no refund.
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+}
+
+TEST_F(RoomUnlockTest, GlimmerLeavesAColoredOnlyDoorUnchanged)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    Server_Card *room = castRoom("Test Chapel", "Test Chapel");
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(3);
+    for (Server_Card *offer : offers(players[0])) {
+        resolveOffer(offer);
+    }
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 2);
+    ASSERT_EQ(unlock(players[0], room, "Test Vestry"), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 0) << "{W} is still paid";
+    EXPECT_EQ(pool(players[0], "x"), 2) << "no generic to reduce, and nothing is refunded";
 }
 
 TEST_F(RoomUnlockTest, WithoutPayCostTheDoorOpensForFree)

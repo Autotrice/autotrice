@@ -4620,10 +4620,13 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         request.hasCost = true;
         request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 116.2)
         const PlotStatics unlockStatics = unlockStaticsFor(game, *library, this);
-        request.cost =
-            rules::applyCostModifiers(rules::Cost::parse(lookup.script->faces[faceIndex].manaCost), unlockStatics.mods);
+        const rules::Cost baseCost = rules::Cost::parse(lookup.script->faces[faceIndex].manaCost);
+        request.cost = rules::applyCostModifiers(baseCost, unlockStatics.mods);
         const QString changedBy = unlockStatics.names.join(QStringLiteral(", "));
-        unlockChangedBy = changedBy;
+        // Only a cost that really changed is attributed (a discount floored at {0} generic changes nothing).
+        if (request.cost.mana.manaValue() != baseCost.mana.manaValue() || unlockStatics.unknown) {
+            unlockChangedBy = changedBy;
+        }
         if (unlockStatics.unknown) {
             gaplog::recordGap(game, QStringLiteral("refused:unlock-cost"), card->getName(), QStringLiteral("room"), {},
                               QStringLiteral("an unlock cost change the server can't price (%1)").arg(changedBy),
@@ -4634,8 +4637,8 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
             QStringList why = paid.issues;
-            if (!changedBy.isEmpty()) {
-                why.append(QStringLiteral("cost changed by %1").arg(changedBy));
+            if (!unlockChangedBy.isEmpty()) {
+                why.append(QStringLiteral("cost changed by %1").arg(unlockChangedBy));
             }
             if (!paid.reason.isEmpty()) {
                 why.prepend(paid.reason);
