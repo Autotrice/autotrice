@@ -44,15 +44,20 @@ enum Fact : quint32
     Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
     Game = 1u << 13,    ///< whether the game is over (a WinsGame); no condition reads it
     AllFacts = (1u << 14) - 1,
+    /// Card types and colours. Only a write: an effect the table can't narrow (it may turn a permanent into a copy,
+    /// animate it, change its face) sets it, and a read that tests types (Facts::types) is then disturbed. Outside
+    /// AllFacts, so a read of "everything" and the narrowed writes (Sacrifice, Mill ...) are as before.
+    Types = 1u << 14,
 };
 
 struct Facts
 {
     quint32 bits = 0;
     QStringList kinds; ///< counter kinds, for a read or write narrower than Counters
-    /// A read only: the selector tests card types or colours. Nothing writes this bit: an effect that alters types
-    /// writes everything. A static ability can tie types to state the table can't see (a counter count, a life
-    /// total), so the server, which sees the board, reads such a selector as reading everything when one is present.
+    /// A read only: the selector tests card types or colours. An effect that alters types writes the Types bit (the
+    /// fallback write of an effect the table doesn't know). A static ability can tie types to state the table can't see
+    /// (a counter count, a life total), so the server, which sees the board, reads such a selector as reading
+    /// everything when one is present.
     bool types = false;
 
     [[nodiscard]] bool isEmpty() const
@@ -82,6 +87,9 @@ struct Facts
 /// Whether something that reads @p reads is disturbed by something that writes @p writes.
 inline bool overlaps(const Facts &reads, const Facts &writes)
 {
+    if (reads.types && (writes.bits & Types) != 0) {
+        return true; // a type or colour test after an effect that may change them (Clone, Animate ...)
+    }
     if ((reads.bits & writes.bits & ~static_cast<quint32>(Counters)) != 0) {
         return true;
     }
@@ -424,6 +432,7 @@ struct Writes
             }
         } else {
             written = Facts::everything();
+            written.bits |= Types;
             // A registered effect that says it leaves the battlefield alone doesn't change who is on it.
             const EffectCheck *registered = EffectRegistry::instance().find(api);
             if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&

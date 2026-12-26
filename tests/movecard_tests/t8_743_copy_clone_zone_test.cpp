@@ -97,6 +97,12 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // A static that gives a card type: the board's types are then not read from the printed cards alone.
+    {"typer", "Name:Test Typer\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Card.Self+counters_GE3_CHARGE | AddType$ Creature\n"},
+    {"gauge", "Name:Test Gauge\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Card.Self | AddType$ Creature | CheckSVar$ Life | SVarCompare$ GE30\n"
+              "SVar:Life:Count$YourLifeTotal\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -118,7 +124,8 @@ QString realScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Permeating Mass", "The Flood of Mars", "Test Bear", "Test Bear", "Test Ogre"}) {
+    for (const char *name : {"Permeating Mass", "The Flood of Mars", "Test Bear", "Test Bear", "Test Ogre",
+                             "Dryad Arbor", "Test Typer", "Test Gauge"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -148,7 +155,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *rel : {"p/permeating_mass.txt", "t/the_flood_of_mars.txt"}) {
+        for (const char *rel : {"p/permeating_mass.txt", "t/the_flood_of_mars.txt", "d/dryad_arbor.txt"}) {
             const QString text = realScript(rel);
             ASSERT_FALSE(text.isEmpty()) << rel;
             server.library.addScript(rel, text);
@@ -232,6 +239,7 @@ protected:
                                     : name == "Test Bear"         ? "2/2"
                                     : name == "Test Ogre"         ? "4/4"
                                     : name == "The Flood of Mars" ? "3/3"
+                                    : name == "Dryad Arbor"       ? "1/1"
                                                                   : "");
                         return card;
                     }
@@ -478,6 +486,63 @@ TEST_F(T8CloneZoneTest, FloodOfMarsMakesATargetedLandAnIslandWithoutCopying)
     EXPECT_TRUE(serverrules::factsOf(server.library, forest, true).types.contains("Island"));
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).types.contains("Island"));
+}
+
+// A Land Creature is a creature and a land. The Clone link runs first, and the Animate link reads its `Land` gate after
+// it, as Forge does: the permanent is then a copy of The Flood of Mars, which is no land, so it is not made an Island.
+TEST_F(T8CloneZoneTest, FloodOfMarsOnALandCreatureIsReadAfterTheClone)
+{
+    startGame();
+    Server_Card *arbor = place(players[1], "Dryad Arbor", ZoneNames::TABLE);
+    Server_Card *flood = nullptr;
+    Server_Card *offer = floodAttacks(flood, arbor);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(offer), Response::RespOk);
+    EXPECT_EQ(arbor->getCopyOf(), QString("The Flood of Mars"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, arbor, true).types.contains("Island"));
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(arbor->getCopyOf().isEmpty());
+}
+
+// A static that gives a card type is on the board (one tied to a counter count, one tied to a life total): the gates
+// on "the target" are read where the earlier links left it, not refused because the earlier Clone might have changed
+// what the static reads.
+TEST_F(T8CloneZoneTest, FloodOfMarsStillRunsWithATypeGrantingStaticOnTheBoard)
+{
+    for (const char *granter : {"Test Typer", "Test Gauge"}) {
+        SCOPED_TRACE(granter);
+        startGame();
+        place(players[1], granter, ZoneNames::TABLE);
+        Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+        Server_Card *flood = nullptr;
+        Server_Card *offer = floodAttacks(flood, bear);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(offer), Response::RespOk);
+        EXPECT_EQ(bear->getCopyOf(), QString("The Flood of Mars"));
+        ASSERT_EQ(undo(), Response::RespOk);
+        EXPECT_TRUE(bear->getCopyOf().isEmpty());
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST_F(T8CloneZoneTest, FloodOfMarsMakesALandAnIslandWithATypeGrantingStaticOnTheBoard)
+{
+    for (const char *granter : {"Test Typer", "Test Gauge"}) {
+        SCOPED_TRACE(granter);
+        startGame();
+        place(players[1], granter, ZoneNames::TABLE);
+        Server_Card *forest = place(players[1], "Forest", ZoneNames::TABLE);
+        Server_Card *flood = nullptr;
+        Server_Card *offer = floodAttacks(flood, forest);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(offer), Response::RespOk);
+        EXPECT_TRUE(serverrules::factsOf(server.library, forest, true).types.contains("Island"));
+        ASSERT_EQ(undo(), Response::RespOk);
+        EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).types.contains("Island"));
+        delete game;
+        game = nullptr;
+    }
 }
 
 } // namespace
