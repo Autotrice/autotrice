@@ -461,8 +461,7 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
             out.reasons.append(QStringLiteral("keyword:Casualty.shape"));
             continue;
         }
-        const QString text =
-            QStringLiteral("Sac<1/Creature.powerGE%1/creature with power %1 or greater>").arg(power);
+        const QString text = QStringLiteral("Sac<1/Creature.powerGE%1/creature with power %1 or greater>").arg(power);
         const Cost cost = Cost::parse(text);
         out.options.append(cost);
         out.texts.append(extraCostLabel(cost, text));

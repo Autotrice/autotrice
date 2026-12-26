@@ -59,7 +59,7 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
-        MaxSameStoredRolls, ///< Count$MaxSameStoredRolls: the most stored dice on the source showing one value
+        MaxSameStoredRolls,    ///< Count$MaxSameStoredRolls: the most stored dice on the source showing one value
         DistinctUnlockedDoors, ///< Count$DistinctUnlockedDoors: different names among your Rooms' unlocked doors
         UnlockedDoors,         ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
         YourTurns,             ///< Count$YourTurns
@@ -83,7 +83,7 @@ struct CountExpr::Node
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         UnrecordedCount,          ///< a count form the server records nothing for yet: always unknown (manual)
         TriggeredSpellKicked,     ///< TriggeredCard$TimesKicked: times the kicker was paid on the triggering spell
-        TriggeredSpellBargained, ///< TriggeredCard$Casualty: 1 when the casualty cost was paid on the triggering spell
+        TriggeredSpellBargained,  ///< TriggeredCard$Casualty: 1 when the casualty cost was paid on the triggering spell
         TriggeredSpellReplicated, ///< TriggeredCard$TimesReplicated: times Replicate was paid on the triggering spell
         PromisedGift,
         Kicked,
