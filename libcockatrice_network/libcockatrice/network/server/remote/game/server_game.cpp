@@ -3149,8 +3149,55 @@ namespace
 int lastRecordIndex(const QList<ResolveRecord> &history);
 }
 
-void Server_Game::pruneEffectStatics()
+void Server_Game::pruneEffectStatics(GameEventStorage &ges)
 {
+    // ForgetOnPhasedIn$: an effect that ends because its source is gone (a token copy that left, a controller who
+    // conceded) ends its "until" duration: what it holds phases in (CR 610.3, 702.26b). The step lets an undo of the
+    // resolve that did it phase them out again.
+    const auto releaseHeld = [&](const EffectStatic &held) {
+        if (!held.forgetOnPhasedIn) {
+            return;
+        }
+        QStringList returned;
+        QStringList tapped;
+        QList<Server_Card *> back;
+        for (const RememberedObject &object : held.remembered) {
+            Server_Card *card = serverrules::rememberedCard(this, object);
+            if (!card || !serverrules::rememberedObjectPresent(this, object) || !card->getPhasedOutHeld() ||
+                !card->getZone() || !card->getZone()->getPlayer()) {
+                continue;
+            }
+            const bool indirectly = card->getPhasedOutIndirectly();
+            for (Server_Card *each : phasing::phaseIn(ges, card)) {
+                const Server_CardZone *zone = each->getZone();
+                const int holderId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+                returned.append(QStringLiteral("%1:%2:%3:%4")
+                                    .arg(holderId)
+                                    .arg(each->getId())
+                                    .arg(each != card || indirectly ? 1 : 0)
+                                    .arg(each == card ? 1 : 0));
+                back.append(each);
+                if (held.phaseInTapped && each == card && !each->getTapped() && zone && zone->getPlayer() &&
+                    mutators::setCardTapped(zone->getPlayer(), ges, each, true, false)) {
+                    tapped.append(QStringLiteral("%1:%2").arg(holderId).arg(each->getId()));
+                }
+            }
+        }
+        if (back.isEmpty()) {
+            return;
+        }
+        if (undoentries::commandMadeResolve(this)) {
+            if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = QStringLiteral("Phases");
+                step.playerId = held.controllerId;
+                step.data.insert(QStringLiteral("returned"), returned);
+                step.data.insert(QStringLiteral("tapped"), tapped);
+                rules->resolveHistory[last].steps.append(step);
+            }
+        }
+    };
     const rules::CardScriptLibrary *library =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     for (EffectStatic &entry : rules->effectStatics) {
@@ -3186,6 +3233,7 @@ void Server_Game::pruneEffectStatics()
             serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
             (rules->effectStatics[i].detachedSource && !rules->effectStatics[i].sourceName.isEmpty());
         if (!controller || controller->getConceded() || !hasSource) {
+            releaseHeld(rules->effectStatics[i]);
             rules->effectStatics.removeAt(i);
             continue;
         }
@@ -3610,7 +3658,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::invalidateActiveEvalCache(this);
     }
     const int fxBefore = rules->effectStatics.size();
-    pruneEffectStatics();
+    pruneEffectStatics(ges);
     if (rules->effectStatics.size() != fxBefore) {
         serverrules::invalidateActiveEvalCache(this);
     }

@@ -1912,7 +1912,11 @@ void offerTriggers(Server_Game *game,
                     serverrules::markTriggerRemembered(
                         context.facts, game, watcher.effectId, subject,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone,
-                        event.destinationZone);
+                        event.destinationZone,
+                        (event.kind == rules::TriggerSpec::Event::Dies ||
+                         event.kind == rules::TriggerSpec::Event::ZoneChanged)
+                            ? event.subjectZoneChanges
+                            : -1);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
                 if (event.kind == rules::TriggerSpec::Event::Attached ||

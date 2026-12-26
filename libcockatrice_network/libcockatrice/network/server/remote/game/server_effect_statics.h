@@ -62,7 +62,8 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool forgetOnPhasedIn =
-        false; ///< a remembered card that is phased in is dropped; the effect ends when none is left
+        false;                  ///< a remembered card that is phased in is dropped; the effect ends when none is left
+    bool phaseInTapped = false; ///< forgetOnPhasedIn: the cards it holds phase in tapped when its source is gone
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
     /// (@ref exileOnMovedSourceZones), the object its lines read as `EffectSource`.
     bool exileOnMovedSource = false;
@@ -324,13 +325,15 @@ void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, c
 /// remembered when it is one of the cards the trigger carries and it is at either end of that move, as the same
 /// object (a card that left and came back is new). The destination is read because a delayed trigger set up after its
 /// card already moved remembers it where it arrived, and then watches that card enter again. Leaves @p facts alone for
-/// an entry that remembers nothing.
+/// an entry that remembers nothing. @p eventZoneChanges is the count the card had when the event was raised (-1: not a
+/// zone-change event): it is matched instead of the card's current count, which has moved on if the card came back.
 void markTriggerRemembered(rules::CardFacts &facts,
                            Server_Game *game,
                            int effectId,
                            const Server_Card *subject,
                            const QString &originZone,
-                           const QString &destinationZone = {});
+                           const QString &destinationZone = {},
+                           int eventZoneChanges = -1);
 
 /// An active effect with triggers (FX-S3), its card and script resolved.
 struct EffectTriggerSource

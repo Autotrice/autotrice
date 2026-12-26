@@ -21,6 +21,7 @@
 #include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -150,9 +151,10 @@ public:
                                            .arg(card != each.card || indirectly ? 1 : 0)
                                            .arg(card == each.card && held ? 1 : 0));
                 returned.append(card);
-                // It phases in tapped: not an event of becoming tapped.
-                if (returnTapped && card == each.card && !card->getTapped()) {
-                    sendTapped(ges, card, holderId, true);
+                // CR 701.21a: an untapped permanent that phases in tapped becomes tapped, so it raises the
+                // trigger event ("whenever a creature becomes tapped").
+                if (returnTapped && card == each.card && !card->getTapped() && zone && zone->getPlayer() &&
+                    mutators::setCardTapped(zone->getPlayer(), ges, card, true, true)) {
                     tappedEntries.append(QStringLiteral("%1:%2").arg(holderId).arg(card->getId()));
                 }
             }

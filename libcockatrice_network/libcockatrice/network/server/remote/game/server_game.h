@@ -1244,7 +1244,7 @@ public:
     /// effect stays valid after the effect has ended.
     void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
-    void pruneEffectStatics();
+    void pruneEffectStatics(GameEventStorage &ges);
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.

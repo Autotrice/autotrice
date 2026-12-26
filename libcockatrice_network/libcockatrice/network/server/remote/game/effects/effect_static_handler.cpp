@@ -1310,6 +1310,7 @@ public:
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
         entry.forgetOnPhasedIn = spec.forgetOnPhasedIn;
+        entry.phaseInTapped = spec.phaseInTapped;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
         entry.exileOnMoved = !spec.watchesEffectSource &&
