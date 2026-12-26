@@ -62,6 +62,9 @@ struct ManaAbility
     QString riderFace;
     /// The rider asks its controller something (`DB$ Scry`), so it waits on the stack instead of resolving at once.
     bool riderAsks = false;
+    /// The rider reads this turn's activations of its ability (`ConditionActivationLimit$`), so the server counts them
+    /// under the `A:` index of `source` even without an `ActivationLimit$`, and hands that index to the rider.
+    bool riderCountsActivations = false;
     StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
     /// produces what @c upgraded says instead. Null for every other ability.
