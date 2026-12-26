@@ -4238,6 +4238,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
     }
+    // An Optional$ Discard of another player's hand is asked of that player only for the Mode$ TgtChoose shape the
+    // Discard arm reads (optionalDiscardPick); any other mode would send the "may" to the caster, so it stays manual.
+    if (api == QLatin1String("Discard") &&
+        ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability)) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+            reasons.append(QStringLiteral("param:Discard.Optional"));
+        }
+    }
     // RevealNumber$ is only read by RevealYouChoose.
     if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
         ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
@@ -4380,9 +4391,9 @@ struct ChainFlow
     /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
     bool untalliedDamage = false; ///< an earlier link deals damage the resolver's own damage tally leaves out
-    bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
+    bool remembers = false;       ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool votedObjects = false;    ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false;    ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
