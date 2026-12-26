@@ -286,7 +286,7 @@ protected:
 
 /// t8-927: activates Yenna's ability (index 0) aimed at @p target and resolves it.
 #define YENNA_RESOLVE(target, ges) SOURCE_RESOLVE(yenna, target, ges)
-#define SOURCE_RESOLVE(source, target, ges)                                                                                     \
+#define SOURCE_RESOLVE(source, target, ges)                                                                            \
     do {                                                                                                               \
         Command_ActivateAbility act;                                                                                   \
         act.set_card_id(source->getId());                                                                              \
