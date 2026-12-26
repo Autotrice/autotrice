@@ -81,6 +81,10 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
+    bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
+    bool keepsEntry = false; ///< see keepEntry, as the two below
+    int payerId = -1;
+    int payerSerial = -1;
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
@@ -148,6 +152,12 @@ int newGroupId(Server_Game *game);
 /// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
 void noteJoinedRecord(Server_Game *game);
 
+/// A command that records a mana action makes no entry, as Undo mana takes it back. This one it can't take back (a paid
+/// cycling), so it makes an entry all the same: without one, nothing below it could be undone any more.
+/// Its undo puts the old mana back, so mana made after payment number @p serial of @p payerId has to be undone first.
+void keepEntry(Server_Game *game, int payerId, int serial);
+[[nodiscard]] bool keepsEntry(Server_Game *game);
+
 /// True when the open command pushed a resolve record of its own (not an earlier command's record).
 bool commandMadeResolve(Server_Game *game);
 
@@ -168,6 +178,11 @@ void noteRewind(Server_Game *game);
 bool autoAdvanceHeld(Server_Game *game);
 /// A player acted: the server's step advance may run again.
 void releaseAutoAdvanceHold(Server_Game *game);
+
+/// A player's zones went away or were made anew (a concession, its withdrawal, a player who leaves): entries and
+/// keyframes from before name cards and players that are gone, so none of them can be undone any more. The open command
+/// makes no entry either.
+void forgetHistory(Server_Game *game);
 
 /// A keyframe of the game as it is now (game start, turn start).
 void captureKeyframe(Server_Game *game);

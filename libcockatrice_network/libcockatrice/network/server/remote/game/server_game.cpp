@@ -34,6 +34,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
 #include "game/server_eval_cache.h"
+#include "game/server_exile_links.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
@@ -3239,7 +3240,8 @@ void Server_Game::pruneEffectStatics()
         }
         if (watchedLeft && entry.remembered.isEmpty()) {
             if (last >= 0) {
-                rules->resolveHistory[last].endedEffects.push_back(std::make_shared<const EffectStatic>(*beforeDrop));
+                rules->resolveHistory[last].endedEffects.push_back(
+                    {std::make_shared<const EffectStatic>(*beforeDrop), effectsNextMoment()});
             }
             rules->effectStatics.removeAt(i);
             ended = true;
@@ -3707,9 +3709,87 @@ void Server_Game::removeEndStepDuty(int playerId, int cardId, const QString &sou
     }
 }
 
+namespace
+{
+/// Whether @p duty comes due at @p moment of @p playerId's turn.
+bool isDueAt(const EndStepDuty &duty, DutyMoment moment, int playerId)
+{
+    const bool endStep = !duty.madeInEndStep && (moment == DutyMoment::EndStep || moment == DutyMoment::TurnEnded);
+    switch (duty.when()) {
+        case EndStepDuty::When::EndStep:
+            return endStep;
+        case EndStepDuty::When::YourEndStep:
+            return endStep && duty.creatorId == playerId;
+        case EndStepDuty::When::EndOfCombat:
+            return moment == DutyMoment::EndOfCombat; // CR 511: not held back by an end step it was made in
+        case EndStepDuty::When::YourUpkeep:
+            return moment == DutyMoment::Upkeep && duty.creatorId == playerId;
+        case EndStepDuty::When::Upkeep:
+            return moment == DutyMoment::Upkeep; // the next upkeep, whoever's it is
+    }
+    return false;
+}
+} // namespace
+
+int Server_Game::dutyMomentPlayer(DutyMoment moment) const
+{
+    // The turn-ended hooks run after activePlayer already names the next turn's player.
+    return moment == DutyMoment::TurnEnded ? rules->turnChange.outgoingPlayer : activePlayer;
+}
+
+int Server_Game::nextMomentId() const
+{
+    return rules->nextMomentId;
+}
+
+int Server_Game::lastMomentId() const
+{
+    return rules->passedMoments.isEmpty() ? -1 : rules->passedMoments.last().id;
+}
+
+void Server_Game::noteMoment(PassedMoment moment)
+{
+    moment.id = rules->nextMomentId++;
+    rules->passedMoments.append(moment);
+}
+
+int Server_Game::effectsNextMoment() const
+{
+    return rules->effectsNextMoment;
+}
+
+int Server_Game::controlNextMoment() const
+{
+    return rules->controlNextMoment;
+}
+
+void Server_Game::takeDutyMomentBack(int id)
+{
+    bool endStep = false;
+    for (PassedMoment &moment : rules->passedMoments) {
+        if (moment.id == id) {
+            moment.takenBack = true;
+            endStep = moment.kind == int(DutyMoment::EndStep);
+        } else if (endStep && moment.isDuty && moment.kind == int(DutyMoment::EndStep)) {
+            return;
+        } else if (endStep && moment.isDuty && moment.kind == int(DutyMoment::TurnEnded)) {
+            moment.takenBack = true;
+            return;
+        }
+    }
+}
+
+void Server_Game::takeMomentsBack(int from, int to)
+{
+    for (PassedMoment &moment : rules->passedMoments) {
+        moment.takenBack |= moment.id >= from && moment.id < to;
+    }
+}
+
 QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
 {
     QList<EndStepDuty> due;
+    const int turnOf = dutyMomentPlayer(moment);
     const auto present = [this](int playerId) {
         const auto *player = qobject_cast<const Server_Player *>(getPlayers().value(playerId, nullptr));
         return player && !player->getConceded();
@@ -3720,28 +3800,7 @@ QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
             rules->endStepDuties.removeAt(i); // CR 800.4a: the delayed trigger of a player who left is gone
             continue;
         }
-        bool isDue = false;
-        switch (duty.when()) {
-            case EndStepDuty::When::EndStep:
-                isDue = !duty.madeInEndStep && (moment == DutyMoment::EndStep || moment == DutyMoment::TurnEnded);
-                break;
-            case EndStepDuty::When::YourEndStep:
-                // The turn-ended hooks run after activePlayer already names the next turn's player.
-                isDue = !duty.madeInEndStep &&
-                        ((moment == DutyMoment::EndStep && duty.creatorId == activePlayer) ||
-                         (moment == DutyMoment::TurnEnded && duty.creatorId == rules->turnChange.outgoingPlayer));
-                break;
-            case EndStepDuty::When::EndOfCombat:
-                isDue = moment == DutyMoment::EndOfCombat; // CR 511: not held back by an end step it was made in
-                break;
-            case EndStepDuty::When::YourUpkeep:
-                isDue = moment == DutyMoment::Upkeep && duty.creatorId == activePlayer;
-                break;
-            case EndStepDuty::When::Upkeep:
-                isDue = moment == DutyMoment::Upkeep; // the next upkeep, whoever's it is
-                break;
-        }
-        if (isDue) {
+        if (isDueAt(duty, moment, turnOf)) {
             due.append(rules->endStepDuties.takeAt(i));
         } else {
             ++i;
@@ -3847,82 +3906,32 @@ bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords;
 }
 
-/// Whether the combat that was on when @p left was taken has come to its end, later in the same turn.
-bool endOfCombatPassed(const LeftEffects &left, int phase, int combatsBegun)
+/// Whether @p duration ended at one of the @p moments since number @p from.
+bool lapsedSince(const serverrules::Duration &duration, const QList<PassedMoment> &moments, int from)
 {
-    return left.phase >= combat::FIRST_PHASE - 1 && left.phase < combat::LAST_PHASE &&
-           (phase >= combat::LAST_PHASE || combatsBegun > left.combatsBegun);
+    using serverrules::DurationMoment;
+    return std::any_of(moments.cbegin(), moments.cend(), [&](const PassedMoment &at) {
+        return at.id >= from && !at.isDuty && !at.takenBack &&
+               serverrules::expiredAt(duration, {static_cast<DurationMoment::Kind>(at.kind), at.playerId, at.turn});
+    });
 }
 
-/// Whether an effect that was running when @p left was taken would still run in turn @p turn of @p activePlayer, at
-/// @p phase. Most undos go back in time as well, but one of an older resolve may not.
-bool lastsStill(const serverrules::Duration &duration,
-                const LeftEffects &left,
-                int turn,
-                int activePlayer,
-                int phase,
-                int combatsBegun)
+/// The same for a duty that came due. One made in an end step waits for the next: the turn's end clears that mark.
+bool wasDueSince(EndStepDuty &duty, const QList<PassedMoment> &moments, int from)
 {
-    using Kind = serverrules::Duration::Kind;
-    constexpr int upkeep = Server_Game::UPKEEP_PHASE;
-    constexpr int endOfCombat = combat::LAST_PHASE;
-    if (duration.kind == Kind::Permanent || duration.kind == Kind::Perpetual || duration.kind == Kind::WhileSource) {
-        return true;
+    for (const PassedMoment &at : moments) {
+        if (at.id < from || at.takenBack) {
+            continue;
+        }
+        duty.madeInEndStep = duty.madeInEndStep && !at.again;
+        if (at.isDuty && isDueAt(duty, static_cast<DutyMoment>(at.kind), at.playerId)) {
+            return true;
+        }
+        if (!at.isDuty && at.kind == serverrules::DurationMoment::TurnEnd) {
+            duty.madeInEndStep = false;
+        }
     }
-    if (turn == left.turn) {
-        return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat &&
-                 (phase > endOfCombat || (left.phase >= combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun))) &&
-               !(duration.kind == Kind::UntilUpkeep && duration.playerId == activePlayer && turn > duration.sinceTurn &&
-                 left.phase < upkeep && phase >= upkeep);
-    }
-    if (turn != left.turn + 1) {
-        return false; // not known whose turns were in between
-    }
-    const bool turnOver = duration.playerId == left.activePlayer && left.turn > duration.sinceTurn;
-    switch (duration.kind) {
-        case Kind::UntilPlayerTurn:
-            return duration.playerId != activePlayer;
-        case Kind::UntilEndOfPlayerTurn:
-            return !turnOver;
-        case Kind::UntilUpkeep:
-            return !turnOver && !(duration.playerId == activePlayer && phase >= upkeep);
-        default:
-            return false; // ended with the turn
-    }
-}
-
-/// Whether the moment @p duty waits for has come since @p left was taken, up to @p phase of turn @p turn. It was due
-/// once: undoing the death later doesn't make it happen at the next such moment.
-bool momentPassed(const EndStepDuty &duty,
-                  const LeftEffects &left,
-                  int turn,
-                  int activePlayer,
-                  int phase,
-                  int combatsBegun)
-{
-    if (turn != left.turn && turn != left.turn + 1) {
-        return true; // not known whose turns were in between
-    }
-    const bool sameTurn = turn == left.turn;
-    const auto reached = [&](int due) { return phase >= due && (!sameTurn || left.phase < due); };
-    const bool endStepOfThatTurn = !duty.madeInEndStep && (!sameTurn || reached(Server_Game::END_PHASE));
-    const bool endStepOfThisTurn = !sameTurn && reached(Server_Game::END_PHASE);
-    switch (duty.when()) {
-        case EndStepDuty::When::EndStep:
-            return endStepOfThatTurn || endStepOfThisTurn;
-        case EndStepDuty::When::YourEndStep:
-            return (endStepOfThatTurn && duty.creatorId == left.activePlayer) ||
-                   (endStepOfThisTurn && duty.creatorId == activePlayer);
-        case EndStepDuty::When::EndOfCombat:
-            return !sameTurn || endOfCombatPassed(left, phase, combatsBegun) ||
-                   (left.phase < combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun &&
-                    phase >= combat::LAST_PHASE);
-        case EndStepDuty::When::Upkeep:
-            return reached(Server_Game::UPKEEP_PHASE);
-        case EndStepDuty::When::YourUpkeep:
-            return reached(Server_Game::UPKEEP_PHASE) && duty.creatorId == activePlayer;
-    }
-    return true;
+    return false;
 }
 
 /// Points @p object at the token undo made again when it names one @p step moved. Whether it did.
@@ -3970,9 +3979,9 @@ void Server_Game::nameTokensAgain(const ResolveUndoStep &step)
     }
     for (ResolveRecord &record : rules->resolveHistory) {
         for (auto &ended : record.endedEffects) {
-            EffectStatic effect = *ended;
+            EffectStatic effect = *ended.effect;
             if (nameTokenAgain(this, step, effect)) {
-                ended = std::make_shared<const EffectStatic>(effect);
+                ended.effect = std::make_shared<const EffectStatic>(effect);
             }
         }
         for (DroppedObject &dropped : record.droppedObjects) {
@@ -3992,16 +4001,14 @@ std::shared_ptr<EffectsBeforeDeaths> Server_Game::effectsBeforeDeaths()
     auto before = std::make_shared<EffectsBeforeDeaths>();
     before->buffs = getEotBuffs();
     before->effects = rules->effectStatics;
+    before->effectsNextMoment = effectsNextMoment();
     return before;
 }
 
 std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_Card *card, int playerId) const
 {
     LeftEffects left;
-    left.turn = turnNumber;
-    left.activePlayer = activePlayer;
-    left.phase = activePhase;
-    left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
+    left.nextMoment = nextMomentId();
     left.returnsBefore = int(returnedAs.size());
     const auto key = reinterpret_cast<quintptr>(card);
     const bool token = card->getDestroyOnZoneChange();
@@ -4086,9 +4093,8 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
     if (cards.isEmpty()) {
         return;
     }
-    const int combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
-    const auto stillLasts = [&](const LeftEffects &left, const EndOfTurnBuff &buff) {
-        return lastsStill(buff.duration, left, turnNumber, activePlayer, activePhase, combatsBegun);
+    const auto stillLasts = [this](const LeftEffects &left, const EndOfTurnBuff &buff) {
+        return !::lapsedSince(buff.duration, rules->passedMoments, left.nextMoment);
     };
     followBuffTargets(rules->eotBuffs);
     for (const auto &[snap, card] : cards) {
@@ -4111,10 +4117,9 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
             putEotBuffBack(buff);
         }
         for (EndStepDuty duty : snap->leftEffects->duties) {
-            if (momentPassed(duty, *snap->leftEffects, turnNumber, activePlayer, activePhase, combatsBegun)) {
+            if (wasDueSince(duty, rules->passedMoments, snap->leftEffects->nextMoment)) {
                 continue;
             }
-            duty.madeInEndStep = duty.madeInEndStep && turnNumber == snap->leftEffects->turn;
             duty.playerId = snap->playerId;
             duty.cardId = card->getId();
             duty.card = card;
@@ -4165,10 +4170,10 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
                     break;
                 }
             }
-            // The duration already names the recreated source: a token that reused a freed address must not repoint it.
-            const serverrules::Duration tiedDuration = tied.duration;
+            // Its source is @c card already. A token returned in the same undo can have had the address card has now.
+            const serverrules::Duration duration = tied.duration;
             nameReturned(tied, snap->leftEffects->returnsBefore);
-            tied.duration = tiedDuration;
+            tied.duration = duration;
             Server_AbstractPlayer *holder = getPlayers().value(tied.targetPlayerId, nullptr);
             Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
             if (stillLasts(*snap->leftEffects, tied) &&
@@ -4180,18 +4185,18 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
     serverrules::invalidateActiveEvalCache(this);
 }
 
-void Server_Game::keepEndedEffects(ResolveRecord &record, const QList<EffectStatic> &effects)
+void Server_Game::keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before)
 {
-    for (const EffectStatic &effect : effects) {
+    for (const EffectStatic &effect : before.effects) {
         const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
                                          [&effect](const EffectStatic &now) { return now.id == effect.id; });
         const bool kept = std::any_of(record.endedEffects.cbegin(), record.endedEffects.cend(),
-                                      [&effect](const auto &ended) { return ended->id == effect.id; });
+                                      [&effect](const auto &ended) { return ended.effect->id == effect.id; });
         // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
         const bool hasSource =
             !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
         if (!running && !kept && hasSource) {
-            record.endedEffects.push_back(std::make_shared<const EffectStatic>(effect));
+            record.endedEffects.push_back({std::make_shared<const EffectStatic>(effect), before.effectsNextMoment});
         }
     }
 }
@@ -4210,7 +4215,7 @@ void Server_Game::settleEffectsOfDeal()
         return;
     }
     ResolveRecord &record = rules->resolveHistory[index];
-    keepEndedEffects(record, before->effects);
+    keepEndedEffects(record, *before);
     if (record.undoBlockedBy.isEmpty()) {
         record.undoBlockedBy = endedForGoodWith(record, {}, before->effects);
     }
@@ -4253,7 +4258,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
             noted.endedEffects = recordBefore.endedEffects;
             noted.droppedObjects = recordBefore.droppedObjects;
         }
-        keepEndedEffects(record, effectsBefore->effects);
+        keepEndedEffects(record, *effectsBefore);
         record.undoBlockedBy = endedForGoodWith(record, effectsBefore->buffs, effectsBefore->effects);
         // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
         rules->resolveHistory.last().turnHistoryBefore = historyBefore;
@@ -4278,10 +4283,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
             for (ResolveUndoStep &step : deaths.steps) {
                 for (ResolveSnapshotCard &snap : step.leftBattlefield) {
                     LeftEffects left = snap.leftEffects ? *snap.leftEffects : LeftEffects();
-                    left.turn = turnNumber;
-                    left.activePlayer = activePlayer;
-                    left.phase = advance->phaseBefore; // the undo goes back to it
-                    left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
+                    left.nextMoment = nextMomentId();
                     left.returnsBefore = int(returnedAs.size());
                     const auto onIt = [&snap](const EndOfTurnBuff &buff) {
                         return buff.targetPlayerId == snap.playerId && buff.targetCardId == snap.cardId;
@@ -4334,7 +4336,7 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
                        now.remembered.size() + droppedFrom(effect.id) == effect.remembered.size();
             });
         const bool kept = std::any_of(deaths.endedEffects.cbegin(), deaths.endedEffects.cend(),
-                                      [&effect](const auto &ended) { return ended->id == effect.id; });
+                                      [&effect](const auto &ended) { return ended.effect->id == effect.id; });
         if (!running && !kept) {
             return reason;
         }
@@ -4469,6 +4471,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
+    if (!spectator) {
+        undoentries::forgetHistory(this);
+    }
     flushRulesState();
 
     if (playerHost) {
@@ -4867,10 +4872,15 @@ void Server_Game::registerTurnHooks()
         [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
 }
 
-void Server_Game::runDuties(DutyMoment moment)
+void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
 {
     if (!automateCardEffects || !gameStarted) {
         return;
+    }
+    // A step that was on already has nothing new to do, unless an undo took back what it did.
+    const PassedMoment last = rules->passedMoments.isEmpty() ? PassedMoment() : rules->passedMoments.last();
+    if (begins || last.takenBack || !last.isDuty || last.kind != int(moment)) {
+        noteMoment({.isDuty = true, .kind = int(moment), .playerId = dutyMomentPlayer(moment), .again = again});
     }
     // An unearthed permanent that left and was put back by an undo is the same object: its exile is still to come.
     for (int i = rules->departedUnearths.size() - 1; i >= 0; --i) {
@@ -5002,14 +5012,30 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         ges.enqueueGameEvent(notice, -1);
         recomputeStatics(ges);
         if (moment.kind != DurationMoment::EndOfCombat || !passingSteps) {
+            // An Effect that ends with a creature that dies now comes back with it.
+            const std::shared_ptr<EffectsBeforeDeaths> before = effectsBeforeDeaths();
+            const int resolvesBefore = rules->resolvesRecorded;
             applyAdvisorySbas(ges);
+            if (rules->resolvesRecorded != resolvesBefore && !rules->resolveHistory.isEmpty()) {
+                keepEndedEffects(rules->resolveHistory.last(), *before);
+            }
         }
         ges.flushToGame(this);
     };
 
+    const QList<DurationMoment> passing = moment.kind == DurationMoment::TurnEnd     ? turnEndMoments()
+                                          : moment.kind == DurationMoment::TurnStart ? turnStartMoments()
+                                                                                     : QList<DurationMoment>{moment};
+    for (const DurationMoment &when : passing) {
+        noteMoment({.kind = int(when.kind), .playerId = when.activePlayer, .turn = when.turn});
+    }
+
     switch (moment.kind) {
         case DurationMoment::TurnEnd: {
-            const QList<DurationMoment> ends = turnEndMoments();
+            for (EndStepDuty &duty : rules->endStepDuties) {
+                duty.madeInEndStep = false; // the end step it was made in is over; the next one is its
+            }
+            const QList<DurationMoment> &ends = passing;
             const int buffsEnded = dropBuffs(ends);
             // A Clone `Duration$ UntilEndOfTurn` ends with the turn: each such permanent goes back to what it was.
             if (endTempCopies(ges, {})) {
@@ -5018,9 +5044,6 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             }
             if (automateCardEffects) {
                 announce(Event_GameLogNotice::EOT_BUFFS_CLEARED, buffsEnded);
-            }
-            for (EndStepDuty &duty : rules->endStepDuties) {
-                duty.madeInEndStep = false; // the end step it was made in is over; the next one is its
             }
             int staticsEnded = 0;
             for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
@@ -5039,6 +5062,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                     ++staticsEnded;
                 }
             }
+            rules->effectsNextMoment = nextMomentId();
             if (automateCardEffects && gameStarted) {
                 announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, staticsEnded);
             }
@@ -5047,7 +5071,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         case DurationMoment::TurnStart: {
             // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. CR 800.4m: so does what a player who
             // has left made, when the turn of their seat would have begun.
-            const QList<DurationMoment> starts = turnStartMoments();
+            const QList<DurationMoment> &starts = passing;
             QList<int> startingPlayers;
             for (const DurationMoment &when : starts) {
                 startingPlayers.append(when.activePlayer);
@@ -5065,6 +5089,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                 }
             }
             ended += dropBuffs(starts);
+            rules->effectsNextMoment = nextMomentId();
             if (automateCardEffects && gameStarted) {
                 announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, ended);
             }
@@ -5083,6 +5108,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                 }
             }
             ended += dropBuffs({moment});
+            rules->effectsNextMoment = nextMomentId();
             if (automateCardEffects && gameStarted) {
                 announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, ended);
             }
@@ -5101,6 +5127,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                     ids.append(entry.id);
                 }
             }
+            rules->effectsNextMoment = nextMomentId();
             QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
             for (const EndOfTurnBuff &buff : rules->eotBuffs) {
                 if (lapsesAt(buff.duration, {moment})) {
@@ -5957,9 +5984,11 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
 
     removeArrows(newPhase);
     // CR 511: what is due at the end of combat is done at the beginning of that step. A jump out of combat past the
-    // step still has it happen, and before combat::reset forgets the combat so the triggers see it.
-    if (activePhase >= combat::FIRST_PHASE && activePhase < combat::LAST_PHASE &&
-        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+    // step still has it happen, and before combat::reset forgets the combat so the triggers see it. So does a combat
+    // nobody attacked in (CR 508.8), but not going back from its beginning.
+    if ((activePhase >= combat::FIRST_PHASE && activePhase < combat::LAST_PHASE &&
+         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) ||
+        (activePhase == combat::FIRST_PHASE - 1 && (newPhase > combat::LAST_PHASE || turnChange))) {
         runDuties(DutyMoment::EndOfCombat);
     }
     if ((rules->combatState.isActive() ||
@@ -6022,7 +6051,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
           (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
         auto &history = editTurnHistory();
         ++history.combatsBegun;
-        ++rules->combatSerial;
+        rules->combatSerial = ++rules->lastCombatSerial;
         QList<QPair<int, int>> &log = history.combatLog[activePlayer];
         log.append({rules->turnHistoryEpoch, history.combatsBegun});
         while (log.size() > 2) {
@@ -6060,7 +6089,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         runDuties(DutyMoment::Upkeep);
     }
     if (activePhase == END_PHASE) {
-        runDuties(DutyMoment::EndStep);
+        runDuties(DutyMoment::EndStep, newPhase != previousPhase || reenteredPhase, reenteredPhase);
     }
     rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
     if (gameStarted && previousPhase != newPhase && activePhase == combat::DECLARE_ATTACKERS_PHASE) {
@@ -9331,10 +9360,13 @@ bool Server_Game::removeControlEffect(int effectId)
     return false;
 }
 
-void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects)
+void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects, int from)
 {
     for (ControlEffect entry : effects) {
         removeControlEffect(entry.effectId);
+        if (::lapsedSince(entry.duration, rules->passedMoments, from)) {
+            continue;
+        }
         entry.subject = card;
         entry.subjectZoneChanges = card->getZoneChanges();
         rules->controlEffects.append(entry);
@@ -9399,6 +9431,7 @@ bool Server_Game::expireControlEffects(const QList<serverrules::DurationMoment> 
             removed = true;
         }
     }
+    rules->controlNextMoment = nextMomentId();
     return removed;
 }
 
@@ -9773,6 +9806,26 @@ void Server_Game::insertEffectStaticAt(int index, const EffectStatic &entry)
     rules->effectStatics.insert(qBound(0, index, int(rules->effectStatics.size())), entry);
 }
 
+bool Server_Game::lapsedSince(EffectStatic &effect, int from) const
+{
+    using serverrules::DurationMoment;
+    bool turnEnds = false; // one change of turn can end the turns of skipped seats too
+    for (const PassedMoment &at : rules->passedMoments) {
+        if (at.id < from || at.isDuty || at.takenBack) {
+            continue;
+        }
+        const auto kind = static_cast<DurationMoment::Kind>(at.kind);
+        effect.armed = effect.armed || (effect.delayed && turnEnds && kind != DurationMoment::TurnEnd);
+        turnEnds = kind == DurationMoment::TurnEnd;
+        if ((!turnEnds || !effect.delayed || effect.armed) &&
+            serverrules::expiredAt(effect.duration, {kind, at.playerId, at.turn})) {
+            return true;
+        }
+    }
+    effect.armed = effect.armed || (effect.delayed && turnEnds);
+    return false;
+}
+
 void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack)
 {
     // Points @p object at its card again when that is back in the zone it was watched in.
@@ -9801,7 +9854,11 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
         return true;
     };
     for (const auto &ended : record.endedEffects) {
-        EffectStatic entry = *ended;
+        EffectStatic entry = *ended.effect;
+        // With its host gone, a link would return the exiled card once more right after this undo.
+        if (lapsedSince(entry, ended.nextMoment) || (entry.exileLink && !exilelinks::hostStays(this, entry))) {
+            continue;
+        }
         for (const ResolveUndoStep &step : record.steps) {
             nameTokenAgain(this, step, entry); // the record may have left the history already
         }

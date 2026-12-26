@@ -131,6 +131,7 @@ struct Parser
                                                 "RandomCopied",
                                                 "RandomNum",
                                                 "SetColor",
+                                                "SetManaCost",
                                                 "AddColors",
                                                 "SetCreatureTypes",
                                                 "RemoveCardTypes",
@@ -948,6 +949,13 @@ struct Parser
             }
             if (splitList(value).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
+            }
+        } else if (key == QLatin1String("SetManaCost")) {
+            // Only "has no mana cost" (Embalm, Eternalize); a cost given by value stays manual.
+            if (value.trimmed() == QLatin1String("None")) {
+                spec.setsNoManaCost = true;
+            } else {
+                refuse(QStringLiteral("value:%1.SetManaCost").arg(api));
             }
         } else if (key == QLatin1String("AddColors")) {
             // "in addition to its other colors": literal colour names only, like SetColor$.

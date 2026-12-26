@@ -137,6 +137,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TargetMin",
           "TargetMax",
           "DividedAsYouChoose",
+          "DivideEvenly",
+          "RelativeTarget",
           "DamageSource",
           "DamageMap",
           "ReplaceDyingDefined",
@@ -262,7 +264,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered",
+          "ValidTgts", "TgtPrompt"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -343,6 +346,32 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               bool loneParentTarget,
                               const QMap<QString, QString> *svars,
                               bool &shared);
+
+/// RELATIVE-SOURCES: `DamageSource$ Valid <sel> | RelativeTarget$ True`: every matching permanent deals the damage to
+/// its own `Defined$` (its controller, or what it is attached to).
+bool isRelativeSourceDamage(const ScriptAbility &ability)
+{
+    const QString source = ability.param(QStringLiteral("DamageSource")).trimmed();
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.api != QLatin1String("DealDamage") ||
+        ability.param(QStringLiteral("RelativeTarget")).trimmed() != QLatin1String("True") ||
+        !source.startsWith(QLatin1String("Valid ")) || !ValidSelector::parse(source.mid(6)).isSupported() ||
+        !isInteger(ability.param(QStringLiteral("NumDmg")))) {
+        return false;
+    }
+    // "Enchanted" needs a selector that only matches cards attached to a permanent: a player host is not read.
+    if (defined != QLatin1String("CardController") &&
+        !(defined == QLatin1String("Enchanted") && source.endsWith(QLatin1String(".AttachedTo Creature")))) {
+        return false;
+    }
+    for (const char *other : {"ValidTgts", "DividedAsYouChoose", "DamageMap", "ReplaceDyingDefined", "RememberDamaged",
+                              "RememberAmount", "ExcessSVar", "ExcessDamage"}) {
+        if (ability.has(QLatin1String(other))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
@@ -685,6 +714,11 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
             // `Player.Opponent+!IsRemembered`: the source permanent's stored memory names the remembered players.
             return true;
         case PlayerSpec::Kind::OpponentOf:
+            // `Player.OpponentOf Remembered`: the opponents of the player a RepeatEach pass is on.
+            if (scope.hasRememberedPlayer &&
+                (spec.innerForm.trimmed() == QLatin1String("Remembered") || isRememberedPlayer(spec.innerForm))) {
+                return true;
+            }
             return choosePlayerChoicesSupported(spec.innerForm, scope);
         // The trigger's own players are known when the prompt is asked inside a trigger.
         case PlayerSpec::Kind::TriggeredPlayer:
@@ -2705,7 +2739,9 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("ChoosePlayer")) {
-            if (value.trimmed() != QLatin1String("You")) {
+            // The chooser may be the player a RepeatEach pass is on: the prompt goes to that player.
+            if (value.trimmed() != QLatin1String("You") &&
+                !(triggerScope.hasRememberedPlayer && isRememberedPlayer(value.trimmed()))) {
                 reasons.append(QStringLiteral("defined:ChoosePlayer.") + value.trimmed());
             }
             continue;
@@ -2948,13 +2984,23 @@ void checkParams(const ScriptAbility &ability,
             // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
             // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            const bool iterationPlayer = isRememberedPlayer(v);
+            // `Chooser$ ChosenPlayer`: the player an earlier ChoosePlayer link of the chain picked. Not inside a
+            // RepeatEach pass: the server keeps one chosen player for the whole resolve, so each pass's pick would be
+            // overwritten by the next before the piles are chosen (and the separations must all happen first, CR
+            // 101.4). A pass's TwoPiles stays manual.
+            const bool iterationPlayer =
+                isRememberedPlayer(v) ||
+                (playerChosen && !triggerScope.hasRememberedPlayer && v == QLatin1String("ChosenPlayer"));
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
-            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
+            // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
+            const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
+                                   (v == QLatin1String("Targeted") || v == QLatin1String("TargetedPlayer"));
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer &&
+                !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
-                       !triggerPlayer) {
+                       !triggerPlayer && !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -3622,6 +3668,23 @@ void checkParams(const ScriptAbility &ability,
             if (ability.api != QLatin1String("DestroyAll") || !ValidSelector::parse(value.trimmed()).isSupported()) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
+            continue;
+        }
+        // DIVIDE-EVENLY: the total split equally among the targets still legal as it resolves, rounded down.
+        if (key == QLatin1String("DivideEvenly") && allowed.contains(key)) {
+            if (value.trimmed() != QLatin1String("RoundedDown") || !ability.has(QStringLiteral("ValidTgts")) ||
+                ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DividedAsYouChoose"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("RelativeTarget") && allowed.contains(key)) {
+            if (!isRelativeSourceDamage(ability)) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("DamageSource") && allowed.contains(key) && isRelativeSourceDamage(ability)) {
             continue;
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
@@ -5287,7 +5350,12 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
         }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
-            reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            // ACTOR-FROM-TARGET: a player-only ValidTgts$ names the player the piles are made of (the default
+            // Defined$, as in Forge) or the Separator$/Chooser$ `TargetedPlayer`; a card target stays manual.
+            const TargetSpec tgt = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            if (tgt.players == TargetSpec::None || !tgt.cardTerms.isEmpty() || !tgt.isSupported()) {
+                reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            }
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
@@ -8750,6 +8818,30 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
     return false;
 }
 
+/// The keywords that are another way to cast the spell: CardScript::parse writes them as an AlternativeCost static, or
+/// AlternativeCostStatic::forSpell reads the `K:` line itself. True when @p family is one; @p reasons says why the cost
+/// on @p face can't be paid, taken from the same list the payer uses.
+static bool castForCostKeyword(const CardFace &face, const QString &family, QStringList &reasons)
+{
+    static const QSet<QString> families = {"Bestow", "Blitz",     "Dash",      "Emerge", "Freerunning", "Impending",
+                                           "Mutate", "Prototype", "Spectacle", "Warp",   "Web-slinging"};
+    if (!families.contains(family)) {
+        return false;
+    }
+    for (const AlternativeCostStatic &alt : AlternativeCostStatic::forSpell(face)) {
+        const bool mine = family == QLatin1String("Emerge")      ? alt.emerge
+                          : family == QLatin1String("Mutate")    ? alt.mutate
+                          : family == QLatin1String("Impending") ? alt.impending
+                                                                 : alt.isCastMode(family);
+        if (mine) {
+            reasons = alt.reasons;
+            return true;
+        }
+    }
+    reasons = {QStringLiteral("shape")}; // not expanded: the server has no such cost
+    return true;
+}
+
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
 // vetoes a face or changes `supported`.
 static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
@@ -8883,10 +8975,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Echo")) {
             // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
-            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand (Echo:X) has no
-            // such trigger and stays manual.
+            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand has no such
+            // trigger, and a cost UnlessSpec can't read (Echo:X without a readable X) is not charged: both stay manual.
             entry.recognised = true;
-            if (!face.svars.contains(QStringLiteral("EchoPay"))) {
+            const ScriptAbility pay = ScriptAbility::parse(face.svars.value(QStringLiteral("EchoPay")));
+            if (!pay.isValid() || !UnlessSpec::parse(pay, &face.svars).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
             }
         } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
@@ -9497,6 +9590,32 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!shape || !firstValid || !etbWritten || !face.svars.contains(marker)) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
+        } else if (QStringList castReasons; castForCostKeyword(face, entry.family, castReasons)) {
+            entry.recognised = true;
+            prefixed(castReasons);
+        } else if (entry.family == QLatin1String("Encore")) {
+            // KW-ENCORE: CardScript::parse expands `Encore:<cost>` into a graveyard ability, judged by the `A:` checks.
+            // Only the first line with a plain mana cost is expanded.
+            entry.recognised = true;
+            const QString cost = line.section(QLatin1Char(':'), 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<')) ||
+                !face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
+                entry.reasons.append(QStringLiteral("keyword:Encore.shape"));
+            }
+        } else if (entry.family == QLatin1String("AlternateAdditionalCost")) {
+            // 17b: asked as the spell is cast and charged with it (ExtraCostChoice); an option it can't read stays
+            // manual.
+            entry.recognised = true;
+            prefixed(ExtraCostChoice::forFace(face).reasons);
+        } else if (entry.family == QLatin1String("MayFlashCost")) {
+            // FLASH-FOR-A-PRICE: the server allows the early cast and charges the generic amount; any other cost
+            // (tapping creatures, beholding) is not read and grants nothing.
+            entry.recognised = true;
+            prefixed(CostModifier::fromMayFlashKeyword(line, true).reasons);
+        } else if (line.trimmed() == QLatin1String("Compleated") || line.trimmed() == QLatin1String("Storied")) {
+            // Compleated: server_etb_counters.cpp lowers the loyalty for life paid. Storied: Server_Game keeps the
+            // enduring story of each player.
+            entry.recognised = true;
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
@@ -9519,10 +9638,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
             entry.reasons.append(QStringLiteral("keyword:Companion.specialaction"));
         } else if (entry.family == QLatin1String("Bargain")) {
-            // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is paid by
-            // hand; only the bare keyword is a shape. The spell's script reads the bargained state through
-            // Count$Bargained / Card.Self+bargained, which the server doesn't record yet, so those stay refused
-            // (count:Bargained, valid:bargained) and the spell resolves by hand.
+            // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is asked as the
+            // spell is cast (ExtraCostChoice) and the answer is kept for Count$Bargained / Card.Self+bargained. Only
+            // the bare keyword is a shape.
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
@@ -9623,6 +9741,16 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
                                            "MustBlock",  "MaxHandSize",  "AdjustLandPlays",
                                            "MayPlay",    "OptionalCost", "NumLoyaltyAct"};
     return safeApis.contains(ability.api);
+}
+
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+static bool rollsAsItEnters(const CardFace &face)
+{
+    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
+               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
+    });
 }
 
 struct CachedFaceSupport
@@ -9727,6 +9855,13 @@ FaceSupport checkSupport(const CardFace &face)
                  spec.event == QLatin1String("?")) &&
                 (spec.destinations.isEmpty() || spec.destinations.contains(QLatin1String("Battlefield")));
             result.etbVetoed = result.etbVetoed || affectsBattlefieldEntry;
+        }
+        // The exchange reads base P/T, which such a card takes from dice rolled as it enters. Keyword lines are
+        // otherwise informational, but nothing runs that roll, so the face is not automated.
+        if (spec.kind == ReplacementSpec::RollDicePtExchangeLine && rollsAsItEnters(face)) {
+            result.vetoReasons.append(QStringLiteral("keyword:ETBReplacement.roll"));
+            result.vetoedByReplacement = true;
+            result.etbVetoed = true;
         }
     }
     result.vetoed = !result.vetoReasons.isEmpty();

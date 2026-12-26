@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
+#include "cost.h"
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "repeat_each.h"
@@ -12,6 +13,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -219,6 +221,25 @@ bool tokenSharesParam(const QString &key)
            key == QLatin1String("TargetMax") || key == QLatin1String("XMin") || key == QLatin1String("XMax");
 }
 
+bool readCostExilePart(const CostPart &part, AltCostPick &pick)
+{
+    if (part.kind != QLatin1String("Exile") || part.amountText.trimmed() != QLatin1String("1")) {
+        return false;
+    }
+    if (part.targetsSelf()) {
+        pick = AltCostPick();
+        pick.kind = AltCostPick::ReturnToHand;
+        pick.self = true;
+        pick.raw = part.raw;
+        return true;
+    }
+    CostPart battlefield = part;
+    battlefield.kind = QStringLiteral("Return");
+    pick = AltCostPick();
+    QStringList reasons;
+    return AltCostPick::fromAbilityCostPart(battlefield, pick, reasons);
+}
+
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
@@ -248,6 +269,17 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             // server applies no token-substitution replacement (the amount replacements change the count, never
             // the script), so there is nothing to skip: accepted as a no-op. Revisit if a substitution is added.
             if (value != QLatin1String("True") && value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("AddTriggersFrom")) {
+            const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+            effect.addTriggersFromExiled = ability.kind == QLatin1String("AB") &&
+                                           value == QLatin1String("ExiledCards") && !cost.parts.isEmpty() &&
+                                           std::all_of(cost.parts.begin(), cost.parts.end(), [](const CostPart &part) {
+                                               AltCostPick pick;
+                                               return readCostExilePart(part, pick);
+                                           });
+            if (!effect.addTriggersFromExiled) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenScript")) {

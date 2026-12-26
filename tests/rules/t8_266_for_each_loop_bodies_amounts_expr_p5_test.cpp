@@ -142,11 +142,10 @@ const QString kPox = QStringLiteral(
 
 } // namespace
 
-TEST(T8_266ForEachExpr, KamahlsSummonsRememberedHandCountStaysRefused)
+TEST(T8_266ForEachExpr, KamahlsSummonsRememberedHandCountIsLeftToTheResolver)
 {
-    // The server cannot evaluate a remembered-card selector on a hand, and the count would be read while the
-    // RepeatEach expands, before the Reveal fills the remembered set: the amount is refused, not rewritten.
-    EXPECT_TRUE(reasonsOf(kKamahl).contains(QStringLiteral("repeat:Token.TokenAmount.expr")));
+    // T8-610: the count is worked out as each Token link is planned, after the Reveals filled the remembered set.
+    EXPECT_FALSE(reasonsOf(kKamahl).contains(QStringLiteral("repeat:Token.TokenAmount.expr")));
 }
 
 TEST(T8_266ForEachExpr, MarchOfSoulsTokenAmountIsTheRememberedLastKnownCards)

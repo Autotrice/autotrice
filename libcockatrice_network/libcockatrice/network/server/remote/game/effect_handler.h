@@ -549,6 +549,14 @@ void applyCardName(Server_Card *card,
                    GameEventStorage &ges,
                    QList<ResolveUndoStep> &undoSteps);
 
+/// t8-765: stores "Odd" or "Even" as chosen as @p card entered and appends the undo step.
+void applyChosenParity(Server_Card *card,
+                       Server_Player *controller,
+                       const QString &parity,
+                       GameEventStorage &ges,
+                       QList<ResolveUndoStep> &undoSteps);
+/// t8-765: the odd-or-even question asked as a permanent enters; the answer's key is "Odd" or "Even".
+PromptSpec enterEvenOddPrompt(int responderId, const QString &cardName);
 /// t8-742: stores the number named as @p card entered and appends the undo step. A @p secret one is not published.
 void applyChosenNumber(Server_Card *card,
                        Server_Player *controller,
@@ -655,6 +663,9 @@ std::shared_ptr<PlannedEffect> makeGraveyardExileEffect(Server_Game *game, Serve
 /// Keeps @p playerId on @p source as the player it chose (ChoosePlayer; read as `Player.Chosen`) when the plan runs
 /// and the source is still on the battlefield. Undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeChosenPlayerEffect(Server_Card *source, int playerId);
+/// Announces a coin @p roller flipped with no call (@p face 1 heads, 2 tails) and notes it for Mode$ FlippedCoin.
+/// Defined in effects/dice_handler.cpp.
+std::shared_ptr<PlannedEffect> makeUncalledCoinFlipEffect(Server_Player *roller, int face);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
 /// family). Remove drops them instead.
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,

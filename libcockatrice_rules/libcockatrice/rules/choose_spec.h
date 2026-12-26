@@ -307,6 +307,9 @@ struct EtbChooseSpec
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
+    /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).
+    QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
+    bool coinFlip = false;
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {
@@ -322,6 +325,8 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// `DB$ ChooseEvenOdd | Defined$ You`: the controller picks odd or even as the permanent enters and it keeps it.
+    bool evenOddChoice = false;
     /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
     /// controller may pay and, when @ref payLifeMax names one, that amount.
     bool payLife = false;

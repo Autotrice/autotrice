@@ -734,7 +734,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     if (flipsCoin && payer != QLatin1String("You")) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
-    if ((sacksSource || movesSource || picksOppExile) && payer != QLatin1String("You")) {
+    // t8-320: a trigger's own player is the controller of the permanent it is on (Town-Razer Tyrant's granted upkeep
+    // trigger: `Sac<1/CARDNAME>` paid by TriggeredPlayer). The server pays a source sacrifice only while the source
+    // is on the payer's battlefield (unlessOnePartPayable), so another player can never sacrifice it.
+    const bool controllerPays = payer == QLatin1String("TriggeredPlayer") && sacksSource && !movesSource &&
+                                !picksOppExile && everyPart.size() == 1;
+    if ((sacksSource || movesSource || picksOppExile) && payer != QLatin1String("You") && !controllerPays) {
         spec.unsupported.append(QStringLiteral("unless:cost:") +
                                 costText); // only the source's controller sacrifices it
     }
@@ -755,9 +760,14 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         spec.activator = true;
     } else if (payer == QLatin1String("Player")) {
         spec.payer = Payer::Any;
-        if ((spec.hasPart && !payerPaysOwnParts(everyPart)) || spec.variable) {
+        if (spec.hasPart && !payerPaysOwnParts(everyPart)) {
             // Only a literal mana cost (or the parts each player pays from their own resources) is asked of every
             // player in turn.
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+        }
+        // CR 608.2b: the server asks (and charges) a variable X before it reads the link's targets, so a targeted
+        // link whose spell fizzles would still take the mana. Refused until the question follows the target check.
+        if (spec.variable && link.has(QStringLiteral("ValidTgts"))) {
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
         }
     } else if (isDefinedPayer(payer)) {

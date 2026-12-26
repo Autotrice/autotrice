@@ -522,9 +522,10 @@ TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
     EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
 
     // Undo brings the Aura back, unattached, and the server leaves it to the players this time.
+    // #3431: the record belongs to the player whose command it followed, so their undo asks nobody.
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
-    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
     say(players[0]);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);

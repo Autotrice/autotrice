@@ -27,6 +27,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 
 #include <QHash>
@@ -300,6 +301,13 @@ public:
         return {QStringLiteral("TwoPiles")};
     }
 
+    /// Defined$, which defaults to the targeted player when the link targets (Forge reads the target players first).
+    static QString definedWordOf(const rules::ScriptAbility &link)
+    {
+        const QString word = link.param(QStringLiteral("Defined"));
+        return word.isEmpty() && link.has(QStringLiteral("ValidTgts")) ? QStringLiteral("Targeted") : word;
+    }
+
     /// The player a Defined$/Separator$/Chooser$ word names. A lone opponent is chosen without a question; with several
     /// the caster is asked. Returns false when a question is open (plan must stop) or the word is unsupported (@p why).
     static bool
@@ -308,6 +316,16 @@ public:
         waiting = false;
         if (word.isEmpty() || word == QLatin1String("You")) {
             out = ctx.caster;
+            return true;
+        }
+        if (word == QLatin1String("Targeted") || word == QLatin1String("TargetedPlayer")) {
+            // ACTOR-FROM-TARGET: the one player this link (or its parent) targeted.
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                why = QStringLiteral("there is no single targeted player; resolve it by hand");
+                return false;
+            }
+            out = targeted.first();
             return true;
         }
         if (word != QLatin1String("Opponent")) {
@@ -464,7 +482,7 @@ private:
             if (!link.param(QStringLiteral("ValidCards")).contains(QLatin1String("RememberedPlayer"))) {
                 QString why;
                 bool waiting = false;
-                if (!playerFor(link.param(QStringLiteral("Defined")), ctx, definedHolder, why, waiting)) {
+                if (!playerFor(definedWordOf(link), ctx, definedHolder, why, waiting)) {
                     return waiting ? QString() : why;
                 }
                 holders = {definedHolder};
@@ -511,7 +529,7 @@ private:
         QString why;
         bool waiting = false;
         // Forge: Defined$ is the player who puts the piles to use (and chooses unless Chooser$ says otherwise).
-        if (!chooserDefault && !playerFor(link.param(QStringLiteral("Defined")), ctx, chooserDefault, why, waiting)) {
+        if (!chooserDefault && !playerFor(definedWordOf(link), ctx, chooserDefault, why, waiting)) {
             return waiting ? QString() : why;
         }
         if (!fromPiles && !playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {
@@ -674,6 +692,12 @@ bool expand(const rules::ScriptAbility &link,
     };
     auto marker = [&](const QString &step) {
         rules::ScriptAbility m = link;
+        if (step != QLatin1String("Split")) {
+            // Only the split reads the targeted player; a copy that kept ValidTgts$ would count as a target more.
+            m.params.removeIf([](const auto &pair) {
+                return pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt");
+            });
+        }
         m.params.append({QStringLiteral("PileStep"), step});
         chain.append(m);
     };

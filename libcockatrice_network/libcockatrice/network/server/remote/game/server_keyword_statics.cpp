@@ -248,6 +248,14 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         const QString chosen = line.source->getChosenColor().trimmed().toLower();
         return {colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknownProtection};
     }
+    if (line.ability && line.face && rules::isOwnChosenValueProtection(*line.ability, keyword, line.face->svars)) {
+        if (!ownPermanentLine) {
+            return {unknownProtection};
+        }
+        const QString resolved = rules::resolveChosenValueProtection(keyword, line.source->getChosenParity(),
+                                                                     line.source->getChosenNumber());
+        return {resolved.isEmpty() ? unknownProtection : resolved};
+    }
     if (rules::isChosenTypeProtection(keyword)) {
         if (!ownPermanentLine) {
             return {unknownProtection};
@@ -652,7 +660,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         for (const QString &kw : grant.keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
-                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars)) {
+                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars) ||
+                                rules::isOwnChosenValueProtection(ability, kw, face->svars)) {
                                 entry.allLiteral = false;
                                 break;
                             }

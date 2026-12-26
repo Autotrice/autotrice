@@ -6041,6 +6041,18 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
     return std::make_shared<ZoneHandler>();
 }
 
+bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
+        if (table && table->getCards().contains(const_cast<Server_Card *>(link.sourceCard))) {
+            // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+            return link.sourceZoneChanges < 0 || link.sourceCard->getZoneChanges() == link.sourceZoneChanges;
+        }
+    }
+    return false;
+}
+
 void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
 {
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -6056,16 +6068,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         if (!entry.exileLink || entry.remembered.isEmpty()) {
             continue;
         }
-        bool hostOnBattlefield = false;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-            if (table && table->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
-                // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-                hostOnBattlefield =
-                    entry.sourceZoneChanges < 0 || entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges;
-            }
-        }
-        if (hostOnBattlefield) {
+        if (hostStays(game, entry)) {
             continue;
         }
         game->removeEffectStaticById(entry.id);

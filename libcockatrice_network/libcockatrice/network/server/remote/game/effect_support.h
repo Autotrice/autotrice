@@ -143,6 +143,7 @@ struct TokenPlan
     bool chosenType = false;                        ///< TokenTypes$ ChosenType: the source's chosen creature type
     bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
+    bool addTriggersFromExiled = false; ///< AddTriggersFrom$ ExiledCards
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
     QString counterType;
@@ -477,6 +478,7 @@ struct MoveChoice
     bool shuffle = false;    ///< for the library: the card is shuffled in (no fixed position)
     bool madness = false;    ///< exiled by madness: its owner may cast it for the madness cost
     QString label;           ///< what the player sees ("Exile it")
+    bool reveal = false;     ///< the card is revealed as it is redirected
     MoveFollowUp followUp;   ///< the links that run after the move (empty otherwise)
 };
 
@@ -503,6 +505,8 @@ struct MoveVerdict
     bool shuffle = false;
     /// The redirect is the card's madness (CR 702.35a).
     bool madness = false;
+    /// The redirect reveals the card (Nephalia Academy shape).
+    bool reveal = false;
     /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
     /// caller that can't ask refuses as before; a planner that can ask calls askMoveChoice().
     QList<MoveChoice> choices;
@@ -547,7 +551,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination,
                         DiscardCause cause = DiscardCause::Unknown,
                         bool cycled = false,
-                        const MoveFollowUpPlanner &planFollowUp = {});
+                        const MoveFollowUpPlanner &planFollowUp = {},
+                        int causeControllerId = -1);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
