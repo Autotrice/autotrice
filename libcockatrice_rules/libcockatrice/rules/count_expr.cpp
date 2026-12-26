@@ -3973,7 +3973,7 @@ bool parseCardProp(const QString &prop,
             // `sharesControllerWith <the other list>` compares the card's holder with the other list's cards, which a
             // selector can't see: it is read here, after the rest of the selector.
             static const QRegularExpression sharesController(
-                QStringLiteral("[.+]sharesControllerWith (Imprinted|Remembered)$"));
+                QStringLiteral("\\.sharesControllerWith (Imprinted|Remembered)$"));
             const QRegularExpressionMatch m = sharesController.match(selector);
             if (m.hasMatch()) {
                 const QString other = m.captured(1);
