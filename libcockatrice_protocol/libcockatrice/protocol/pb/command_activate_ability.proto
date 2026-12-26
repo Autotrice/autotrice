@@ -42,4 +42,8 @@ message Command_ActivateAbility {
     // says `Activator$ Player` ("any player may activate"). -1 (the default) is the sender. The server refuses another
     // player's permanent for any other ability.
     optional sint32 player_id = 10 [default = -1];
+    // `IgnoreEffectCost$ N` (CR 116.2): pay {N} to ignore the static of the permanent `card_id` (zone "table", of
+    // `player_id`) until end of turn. Any player may; the payment is made in full or nothing changes. It uses no
+    // stack and is undone with Command_UndoMana until the sender has used it. The other fields are ignored.
+    optional bool ignore_effect = 11 [default = false];
 }

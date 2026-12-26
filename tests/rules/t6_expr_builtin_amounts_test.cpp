@@ -105,13 +105,13 @@ TEST(T6ExprBuiltinAmounts, SingleUntapTriggerHasNoBatchAmount)
 }
 
 // The shapes that need a value the server does not keep yet stay manual (a later slice, not a silent lie).
-TEST(T6ExprBuiltinAmounts, CostAndFlipCoinResultsStayManual)
+TEST(T6ExprBuiltinAmounts, CostCountersAreReadButFlipCoinResultsStayManual)
 {
-    // CostCountersRemoved is filled by the cost payment, not by the script's SVars.
+    // CostCountersRemoved is filled by the cost payment, which records the counters it removed.
     const QStringList counters = faceReasons(
         card(QStringLiteral("A:AB$ GainLife | Cost$ T SubCounter<All/ELIXIR> | Defined$ You | LifeAmount$ X\n"
                             "SVar:X:SVar$CostCountersRemoved/Twice\n")));
-    EXPECT_TRUE(counters.contains(QStringLiteral("expr:GainLife.LifeAmount"))) << counters.join(' ').toStdString();
+    EXPECT_TRUE(counters.isEmpty()) << counters.join(' ').toStdString();
     // A flip's win count is not stored under `Wins`.
     const QStringList wins = faceReasons(card(QStringLiteral(
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigFlip\n"

@@ -150,15 +150,14 @@ TEST(T5StaticAltCost, GraveyardCastShapeIsRead)
     EXPECT_EQ(parsed.picks[0].count, 4);
 }
 
-TEST(T5StaticAltCost, ShapesNeedingAnotherSeamStayManual)
+TEST(T5StaticAltCost, AManaSourceRestrictionIsRead)
 {
-    // Security Rhox: "spend only mana produced by Treasures" is a mana-source restriction, not a cost shape.
+    // Security Rhox: "spend only mana produced by Treasures" is carried as a spend rule on the mana's sources.
     const AlternativeCostStatic rhox = alt(
         QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R G | ManaRestriction$ "
                        "Treasure"));
-    EXPECT_FALSE(rhox.isSupported());
-    EXPECT_TRUE(rhox.reasons.contains(QStringLiteral("param:ManaRestriction")))
-        << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.isSupported()) << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.manaRestriction.present);
 }
 
 TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)
@@ -178,8 +177,9 @@ TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)
     }
 }
 
-// #2718: the payment reads the costs of the card being cast, so a cost a permanent grants to other spells is manual.
-TEST(T5StaticAltCost, CostsGrantedToOtherSpellsStayManual)
+// #2718 / T8-641: forSpell is the card's own costs; a battlefield permanent's cost for other spells is read at payment
+// (server_mana grantedAltCostsFor), so it is supported, and one from another source zone stays manual.
+TEST(T5StaticAltCost, CostsGrantedToOtherSpellsAreReadAtPaymentFromTheBattlefieldOnly)
 {
     const auto faceWith = [](const QString &line) {
         return CardScript::parse(QStringLiteral("Name:Test\nManaCost:5 U\nTypes:Enchantment\nS:") + line).faces.first();
@@ -191,10 +191,13 @@ TEST(T5StaticAltCost, CostsGrantedToOtherSpellsStayManual)
              "Mode$ AlternativeCost | ValidSA$ Spell.Samurai | ValidPlayer$ You | Cost$ 2",
          }) {
         const CardFace face = faceWith(QString::fromLatin1(line));
-        EXPECT_TRUE(checkSupport(face).vetoReasons.contains(QStringLiteral("static:AlternativeCost:other-spells")))
+        EXPECT_FALSE(checkSupport(face).vetoReasons.contains(QStringLiteral("static:AlternativeCost:other-spells")))
             << line << ": " << checkSupport(face).vetoReasons.join(',').toStdString();
         EXPECT_TRUE(AlternativeCostStatic::forSpell(face).isEmpty()) << line;
     }
+    const CardFace commandFace = faceWith(QStringLiteral(
+        "Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | EffectZone$ Command"));
+    EXPECT_TRUE(checkSupport(commandFace).vetoReasons.contains(QStringLiteral("static:AlternativeCost:other-spells")));
     for (const char *line : {
              "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | EffectZone$ All | "
              "Cost$ 0",

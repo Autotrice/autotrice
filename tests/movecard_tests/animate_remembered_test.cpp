@@ -98,6 +98,10 @@ const char *kScripts[][2] = {
                "Battlefield | ChangeType$ Land | RememberChanged$ True | ChangeNum$ 1 | SubAbility$ DBAnimate\n"
                "SVar:DBAnimate:DB$ Animate | Defined$ Remembered | Power$ 4 | Toughness$ 3 | Types$ Creature,Insect | "
                "Keywords$ Haste\n"},
+    {"stomp", "Name:Test Stomp\nManaCost:2 G\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | RememberTargets$ "
+              "True | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ AnimateAll | ValidCards$ "
+              "Creature.ControlledBy RememberedController+!IsRemembered | Power$ 1 | Toughness$ 1 | SubAbility$ "
+              "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -105,7 +109,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Growth"}) {
+    for (const char *name : {"Test Raise", "Test Growth", "Test Stomp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -320,6 +324,23 @@ TEST_F(AnimateRememberedTest, AnimatesTheLandTheSearchPutsOntoTheBattlefield)
     EXPECT_TRUE(facts.types.contains("Land"));
     game->recomputeStatics(done);
     EXPECT_EQ(table.first()->getPT(), QString("4/3"));
+}
+
+TEST_F(AnimateRememberedTest, AnimateAllReadsTheRememberedCardsController)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Stomp", ZoneNames::STACK);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(other->getPT(), QString("1/1"));
+    EXPECT_NE(target->getPT(), QString("1/1"));
+    EXPECT_NE(mine->getPT(), QString("1/1"));
 }
 
 } // namespace

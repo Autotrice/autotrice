@@ -41,11 +41,16 @@ TEST(T5bManaTail, ZeroLoyaltyIsARealCost)
 
 TEST(T5bManaTail, AZeroLoyaltyLineWithAnUnreadUnlessCostStaysManual)
 {
-    // Thomil, the Destroyer: the sacrifice-or-nothing rider is not run by the mana path, so it must not add for free.
-    const QStringList reasons =
-        reasonsOf("AB$ Mana | Cost$ SubCounter<0/LOYALTY> | Planeswalker$ True | Produced$ B | UnlessCost$ "
-                  "Sac<1/Creature> | UnlessSwitched$ True | UnlessPayer$ You");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Mana.UnlessCost"))) << reasons.join(',').toStdString();
+    // Thomil, the Destroyer: a loyalty line is not a mana ability (CR 605.1a); it goes on the stack, where the
+    // sacrifice-or-nothing UnlessCost$ rider is executed. A plain tap mana line with UnlessCost$ stays manual.
+    const CardFace thomil = faceOf("AB$ Mana | Cost$ SubCounter<0/LOYALTY> | Planeswalker$ True | Produced$ B | "
+                                   "UnlessCost$ Sac<1/Creature> | UnlessSwitched$ True | UnlessPayer$ You");
+    EXPECT_TRUE(manaAbilities(thomil).isEmpty());
+    EXPECT_TRUE(manaAbilityReasons(thomil, 0).isEmpty());
+    const QStringList tapReasons =
+        reasonsOf("AB$ Mana | Cost$ T | Produced$ B | UnlessCost$ Sac<1/Creature> | UnlessSwitched$ True | "
+                  "UnlessPayer$ You");
+    EXPECT_TRUE(tapReasons.contains(QStringLiteral("param:Mana.UnlessCost"))) << tapReasons.join(',').toStdString();
 }
 
 TEST(T5bManaTail, StorageManaAddsAnyColor)

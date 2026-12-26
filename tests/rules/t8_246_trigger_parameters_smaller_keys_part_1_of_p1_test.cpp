@@ -130,12 +130,12 @@ TEST(T8246TriggerParameters, ConditionYouCastThisTurnBadCompareStaysManual)
         << joined(spec.unsupported).toStdString();
 }
 
-// Knights of the Black Rose: `BeginTurn$ You` needs who was monarch as the turn began, a state the server does not
-// keep, so the key keeps its reason.
+// Knights of the Black Rose: `BeginTurn$ You` is read now (TurnHistory::monarchAtTurnStart); any other word keeps the
+// reason.
 TEST(T8246TriggerParameters, BecomeMonarchBeginTurnStaysManual)
 {
     const TriggerSpec spec = parseTrigger(
-        "Mode$ BecomeMonarch | ValidPlayer$ Opponent | BeginTurn$ You | TriggerZones$ Battlefield | Execute$ X");
+        "Mode$ BecomeMonarch | ValidPlayer$ Opponent | BeginTurn$ Opponent | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("BeginTurn"))) << joined(spec.unsupported).toStdString();
 }
 
@@ -148,12 +148,12 @@ TEST(T8246TriggerParameters, BecomesTargetOnceRandomStaysManual)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("Random"))) << joined(spec.unsupported).toStdString();
 }
 
-// CheckOnTriggeredCard$ counts on the triggered card, not the host; the gate counts with the host as source, so it
-// keeps its reason.
-TEST(T8246TriggerParameters, CheckOnTriggeredCardStaysManual)
+// CheckOnTriggeredCard$ counts on the triggered card, not the host. Only an entering card and one that left the
+// battlefield are judged that way; a move between other zones keeps the reason.
+TEST(T8246TriggerParameters, CheckOnTriggeredCardStaysManualForOtherMoves)
 {
     const TriggerSpec spec =
-        parseTrigger("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+        parseTrigger("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Exile | ValidCard$ Card.Self | "
                      "CheckOnTriggeredCard$ X GE4 | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard"))) << joined(spec.unsupported).toStdString();
 }

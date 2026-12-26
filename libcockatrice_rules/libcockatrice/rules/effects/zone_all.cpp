@@ -12,6 +12,8 @@
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -90,8 +92,17 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool digAfterShuffle =
             shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+        // T8-601: a Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
+        // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
+        const QString playDefined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
+                                        !link.param(QStringLiteral("ValidZone")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Valid")).contains(QLatin1String("Library")) &&
+                                        !playDefined.contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
         if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
-            !exchangeBeforeShuffle) {
+            !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -141,6 +152,20 @@ void checkChangeTypeAlternative(const QString &alt,
     }
 }
 
+/// True when every ChangeType$ alternative names the targeted permanent itself (`TargetedCard.Self`) or what is
+/// attached to it (`AttachedTo Targeted`), so a card target narrows the move to that permanent and its attachments.
+bool changeTypeNamesTargetedCard(const QString &changeType)
+{
+    for (const QString &alt : changeType.split(QLatin1Char(','))) {
+        const QString trimmed = alt.trimmed();
+        if (trimmed != QLatin1String("TargetedCard.Self") && !trimmed.endsWith(QLatin1String(".AttachedTo Targeted")) &&
+            !trimmed.endsWith(QLatin1String("+AttachedTo Targeted"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// ChangeZoneAll from the battlefield, one graveyard, exile, hand or library to the battlefield, a graveyard, exile,
 /// hand, library or the command zone, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True),
 /// on the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1).
@@ -148,7 +173,8 @@ void checkChangeTypeAlternative(const QString &alt,
 /// origins may also shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player)
 /// and ChangeNum$ keep the link manual. STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted
 /// player's graveyard/hand/library, or on permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on
-/// the battlefield.
+/// the battlefield. A `ValidTgts$` naming one permanent moves that permanent and/or what is attached to it, from the
+/// battlefield to a hand, graveyard or exile (changeTypeNamesTargetedCard).
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ChangeType",
@@ -177,7 +203,32 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "WithCountersType",
                                           "WithCountersAmount",
                                           "StaticEffect"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // t8-084: `DefinedPlayer$` beside a `Defined$` that names the same player only restates whose zone it is
+    // (Teferi's Puzzle Box); a different or lone DefinedPlayer$ stays refused.
+    QSet<QString> allowedHere = allowed;
+    if (ability.has(QStringLiteral("DefinedPlayer")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+            ability.param(QStringLiteral("Defined")).trimmed()) {
+        allowedHere.insert(QStringLiteral("DefinedPlayer"));
+    }
+    // t8-757: `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
+    // takes the value from the selector. A name no selector test reads stays refused.
+    if (ability.has(QStringLiteral("AbilityCount"))) {
+        const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
+        // Only X: the resolver (ZoneAllHandler::planMoveAll) and selectorXReadable evaluate SVar:X alone.
+        static const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)X(?![A-Za-z0-9_])"));
+        if (var == QLatin1String("X") && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
+            allowedHere.insert(QStringLiteral("AbilityCount"));
+        }
+    }
+    // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
+    // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.
+    if (ability.has(QStringLiteral("ChangeNum")) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1") &&
+        ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("TopGraveyardCreature"))) {
+        allowedHere.insert(QStringLiteral("ChangeNum"));
+    }
+    QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
     if (ability.has(QStringLiteral("Hidden")) &&
@@ -304,6 +355,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         reasons.append(QStringLiteral("param:ChangeZoneAll.ExileFaceDown"));
     }
     bool playerTargeted = false;
+    bool cardTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn
@@ -313,11 +365,22 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
                          targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
+        cardTargeted =
+            target.players == TargetSpec::None && target.hasCards && target.isSupported() &&
+            !ability.has(QStringLiteral("TargetMin")) && !ability.has(QStringLiteral("TargetMax")) &&
+            !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Shuffle")) &&
+            spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Battlefield &&
+            spec.hasDestination &&
+            (spec.destination == ZoneMoveSpec::Zone::Hand || spec.destination == ZoneMoveSpec::Zone::Graveyard ||
+             spec.destination == ZoneMoveSpec::Zone::Exile) &&
+            changeTypeNamesTargetedCard(spec.changeType);
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :
          (spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).split(QLatin1Char(','))) {
-        checkChangeTypeAlternative(alt.trimmed(), playerTargeted, svars, reasons);
+        // `TargetedCard.Self` is the targeted card itself, which the selector spells `Targeted`.
+        const bool self = cardTargeted && alt.trimmed() == QLatin1String("TargetedCard.Self");
+        checkChangeTypeAlternative(self ? QStringLiteral("Targeted") : alt.trimmed(), playerTargeted, svars, reasons);
     }
     // UseAllOriginZones$ True: every listed origin zone is moved, not one chosen. Hand + graveyard (+ battlefield)
     // shuffled into the library is resolved.
@@ -355,6 +418,26 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                   to == ZoneMoveSpec::Zone::Hand || to == ZoneMoveSpec::Zone::Battlefield ||
                                   to == ZoneMoveSpec::Zone::Command;
     }
+    // Several origin zones moved one after the other (`Origin$ Graveyard,Exile | Destination$ Hand`): no target
+    // player and no UseAllOriginZones, so the handler runs one move per origin. Each origin must be a zone it moves
+    // from, the origins must differ, and the destination must differ from each; no library placement is involved.
+    bool multiOriginList = !playerTargeted && !useAll && spec.origins.size() >= 2 && spec.hasDestination &&
+                           !ability.has(QStringLiteral("Shuffle")) && !ability.has(QStringLiteral("LibraryPosition")) &&
+                           !ability.has(QStringLiteral("RandomOrder")) && !ability.has(QStringLiteral("ValidTgts"));
+    QSet<ZoneMoveSpec::Zone> seenListOrigins;
+    for (const ZoneMoveSpec::Zone z : spec.origins) {
+        const bool okOrigin = z == ZoneMoveSpec::Zone::Hand || z == ZoneMoveSpec::Zone::Graveyard ||
+                              z == ZoneMoveSpec::Zone::Battlefield || z == ZoneMoveSpec::Zone::Exile;
+        if (!okOrigin || seenListOrigins.contains(z) || z == spec.destination) {
+            multiOriginList = false;
+        }
+        seenListOrigins.insert(z);
+    }
+    if (multiOriginList) {
+        const ZoneMoveSpec::Zone to = spec.destination;
+        multiOriginList = to == ZoneMoveSpec::Zone::Exile || to == ZoneMoveSpec::Zone::Graveyard ||
+                          to == ZoneMoveSpec::Zone::Hand || to == ZoneMoveSpec::Zone::Battlefield;
+    }
     const QString shuffleVal = ability.param(QStringLiteral("Shuffle")).trimmed();
     const bool hasShuffle = ability.has(QStringLiteral("Shuffle"));
     const bool shuffleTrue = shuffleVal == QLatin1String("True");
@@ -372,6 +455,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // checked below: Shuffle$ True into the library, no LibraryPosition / RandomOrder
     } else if (multiOriginPlayerTarget) {
         // one move per origin, each one the single-origin rules below already run for a targeted player
+    } else if (multiOriginList) {
+        // one move per origin, each one the single-origin rules below already run
+    } else if (spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Command && spec.hasDestination &&
+               spec.destination == ZoneMoveSpec::Zone::Battlefield && !playerTargeted &&
+               !ability.has(QStringLiteral("ValidTgts"))) {
+        // Command zone onto the battlefield ("put all commanders from the command zone onto the battlefield"): the
+        // handler scans each player's command zone like any other origin.
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
@@ -418,7 +508,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == ZoneMoveSpec::Zone::Hand || spec.origins.first() == ZoneMoveSpec::Zone::Library);
-        if (!playerTargeted || (!fromTargetable && !multiOriginPlayerTarget)) {
+        if (!cardTargeted && (!playerTargeted || (!fromTargetable && !multiOriginPlayerTarget))) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));
         }
     }
@@ -486,13 +576,12 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         if (who.kind == PlayerSpec::Kind::OriginalHostController) {
             // It names the controller of the card Defined$ OriginalHost reads; without that card there is nobody.
             resolvedPlayer = hostController;
-        } else if (who.kind == PlayerSpec::Kind::TargetedController ||
-                   who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TargetedPlayer ||
-                   who.kind == PlayerSpec::Kind::TargetedOrController) {
+        } else if (who.kind == PlayerSpec::Kind::TargetedController || who.kind == PlayerSpec::Kind::TargetedOwner ||
+                   who.kind == PlayerSpec::Kind::TargetedPlayer || who.kind == PlayerSpec::Kind::TargetedOrController) {
             // The server reads these from this link's target, or from one an earlier link took (Defined$ Targeted).
             resolvedPlayer =
                 hasValid || (hasDefined && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind ==
-                                              DefinedSpec::Targeted);
+                                               DefinedSpec::Targeted);
         }
         if (controller != QLatin1String("You") && !resolvedPlayer) {
             reasons.append(QStringLiteral("param:SacrificeAll.Controller"));

@@ -94,8 +94,11 @@ const char *kScripts[][2] = {
                  "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
                  "SVar:TrigExplore:DB$ Explore\n"},
     {"lord", "Name:Test Merfolk Lord\nManaCost:2 U\nTypes:Creature Merfolk\nPT:1/1\n"
-                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
-                "SVar:TrigExplore:DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl\n"},
+             "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
+             "SVar:TrigExplore:DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl\n"},
+    {"twice", "Name:Test Twice Explorer\nManaCost:2 G\nTypes:Creature Scout\nPT:1/1\n"
+              "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
+              "SVar:TrigExplore:DB$ Explore | Num$ 2\n"},
     {"merfolk", "Name:Test Merfolk\nManaCost:U\nTypes:Creature Merfolk\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -110,6 +113,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Explorer", "main");
     deck.addCard("Test Merfolk Lord", "main");
+    deck.addCard("Test Twice Explorer", "main");
     deck.addCard("Test Merfolk", "main");
     deck.addCard("Test Void", "main");
     for (int i = 0; i < 10; ++i) {
@@ -119,6 +123,8 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
+// Note: this test is grouped; the `RNG_Abstract *rng = nullptr;` global the server library references is defined by the
+// group, not here.
 class ExploreTest : public ::testing::Test
 {
 protected:
@@ -310,7 +316,8 @@ TEST_F(ExploreTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Self")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.NoSuchSelector!")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Num$ 2")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Num$ 2")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Num$ 0")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | ValidTgts$ Creature.YouCtrl")), QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Explore")), nullptr);
 }
@@ -346,6 +353,30 @@ TEST_F(ExploreTest, HandTapOffersTheTriggerAndALandGoesToHand)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), "Forest");
+}
+
+TEST_F(ExploreTest, NumTwoExploresTwiceInOneResolve)
+{
+    startGame();
+    Server_Card *explorer = put(players[0], "Test Twice Explorer", ZoneNames::TABLE);
+    toTop(players[0], "Test Bear");
+    toTop(players[0], "Forest");
+    TAP_AND_OFFER(explorer);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_EQ(request.prompt().options_size(), 2) << "the second explore reveals the nonland Bear";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1)
+        << "the first was a land";
+    EXPECT_EQ(plusCounters(explorer), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(plusCounters(explorer), 0);
 }
 
 TEST_F(ExploreTest, NonlandGetsACounterAndCanStayOnTop)

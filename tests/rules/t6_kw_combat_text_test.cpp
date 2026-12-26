@@ -32,11 +32,20 @@ QStringList animateReasons(const QString &line, const QMap<QString, QString> &sv
 // carries is readable here too. The trigger or number behind it stays with the players.
 TEST(T6KwCombatText, AnimateKeywordsCarryParameterisedCombatKeywords)
 {
-    for (const char *kw : {"Bushido:1", "Bloodthirst:3", "Toxic:9"}) {
+    for (const char *kw : {"Bushido:1", "Toxic:9"}) {
         const QStringList reasons = animateReasons(
             QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ %1 | Duration$ Permanent").arg(QLatin1String(kw)));
         EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
     }
+}
+
+// Bloodthirst puts its counters on as the creature enters, and the server reads that from printed keywords only, so a
+// granted one would do nothing (#3649).
+TEST(T6KwCombatText, AnimateKeywordsRefuseAGrantedBloodthirst)
+{
+    const QStringList reasons =
+        animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Bloodthirst:3 | Duration$ Permanent"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("keyword:Bloodthirst:3"))) << reasons.join(',').toStdString();
 }
 
 // The same grant still refuses an amount nothing defines.

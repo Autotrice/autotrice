@@ -104,11 +104,9 @@ TEST(T5RepeateachRememberedValuesB, ChangeZoneAttachedToRememberedStaysManual)
         << reasonsOf(kRepeatCards, script).toStdString();
 }
 
-TEST(T5RepeateachRememberedValuesB, CloneTargetRememberedStaysManual)
+TEST(T5RepeateachRememberedValuesB, CloneTargetRememberedReadsTheIterationCard)
 {
-    // CloneTarget$ has its own subject forms (Targeted, Self, Valid <selector>); a remembered card is not one.
+    // t8-660: CloneTarget$ Remembered is the framed iteration card, which becomes a copy of the Defined$ card.
     const char *script = "SVar:DBA:DB$ Clone | CloneTarget$ Remembered | Defined$ You\n";
-    EXPECT_FALSE(supported(kRepeatCards, script));
-    EXPECT_TRUE(reasonsOf(kRepeatCards, script).contains(QLatin1String("CloneTarget")))
-        << reasonsOf(kRepeatCards, script).toStdString();
+    EXPECT_TRUE(supported(kRepeatCards, script)) << reasonsOf(kRepeatCards, script).toStdString();
 }

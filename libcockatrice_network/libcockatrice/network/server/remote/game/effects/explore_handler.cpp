@@ -8,18 +8,17 @@
 // with a notice when it isn't. Generic over every card: it never reads a card name.
 
 #include "../defined_resolver.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
-
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
 #include <QHash>
 #include <QVariant>
@@ -30,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -255,6 +255,45 @@ public:
         }
         if (named.isEmpty()) {
             return QStringLiteral("no creature is left to explore; resolve it by hand");
+        }
+        // Num$ N: every explorer explores N times in a row (CR 701.44: "explores twice" is two separate explores).
+        int times = 1;
+        if (link.has(QStringLiteral("Num")) &&
+            (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
+            return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+        }
+        // "If a creature you control would explore, instead it explores, then it explores again" (Topography
+        // Tracker): each explorer's count is multiplied by its controller's lines.
+        QList<int> perEntry;
+        bool repeated = false;
+        for (const EffectTarget &entry : named) {
+            const Server_Card *unknown = nullptr;
+            const int repeat = ctx.library && entry.controller
+                                   ? effectsupport::replacedEventTimes(*ctx.library, ctx.players, entry.controller,
+                                                                       rules::ReplacementSpec::ExploreEvent, &unknown)
+                                   : 1;
+            if (unknown) {
+                const QString reason =
+                    QStringLiteral("%1 changes how a creature explores; resolve it by hand").arg(nameOf(unknown));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            perEntry.append(times * repeat);
+            repeated = repeated || repeat != 1;
+        }
+        if (times != 1 || repeated) {
+            const QList<EffectTarget> once = named;
+            named.clear();
+            for (int e = 0; e < once.size(); ++e) {
+                const EffectTarget &entry = once.at(e);
+                for (int i = 0; i < perEntry.at(e); ++i) {
+                    named.append(entry);
+                }
+            }
+            if (named.isEmpty()) {
+                return {};
+            }
         }
         // Each creature explores in turn. A land leaves the library and so does a card put into the graveyard; a card
         // left on top is revealed again by the next explorer. `used[controller]` is how many cards of that library the

@@ -15,6 +15,9 @@ class EffectRegistry;
 void registerSeekChecks(EffectRegistry &registry);
 void registerMakeCardChecks(EffectRegistry &registry);
 
+/// A Draft `Spellbook$` list: the distinct card names, comma-separated in the script.
+QStringList draftSpellbook(const QString &spellbook);
+
 /// The selectors of a Seek `Types$` list: one per comma-separated entry, each seeked separately.
 QStringList seekTypesList(const QString &types);
 

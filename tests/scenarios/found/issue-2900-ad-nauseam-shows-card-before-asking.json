@@ -1,0 +1,101 @@
+{
+  "name": "issue-2900-ad-nauseam-shows-card-before-asking",
+  "origin": "#2900: Ad Nauseam must reveal the top card, put it into hand and lose its mana value in life before asking whether to repeat (Lightning Bolt: 40 -> 39), not ask a blind repeat count first",
+  "cards": [
+    "Ad Nauseam",
+    "Lightning Bolt",
+    "Grizzly Bears",
+    "Swamp"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Ad Nauseam"
+      ],
+      "battlefield": [
+        "Swamp",
+        "Swamp",
+        "Swamp",
+        "Swamp",
+        "Swamp"
+      ],
+      "library_top": [
+        "Lightning Bolt",
+        "Grizzly Bears",
+        "Swamp"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Ad Nauseam",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Ad Nauseam",
+      "from": "stack",
+      "payment": {
+        "b": 5
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Ad Nauseam",
+      "expect": {
+        "zones": {
+          "A.hand": [
+            "Lightning Bolt"
+          ]
+        },
+        "life": {
+          "A": 39
+        },
+        "prompt": {
+          "kind": "CONFIRM"
+        }
+      }
+    }
+  ],
+  "xfail": "#2900 (open): resolving Ad Nauseam opens the blind repeat question (CONFIRM) first; the top card is still in the library (hand empty) and no life has been lost"
+}

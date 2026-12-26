@@ -70,19 +70,35 @@ TEST(DefinedKeyOnApisA, BranchReadsDefinedAsARestatementForItsArms)
     EXPECT_TRUE(has(bogus, QStringLiteral("param:Branch.Defined"))) << joined(bogus).toStdString();
 }
 
+TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
+{
+    // #2924 and #2977: these APIs act for the one player Defined$ names.
+    for (const char *link : {"SVar:DBNext:DB$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
+                             "SVar:DBNext:DB$ Incubate | Defined$ TargetedController | Amount$ 2"}) {
+        const QStringList reasons = reasonsFor(
+            QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBNext"), QString::fromLatin1(link));
+        EXPECT_TRUE(reasons.isEmpty()) << link << ' ' << joined(reasons).toStdString();
+    }
+    for (const char *line : {"A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | PeekAmount$ 1",
+                             "A:SP$ TapAll | ValidCards$ Creature | Defined$ You"}) {
+        const QStringList reasons = reasonsFor(QString::fromLatin1(line));
+        EXPECT_TRUE(reasons.isEmpty()) << line << ' ' << joined(reasons).toStdString();
+    }
+}
+
 TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
 {
-    // These resolvers don't read Defined$ (or read it only for another shape), so the key stays refused: each needs
-    // its handler, not the support seam.
+    // Forms that stay refused: a word that names several players, a chosen card for Assimilate, or `Targeted` on a
+    // PumpAll with no target (read since #2977 when an earlier link has one).
     const auto refused = [](const QStringList &reasons, const QString &want) { return reasons.contains(want); };
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Amass | Type$ Goblin | Num$ 2 | "
-                                                  "Defined$ TargetedController")),
+                                                  "Defined$ Player")),
                         QStringLiteral("param:Amass.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Assimilate | Defined$ ChosenCard")),
                         QStringLiteral("param:Assimilate.Defined")));
-    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Incubate | Defined$ TargetedController | Amount$ 2")),
+    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Incubate | Defined$ Player | Amount$ 2")),
                         QStringLiteral("param:Incubate.Defined")));
-    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | "
+    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ Player | "
                                                   "PeekAmount$ 1")),
                         QStringLiteral("param:PeekAndReveal.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ PumpAll | ValidCards$ Creature | Defined$ Targeted | "
@@ -90,7 +106,7 @@ TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
                         QStringLiteral("param:PumpAll.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ RollDice | Defined$ Player | Sides$ 20")),
                         QStringLiteral("param:RollDice.Defined")));
-    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ TapAll | ValidCards$ Creature | Defined$ You")),
+    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ TapAll | ValidCards$ Creature | Defined$ Player")),
                         QStringLiteral("param:TapAll.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ UntapAll | ValidCards$ Creature | Defined$ Opponent")),
                         QStringLiteral("param:UntapAll.Defined")));

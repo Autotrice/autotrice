@@ -289,10 +289,24 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
     EXPECT_TRUE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
-    EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
-    EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
-    EXPECT_TRUE(has(reasonsFor(card("Calming Verse")), QStringLiteral("condition:after-destroyall")));
+    // (T8-643: Prophesied End and Faller's Faithful read the target as it was before the Destroy, so they pass.)
+    EXPECT_FALSE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
+    EXPECT_FALSE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
+    // The shape of Calming Verse with a second link that asks something, which can't be guarded.
+    EXPECT_TRUE(has(reasonsFor(QStringLiteral("Name:Test Verse\nManaCost:3 G\nTypes:Sorcery\n"
+                                              "A:SP$ DestroyAll | ValidCards$ Enchantment.YouDontCtrl | "
+                                              "SubAbility$ DBDraw\n"
+                                              "SVar:DBDraw:DB$ Draw | NumCards$ 2 | Upto$ True | "
+                                              "ConditionPresent$ Land.untapped+YouCtrl | ConditionCompare$ GE1\n")),
+                    QStringLiteral("condition:after-destroyall")));
     EXPECT_TRUE(has(reasonsFor(card("Timesifter")), QStringLiteral("condition:after-dig")));
+}
+
+// #2932: a gated DestroyAll is guardable too: Calming Verse's untapped land is looked for when the second step runs.
+TEST(T8_219ConditionGates, AGuardedDestroyAllClearsItsReason)
+{
+    const QStringList reasons = reasonsFor(card("Calming Verse"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
 
 // t8-444: the gated DealDamage / DamageAll / Counter links are guardable now, so these cards are planned with a

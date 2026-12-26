@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -106,16 +107,33 @@ const char *kScripts[][2] = {
     {"cap", "Name:Test Cap\nManaCost:1\nTypes:Sorcery\n"
             "A:SP$ ChangeZone | ValidTgts$ Player | Chooser$ You | Origin$ Library | Destination$ Exile | "
             "ChangeType$ Card | ChangeNum$ 3 | Mandatory$ True | IsCurse$ True\n"},
+    // An opponent of the caster picks from the targeted player's library.
+    {"oppcap", "Name:Test Opponent Cap\nManaCost:1\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Player | DefinedPlayer$ Targeted | Chooser$ Opponent | Origin$ Library | "
+               "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     // A chosen player is not a form the server reads.
     {"chosen", "Name:Test Chosen\nManaCost:1 G\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | Destination$ Battlefield | "
                "ChangeType$ Land.Basic | Chooser$ ChosenPlayer\n"},
 };
 
+/// The reason of the last notice, for a failure message.
+std::string refusalOf(const GameEventStorage &ges)
+{
+    std::string reason;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            reason = item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    return reason;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fetch", "Test Tutor", "Test Cap", "Test Chosen", "Test Dtutor"}) {
+    for (const char *name :
+         {"Test Fetch", "Test Tutor", "Test Cap", "Test Chosen", "Test Dtutor", "Test Opponent Cap"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -402,6 +420,33 @@ TEST_F(ChangezoneChooserRestTest, CasterSearchesTargetedPlayersLibraryWhenChoose
     pickFirst(players[0], {players[1], players[2]}, request, 3);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 3);
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deckB - 3);
+}
+
+TEST_F(ChangezoneChooserRestTest, AnOpponentOfTheCasterSearchesTheTargetedPlayersLibrary)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Opponent Cap", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+    const int deckB = count(players[1], ZoneNames::DECK);
+    const int handB = count(players[1], ZoneNames::HAND);
+    const int handC = count(players[2], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges);
+    const Event_PromptRequest who = requestOf(ges);
+    ASSERT_EQ(who.prompt().options_size(), 2) << "the caster says which opponent";
+    Command_PromptResponse pick;
+    pick.set_prompt_id(who.prompt().prompt_id());
+    pick.add_option(1); // player C
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, asked), Response::RespOk);
+    const Event_PromptRequest search = requestOf(asked);
+    ASSERT_GE(search.prompt().options_size(), 1);
+    pickFirst(players[2], {players[0], players[1]}, search, 1);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckB - 1);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), handB + 1) << "into its owner's hand";
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), handC);
 }
 
 TEST_F(ChangezoneChooserRestTest, ChosenPlayerChoosingStaysManualAndMovesNothing)

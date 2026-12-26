@@ -55,6 +55,9 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeVoteDoneHandler());
+    add(effecthandlers::makeChangeSpeedHandler());
+    add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
@@ -75,6 +78,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
+    add(effecthandlers::makeMutateMergeHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());
@@ -93,6 +97,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
+    add(effecthandlers::makeControlPlayerHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
@@ -107,6 +112,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeChangeTextHandler());
+    add(effecthandlers::makeExchangeTextBoxHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makeAttackEnlistHandler());

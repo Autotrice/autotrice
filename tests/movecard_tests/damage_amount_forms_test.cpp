@@ -15,6 +15,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -496,8 +497,8 @@ TEST_F(DamageAmountFormsTest, GiselaHalvesDamageToHerControllersCreatureOnly)
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *mine = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *theirs = put(players[2], "Test Bear", ZoneNames::TABLE);
-    mine->setPT("9/9");
-    theirs->setPT("9/9");
+    typePt(mine, "9/9");
+    typePt(theirs, "9/9");
     ASSERT_EQ(boltTo(players[0], "Test Bolt Five", mine), Response::RespOk);
     EXPECT_EQ(mine->getDamage(), 2);
     ASSERT_EQ(boltTo(players[0], "Test Bolt Five", theirs), Response::RespOk);
@@ -579,7 +580,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageIsTripled)
     startGame();
     put(players[0], "Test City", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("4/4");
+    typePt(attacker, "4/4");
     combatHit(attacker, 1);
     EXPECT_EQ(life(players[1]), 28); // 4 * 3
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -591,7 +592,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageIsHalvedForTheHolderOnly)
     startGame();
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("5/5");
+    typePt(attacker, "5/5");
     combatHit(attacker, 1);
     EXPECT_EQ(life(players[1]), 38); // 3 of 5 prevented
 }
@@ -601,7 +602,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageToTheOtherOpponentIsNotHalved)
     startGame();
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("5/5");
+    typePt(attacker, "5/5");
     combatHit(attacker, 2);
     EXPECT_EQ(life(players[2]), 35);
     EXPECT_EQ(life(players[1]), 40);

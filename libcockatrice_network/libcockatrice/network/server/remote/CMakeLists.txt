@@ -16,6 +16,7 @@ set(HEADERS
     game/undo_entries.h
     game/rewind_vote.h
     game/server_card_effects.h
+    game/left_effects.h
     game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h
@@ -90,6 +91,7 @@ add_library(
   game/effects/copy_spell_handler.cpp
   game/effects/change_targets_handler.cpp
   game/effects/change_text_handler.cpp
+  game/effects/exchange_text_box_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
@@ -124,6 +126,9 @@ add_library(
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/day_time_handler.cpp
+  game/effects/vote_done_handler.cpp
+  game/effects/change_speed_handler.cpp
+  game/effects/noted_players_handler.cpp
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/charm_memory_handler.cpp
@@ -133,6 +138,7 @@ add_library(
   game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
+  game/effects/control_player_handler.cpp
   game/effects/detain_handler.cpp
   game/effects/soulbond_handler.cpp
   game/effects/endure_handler.cpp
@@ -187,6 +193,7 @@ add_library(
   game/server_mana.cpp
   game/server_morph.cpp
   game/server_granted_abilities.cpp
+  game/server_ignore_effect.cpp
   game/server_control_statics.cpp
   game/server_keyword_statics.cpp
   game/server_lost_abilities.cpp

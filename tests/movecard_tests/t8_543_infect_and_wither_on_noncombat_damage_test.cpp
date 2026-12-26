@@ -115,6 +115,33 @@ const char *kScripts[][2] = {
                    "Description$ redirect it\n"
                    "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                    "VarType$ Player\n"},
+    // #2992: counter lines the server can't apply. The first is Melira, the Living Cure's.
+    {"cure", "Name:Test Cure\nManaCost:G W\nTypes:Creature Human\nPT:3/3\n"
+             "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
+             "ReplaceWith$ OnlyOnePoison | Description$ only one\n"
+             "SVar:OnlyOnePoison:DB$ ReplaceCounter | ValidCounterType$ POISON | Amount$ 1 | "
+             "SubAbility$ DBImmediateTrigger\n"
+             "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | Static$ True | Execute$ TrigEffect | "
+             "AfterReplacement$ True\n"
+             "SVar:TrigEffect:DB$ Effect | StaticAbilities$ NoMorePoison\n"
+             "SVar:NoMorePoison:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON\n"},
+    {"balm", "Name:Test Balm\nManaCost:1 W\nTypes:Enchantment\n"
+             "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | ValidCounterType$ M1M1 | "
+             "ReplaceWith$ OnlyOne | Description$ only one\n"
+             "SVar:OnlyOne:DB$ ReplaceCounter | ValidCounterType$ M1M1 | Amount$ 1\n"},
+    {"shell", "Name:Test Shell\nManaCost:1 W\nTypes:Creature Turtle\nPT:3/6\n"
+              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Card.Self | ValidCounterType$ M1M1 | "
+              "ReplaceWith$ OnlyOne | Description$ only one\n"
+              "SVar:OnlyOne:DB$ ReplaceCounter | ValidCounterType$ M1M1 | Amount$ 1\n"},
+    {"reflector", "Name:Test Reflector\nManaCost:1 R\nTypes:Enchantment\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Back | "
+                  "PreventionEffect$ True | AlwaysReplace$ True\n"
+                  "SVar:Back:DB$ DealDamage | Defined$ ReplacedSourceController | NumDmg$ X\n"
+                  "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"martyrdom", "Name:Test Martyrdom\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgEnchanted | "
+                  "DamageTarget$ Enchanted\n"
+                  "SVar:DmgEnchanted:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Enchanted | VarType$ Card\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -122,7 +149,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Ram", "Test Elf", "Test Blast", "Test Spray", "Test Venom",
-                             "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall"}) {
+                             "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall", "Test Cure",
+                             "Test Balm", "Test Shell", "Test Reflector", "Test Martyrdom"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -315,6 +343,22 @@ protected:
         (void)resolve(spell, ges); // a refused resolve answers RespContextError; refusalOf names the reason
         return refusalOf(ges);
     }
+
+    /// #2992: @p name cast at @p target is left to the players because of @p replacer, and changes nothing.
+    void expectLeftToThePlayers(const QString &name, Server_ArrowTarget *target, const char *replacer)
+    {
+        const QString refusal = castAndResolve(name, target);
+        EXPECT_TRUE(refusal.contains(QString::fromLatin1(replacer)) && refusal.contains("how counters are put"))
+            << refusal.toStdString();
+        for (Server_Player *player : players) {
+            EXPECT_EQ(player->getLifeTotal(), 40);
+            EXPECT_EQ(poisonOf(player), 0);
+            for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+                EXPECT_EQ(countersOf(card, "M1M1"), 0) << card->getName().toStdString();
+                EXPECT_EQ(card->getDamage(), 0) << card->getName().toStdString();
+            }
+        }
+    }
 };
 
 TEST_F(T8_543Test, WitherSpellToACreatureIsMinusCounters)
@@ -431,6 +475,83 @@ TEST_F(T8_543Test, RedirectedInfectDamageToAPlayerIsPoison)
     EXPECT_EQ(poisonOf(players[0]), 2) << "the redirect sent the infect damage to the source's controller";
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(T8_543Test, InfectSpellToAPlayerWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[1], "Test Cure", ZoneNames::TABLE, "3/3");
+    expectLeftToThePlayers("Test Spray", players[1], "Test Cure");
+}
+
+TEST_F(T8_543Test, WitherSpellToAPlayerIgnoresCounterLines)
+{
+    startGame();
+    put(players[1], "Test Cure", ZoneNames::TABLE, "3/3");
+    EXPECT_EQ(castAndResolve("Test Blast", players[1]), QString()) << "no counters are put";
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+}
+
+TEST_F(T8_543Test, WitherSpellToACreatureWithItsOwnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    Server_Card *shell = put(players[1], "Test Shell", ZoneNames::TABLE, "3/6");
+    ASSERT_NE(shell, nullptr);
+    expectLeftToThePlayers("Test Blast", shell, "Test Shell");
+}
+
+TEST_F(T8_543Test, EachDamageToAPlayerWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE, "1/1");
+    put(players[0], "Test Bear", ZoneNames::TABLE, "3/3"); // its ordinary damage is not dealt alone
+    put(players[1], "Test Cure", ZoneNames::TABLE, "3/3");
+    expectLeftToThePlayers("Test Plague", players[1], "Test Cure");
+}
+
+TEST_F(T8_543Test, EachDamageToACreatureWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE, "1/1");
+    put(players[1], "Test Balm");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    ASSERT_NE(bear, nullptr);
+    expectLeftToThePlayers("Test Swarm", bear, "Test Balm");
+}
+
+TEST_F(T8_543Test, RedirectedWitherDamageWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[1], "Test Guard", ZoneNames::TABLE, "2/6");
+    put(players[1], "Test Balm");
+    expectLeftToThePlayers("Test Blast", players[1], "Test Balm");
+}
+
+TEST_F(T8_543Test, WitherDamageRedirectedByAnAuraWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    Server_Card *aura = put(players[1], "Test Martyrdom");
+    ASSERT_TRUE(bear && aura);
+    aura->setParentCard(bear);
+    put(players[1], "Test Balm");
+    expectLeftToThePlayers("Test Blast", players[1], "Test Balm");
+}
+
+TEST_F(T8_543Test, RedirectedInfectDamageWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[1], "Test Mirrorwall");
+    put(players[0], "Test Cure", ZoneNames::TABLE, "3/3");
+    expectLeftToThePlayers("Test Spray", players[1], "Test Cure");
+}
+
+TEST_F(T8_543Test, ReflectedInfectDamageWithAnUnreadCounterLineIsLeftToThePlayers)
+{
+    startGame();
+    put(players[1], "Test Reflector");
+    put(players[0], "Test Cure", ZoneNames::TABLE, "3/3");
+    expectLeftToThePlayers("Test Spray", players[1], "Test Cure");
 }
 
 } // namespace

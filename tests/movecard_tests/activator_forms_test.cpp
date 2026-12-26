@@ -336,18 +336,28 @@ TEST_F(ActivatorFormsTest, PlainAbilityRefusesAnotherPlayer)
     EXPECT_EQ(activate(players[0], plain, players[0]->getPlayerId()), Response::RespOk);
 }
 
-// Player.Owner needs the card's owner, which the server does not track: stays manual for everyone.
-TEST_F(ActivatorFormsTest, OwnerFormStaysManual)
+// Player.Owner: only the owner may activate it, whoever controls the permanent now (Personal Incarnation).
+TEST_F(ActivatorFormsTest, OwnerFormAllowsOnlyTheOwner)
 {
     startGame();
     Server_Card *heir = put(players[0], "Test Heir");
     ASSERT_NE(heir, nullptr);
-    EXPECT_NE(activate(players[0], heir, players[0]->getPlayerId()), Response::RespOk);
-    EXPECT_NE(activate(players[1], heir, players[0]->getPlayerId()), Response::RespOk);
-    EXPECT_EQ(stackSize(players[0]) + stackSize(players[1]), 0);
+    EXPECT_NE(activate(players[1], heir, players[0]->getPlayerId()), Response::RespOk) << "not the owner";
+    EXPECT_EQ(stackSize(players[1]), 0);
+    EXPECT_EQ(activate(players[0], heir, players[0]->getPlayerId()), Response::RespOk) << "owner and controller";
+    EXPECT_EQ(stackSize(players[0]), 1);
+
+    // A permanent player 0 controls but player 1 owns.
+    Server_Card *borrowed = put(players[0], "Test Heir");
+    ASSERT_NE(borrowed, nullptr);
+    borrowed->setOwnerPlayerId(players[1]->getPlayerId());
+    EXPECT_NE(activate(players[0], borrowed, players[0]->getPlayerId()), Response::RespOk) << "only the controller";
+    EXPECT_EQ(stackSize(players[0]), 1);
+    EXPECT_EQ(activate(players[1], borrowed, players[0]->getPlayerId()), Response::RespOk) << "the owner";
+    EXPECT_EQ(stackSize(players[1]), 1);
 }
 
-TEST_F(ActivatorFormsTest, ReadableFormsAreSupportedAndOwnerIsNot)
+TEST_F(ActivatorFormsTest, ReadableFormsAreSupported)
 {
     auto reasons = [&](const char *name) {
         const auto found = server.library.find(QString::fromLatin1(name));
@@ -359,7 +369,7 @@ TEST_F(ActivatorFormsTest, ReadableFormsAreSupportedAndOwnerIsNot)
     EXPECT_TRUE(reasons("Test Well").isEmpty());
     EXPECT_TRUE(reasons("Test Toll").isEmpty());
     EXPECT_TRUE(reasons("Test Ghost").isEmpty());
-    EXPECT_FALSE(reasons("Test Heir").isEmpty());
+    EXPECT_TRUE(reasons("Test Heir").isEmpty());
 }
 
 } // namespace

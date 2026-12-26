@@ -56,6 +56,7 @@ private:
     bool alwaysLookAtTopCard;
     bool staticRevealTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ Player static reveals the top card
     bool staticLookAtTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ You static lets the owner look at it
+    QSet<int> staticRevealedIds;      ///< hand cards a MayLookAt$ Player static has already shown to everyone
     QList<Server_Card *> cards;
     QMap<int, QMap<int, Server_Card *>> coordinateMap; // y -> (x -> card)
     QMap<int, QMultiMap<QString, int>> freePilesMap;   // y -> (cardName -> x)
@@ -171,6 +172,12 @@ public:
     void setAlwaysLookAtTopCard(bool _alwaysLookAtTopCard)
     {
         alwaysLookAtTopCard = _alwaysLookAtTopCard;
+    }
+    /// Hand cards a shared MayLookAt$ static has shown; derived by serverrules::applyTopCardStatics, never stored
+    /// state.
+    [[nodiscard]] QSet<int> &staticRevealedCardIds()
+    {
+        return staticRevealedIds;
     }
     /// MAYLOOKAT-TOPLIB: what the MayLookAt statics in play say, set by serverrules::applyTopCardStatics after every
     /// command. Derived from the board each time, never stored state of its own: the player's setting is kept apart.

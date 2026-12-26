@@ -1,6 +1,6 @@
 /** @file becomes_target_spell_test.cpp
  *  @brief ValidSource$ Spell / Spell.YouCtrl / Spell.OppCtrl on BecomesTarget are offered for a targeting spell
- *         (not an ability on the stack); Spell.Aura stays manual.
+ *         (not an ability on the stack); Spell.Aura needs an Aura spell card.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -101,6 +101,7 @@ const char *kScripts[][2] = {
     {"aura", "Name:Test Aura\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
              "T:Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ Spell.Aura | "
              "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"wrap", "Name:Test Wrap\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant creature\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
 };
 
@@ -112,6 +113,7 @@ std::string makeDeck()
                      : i < 8  ? "Test You"
                      : i < 12 ? "Test Opp"
                      : i < 16 ? "Test Aura"
+                     : i < 20 ? "Test Wrap"
                               : "Test Bolt",
                      "main");
     }
@@ -299,13 +301,16 @@ TEST_F(BecomesTargetSpellTest, OppCtrlOnlyOpponentSpell)
     EXPECT_EQ(offerCount(players[0]), 1);
 }
 
-TEST_F(BecomesTargetSpellTest, SpellAuraStaysManual)
+TEST_F(BecomesTargetSpellTest, SpellAuraOffersOnlyForAnAuraSpell)
 {
     startGame();
     Server_Card *mouse = put(players[0], "Test Aura");
-    Server_Card *own = put(players[0], "Test Bolt", ZoneNames::STACK);
-    ASSERT_EQ(arrow(game, players[0], own, players[0], mouse), Response::RespOk);
-    EXPECT_EQ(offerCount(players[0]), 0);
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(game, players[0], bolt, players[0], mouse), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0) << "an instant is not an Aura spell";
+    Server_Card *wrap = put(players[0], "Test Wrap", ZoneNames::STACK);
+    ASSERT_EQ(arrow(game, players[0], wrap, players[0], mouse), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1) << "an Aura spell targeting it";
 }
 
 TEST_F(BecomesTargetSpellTest, ActivatedAbilityOnStackIsNotASpell)

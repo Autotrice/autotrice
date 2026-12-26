@@ -43,7 +43,7 @@ TEST(ChangezoneCountersAttachedSpecTest, UnsupportedFormsStayManual)
 {
     EXPECT_FALSE(supported(line("WithCountersAmount$ 2").constData()));
     EXPECT_FALSE(supported(line("WithCountersType$ DECAYED").constData()));
-    EXPECT_FALSE(supported(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1").constData()));
+    EXPECT_TRUE(supported(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1").constData()));
     EXPECT_FALSE(
         supported(line("AttachedTo$ TriggeredCardLKICopy | WithCountersType$ P1P1 | Tapped$ True").constData()));
     EXPECT_FALSE(

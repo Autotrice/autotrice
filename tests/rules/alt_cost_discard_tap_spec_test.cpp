@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -48,9 +49,11 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
     EXPECT_TRUE(alt("Discard<1/Island> Discard<1/Card.Other>").reasons.contains("cost:several-picks"));
     EXPECT_TRUE(alt("Discard<1/Swamp> tapXType<1/Creature>").reasons.contains("cost:several-picks"));
     for (const char *cost : {"Discard<1/Hand>", "Discard<1/Random>", "Discard<X/Card>", "Discard<1/CARDNAME>",
-                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>", "tapXType<1/Artifact;Creature>"}) {
+                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
+    // A list of types is read since #3110.
+    EXPECT_TRUE(alt("tapXType<1/Artifact;Creature>").isSupported());
     // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); a bare SharesColorWith names the spell.
     EXPECT_TRUE(alt("tapXType<2/Creature.sharesCreatureTypeWith Targeted>").isSupported());
     EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());
@@ -76,6 +79,19 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    // Dream Halls' alternative cost is read now.
-    EXPECT_TRUE(supported("d/dream_halls.txt"));
+    // Dream Halls grants its cost to other spells: it is no cost of its own, and the payment reads it (#3338).
+    QFile halls(folder + QStringLiteral("/d/dream_halls.txt"));
+    ASSERT_TRUE(halls.open(QIODevice::ReadOnly));
+    const CardFace face = CardScript::parse(QString::fromUtf8(halls.readAll())).faces.value(0);
+    EXPECT_TRUE(AlternativeCostStatic::forSpell(face).isEmpty());
+    ASSERT_EQ(face.statics.size(), 1);
+    const AlternativeCostStatic granted = AlternativeCostStatic::parse(face.statics.first(), face.svars);
+    EXPECT_TRUE(granted.forOtherSpells);
+    EXPECT_TRUE(granted.isSupported()) << granted.reasons.join(",").toStdString();
+    const FaceSupport support = checkSupport(face);
+    QStringList reasons = support.vetoReasons;
+    for (const AbilitySupport &ability : support.abilities) {
+        reasons += ability.reasons;
+    }
+    EXPECT_FALSE(reasons.contains("static:AlternativeCost:other-spells")) << reasons.join(",").toStdString();
 }

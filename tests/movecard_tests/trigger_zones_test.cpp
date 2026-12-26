@@ -139,6 +139,16 @@ const char *kScripts[][2] = {
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
+/// EffectZone$ without TriggerZones$: a conspiracy or scheme names the zone its triggers watch from that way.
+const char *kEffectZoneScripts[][2] = {
+    {"perimeter", "Name:Test Perimeter\nManaCost:no cost\nTypes:Conspiracy\n"
+                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | EffectZone$ Command | Execute$ TrigLife\n"
+                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Opponent | EffectZone$ Command | "
+                  "Execute$ TrigMore\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"
+                  "SVar:TrigMore:DB$ GainLife | LifeAmount$ 5\n"},
+};
+
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"v/veilborn_ghoul.txt", "r/rofellos.txt", "s/swamp.txt", "p/pacifism.txt"};
 
@@ -153,10 +163,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test No Recheck", "Test With Recheck", "Test Mana Not W", "Test First Draw",
-                             "Test Not First Draw"}) {
+                             "Test Not First Draw", "Test Perimeter"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Veilborn Ghoul", "Rofellos", "Pacifism"}) {
+    for (const char *name : {"Veilborn Ghoul", "Rofellos", "Pacifism", "Test Perimeter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -189,6 +199,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kEffectZoneScripts) {
             server.library.addScript(path, text);
         }
         for (const char *file : kRealCards) {
@@ -336,6 +349,20 @@ protected:
             }
         }
         return result;
+    }
+
+    Response::ResponseCode phaseCmd(Server_Player *player, int phase)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
+        return send(player, command);
+    }
+
+    Response::ResponseCode nextTurnCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return send(player, command);
     }
 
     int life(Server_Player *player) const
@@ -496,6 +523,49 @@ TEST_F(TriggerZonesTest, FirstCardInDrawStepFalseAlsoMatchesDrawsOutsideTheStep)
     }
     EXPECT_EQ(first, 0);
     EXPECT_EQ(notFirst, 1);
+}
+
+/// A phase trigger with `EffectZone$ Command` and no TriggerZones$ watches from the command zone.
+TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsOfferedOnOwnUpkeepAndUndoes)
+{
+    startGame(true, true);
+    ASSERT_NE(place(players[0], "Test Perimeter", ZoneNames::COMMAND), nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "only the 'your upkeep' trigger";
+    EXPECT_EQ(offers(players[0]).first()->getName(), "Test Perimeter");
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 2);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsOfferedOnAnOpponentsUpkeep)
+{
+    startGame(true, true);
+    ASSERT_NE(place(players[0], "Test Perimeter", ZoneNames::COMMAND), nullptr);
+    // Its own upkeep first, so passing the turn leaves no offer of it behind.
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the other players' upkeep trigger";
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 5);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsQuietOutsideTheCommandZone)
+{
+    startGame(true, true);
+    ASSERT_NE(place(players[0], "Test Perimeter", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(players[0], "Test Perimeter", ZoneNames::GRAVE), nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 } // namespace

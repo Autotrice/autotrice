@@ -37,6 +37,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -419,13 +420,21 @@ TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
             }
         }
     }
-    for (const char *name : {"Test Targeter", "Test Sacker", "Test Bouncer"}) {
+    for (const char *name : {"Test Sacker", "Test Bouncer"}) {
         for (const auto &[path, text] : kScripts) {
             if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:%1\n").arg(QLatin1String(name)))) {
                 const rules::ManaAbility ability = one(text);
                 EXPECT_FALSE(ability.isSupported()) << name;
                 EXPECT_TRUE(ability.unsupported.contains(QStringLiteral("param:Mana.SubAbility"))) << name;
             }
+        }
+    }
+    // A rider with a target makes it no mana ability (CR 605.1a): it resolves on the stack (#3080).
+    for (const auto &[path, text] : kScripts) {
+        if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:Test Targeter\n"))) {
+            const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+            EXPECT_TRUE(rules::manaAbilities(face).isEmpty());
+            EXPECT_TRUE(rules::checkSupport(face).abilities.value(0).supported);
         }
     }
     // A plain self-damage link keeps its own path (the client shows the damage on the option).

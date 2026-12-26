@@ -27,8 +27,9 @@ namespace resolvearms
 /// F2-5: where a discarded card goes when its owner chose between replacement lines (hand cards only).
 struct DiscardRedirect
 {
-    QString zone;            ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
-    bool madness = false;    ///< exiled by madness: the owner is asked whether to cast it
+    QString zone;         ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
+    bool madness = false; ///< exiled by madness: the owner is asked whether to cast it
+    bool reveal = false;  ///< the replacement reveals the card (library top only)
 };
 
 struct Step
@@ -56,12 +57,16 @@ struct Step
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
-    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
+    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is
+    /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Damage, Life: who the DamageDone event names when a link's DamageSource$ isn't the resolve's own (null: it is)
+    Server_Card *dealtBy = nullptr;
+    int dealtByController = -1;
     /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
     Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
@@ -85,6 +90,8 @@ struct Step
     bool sacrificed = false;
     /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed (#2269)
     bool destroyed = false;
+    /// LeaveBattlefield: the player who controls the spell or ability destroying them (-1 unknown), for ValidCauser$
+    int causerId = -1;
     /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
     Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
@@ -97,7 +104,10 @@ struct Step
     /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
     /// rules::TokenEffect::EndStep value, 0 for nothing).
     int endStepAction = 0;
-    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
+    /// CreateTokens: AtEOTCondition$ (a rules::TokenEffect::EndStepCondition value, 0 for none) of that duty.
+    int endStepCondition = 0;
+    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the
+    /// script's P/T.
     QString tokenPt;
     /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
     /// means none. They are put on within this step, so undo removes them with the tokens.
@@ -107,17 +117,29 @@ struct Step
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
+    /// NamedCounter: PLACER: the player the counters are put by (`Placer$`), so a "whenever a player puts counters"
+    /// trigger and the turn history see that player; -1 keeps the resolving controller.
+    int placerId = -1;
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
     /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
+    /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
+    QString tokenChosenType;
+    QString tokenChosenColor;
+    /// CreateTokens: AddTriggersFrom: {card name, "#T<n>"} of the triggered abilities each token is made with.
+    QList<QPair<QString, QString>> tokenGainedTriggers = {};
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    /// CreateTokens: TOKEN-BLOCKING: the tokens join the combat blocking this attacker (`TokenBlocking$`)
+    bool blockIn = false;
+    int blockAttackerPlayerId = -1;
+    int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
     /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
@@ -129,6 +151,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// Life: a loss a replacement effect makes (a draw replacement that costs life), not the resolving spell or
+    /// ability, so it has no ValidCause$ controller.
+    bool noLossCause = false;
     /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
     /// counter count can differ from it through the counter replacement lines).
     int damageAmount = 0;
@@ -139,6 +164,10 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Life: the amount is the damage the resolving spell has dealt so far (a later link's
+    /// `Count$TotalDamageDoneByThisTurn`; the damage tally is only written after the whole resolve). 1 gains that
+    /// much, -1 loses it, 0 when the step reads something else.
+    int amountIsDamageDealt = 0;
     /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
     bool reveal = false;
 };
@@ -152,7 +181,8 @@ struct Target
     QString zone;                        ///< the card's zone; the battlefield unless the link's handler allows more
 };
 
-/// What the resolver does after a plan arm: carry on with the next link, return the arm's string, or leave the link loop.
+/// What the resolver does after a plan arm: carry on with the next link, return the arm's string, or leave the link
+/// loop.
 enum class ArmOutcome
 {
     Continue,
@@ -218,7 +248,8 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
 /// step's zone.
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);
 
-/// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome is Return.
+/// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome
+/// is Return.
 QString planDiscardSacrificeArm(PlanArmContext &arm,
                                 const rules::ScriptAbility &link,
                                 const QString &api,
@@ -242,7 +273,10 @@ void runLeaveStep(Server_Game *game,
                   const std::function<bool(int controllerId, int cardId)> &forget = {});
 
 /// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
-void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps);
+void executeDiscardStep(Server_Game *game,
+                        const Step &step,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &recordSteps);
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 

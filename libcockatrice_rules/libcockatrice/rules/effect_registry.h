@@ -175,6 +175,15 @@ QStringList eachChangeTypes(const QString &changeType);
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// asked their own "may" by the handler, not the caster by the generic prompt.
+bool scryAsksEachPlayer(const ScriptAbility &ability);
+/// #2725: a Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the
+/// cap on looked cards does not apply to it.
+bool digExilesEveryLookedCard(const ScriptAbility &ability);
+/// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
+/// the targeted permanent's controller answers the "may", not the caster.
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
@@ -187,6 +196,11 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 /// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
 /// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
+/// T8-778: "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
+/// RandomOrder$ True`, the one library-to-library move of named cards the server reads.
+bool isRandomLibraryBottom(const ScriptAbility &ability);
+/// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
+bool asksRememberedExileMove(const ScriptAbility &ability);
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
@@ -227,6 +241,7 @@ void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
 void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerChangeTextChecks(EffectRegistry &registry);
+void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
@@ -245,6 +260,7 @@ void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
 void registerDayTimeChecks(EffectRegistry &registry);
+void registerVoteDoneChecks(EffectRegistry &registry);
 
 } // namespace rules
 

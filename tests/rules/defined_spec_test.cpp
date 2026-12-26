@@ -188,11 +188,10 @@ TEST(DefinedSpecTest, SacrificedTriggerNamesTheCardInTheGraveyard)
                                "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
                                "Defined$ TriggeredCard")
                     .isEmpty());
-    // The offer record hands the sacrificed card over in its new zone, so the link's Origin is not judged here;
-    // a graveyard origin is what the resolver reads.
-    EXPECT_TRUE(triggerReasons("Mode$ Sacrificed | ValidCard$ Creature.Other",
-                               "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Battlefield | Destination$ Exile")
-                    .isEmpty());
+    // The card is in the graveyard by then: a link that looks for it on the battlefield stays manual.
+    EXPECT_FALSE(triggerReasons("Mode$ Sacrificed | ValidCard$ Creature.Other",
+                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Battlefield | Destination$ Exile")
+                     .isEmpty());
 }
 
 TEST(DefinedSpecTest, CycledAndOtherEventsStillHaveNoNewCard)
@@ -344,13 +343,13 @@ TEST(DefinedSpecTest, TriggeredCardFormsNeedATriggerThatNamesACard)
         const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
         EXPECT_FALSE(triggerReasons("Mode$ LifeGained | ValidPlayer$ You", link.constData()).isEmpty()) << form.api;
     }
-    // A spell trigger names the spell on the stack: a reader that can act on it reads the form, the others stay
-    // manual (the handler decides what it can do with a stack card).
+    // A spell trigger names the spell on the stack. Animate keeps its change on the spell, which carries it onto the
+    // battlefield (#3649); the other readers can't act on a spell.
     for (const TriggeredForm &form : kTriggeredForms) {
         const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
-        const bool manual = QString::fromLatin1(form.api) == QLatin1String("Connive") ||
-                            QString::fromLatin1(form.api) == QLatin1String("Endure");
-        EXPECT_EQ(triggerReasons("Mode$ SpellCast | ValidCard$ Card", link.constData()).isEmpty(), !manual) << form.api;
+        const QStringList reasons = triggerReasons("Mode$ SpellCast | ValidCard$ Card", link.constData());
+        EXPECT_EQ(reasons.isEmpty(), QByteArray(form.api) == "Animate")
+            << form.api << ": " << reasons.join(",").toStdString();
     }
     // Outside a trigger at all (a spell) the card is nowhere.
     EXPECT_FALSE(supported("Connive | Defined$ TriggeredCardLKICopy"));

@@ -53,8 +53,9 @@ TEST(T6uCounters, RemoveCounterAllCounterNumDefaultsToOne)
     // An unreadable amount is still refused, and AllCounters$ True takes the whole kind.
     EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | CounterNum$ All"));
     EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | AllCounters$ True"));
-    // ValidZone$ stays manual for the removal arm too.
-    EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Card.suspended | CounterType$ TIME | ValidZone$ Exile"));
+    // Cards in exile are read since #3062; another zone is not.
+    EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Card.suspended | CounterType$ TIME | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard"));
 }
 
 TEST(T6uCounters, PutCounterAllSecondSetRefusesUnreadableForms)
@@ -73,8 +74,9 @@ TEST(T6uCounters, PutCounterAllSecondSetRefusesUnreadableForms)
     EXPECT_TRUE(reasons("PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1 | CounterType2$ OIL | "
                         "ValidCards2$ Creature.cmcEQX")
                     .contains(first.first()));
-    // ValidZone$ still selects a zone the counter arm does not walk.
-    EXPECT_FALSE(supported("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Exile"));
-    EXPECT_TRUE(reasons("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Exile")
+    // Exile is read since #3062; any other ValidZone$ selects a zone the counter arm does not walk.
+    EXPECT_TRUE(supported("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard"));
+    EXPECT_TRUE(reasons("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard")
                     .contains(QStringLiteral("param:PutCounterAll.ValidZone")));
 }

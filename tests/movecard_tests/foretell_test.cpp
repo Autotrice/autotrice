@@ -123,6 +123,11 @@ const char *kScripts[][2] = {
     {"gated", "Name:Test Gated Foreteller\nManaCost:1 R\nTypes:Instant\nK:Foretell:R\n"
               "A:SP$ GainLife | Cost$ 1 R | Defined$ You | LifeAmount$ 2 | SubAbility$ DBForetold\n"
               "SVar:DBForetold:DB$ GainLife | Defined$ You | LifeAmount$ 3 | Condition$ Foretold\n"},
+    // One of two effects, by whether the spell was foretold.
+    {"forked", "Name:Test Forked Foreteller\nManaCost:1 R\nTypes:Instant\nK:Foretell:R\n"
+               "A:SP$ Branch | Cost$ 1 R | BranchConditionSVar$ X | TrueSubAbility$ DBMore | FalseSubAbility$ DBLess\n"
+               "SVar:DBMore:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"
+               "SVar:DBLess:DB$ GainLife | Defined$ You | LifeAmount$ 2\nSVar:X:Count$Foretold.1.0\n"},
     // Twincast-like: copies the targeted instant.
     {"twin", "Name:Test Twin\nManaCost:U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | MayChooseTarget$ True\n"},
@@ -148,7 +153,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger",
-                             "Test Gated Foreteller", "Test Twin", "Test Helm"}) {
+                             "Test Gated Foreteller", "Test Forked Foreteller", "Test Twin", "Test Helm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -781,6 +786,35 @@ TEST_F(ForetellTest, ASpellCastFromHandSkipsItsForetoldLink)
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(spell->getForetoldEpoch(), -1);
 
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+}
+
+// `Count$Foretold.1.0` picks the side of a Branch the same way.
+TEST_F(ForetellTest, ABranchReadsWhetherTheSpellWasForetold)
+{
+    startGame();
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Forked Foreteller"), ges);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0); // a later turn
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    const int before = players[0]->getLifeTotal();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 5);
+}
+
+TEST_F(ForetellTest, ABranchReadsThatTheSpellWasNotForetold)
+{
+    startGame();
+    Server_Card *spell =
+        move(toHand(QStringLiteral("Test Forked Foreteller")), ZoneNames::HAND, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
     const int before = players[0]->getLifeTotal();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);

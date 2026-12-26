@@ -13,6 +13,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -34,9 +35,11 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -141,6 +144,14 @@ public:
     {
     }
 
+    /// SEARCH-RESTRICT: this instruction looks through the library (@p forbidden false: a SearchedLibrary event) or
+    /// would, but a static forbids it (the shuffle still happens). Never called for a move of already known cards or a
+    /// random take, which are no search.
+    void setSearch(bool forbidden)
+    {
+        search = forbidden ? Search::Forbidden : Search::Done;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -152,7 +163,7 @@ public:
         }
         // Mode$ SearchedLibrary: this instruction searched the player's library, once, even when nothing was found
         // (CR 701.23: failing to find is still a search). The player named is the library's owner and searcher.
-        if (game && game->getAutomateCardEffects()) {
+        if (game && game->getAutomateCardEffects() && search == Search::Done) {
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::SearchedLibrary;
             event.controllerId = player->getPlayerId();
@@ -230,9 +241,13 @@ public:
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                        (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                             const_cast<Server_Card *>(entered), eachType.trimmed(),
-                                                             counterAmount);
+                        const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
+                                                                              eachType.trimmed(), counterAmount);
+                        if (landing > 0) {
+                            (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
+                                                                 const_cast<Server_Card *>(entered), eachType.trimmed(),
+                                                                 landing);
+                        }
                     }
                 }
                 if (entered && attachHost) {
@@ -296,7 +311,9 @@ public:
         notice.set_value(foundCount);
         notice.set_card_id(movesOut && isPublic && foundCount == 1 ? foundId : -1);
         QString reason;
-        if (!found) {
+        if (!found && search == Search::Forbidden) {
+            reason = QStringLiteral("%1 can't search their library").arg(player->getPlayerName());
+        } else if (!found) {
             reason = QStringLiteral("%1 searched their library and found nothing").arg(player->getPlayerName());
         } else if (isPublic) {
             reason = QStringLiteral("%1 searched their library and found %2")
@@ -331,6 +348,13 @@ private:
     Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
     QString counterType;    ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
     int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
+    enum class Search
+    {
+        None,
+        Done,
+        Forbidden,
+    };
+    Search search = Search::None; ///< SEARCH-RESTRICT: see setSearch
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
@@ -345,9 +369,10 @@ public:
                            QString _destination,
                            bool _faceDown,
                            RememberedCards *_remembered = nullptr,
-                           Server_Card *_planned = nullptr)
+                           Server_Card *_planned = nullptr,
+                           bool _fromBottom = false)
         : player(_player), destination(std::move(_destination)), faceDown(_faceDown), remembered(_remembered),
-          planned(_planned)
+          planned(_planned), fromBottom(_fromBottom)
     {
     }
 
@@ -358,9 +383,10 @@ public:
         if (!to || !deck || deck->getCards().isEmpty()) {
             return; // "the top card of your library" as the line resolves: an earlier link may have taken it
         }
-        Server_Card *card = deck->getCards().first();
+        // T8-811: `Defined$ BottomOfLibrary` takes the last card; the undo puts it back at that index.
+        const int pos = fromBottom ? int(deck->getCards().size()) - 1 : 0;
+        Server_Card *card = deck->getCards().at(pos);
         const int oldId = card->getId();
-        const int pos = 0;
         const bool bottom = destination == QLatin1String(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(pos); // a library is addressed by position
@@ -399,6 +425,7 @@ private:
     bool faceDown;
     RememberedCards *remembered; ///< Q6b: where a moved top card is remembered, or null
     Server_Card *planned;        ///< Q6b: the top card the planning pass remembered, or null
+    bool fromBottom;             ///< T8-811: the card is the bottom of the library, not the top
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -435,6 +462,55 @@ bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 namespace
 {
 
+/// The names `SameNameAsEach$ ChosenCard | Valid <selector>` refers to, one per permanent. A face-down permanent has
+/// no name, so nothing shares it. A copy's name isn't read, so a copy among them leaves the names unknown.
+QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStringList &names)
+{
+    const QString unknown =
+        QStringLiteral("can't tell which permanents the found cards are named after; search by hand");
+    if (value == QLatin1String("ChosenCard")) {
+        if (!ctx.remembered || !ctx.remembered->chosenProduced) {
+            return unknown;
+        }
+        for (const Server_Card *card : ctx.remembered->chosen) {
+            if (!card->getCopyOf().isEmpty()) {
+                return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
+            }
+            if (!card->getFaceDown()) {
+                names.append(card->getName());
+            }
+        }
+        return {};
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true);
+    if (!value.startsWith(QLatin1String("Valid ")) || !selector.isSupported()) {
+        return unknown;
+    }
+    for (Server_Player *player : ctx.players) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                          card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer == player;
+            const rules::Match match = selector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return unknown;
+            }
+            if (match == rules::Match::Yes && !card->getCopyOf().isEmpty()) {
+                return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
+            }
+            if (match == rules::Match::Yes && !card->getFaceDown()) {
+                names.append(card->getName());
+            }
+        }
+    }
+    return {};
+}
+
 /// One search of @p searcher's library (the whole of a `ChangeZone` out of a library for that player). B2: @p chooser
 /// picks the cards (the library's owner unless `Chooser$` names another player); then only a plain move into the
 /// owner's hand, graveyard or exile is read, and only the chooser sees the library's cards.
@@ -470,7 +546,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const bool topOrBottom = !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
             mode = SearchMode::Remember;
-        } else if (topOrBottom && !spec.rememberChanged && !spec.tapped) {
+        } else if (topOrBottom && !spec.tapped) {
+            // `RememberChanged$ True` with a position: the pick is remembered where it was put, for a later link.
             mode = SearchMode::Position;
         } else {
             return manual;
@@ -488,6 +565,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     Server_Player *receiver = nullptr;
     if (spec.gainControl && spec.destination == Zone::Battlefield) {
         receiver = ctx.caster;
+        // `GainControl$ Targeted | ParentTarget | <one player>`: the named player takes the found card (Yavimaya
+        // Dryad).
+        const QString who = spec.gainControlWho.trimmed();
+        if (who != QLatin1String("True") && who != QLatin1String("You")) {
+            QList<Server_Player *> named;
+            if (who == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who gets the found card; resolve it by hand");
+            }
+            receiver = named.first();
+        }
         if (!receiver || receiver->getConceded()) {
             return QStringLiteral("can't tell who gets the found card; resolve it by hand");
         }
@@ -636,13 +730,58 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         return deck;
     };
+    // SEARCH-RESTRICT (Mindlock Orb, Aven Mindcensor, Ashiok): read for the player doing the searching, on every link
+    // that looks through the library. `NoLooking$ True` (the later links of a split search pick among what the first
+    // one found) and a random take are no search.
+    const bool looks = !spec.atRandom && !paramTrue(link, QStringLiteral("NoLooking"));
+    serverrules::SearchRestriction restriction;
+    if (looks) {
+        restriction = serverrules::librarySearchRestriction(ctx.game, *ctx.library, otherChooser ? chooser : searcher,
+                                                            searcher, ctx.caster ? ctx.caster->getPlayerId() : -1);
+    }
     QList<Server_Card *> pool;
+    // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
+    const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
+    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0) {
+        return manual;
+    }
     for (Server_CardZone *zone : sources) {
-        pool.append(zone->getCards());
+        if (zone != deck) {
+            pool.append(zone->getCards());
+            continue;
+        }
+        if (restriction.cantSearch) {
+            continue; // the library is not searched; it is still shuffled below
+        }
+        int depth = int(zone->getCards().size());
+        if (topDivisor > 0) {
+            depth = rules::topFractionOfLibraryCount(topDivisor, depth);
+        }
+        if (restriction.topOnly) {
+            depth = qMin(depth, restriction.topOnlyCount);
+        }
+        pool.append(zone->getCards().mid(0, depth));
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
     const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
+    // `SameNameAsEach$`: the names of the referenced permanents, one found card for each.
+    std::optional<QStringList> references;
+    if (!spec.sameNameAsEach.isEmpty()) {
+        references = QStringList();
+        if (const QString reason = referencedNames(spec.sameNameAsEach, ctx, *references); !reason.isEmpty()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        wanted = int(references->size());
+    }
+    // What the cards taken must be like as a set.
+    rules::SetConstraint constraint;
+    constraint.namesFrom = references;
+    constraint.shareLandType = spec.shareLandType;
+    constraint.differentPowers = spec.differentPowers;
+    const bool constrained = references || spec.shareLandType || spec.differentPowers;
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
         const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
@@ -670,7 +809,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          searcher ? searcher->getPlayerId() : -1);
+                                          searcher ? searcher->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -690,6 +829,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             effectsupport::applyRememberedRef(facts, ctx.remembered);   // `Remembered.sameName`
+            if (references && !references->contains(card->getName())) {
+                continue;
+            }
             const rules::Match m = selector.matches(facts);
             ++considered;
             if (m == rules::Match::Unknown) {
@@ -773,12 +915,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // narrower pool this search doesn't read).
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
-                                             spec.chooseFromDefined.isEmpty()));
+                                             !constrained && (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         // WITH-TOTAL-CMC: the found cards' mana values may add up to this at most.
         bool hasCmcLimit = false;
         int cmcLimit = 0;
-        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
-            return manual;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit) || (hasCmcLimit && !each.isEmpty())) {
+            return manual; // an EACH search asks once per type: the limit is on all of them together
         }
         const int required = (mustTake && !hasCmcLimit) ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!hasCmcLimit && !candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
@@ -811,6 +953,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                          wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
                          required > 0 ? QString() : QStringLiteral(", or none"), whose) +
                 (spec.differentNames && wanted > 1 ? QStringLiteral(" (different names)") : QString()) +
+                (references ? QStringLiteral(" (one for each of: %1)").arg(references->join(QStringLiteral(", ")))
+                            : QString()) +
+                (spec.shareLandType ? QStringLiteral(" (sharing a land type)") : QString()) +
+                (spec.differentPowers ? QStringLiteral(" (different powers)") : QString()) +
                 (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
                 effectsupport::uncheckedNote(int(unchecked.size()));
             for (const Server_Card *card : candidates) {
@@ -826,7 +972,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             if (hasCmcLimit) {
                 prompt.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
-                effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, candidates);
+                if (!effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, candidates)) {
+                    return manual; // a card's mana value is unknown: the limit can't be checked
+                }
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
@@ -859,6 +1007,15 @@ QString planSearchBy(const rules::ScriptAbility &link,
                         return QStringLiteral("the chosen cards must all have different names");
                     }
                     names.insert(picked->getName());
+                }
+            }
+            if (constrained) {
+                QList<rules::CardFacts> facts;
+                for (const Server_Card *picked : chosenCards) {
+                    facts.append(serverrules::factsOf(*ctx.library, picked, true, false));
+                }
+                if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                    return bad;
                 }
             }
             // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the
@@ -1075,14 +1232,30 @@ QString planSearchBy(const rules::ScriptAbility &link,
             !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
             return manual;
         }
-        if (counterAmount < 1) {
+        if (counterAmount < 0) {
             return manual;
         }
+        if (const Server_Card *replacer = counterAmount > 0
+                                              ? effectsupport::blockingReplacer(*ctx.library, ctx.players,
+                                                                                rules::ReplacementSpec::AddCounterEvent)
+                                              : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+        }
     }
-    out.effects.append(std::make_shared<LibrarySearchEffect>(
+    if (link.param(QStringLiteral("ShuffleChangedPile")).trimmed() == QLatin1String("True")) {
+        // T8-778: the exiled pile's order says nothing about the order the cards were picked in.
+        for (int i = 0; i < chosenIds.size() - 1; ++i) {
+            chosenIds.swapItemsAt(i, int(rng->rand(i, chosenIds.size() - 1)));
+        }
+    }
+    auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount));
+        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount);
+    if (looks) {
+        effect->setSearch(restriction.cantSearch != nullptr);
+    }
+    out.effects.append(std::move(effect));
     return {};
 }
 
@@ -1097,8 +1270,12 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     using Zone = rules::ZoneMoveSpec::Zone;
     // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
     // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
-    const bool top = spec.defined == QLatin1String("TopOfLibrary");
-    if (!top && (!ctx.remembered || !ctx.remembered->produced)) {
+    const bool fromBottom = spec.defined == QLatin1String("BottomOfLibrary");
+    const bool top = spec.defined == QLatin1String("TopOfLibrary") || fromBottom;
+    // T8-778: `Defined$ Imprinted` (a pick's unchosen rest), and cards going to the library's bottom in random order.
+    const bool imprinted = spec.defined == QLatin1String("Imprinted");
+    const bool randomBottom = rules::isRandomLibraryBottom(link);
+    if (!top && !imprinted && (!ctx.remembered || !ctx.remembered->produced)) {
         return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                               "resolve it by hand");
     }
@@ -1107,14 +1284,17 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         const bool plain =
             spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
-            (spec.exileFaceDown && spec.destination != Zone::Exile)) {
+            (spec.exileFaceDown && spec.destination != Zone::Exile) ||
+            (fromBottom && (!plain || spec.hasLibraryPosition || spec.exileFaceDown))) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                               QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
         }
-    } else if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
-                spec.destination != Zone::Graveyard) ||
-               !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
+    } else if ((!randomBottom && spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
+                spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
+               !spec.changeType.isEmpty() || (!randomBottom && spec.hasLibraryPosition)) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                          QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
         return manual;
     }
     const rules::LinkCondition condition = rules::LinkCondition::parse(link);
@@ -1149,16 +1329,47 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return {}; // the condition fails: the link does nothing
         }
     }
-    const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
-                                : spec.destination == Zone::Exile     ? QString(ZoneNames::EXILE)
-                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
-                                                                      : QString(ZoneNames::HAND);
+    // T8-778: `DestAltSVar$` picks the second destination when its test passes; the mover is asked unless the
+    // script says MANDATORY.
+    Zone target = spec.destination;
+    if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        int value = 0;
+        if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+            const QString reason = QStringLiteral("can't work out where the card goes; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+        if (useAlternative && !spec.destAltSVarMandatory) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Put the cards into the alternative zone?");
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            useAlternative = keys.value(0) == QLatin1String("yes");
+        }
+        if (useAlternative) {
+            target = *spec.alternativeDestination;
+        }
+    }
+    const QString destination = target == Zone::Battlefield ? QString(ZoneNames::TABLE)
+                                : target == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : target == Zone::Exile     ? QString(ZoneNames::EXILE)
+                                : target == Zone::Library   ? QString(ZoneNames::DECK)
+                                                            : QString(ZoneNames::HAND);
     QList<int> ids;
     QList<Server_Card *> moving;
     QHash<int, QString> manualTableReasons;
     QList<Server_Card *> named;
-    if (top) {
+    if (top || imprinted) {
         QList<EffectTarget> resolved;
         if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                  QString(ZoneNames::DECK), resolved);
@@ -1195,12 +1406,14 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::Confirm;
         QStringList names;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
+            // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
+            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(card);
         }
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         spec.text = QStringLiteral("Move %1 from your library to %2?")
                         .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
                                                                    ? QStringLiteral("the battlefield")
@@ -1233,8 +1446,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                 ctx.remembered->produced = true;
                 planned = moving.first();
             }
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
-                searcher, destination, spec.exileFaceDown, spec.rememberChanged ? ctx.remembered : nullptr, planned));
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown,
+                                                                        spec.rememberChanged ? ctx.remembered : nullptr,
+                                                                        planned, fromBottom));
         }
         return {};
     }
@@ -1256,9 +1470,15 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     }
     // "Then shuffle" happens even when no card is left to move: the search looked through the library all the same.
     if (!ids.isEmpty() || paramTrue(link, QStringLiteral("Shuffle"))) {
+        if (randomBottom) {
+            for (int i = 0; i < ids.size() - 1; ++i) {
+                ids.swapItemsAt(i, int(rng->rand(i, ids.size() - 1)));
+            }
+        }
         out.effects.append(std::make_shared<LibrarySearchEffect>(
-            ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
-            SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false, QStringList{},
+            ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered && ctx.remembered->revealed,
+            nameOf(ctx.spell), randomBottom ? SearchMode::Position : SearchMode::Move,
+            paramTrue(link, QStringLiteral("Shuffle")), randomBottom ? -1 : 0, false, QStringList{},
             std::move(manualTableReasons), nullptr, nullptr, nullptr, spec.exileFaceDown));
     }
     return {};

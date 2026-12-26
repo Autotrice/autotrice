@@ -1418,9 +1418,19 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
         ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.owner.kind, PlayerSpec::Kind::TargetedPlayer);
-    // ValidTgts alone, with the tokens made for the caster, is still not read.
-    const TokenEffect stray =
+    // A players-only ValidTgts with no TokenOwner names the target as the owner ("target player creates a token").
+    const TokenEffect bare =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
+    EXPECT_TRUE(bare.unsupported.isEmpty());
+    EXPECT_EQ(bare.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // `TokenOwner$ Opponent` with a player target is the targeted opponent (Questing Phelddagrif).
+    const TokenEffect opp = TokenEffect::parse(
+        ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Opponent"));
+    EXPECT_TRUE(opp.unsupported.isEmpty());
+    EXPECT_EQ(opp.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // A card target that only the caster's token reads stays refused.
+    const TokenEffect stray =
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Creature | TokenScript$ c_1_1_spirit"));
     EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
@@ -1488,7 +1498,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:Token.TokenToughness"});
+    // T8-078: one side alone is read; the other stays the token script's printed value.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3").isEmpty());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
               (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
@@ -2424,15 +2435,20 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
           // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command",
+          // RoomEntered: the room ability of a dungeon in the command zone.
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ Command"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
+    for (const char *line :
+         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn", // no ValidZone$ Command
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ "
+          "Command | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3",
+          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2471,12 +2487,16 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     // Unsupported forms remain rejected.
     EXPECT_FALSE(
         HandSizeStatic::parse(
-            ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+            ScriptAbility::parse("Mode$ Continuous | Condition$ Bogus | Affected$ Opponent | SetMaxHandSize$ 4"))
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(
+    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Other | SetMaxHandSize$ 4"))
             .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
@@ -3717,11 +3737,22 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.destinationZone = "grave";
     context.facts.youControl = false;
     EXPECT_FALSE(rule->matches(spec, context));
-    // ValidCauser$ is not on the event: it keeps its reason.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+    // ValidCauser$ Player.Opponent / Player.You is read (T8-738); any other causer word keeps its reason.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                        "Execute$ TrigDraw"))
+                    .unsupported.isEmpty());
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Card.Other | "
                                                       "Execute$ TrigDraw"))
                   .unsupported,
               QStringList{"trigger-param:Destroyed.ValidCauser"});
+    context.facts.youControl = true;
+    TriggerSpec byOpponent = spec;
+    byOpponent.causer = TriggerSpec::Causer::Opponent;
+    EXPECT_FALSE(rule->matches(byOpponent, context)) << "no causer known";
+    context.causerKnown = true;
+    EXPECT_TRUE(rule->matches(byOpponent, context));
+    context.causerIsYou = true;
+    EXPECT_FALSE(rule->matches(byOpponent, context));
 }
 
 // T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.

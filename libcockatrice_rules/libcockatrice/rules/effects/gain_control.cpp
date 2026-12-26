@@ -5,12 +5,13 @@
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
-// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
-// and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
-// source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
-// GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
-// `ChangeController$ CardOwner` form.
+// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl
+// and control statics stay manual. `ControlPlayer | ValidTgts$` (T8-724, a player controls another's next turn) also
+// reads here, but stays manual until a client can play the controlled turn. GAINCONTROL-DURATION adds `LoseControl$
+// LeavesPlay / LoseControl / Untap` (until the source leaves, changes controller or untaps) and a new controller named
+// by an earlier link (`NewController$ ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$
+// UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
+// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -50,7 +51,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
     // event does not fill the player. isSinglePlayerRef is the parser's own table (ControlSpec::parse), so the two
     // sides can't disagree.
-    if (!isSinglePlayerRef(spec.newController)) {
+    // T8-653: `NewController$ Opponent` hands the card to the one opponent; newControllerOf names the player through
+    // the shared resolver and refuses at resolve (not here) when the game has several opponents.
+    if (!isSinglePlayerRef(spec.newController) && spec.newController != QLatin1String("Opponent")) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
     // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that
@@ -60,7 +63,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     } else if (spec.duration == ControlSpec::Duration::NextTurn) {
         reasons.append(QStringLiteral("duration:GainControl"));
     }
-    if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
+    if ((spec.endOfTurn || spec.untilNextTurnEnd || spec.endOfCombat) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
     // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not
@@ -90,6 +93,32 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// CR 722 (game/effects/control_player_handler.cpp): the caster controls the targeted player's next turn. Another
+/// player named by Defined$, another controller and `Combat$ True` (control of a phase only) stay manual.
+///
+/// The server side is complete, but no client can act for the controlled seat yet, so a controlled turn would stop the
+/// game: its player may not act and its controller has no way to. Every line therefore keeps `controlPlayer:no-client`.
+/// To switch it back on, once a client acts for the player whose `turn_controller_id` is its own seat
+/// (CommandContainer.acting_player_id): delete the line that adds the reason, the ControlPlayerSwitchedOn wrapper in
+/// t8_724_control_player_test.cpp and the expectations of the reason there and in t5_api_turn_structure_spec_test.cpp.
+QStringList checkControlPlayer(const ScriptAbility &ability, bool)
+{
+    const ControlSpec spec = ControlSpec::parse(ability);
+    if (spec.api != ControlSpec::Api::ControlPlayer) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    if (!spec.defined.isEmpty()) {
+        reasons.append(QStringLiteral("defined:") + spec.defined);
+    }
+    if (ability.has(QStringLiteral("Controller"))) {
+        reasons.append(QStringLiteral("newController:") + spec.newController);
+    }
+    reasons.append(QStringLiteral("controlPlayer:no-client"));
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 /// CONTROL-SPELL (T8-494): taking control of a spell on the stack. The same reader the resolve side
 /// (gain_control_handler.cpp) parses the link with.
 QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
@@ -115,6 +144,10 @@ void registerGainControlChecks(EffectRegistry &registry)
     // GainControlVariant (CTRL-S1a): the same shape, read and checked identically; ControlSpec::parse tells the two
     // apart only to keep the api they were written with.
     registry.add(QStringLiteral("GainControlVariant"), check);
+    EffectCheck controlPlayer;
+    controlPlayer.check = checkControlPlayer;
+    controlPlayer.changesBoard = true;
+    registry.add(QStringLiteral("ControlPlayer"), controlPlayer);
     EffectCheck exchange;
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;
