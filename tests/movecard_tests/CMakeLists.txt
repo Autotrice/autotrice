@@ -20,7 +20,7 @@ foreach(movecard_test_source IN LISTS movecard_test_sources)
   get_filename_component(movecard_test ${movecard_test_source} NAME_WE)
   list(APPEND MOVECARD_STANDARD_TESTS ${movecard_test})
 endforeach()
-list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test)
+list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test t8_850_connive_multi_subject_test)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
 # gap_guard_test and replacement_gate_retire_test scan the sources; give them the tree root so they work from any
@@ -59,6 +59,21 @@ cockatrice_add_test(
   rules_recompute_perf_test
   SOURCES
   rules_recompute_perf_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+# Defines no `rng` of its own: it takes the shared object, so it is not one of the standard tests above.
+cockatrice_add_test(
+  NAME
+  t8_850_connive_multi_subject_test
+  SOURCES
+  t8_850_connive_multi_subject_test.cpp
   $<TARGET_OBJECTS:movecard_rng_obj>
   LIBS
   libcockatrice_network_server_remote

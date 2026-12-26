@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "parsed_specs.h"
 
+#include "script_support.h"
+
 #include <QReadLocker>
 #include <QReadWriteLock>
 #include <QWriteLocker>
@@ -121,7 +123,15 @@ const ParsedSpecs &parsedSpecs(const CardFace &face)
 TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexIn(face.triggers, line);
-    return index >= 0 ? parsedSpecsPtr(face)->triggers.at(index) : TriggerSpec::parse(line);
+    if (index < 0) {
+        return TriggerSpec::parse(line);
+    }
+    TriggerSpec spec = parsedSpecsPtr(face)->triggers.at(index);
+    // An as-enters cost line (`Static$ True`, pays a Cost$, puts counters on itself) is an ordinary enters offer.
+    if (spec.staticCleanup && staticEntersCostTrigger(face, line)) {
+        spec.staticCleanup = false;
+    }
+    return spec;
 }
 
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line)

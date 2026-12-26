@@ -2892,6 +2892,15 @@ void checkParams(const ScriptAbility &ability,
         const bool triggerObjectForm = triggerSubject.kind == DefinedSpec::Triggered ||
                                        triggerSubject.kind == DefinedSpec::TriggeredAttacker ||
                                        triggerSubject.kind == DefinedSpec::TriggeredBlocker;
+        // Connive reads every creature that convoked the spell and connives each in turn (connive_handler.cpp, one
+        // draw and discard per creature); the handler refuses when what convoked is not known.
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Connive") &&
+            triggerSubject.kind == DefinedSpec::Convoked) {
+            if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("ConniveNum"))) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && triggerObjectForm &&
             (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("GainControl") ||
              ability.api == QLatin1String("Connive") || ability.api == QLatin1String("Endure"))) {
@@ -4280,6 +4289,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
     }
+    // An Optional$ Discard of another player's hand is asked of that player only for the Mode$ TgtChoose shape the
+    // Discard arm reads (optionalDiscardPick); any other mode would send the "may" to the caster, so it stays manual.
+    if (api == QLatin1String("Discard") &&
+        ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability)) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+            reasons.append(QStringLiteral("param:Discard.Optional"));
+        }
+    }
     // RevealNumber$ is only read by RevealYouChoose.
     if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
         ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
@@ -4466,6 +4486,9 @@ struct ChainFlow
     /// T8-643: what the earlier links write apart from a Destroy of the chain's own target, and how many such
     /// Destroys ran. A gate on the target is planned before the Destroy runs, so it reads the target as it was.
     linkfacts::Writes writesBesideDestroy;
+    /// What the earlier links write except the recorded moves of the chosen card (isRecordedChosenMove).
+    linkfacts::Writes writesBesideChosenMove;
+    bool chosenMoved = false; ///< an earlier link is such a recorded move
     int targetDestroys = 0;
     /// The first earlier link that may move cards the planning board doesn't follow (linkfacts::movesCardsOffBoard).
     QString movedOffBoard;
@@ -4653,6 +4676,55 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 static bool costRecordsSacrifice(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Sac"));
+}
+
+/// SAC-X-SELF: an activated ability whose cost is `Sac<1/CARDNAME>` and one `Sac<X/Valid>` (any number of matching
+/// permanents) with `SVar:X:Count$xPaid`, and nothing else the server pick path would count: it sacrifices the source
+/// with the picked permanents and records them all (server_mana.cpp, sacSelfToo).
+static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost")) ||
+        svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid")) {
+        return false;
+    }
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
+    if (cost.mana.xCount() != 0) {
+        return false;
+    }
+    bool self = false;
+    const CostPart *xPart = nullptr;
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
+            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
+            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            return false;
+        }
+        if (part.kind != QLatin1String("Sac")) {
+            continue;
+        }
+        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+            if (self) {
+                return false;
+            }
+            self = true;
+        } else if (part.amountText.trimmed() == QLatin1String("X")) {
+            if (xPart) {
+                return false;
+            }
+            xPart = &part;
+        } else {
+            return false;
+        }
+    }
+    if (!self || !xPart || xPart->selector.contains(QLatin1Char(';'))) {
+        return false;
+    }
+    CostPart one = *xPart;
+    one.amountText = QStringLiteral("1");
+    AltCostPick pick;
+    QStringList why;
+    return AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty() && !pick.self && !pick.originalHost;
 }
 
 static bool costRecordsReturn(const ScriptAbility &ability)
@@ -5052,7 +5124,11 @@ void checkChain(const CardFace &face,
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !flow.paused &&
                 !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) && flow.targetDestroys == 1 &&
                 flow.writes.targetLinks == 1 && !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
-            const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
+            // A gate on the chosen card reads the moves of it that an earlier link recorded as it was planned.
+            const bool readsRecordedMoves = flow.chosenMoved && readsChosenMoves(ungifted);
+            const bool disturbed =
+                !destroyedTargetGate &&
+                linkfacts::conflicts(gate.reads, readsRecordedMoves ? flow.writesBesideChosenMove : flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
@@ -5366,6 +5442,12 @@ void checkChain(const CardFace &face,
             });
     }
     flow.writes.add(ability);
+    if (isRecordedChosenMove(ability)) {
+        flow.chosenMoved = true;
+    }
+    if (!leavesChosenCardZone(ability)) {
+        flow.writesBesideChosenMove.add(ability);
+    }
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
         ++flow.targetDestroys;
     } else {
@@ -5535,6 +5617,7 @@ void checkChain(const CardFace &face,
                 flow.board = subFlow.board;
             }
             flow.writes.merge(subFlow.writes);
+            flow.writesBesideChosenMove.merge(subFlow.writes);
             // T8-675: a Clash branch is spliced in ahead of the links after the Clash, so they read what it remembered
             // (nothing when the other branch ran), as Whirlpool Whelm's `Remembered$Amount` does.
             if (clash && chainRemembers(face, subLink)) {
@@ -5557,6 +5640,7 @@ void checkChain(const CardFace &face,
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                        depth + 1, triggerScope);
             flow.writes.merge(subFlow.writes);
+            flow.writesBesideChosenMove.merge(subFlow.writes);
         }
     }
     if (ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group) {
@@ -5598,6 +5682,7 @@ void checkChain(const CardFace &face,
                 flow.board = subFlow.board;
             }
             flow.writes.merge(subFlow.writes);
+            flow.writesBesideChosenMove.merge(subFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Vote")) {
@@ -5669,6 +5754,7 @@ void checkChain(const CardFace &face,
                 flow.board = choiceFlow.board;
             }
             flow.writes.merge(choiceFlow.writes);
+            flow.writesBesideChosenMove.merge(choiceFlow.writes);
         }
         // VoteSubAbility$ runs after the vote's branches (voteexpand::splice), so it is checked as the next chain.
         if (ability.has(QStringLiteral("VoteSubAbility"))) {
@@ -5688,6 +5774,7 @@ void checkChain(const CardFace &face,
                     flow.board = subFlow.board;
                 }
                 flow.writes.merge(subFlow.writes);
+                flow.writesBesideChosenMove.merge(subFlow.writes);
             }
         }
     }
@@ -5709,6 +5796,7 @@ void checkChain(const CardFace &face,
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                        depth + 1, triggerScope);
             flow.writes.merge(subFlow.writes);
+            flow.writesBesideChosenMove.merge(subFlow.writes);
         }
     }
     if (ability.api == QLatin1String("AssignGroup")) {
@@ -5742,6 +5830,7 @@ void checkChain(const CardFace &face,
                 flow.board = choiceFlow.board;
             }
             flow.writes.merge(choiceFlow.writes);
+            flow.writesBesideChosenMove.merge(choiceFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
@@ -5817,6 +5906,7 @@ void checkChain(const CardFace &face,
                 flow.board = modeFlow.board;
             }
             flow.writes.merge(modeFlow.writes);
+            flow.writesBesideChosenMove.merge(modeFlow.writes);
         }
     }
     if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility"))) {
@@ -5863,6 +5953,7 @@ void checkChain(const CardFace &face,
                 flow.board = branchFlow.board;
             }
             flow.writes.merge(branchFlow.writes);
+            flow.writesBesideChosenMove.merge(branchFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VotePlayer"))) {
@@ -6744,6 +6835,45 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
     return false;
 }
 
+/// A `Static$ True` ChangesZone line on the permanent itself as it enters the battlefield whose chain is one
+/// `AB$ PutCounter` on that permanent paying a Cost$ ("As CARDNAME enters, you may pay ...: it enters with N
+/// counters"). The server offers it as an ordinary enters trigger, so the cost prompt is the usual one. Any other chain
+/// (a target, a SubAbility, another effect) is not this shape and keeps the static refusal.
+bool staticEntersCostOffer(const CardFace &face, const ScriptAbility &trigger)
+{
+    static const QSet<QString> lineKeys = {"Origin",  "Destination",        "ValidCard", "Static",
+                                           "Execute", "TriggerDescription", "Secondary", "TriggerZones"};
+    if (trigger.api != QLatin1String("ChangesZone") || trigger.param(QStringLiteral("Static")).trimmed() != "True" ||
+        trigger.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        trigger.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        !trigger.param(QStringLiteral("TriggerZones")).trimmed().isEmpty()) {
+        return false;
+    }
+    for (const auto &param : trigger.params) {
+        if (!lineKeys.contains(param.first)) {
+            return false;
+        }
+    }
+    const QString origin = trigger.param(QStringLiteral("Origin")).trimmed();
+    if (!origin.isEmpty() && origin != QLatin1String("Any")) {
+        return false;
+    }
+    const ScriptAbility root =
+        ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    static const QSet<QString> rootKeys = {"Cost", "Defined", "CounterType", "CounterNum", "SpellDescription"};
+    if (!root.isValid() || root.kind != QLatin1String("AB") || root.api != QLatin1String("PutCounter") ||
+        root.param(QStringLiteral("Cost")).trimmed().isEmpty() ||
+        root.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    for (const auto &param : root.params) {
+        if (!rootKeys.contains(param.first) && !isIgnoredParam(param.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// A player word the offered trigger's event record carries (`TriggeredCardController`, `TriggeredActivator`, ...).
 /// definedresolver::resolvePlayers reads these, so a memory link may name one.
 bool triggerPlayerWord(const QString &value)
@@ -7170,7 +7300,10 @@ void checkTrigger(const CardFace &face,
         // question, or an event the runner doesn't cover, keeps the reason. Lines carried by an effect or granted to
         // a card (allowStaticRun false) are never run.
         const QString staticReason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".Static");
-        if (!(allowStaticRun && staticLineRuns(face, trigger, spec, remembers, effectHosted)) &&
+        // An as-enters cost line (staticEntersCostOffer) is offered like any enters trigger: the chain check below
+        // judges its cost and effect.
+        const bool entersCost = allowStaticRun && !effectHosted && staticEntersCostOffer(face, trigger);
+        if (!entersCost && !(allowStaticRun && staticLineRuns(face, trigger, spec, remembers, effectHosted)) &&
             !reasons.contains(staticReason)) {
             // The static reason stays, and the chain is still judged so the dump shows its real blockers.
             reasons.append(staticReason);
@@ -8231,6 +8364,11 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, true, true, false, delayed);
     return attributedZoneReasons(reasons);
+}
+
+bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    return staticEntersCostOffer(face, trigger);
 }
 
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
@@ -10078,7 +10216,7 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
-        flow.sacRecorded = costRecordsSacrifice(a);
+        flow.sacRecorded = costRecordsSacrifice(a) || costRecordsSacrificeWithSelf(a, face.svars);
         flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         flow.tapRecorded = costRecordsTap(a);

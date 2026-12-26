@@ -345,13 +345,13 @@ protected:
     }
 };
 
-// Still manual: an optional ExiledMoveToGrave cost paid as the permanent enters; a static run asks nothing.
-TEST(T8738Parse, UlamogsDespoilerStaysManual)
+// The as-enters ExiledMoveToGrave cost is offered like an enters trigger (t8_738_despoiler_test).
+TEST(T8738Parse, UlamogsDespoilerIsSupported)
 {
     if (realScript("u/ulamogs_despoiler.txt").isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    EXPECT_FALSE(dumpReasons("u/ulamogs_despoiler.txt").isEmpty());
+    EXPECT_TRUE(dumpReasons("u/ulamogs_despoiler.txt").isEmpty());
 }
 
 // Still manual: the cards tapped to pay an activation are not recorded on the activation event.

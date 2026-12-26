@@ -1,6 +1,6 @@
 // TapsForMana bonus: `Static$ True` triggers whose Mana effect is `Produced$ Any` / `Combo Any` are read by
-// manaBonuses as a picked colour (`Produced$ Chosen` as the source's chosen colour); other produced forms and
-// SubAbility stay unsupported.
+// manaBonuses as a picked colour (`Produced$ Chosen` as the source's chosen colour); other produced forms stay
+// unsupported, and a `SubAbility$` rider is read only when the server can run it (see t8_445).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
