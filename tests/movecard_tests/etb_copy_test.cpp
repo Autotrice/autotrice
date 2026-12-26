@@ -38,10 +38,15 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
+// RNG_Abstract *rng = nullptr; is defined by movecard_rng.cpp, which this target links.
 
 namespace
 {
@@ -749,3 +754,93 @@ TEST_F(EtbCopyTest, EtbCopyExceptionsApplyColorTypesRemovalsNonLegendaryAndUndo)
 }
 
 } // namespace
+
+// t8-958: the rules reader for an Effect-held enter-as-a-copy line (Mystic Reflection). Scripts are Forge syntax.
+namespace
+{
+const char *kMystic =
+    "Name:Test Reflection\nTypes:Instant\n"
+    "A:SP$ Effect | ValidTgts$ Creature.nonLegendary | RememberObjects$ Targeted | ReplacementEffects$ ReplaceETB | "
+    "Triggers$ TrigRemove\n"
+    "SVar:ReplaceETB:Event$ Moved | Destination$ Battlefield | ValidCard$ Creature,Planeswalker | ReplaceWith$ "
+    "EnterAsCopy | Layer$ Copy | ReplacementResult$ Updated\n"
+    "SVar:EnterAsCopy:DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard | SubAbility$ DBImprint\n"
+    "SVar:DBImprint:DB$ Bookkeeping | ImprintCards$ ReplacedCard\n"
+    "SVar:TrigRemove:Mode$ ChangesZoneAll | CheckSVar$ Z | Execute$ ExileSelf | Static$ True\n"
+    "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"
+    "SVar:Z:Imprinted$Amount\n";
+
+rules::ReplacementSpec readEffectLine(const QString &text, bool *retires = nullptr)
+{
+    const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+    const rules::EffectReplacementLine read =
+        rules::effectReplacementLine(face.svars.value(QStringLiteral("ReplaceETB")), face.svars);
+    if (retires) {
+        *retires = read.retiresEffect;
+    }
+    return rules::ReplacementSpec::parse(face, read.line);
+}
+} // namespace
+
+TEST(EffectEnterCopyReader, ReadsTheEffectHeldCloneLine)
+{
+    bool retires = false;
+    const rules::ReplacementSpec spec = readEffectLine(QString::fromLatin1(kMystic), &retires);
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::EffectEnterCopyLine);
+    EXPECT_TRUE(retires);
+    EXPECT_TRUE(spec.effectEnterCopy.present);
+    EXPECT_TRUE(spec.effectEnterCopy.retiresEffect);
+    EXPECT_TRUE(spec.effectEnterCopy.validCard.isSupported());
+    // Read but not applied: the card stays manual until the server applies it.
+    EXPECT_FALSE(spec.isApplied());
+}
+
+TEST(EffectEnterCopyReader, ExtraBodyKeyKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral("CloneTarget$ ReplacedCard |"),
+                 QStringLiteral("CloneTarget$ ReplacedCard | Optional$ True |"));
+    bool retires = true;
+    const rules::ReplacementSpec spec = readEffectLine(text, &retires);
+    EXPECT_NE(spec.kind, rules::ReplacementSpec::EffectEnterCopyLine);
+    EXPECT_FALSE(retires);
+    EXPECT_EQ(spec.reason(), QStringLiteral("replacement:Moved.Clone"));
+}
+
+TEST(EffectEnterCopyReader, MissingImprintTailKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral(" | SubAbility$ DBImprint"), QString());
+    EXPECT_NE(readEffectLine(text).kind, rules::ReplacementSpec::EffectEnterCopyLine);
+}
+
+TEST(EffectEnterCopyReader, ExtraLineKeyKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral("| Layer$ Copy"), QStringLiteral("| Layer$ Copy | Optional$ True"));
+    EXPECT_NE(readEffectLine(text).kind, rules::ReplacementSpec::EffectEnterCopyLine);
+}
+
+TEST(EffectEnterCopyReader, CardSelfCloneOnACardStillReadsAsEnterPrompt)
+{
+    const rules::CardFace face =
+        rules::CardScript::parse(QStringLiteral("Name:Test Clone\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                                                "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                                                "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"))
+            .faces[0];
+    const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(face);
+    EXPECT_TRUE(spec.isReadable());
+}
+
+TEST(EffectEnterCopyReader, MarkerWithoutEffectRewriteDoesNotParseOnCardSelf)
+{
+    const rules::CardFace face =
+        rules::CardScript::parse(
+            QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                           "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | Layer$ Copy | "
+                           "EffectEnterCopy$ True | RetiresEffect$ True\n"))
+            .faces[0];
+    ASSERT_FALSE(face.replacements.isEmpty());
+    EXPECT_NE(rules::ReplacementSpec::parse(face, face.replacements[0]).kind,
+              rules::ReplacementSpec::EffectEnterCopyLine);
+}
