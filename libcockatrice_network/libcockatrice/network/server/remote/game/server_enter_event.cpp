@@ -4013,12 +4013,58 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
-        for (const serverrules::EffectReplacementSource &source :
-             serverrules::effectReplacementSources(game, library)) {
+        // A permanent's own `ActiveZones$ Battlefield` line about the other cards entering is one more source here.
+        QList<serverrules::EffectReplacementSource> enterSources = serverrules::effectReplacementSources(game, library);
+        QSet<const Server_Card *> permanentHolders;
+        for (Server_Player *holderPlayer : live) {
+            Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
+                if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                    holder->getFaceDown() || holder->isOfferedTrigger()) {
+                    continue;
+                }
+                const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
+                if (!holderFace) {
+                    continue;
+                }
+                bool holdsLine = false;
+                for (const rules::ScriptAbility &r : holderFace->replacements) {
+                    const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                    holdsLine = holdsLine || (spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters &&
+                                              spec.rememberedCounters.battlefieldHeld);
+                }
+                if (!holdsLine) {
+                    continue;
+                }
+                const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, enteringSet);
+                if (holderLoss.kind == AbilityLossKind::Lost || holderLoss.losesIntrinsic) {
+                    continue;
+                }
+                if (holderLoss.kind == AbilityLossKind::Unknown || holderLoss.intrinsicUncertain) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("whether a permanent still has its enters-with-counters line "
+                                                       "is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    continue;
+                }
+                serverrules::EffectReplacementSource held;
+                held.controller = holderPlayer;
+                held.card = holder;
+                held.face = holderFace;
+                held.lines = holderFace->replacements;
+                enterSources.append(held);
+                permanentHolders.insert(holder);
+            }
+        }
+        for (const serverrules::EffectReplacementSource &source : enterSources) {
+            const bool heldByPermanent = permanentHolders.contains(source.card);
             for (int rIdx = 0; rIdx < source.lines.size(); ++rIdx) {
                 const rules::ScriptAbility &r = source.lines.at(rIdx);
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
-                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters) {
+                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
+                    spec.rememberedCounters.battlefieldHeld != heldByPermanent) {
                     continue;
                 }
                 const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
@@ -4055,8 +4101,25 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 int baseAmount = read.counterNum;
                 if (!read.counterExpr.isEmpty()) {
-                    const std::optional<int> computed =
-                        enterCounterAmount(source, read.counterExpr, library, controller);
+                    std::optional<int> computed;
+                    if (heldByPermanent) {
+                        // Read against the board with the entering card as the cast spell (its own mana record).
+                        EffectPlanContext ctx;
+                        ctx.game = game;
+                        ctx.caster = source.controller;
+                        ctx.library = &library;
+                        ctx.spell = card;
+                        ctx.sourcePermanent = const_cast<Server_Card *>(source.card);
+                        ctx.svars = &source.face->svars;
+                        ctx.players = live;
+                        ctx.excludeFromBoard = enteringSet;
+                        int value = 0;
+                        if (effectsupport::evalAmount(read.counterExpr, ctx, &value)) {
+                            computed = value;
+                        }
+                    } else {
+                        computed = enterCounterAmount(source, read.counterExpr, library, controller);
+                    }
                     if (!computed) {
                         plan.manualFallback = true;
                         emitPreMoveRefusal(game, controller, card,
@@ -4069,10 +4132,12 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    const QString key = QStringLiteral("rememberedCounters:%1:%2:%3")
-                                            .arg(reinterpret_cast<quintptr>(source.face))
-                                            .arg(rIdx)
-                                            .arg(counterType);
+                    const QString key =
+                        QStringLiteral("rememberedCounters:%1:%2:%3")
+                            .arg(reinterpret_cast<quintptr>(heldByPermanent ? static_cast<const void *>(source.card)
+                                                                            : static_cast<const void *>(source.face)))
+                            .arg(rIdx)
+                            .arg(counterType);
                     if (plan.usedLines.contains(key)) {
                         continue;
                     }
@@ -4701,7 +4766,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         }
                         if (spec.directionChoice) {
                             QStringList keys;
-                            if (!ask(effecthandlers::enterDirectionPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                            if (!ask(effecthandlers::enterDirectionPrompt(controller->getPlayerId(), cardLabel),
+                                     keys)) {
                                 return false;
                             }
                             if (keys.value(0) != QLatin1String("Left") && keys.value(0) != QLatin1String("Right")) {

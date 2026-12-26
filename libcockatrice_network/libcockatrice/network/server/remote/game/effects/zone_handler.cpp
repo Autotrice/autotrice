@@ -2517,7 +2517,8 @@ public:
             !spec.defined.isEmpty() &&
             std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
-                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any;
+                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any ||
+                       zone == rules::ZoneMoveSpec::Zone::Command;
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
@@ -5860,7 +5861,11 @@ private:
                     return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
             }
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // t8-934: a face-down card in exile (Ugin, the Ineffable's Dig) is no copy: it turns face up as it leaves.
+            const bool faceDownOutsideExile =
+                card->getFaceDown() &&
+                !(card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE));
+            if (card->getDestroyOnZoneChange() || faceDownOutsideExile) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             // On the battlefield the owner is found from the card; in any other zone the zone's player owns it.
@@ -5979,6 +5984,11 @@ private:
                 }
                 enterItems.append(makePreMoveEnterItem(card, entererCtl, enterFace, false, spec.tapped,
                                                        spec.withCountersType, rememberedCounterAmount));
+                // T8-918: a later link reading the remembered card (the delayed return's `Pump | Defined$ Remembered
+                // | KW$ Haste`) finds it entering the battlefield, not still in exile.
+                if (ctx.remembered && spec.defined.trimmed() == QLatin1String("Remembered")) {
+                    ctx.remembered->enteringBattlefield.insert(card, entererCtl);
+                }
                 if (spec.attacking) {
                     attackers.append({card, entererCtl});
                 }
@@ -6076,7 +6086,8 @@ private:
         if (destination == QLatin1String(ZoneNames::EXILE) || destination.isEmpty()) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+        // t8-934: a face-down card in exile (Ugin, the Ineffable) is no copy: it turns face up as it leaves.
+        if (card->getDestroyOnZoneChange()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =

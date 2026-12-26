@@ -2193,9 +2193,12 @@ bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, Repla
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+    // A permanent's own line (`ActiveZones$ Battlefield`, "each other creature you control enters with ...") is judged
+    // against the cards entering while it is on the battlefield; the Effect form is held in the command zone.
+    if (!zones.isEmpty() && zones != QLatin1String("Command") && zones != QLatin1String("Battlefield")) {
         return false;
     }
+    out.battlefieldHeld = zones == QLatin1String("Battlefield");
     const QString origin = r.param(QStringLiteral("Origin")).trimmed();
     if (!origin.isEmpty() && origin != QLatin1String("Stack")) {
         return false;

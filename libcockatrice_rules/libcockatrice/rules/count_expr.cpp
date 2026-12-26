@@ -242,9 +242,9 @@ struct CountExpr::Node
     bool exile = false; ///< `Count$ValidExile <selector>`: count the cards in exile
     bool stack = false; ///< `Count$ValidStack <selector>`: count the cards on the stack
     bool graveyard = false;
-    bool hand = false;    ///< `Valid...,Hand <selector>`: count the caster's own hand cards
-    bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
-    bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
+    bool hand = false;      ///< `Valid...,Hand <selector>`: count the caster's own hand cards
+    bool library = false;   ///< `Valid...,Library <selector>`: count the caster's own library cards
+    bool command = false;   ///< `ValidCommand`: count the cards in the command zones (a public zone)
     bool sideboard = false; ///< `ValidSideboard`: count the controller's own sideboard cards
     bool oppHands = false;
     /// `ValidHand ...TargetedPlayer...`: count the targeted player's hand, which the board lists only when an
@@ -6092,11 +6092,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         QStringList words = selText.split(QLatin1Char('+'));
         bool mapped = false;
         for (QString &word : words) {
-            if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling")) {
+            if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling") ||
+                word == QLatin1String("Equip")) {
+                // Equip is recorded by the activation (server_abilities noteActivation) like Loyalty and Cycling.
                 word.prepend(QLatin1String("with"));
                 mapped = true;
-            } else if (word == QLatin1String("Equip") || word == QLatin1String("Exhaust") ||
-                       word == QLatin1String("PowerUp") || word == QLatin1String("Unearth")) {
+            } else if (word == QLatin1String("Exhaust") || word == QLatin1String("PowerUp") ||
+                       word == QLatin1String("Unearth")) {
                 // These activation kinds are not tracked by the activation record yet. Refuse them so they stay
                 // manual instead of being silently misread as card types.
                 reasons.append(QStringLiteral("count:ThisTurnActivated_Activated"));
@@ -6793,6 +6795,12 @@ QString normalizedCountHead(const QString &text)
     }
     if (head.startsWith(QLatin1String("ThisTargetedPlayer$"))) {
         head = QStringLiteral("TargetedPlayer$") + head.mid(19);
+    }
+    // `ReplacedCardLKI$CastTotalManaSpent <kind>` (an enters-with-counters replacement): the mana of one kind spent to
+    // cast the entering card, which the enter path reads from that card's own cast record like the `Count$` form.
+    static const QString replacedSpent = QStringLiteral("ReplacedCardLKI$CastTotalManaSpent ");
+    if (head.startsWith(replacedSpent)) {
+        head = QStringLiteral("Count$CastTotalManaSpent ") + head.mid(replacedSpent.size());
     }
     return head;
 }

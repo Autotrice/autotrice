@@ -31,6 +31,17 @@ bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QS
         }
         return true;
     }
+    // The first equip ability each turn costs {0} (Forge Anew, Bruenor Battlehammer); the server prices it. Any other
+    // Activated.* form (Cycling, Crew, PowerUp) is not claimed and stays refused.
+    if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
+        ability.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Activated.Equip")) {
+        // Any other shape (no first-activation check, another cost, another condition) is not claimed: the generic
+        // `static:AlternativeCost` refusal stands.
+        const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
+        if (alt.firstEquipFree && alt.reasons.isEmpty()) {
+            return true;
+        }
+    }
     return false;
 }
 
