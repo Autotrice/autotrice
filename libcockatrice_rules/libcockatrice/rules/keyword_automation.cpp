@@ -105,6 +105,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Specialize)", K::Read);
     add(R"(Protection from blue)", K::Read);
     add(R"(Fuse)", K::Read);
+    add(R"(Spend only colored mana on X. No more than one mana of each color may be spent this way.)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
     add(R"(Squad)", K::Read);
