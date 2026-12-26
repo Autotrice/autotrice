@@ -323,3 +323,27 @@ TEST_F(KeywordStatusTest, KnownProblemRowsAreWellFormed)
         EXPECT_FALSE(p.action.isEmpty());
     }
 }
+
+#include "rules/keyword_docs_rows.h"
+
+TEST(KeywordDocsRows, TableOnlyFamiliesShowTableStatus)
+{
+    QHash<QString, int> lines;
+    lines["Flying"] = 100;                 // table row, no parser
+    lines["Protection:Card.Red:Red"] = 5;  // not in table by exact name, no space
+    lines["Specialize"] = 3;               // has a parser row
+    lines["Glorp"] = 2;                    // no row anywhere
+    const QSet<QString> parser{"Specialize"};
+    const auto rows = keyword_docs::tableOnlyRows(lines, parser);
+    QStringList names;
+    for (const auto &r : rows) {
+        names << r.family;
+    }
+    EXPECT_TRUE(names.contains("Flying"));
+    EXPECT_FALSE(names.contains("Specialize"));
+    EXPECT_FALSE(names.contains("Glorp"));
+    ASSERT_FALSE(rows.isEmpty());
+    EXPECT_EQ(rows.first().family, QString("Flying"));
+    EXPECT_EQ(rows.first().level, QString("Read"));
+    EXPECT_EQ(rows.first().lines, 100);
+}
