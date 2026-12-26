@@ -208,6 +208,7 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "CARDNAME can't block unless at least two other creatures block.",
         "CARDNAME must be blocked if able.",
         "Champion:Creature",
+        "Companion:YourStartingDeckContainsOnlyCreatures",
         "Compleated",
         "Dash:1 R",
         "Decayed",
