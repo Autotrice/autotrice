@@ -14,7 +14,12 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
+#include <QString>
+#include <QStringList>
+#include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -26,17 +31,12 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <QFile>
-#include <QProcessEnvironment>
-#include <QString>
-#include <QStringList>
-#include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -92,13 +92,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"truce", "Name:Test Truce\nManaCost:2 W\nTypes:Instant\n"
-              "A:SP$ Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced | SubAbility$ DBRepeat\n"
-              "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBGainLife | SubAbility$ DBCleanup\n"
-              "SVar:DBGainLife:DB$ GainLife | LifeAmount$ X | Defined$ Player.IsRemembered\n"
-              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-              "SVar:Y:Remembered$Valid Card.RememberedPlayerOwn/NMinus.2\n"
-              "SVar:X:SVar$Y/Twice\n"},
+    {"truce",
+     "Name:Test Truce\nManaCost:2 W\nTypes:Instant\n"
+     "A:SP$ Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced | SubAbility$ DBRepeat\n"
+     "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBGainLife | SubAbility$ DBCleanup\n"
+     "SVar:DBGainLife:DB$ GainLife | LifeAmount$ X | Defined$ Player.IsRemembered\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:Y:Remembered$Valid Card.RememberedPlayerOwn/NMinus.2\n"
+     "SVar:X:SVar$Y/Twice\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -205,8 +206,9 @@ protected:
             CardToMove move;
             move.set_card_id(index);
             GameEventStorage ges;
-            EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
-                      Response::RespOk);
+            EXPECT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
+                Response::RespOk);
             return zone(player, ZoneNames::HAND)->getCards().last();
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -293,7 +295,8 @@ QStringList reasonsOfCard(const char *path, bool *found)
     if (!*found) {
         return {};
     }
-    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]);
+    const rules::FaceSupport support =
+        rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]);
     QStringList out;
     for (const auto &ability : support.abilities) {
         out.append(ability.reasons);

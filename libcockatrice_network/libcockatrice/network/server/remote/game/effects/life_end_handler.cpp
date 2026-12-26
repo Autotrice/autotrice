@@ -1095,7 +1095,8 @@ private:
             QList<Server_Player *> drawing;
             for (Server_Player *p : drawersNow) {
                 if (!ctx.ask) {
-                    const QString why = QStringLiteral("this draw is up to a player the server can't ask; draw by hand");
+                    const QString why =
+                        QStringLiteral("this draw is up to a player the server can't ask; draw by hand");
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
                                       QStringLiteral("resolve"));
                     return why;
