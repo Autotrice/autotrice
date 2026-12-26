@@ -92,3 +92,17 @@ TEST(T8105, SelfLiveCountBuffIsReadAndPlayPermissionGrantsStayManual)
         "SVar:StPlay:Mode$ Continuous | MayPlay$ True | EffectZone$ Exile | Affected$ Card.Self+nonLand | "
         "AffectedZone$ Exile | CheckSVar$ YouCastThisTurn\nSVar:YouCastThisTurn:Count$ThisTurnCast_Card.YouCtrl\n")));
 }
+
+TEST(T8105, CatchAllGrantNamesItsRealBlocker)
+{
+    const QStringList play = reasonsOf(
+        "AB$ Animate | Cost$ 3 | Defined$ Self | staticAbilities$ PlayLands | Duration$ Permanent",
+        "SVar:PlayLands:Mode$ Continuous | Affected$ Land.YouOwn | MayPlay$ True | AffectedZone$ Graveyard\n");
+    EXPECT_TRUE(play.contains(QStringLiteral("grants:staticAbilities")));
+    EXPECT_TRUE(play.contains(QStringLiteral("granted:MayPlay")));
+    const QStringList gated = reasonsOf(
+        "AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ St",
+        "SVar:St:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn\n");
+    EXPECT_TRUE(gated.contains(QStringLiteral("grants:staticAbilities")));
+    EXPECT_TRUE(gated.contains(QStringLiteral("granted:Condition")));
+}

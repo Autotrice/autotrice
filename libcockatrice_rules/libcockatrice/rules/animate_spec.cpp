@@ -471,6 +471,13 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             refuse(spec, line.isValid() && line.kind == QLatin1String("Mode") && line.api != QLatin1String("Continuous")
                              ? QStringLiteral("grants:staticAbilities.") + line.api
                              : QStringLiteral("grants:staticAbilities"));
+            // Name the real blocker too, so the dump tells a play permission from a gated keyword.
+            if (line.isValid() && line.has(QStringLiteral("MayPlay"))) {
+                refuse(spec, QStringLiteral("granted:MayPlay"));
+            }
+            if (line.isValid() && (line.has(QStringLiteral("Condition")) || line.has(QStringLiteral("CheckSVar")))) {
+                refuse(spec, QStringLiteral("granted:Condition"));
+            }
             continue;
         }
         if (addsPt) {
