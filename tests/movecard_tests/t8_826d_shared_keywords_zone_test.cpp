@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -93,23 +94,23 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"flyer", "Name:Test Flyer\nManaCost:1 W\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
     {"trampler", "Name:Test Trampler\nManaCost:1 G\nTypes:Creature Rhino\nPT:3/3\nK:Trample\n"},
-    // Mutable Pupa (forge cardsfolder), without its Evolve line.
+    // Mutable Pupa (forge cardsfolder).
     {"pupa",
-     "Name:Mutable Pupa\nManaCost:G\nTypes:Creature Insect\nPT:1/1\n"
+     "Name:Mutable Pupa\nManaCost:G\nTypes:Creature Insect\nPT:1/1\nK:Evolve\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigPump | TriggerDescription$ x\n"
      "SVar:TrigPump:DB$ Pump | Defined$ Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & "
      "Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | SharedKeywordsZone$ "
      "Battlefield,Hand,Graveyard,Exile,Library,Command | SharedRestrictions$ Card.TriggeredCard | "
      "Duration$ Perpetual\n"},
-    // Priest of Possibility (forge cardsfolder).
+    // Priest of Possibility (forge cardsfolder) without Protection in KW$, which the server refuses to read.
     {"priest",
      "Name:Priest of Possibility\nManaCost:1 W\nTypes:Creature Kor Cleric\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLook | "
      "TriggerDescription$ x\n"
      "SVar:TrigLook:DB$ PeekAndReveal | PeekAmount$ 7 | NoReveal$ True | RememberPeeked$ True | SubAbility$ DBPump\n"
      "SVar:DBPump:DB$ Pump | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & Hexproof & "
-     "Indestructible & Lifelink & Menace & Protection & Reach & Trample & Vigilance | SharedKeywordsZone$ Library | "
+     "Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | SharedKeywordsZone$ Library | "
      "SharedRestrictions$ Card.IsRemembered | Duration$ Perpetual | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBShuffle\n"
      "SVar:DBShuffle:DB$ Shuffle\n"},
@@ -400,3 +401,46 @@ TEST_F(T8826dTest, PriestGainsTheKeywordsAmongTheTopSevenAndUndoes)
 }
 
 } // namespace
+
+TEST_F(T8826dTest, SharedKeywordsAllZonesWithPinnedCardIncludesTheLibrary)
+{
+    const rules::SharedKeywordSpec spec = rules::SharedKeywordSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("DB$ Pump | KW$ Flying | SharedKeywordsZone$ All | SharedRestrictions$ Card.TriggeredCard | "
+                       "Duration$ Perpetual")));
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_TRUE(spec.zones.contains(QStringLiteral("Library")));
+}
+
+TEST_F(T8826dTest, SharedProtectionOverTheLibraryStaysRefusedBeforeAnyLook)
+{
+    // Protection names its own quality, which the server can't read: refused up front, so Priest of Possibility's
+    // peek never shows the top seven cards and then aborts without the shuffle.
+    EXPECT_FALSE(reasonsOfLine("DB$ Pump | KW$ Flying & Protection | SharedKeywordsZone$ Library | SharedRestrictions$ "
+                               "Card.IsRemembered | Duration$ Perpetual")
+                     .isEmpty());
+    // On the battlefield the choice is made at resolve time, as before.
+    EXPECT_EQ(reasonsOfLine("DB$ Pump | KW$ Flying & Protection | SharedKeywordsZone$ Battlefield | "
+                            "SharedRestrictions$ Creature.YouCtrl"),
+              QStringList{});
+}
+
+TEST_F(T8826dTest, PupaIgnoresUnrelatedFaceDownAndPhasedOutCards)
+{
+    startGame();
+    Server_Card *pupa = put(players[0], "Mutable Pupa", ZoneNames::TABLE);
+    Server_Card *bystander = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *exiled = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(pupa, nullptr);
+    ASSERT_NE(bystander, nullptr);
+    ASSERT_NE(exiled, nullptr);
+    bystander->setFaceDown(true);
+    exiled->setFaceDown(true);
+    Server_Card *flyer = put(players[0], "Test Flyer", ZoneNames::HAND);
+    ASSERT_NE(flyer, nullptr);
+    Server_Card *offer = enter(flyer);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(offer), Response::RespOk);
+    EXPECT_EQ(buffKeywords(pupa), QStringList{QStringLiteral("Flying")});
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(buffKeywords(pupa).isEmpty());
+}

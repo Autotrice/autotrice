@@ -432,10 +432,6 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || !serverrules::exists(card)) {
-                    unknown = true;
-                    continue;
-                }
                 const bool mine = zone->getPlayer() == you;
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
                                                               source && source->getParentCard() == card, source);
@@ -450,6 +446,11 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 }
                 const rules::Match match = restrictions.matches(facts);
                 if (match == rules::Match::No) {
+                    continue;
+                }
+                // A face-down or phased-out card is judged only when the restriction might pick it.
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    unknown = true;
                     continue;
                 }
                 const AbilityLoss loss = abilityLossOf(game, library, card);

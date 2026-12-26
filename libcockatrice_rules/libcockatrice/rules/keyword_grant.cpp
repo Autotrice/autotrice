@@ -430,6 +430,9 @@ SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
     } else if (zones.all) {
         result.zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
                         QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
+        if (onePinnedCard) {
+            result.zones.append(QStringLiteral("Library"));
+        }
     } else {
         result.zones = zones.words;
     }
