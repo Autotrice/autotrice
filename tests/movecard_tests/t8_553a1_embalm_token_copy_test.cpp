@@ -397,6 +397,24 @@ TEST(EmbalmParse, ExpandsIntoAGraveyardCopyPermanentWithNoManaCost)
     EXPECT_TRUE(rules::graveyardTokenCopyAbility(QStringLiteral("Embalm"), QStringLiteral("1 | W")).isEmpty());
 }
 
+TEST(EmbalmParse, TheKeywordLineIsReadOnlyWhenItsAbilityWasWritten)
+{
+    const auto readLines = [](const char *keywords) {
+        const rules::CardScript script = rules::CardScript::parse(
+            QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Creature Cat\nPT:1/1\n") + QString::fromLatin1(keywords));
+        int read = 0;
+        for (const rules::KeywordSupport &line : rules::checkSupport(script.faces[0]).keywordLines) {
+            EXPECT_TRUE(line.recognised);
+            read += line.parsed ? 1 : 0;
+        }
+        return read;
+    };
+    EXPECT_EQ(readLines("K:Embalm:W\n"), 1);
+    EXPECT_EQ(readLines("K:Embalm:W Discard<1/Card>\n"), 0) << "a cost the ability can't carry";
+    EXPECT_EQ(readLines("K:Embalm\n"), 0) << "no cost";
+    EXPECT_EQ(readLines("K:Embalm:W\nK:Embalm:3 U\n"), 0) << "only the first line becomes an ability";
+}
+
 TEST_F(EmbalmTest, TheTokenIsAWhiteZombieAngelWithNoManaCostAndUndoRestoresTheCard)
 {
     startGame();
