@@ -68,7 +68,7 @@ def run_gh(args):
 
 # Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player (#4092).
 SCRIPT_TEXT_CODES = ("valid:", "amount:")
-DETAIL_LINE_RE = re.compile(r"^- `[^`]*` \(\d+\)$", re.M)
+DETAIL_LINE_RE = re.compile(r"^- `[^`]*` \(\d+\)\r?$", re.M)
 MAX_DETAILS = 5
 MAX_DETAIL_CHARS = 160
 

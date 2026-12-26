@@ -299,7 +299,7 @@ class Filing(Base):
         self.assertNotIn("Zorblax", json.dumps(gh.calls))
 
     def test_a_listed_text_is_not_taken_for_the_issues_reason_code(self):
-        listed = {"number": 7, "title": "valid:unknown", "body": "- Reason: `valid:unknown`\n- `param:Foo.Bar` (3)\n",
+        listed = {"number": 7, "title": "valid:unknown", "body": "- Reason: `valid:unknown`\r\n- `param:Foo.Bar` (3)\r\n",
                   "state": "OPEN"}
         self.many("param:Foo.Bar", "C", 3)
         gh = FakeGh([listed])
