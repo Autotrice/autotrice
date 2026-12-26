@@ -980,7 +980,7 @@ TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheWithoutMetalcraftDamagesNobody)
     expectLife(40, 40, 40);
 }
 
-TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithNothingToDrawTakesNothing)
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithEmptyHandAndLibraryDrawsAndTakesNothing)
 {
     if (realScript(kRealScripts[2]).isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
@@ -1013,8 +1013,8 @@ TEST_F(RepeatEachPlayerCountsTest, ADamageOutsideAnyPassReadingCardsDrawnIsNotRe
     expectLife(40, 38, 40);
 }
 
-// A draw that asks for more than the library holds counts only the cards actually drawn.
-TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAShortLibraryCountsOnlyWhatItDrew)
+// The shuffle puts the hand into the library before the draw, so a one-card library still yields the whole hand back.
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAOneCardLibraryRedrawsItsShuffledHand)
 {
     if (realScript(kRealScripts[2]).isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
@@ -1024,5 +1024,5 @@ TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAShortLibraryCountsOn
     trimLibrary(players[2], 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
-    expectLife(40, 40 - 3, 40 - 1);
+    expectLife(40, 40 - 3, 40 - 3);
 }

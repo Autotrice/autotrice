@@ -15581,6 +15581,21 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     damageAmountContext.targetPlayer = drawer;
                     drawnThisPass = int(plannedDrawn.value(drawer).size()) + chainUse.drawn.value(drawer);
+                    // An earlier link of the pass that moved cards into the library (a hand shuffled in) leaves more
+                    // to draw than the library held when the pass was planned: the draws step asks for them all.
+                    bool refilled = false;
+                    for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
+                        refilled = refilled || linkTouchesLibrary(supportedLinks.at(earlier));
+                    }
+                    if (refilled) {
+                        int requested = chainUse.drawn.value(drawer);
+                        for (const Step &each : steps) {
+                            if (each.kind == Step::Draw && each.players.contains(drawer)) {
+                                requested += each.amount;
+                            }
+                        }
+                        drawnThisPass = qMax(drawnThisPass, requested);
+                    }
                 }
             }
             if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), damageAmountContext, &amount)) {
