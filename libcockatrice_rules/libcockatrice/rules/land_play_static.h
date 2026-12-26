@@ -7,6 +7,8 @@
 #include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QMap>
+#include <QString>
 #include <QStringList>
 #include <optional>
 
@@ -32,6 +34,9 @@ struct LandPlayStatic
     bool unlimited = false;
     bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
     int extra = 0;        ///< additional plays; ignored when unlimited
+    /// `AdjustLandPlays$ Z` with `Z:Count$ChosenNumber` (Nahiri's Lithoforming): the extra plays are the number the
+    /// hosting Effect stamped with `SetChosenNumber$`. Read only where the SVars are given (@ref forEffect).
+    bool chosenAmount = false;
     /// `Origin$ <zone>`: the line forbids plays only from that zone (empty: from every zone). The word is a Forge zone
     /// word ("Hand", "Graveyard", "Exile", "Library", "Battlefield", "Stack", "Command"; `All` is every zone). Read
     /// where the zone a card is played from is known (the land-play notice); a zone-less count does not apply it.
@@ -90,11 +95,13 @@ struct LandPlayStatic
     }
 
     /// Lines without `AdjustLandPlays$` are not this static (present false).
-    static LandPlayStatic parse(const ScriptAbility &ability);
+    /// @p svars: the SVars of the face the line comes from, to read an amount SVar naming `Count$ChosenNumber`.
+    static LandPlayStatic parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 
     /// The line as an Effect hosts it: a `Player$ Player.IsRemembered` is read from the Effect's remembered players
     /// instead of keeping its reason (the Effect supplies them).
-    [[nodiscard]] static LandPlayStatic forEffect(const ScriptAbility &ability);
+    [[nodiscard]] static LandPlayStatic forEffect(const ScriptAbility &ability,
+                                                  const QMap<QString, QString> *svars = nullptr);
 
 private:
     static LandPlayStatic parseForbid(const ScriptAbility &ability);

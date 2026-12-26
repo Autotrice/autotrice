@@ -2125,7 +2125,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // A selector testing X against the number (`Creature.cmcEQChosen`) is read by the static appliers, which
             // bind the Effect's stamped number.
             const bool selectorReader = selectorReadsChosenNumber(staticLine, svars);
-            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost && !selectorReader) {
+            // An AdjustLandPlays amount SVar that is the chosen number: serverrules::maxLandPlays adds the stamp.
+            const bool landPlayReader = LandPlayStatic::forEffect(staticLine, &svars).chosenAmount;
+            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost && !selectorReader &&
+                !landPlayReader) {
                 readerOk = false;
             }
             read = read || mentions;
@@ -3282,8 +3285,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
-        const LandPlayStatic land = LandPlayStatic::forEffect(ability);
-        if (land.isSupported() && (!land.rememberedPlayer || spec.remembersPlayer)) {
+        const LandPlayStatic land = LandPlayStatic::forEffect(ability, &svars);
+        if (land.isSupported() && land.chosenAmount && spec.chosenNumber.isEmpty()) {
+            spec.reasons.append(QStringLiteral("land-plays:amount.chosen")); // no SetChosenNumber$ to read
+            anyReason = true;
+        } else if (land.isSupported() && (!land.rememberedPlayer || spec.remembersPlayer)) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays
         } else if (land.rememberedPlayer) {
             spec.reasons.append(QStringLiteral("static:mode.CantPlayLand"));
