@@ -220,8 +220,14 @@ TEST(ControlSpecPlayer, ControllerAndDefined)
     EXPECT_EQ(a.defined, "Player.Chosen");
     EXPECT_EQ(a.newController, "ParentTarget");
     const ControlSpec combat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ True"));
-    EXPECT_FALSE(combat.isSupported());
-    EXPECT_TRUE(combat.reasons.contains("param:ControlPlayer.Combat"));
+    // `Combat$ True` is read since #3961: only the target's next combat phase. Any other value stays manual.
+    EXPECT_TRUE(combat.isSupported());
+    EXPECT_TRUE(combat.combatOnly);
+    EXPECT_FALSE(a.combatOnly);
+    const ControlSpec otherCombat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ False"));
+    EXPECT_FALSE(otherCombat.isSupported());
+    EXPECT_FALSE(otherCombat.combatOnly);
+    EXPECT_TRUE(otherCombat.reasons.contains("param:Combat"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ControlPlayer | ValidTgts$ Opponent | Condition$ OptionalCost"))
                     .reasons.contains("param:ControlPlayer.Condition"));
 }

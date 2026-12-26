@@ -49,7 +49,8 @@ class KeywordStatusTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Fuse\n");
+        // Glorp is no real keyword: the server will never run it, so these tests don't go out of date.
+        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Glorp\n");
         library.addScript("stinger",
                           "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
         library.addScript("rograkh",
@@ -60,7 +61,7 @@ protected:
         library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
         library.addScript("bushi",
                           "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
-                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Fuse\n");
+                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Glorp\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -88,8 +89,8 @@ TEST_F(KeywordStatusTest, ManualKeywordIsPartialButStillFullyAutomatedForSba)
     const Result r = query("Test Squire");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Fuse is not automated")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Fuse by hand"))) << qPrintable(r.summary());
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Glorp is not automated")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Glorp by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Test Squire"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
@@ -112,7 +113,7 @@ TEST_F(KeywordStatusTest, GapsAreCountedPerFace)
     EXPECT_EQ(query("Test Bushi", QStringLiteral("Test Bushi")).out.status(), Response_CardSupport::AUTOMATED);
     const Result back = query("Test Bushi", QStringLiteral("Test Kenzo"));
     EXPECT_EQ(back.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(back.hasReason(QStringLiteral("Fuse")));
+    EXPECT_TRUE(back.hasReason(QStringLiteral("Glorp")));
 }
 
 TEST_F(KeywordStatusTest, UnknownKeywordIsPartial)
@@ -138,9 +139,11 @@ TEST_F(KeywordStatusTest, StillManualTableShipsEmptyAndTakesAParameter)
     EXPECT_EQ(gaps[0].code, QStringLiteral("manual:note"));
     EXPECT_EQ(gaps[0].sentence, QStringLiteral("Do the thing by hand."));
     const auto other = library.find(QStringLiteral("Test Squire"));
-    EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes).size(), 1);
-    EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes)[0].code,
-              QStringLiteral("manual:keyword"));
+    ASSERT_TRUE(other);
+    const auto otherGaps =
+        rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes);
+    ASSERT_EQ(otherGaps.size(), 1);
+    EXPECT_EQ(otherGaps[0].code, QStringLiteral("manual:unknown"));
 }
 
 TEST_F(KeywordStatusTest, KnownProblemRowsMatchByCardAndByKeyword)
@@ -182,6 +185,22 @@ TEST(KeywordTable, NoByHandRowNamesAKeywordTheServerReads)
                     << "the server reads K:" << line.toStdString() << ", but the table says it is done by hand";
             }
         }
+    }
+}
+
+/// Read from the table, so a keyword the server learns to run leaves this test with its row.
+TEST(KeywordTable, AManualRowTellsThePlayerWhatToDo)
+{
+    for (const rules::KeywordAutomation &row : rules::keywordAutomationTable()) {
+        if (row.kind != rules::KeywordKind::Manual) {
+            continue;
+        }
+        const rules::CardFace face = keywordFace(row.family.toUtf8().constData());
+        bool told = false;
+        for (const rules::KeywordGap &gap : rules::keywordGaps(face, rules::checkSupport(face))) {
+            told = told || (gap.code == QLatin1String("manual:keyword") && gap.sentence.contains(row.hint));
+        }
+        EXPECT_TRUE(told) << row.family.toStdString();
     }
 }
 
