@@ -3272,6 +3272,28 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-RIPPLE (CR 702.60): `K:Ripple:<N>` is "when you cast this spell, you may reveal the top N cards of your
+    // library; you may cast spells with the same name from among them without paying their mana costs; put the rest
+    // on the bottom". A SpellCast self trigger running `DB$ Ripple`; each instance is its own trigger.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            bool ok = false;
+            const int amount = line.startsWith(QLatin1String("Ripple:")) ? line.mid(7).trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("RippleTrig") : QStringLiteral("RippleTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Ripple %2")
+                    .arg(svar)
+                    .arg(amount)));
+            face.svars.insert(svar, QStringLiteral("DB$ Ripple | Amount$ %1").arg(amount));
+            ++instance;
+        }
+    }
     // STACK-CASCADE: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade` gives the spells it names the
     // Cascade trigger. The grantor's face holds the trigger and its chain; the server offers it, in the grantor's name,
     // when an affected spell is cast (the same SVar shape an Animate-granted trigger uses). An Effect's static lives in
