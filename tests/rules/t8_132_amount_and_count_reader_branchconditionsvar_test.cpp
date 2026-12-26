@@ -93,7 +93,7 @@ TEST(T8132Branch, ExploredThisTurnIsRead)
     EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }
 
-TEST(T8132Branch, TargetAttackingBattleIsRead)
+TEST(T8132Branch, TargetAttackingBattleStaysUnsupported)
 {
     const QString script =
         "Name:R\nManaCost:B\nTypes:Instant\n"
@@ -102,5 +102,6 @@ TEST(T8132Branch, TargetAttackingBattleIsRead)
         "SVar:PutCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1\n"
         "SVar:Pump:DB$ Pump | Defined$ Targeted | NumAtt$ +1 | NumDef$ +1\n"
         "SVar:X:Targeted$Valid Card.attackingBattle\n";
-    EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+    // attackingBattle needs server combat-target type tracking; must remain flagged.
+    EXPECT_TRUE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }
