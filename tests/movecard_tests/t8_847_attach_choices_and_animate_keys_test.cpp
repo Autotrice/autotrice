@@ -8,10 +8,13 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -67,4 +70,19 @@ TEST(T8_847Branch, AttackedYouTheirCurrentTurnReadsTheTurnsAttacks)
     // Someone else's attack on you is not the triggered player's.
     board.triggeredPlayerId = 3;
     EXPECT_EQ(expr.evaluate(board), 0);
+}
+
+// The count reads only the triggered player's attack record; a battle attack, a remembered/imprinted cross-reference
+// and the intensity count stay refused (no battle attack target, no intensity record, no cross-list selector).
+TEST(T8_847Branch, UnmodelledConditionsStayRefused)
+{
+    for (const char *cond : {"Targeted$Valid Card.attackingBattle", "Count$Intensity",
+                             "SVar$CheckRemem/Plus.CheckImprint"}) {
+        const QStringList reasons = allReasons(
+            QString("Name:Test Refused\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+                    "A:AB$ Branch | Cost$ T | BranchConditionSVar$ X | TrueSubAbility$ DBDraw | FalseSubAbility$ DBDraw\n"
+                    "SVar:DBDraw:DB$ Draw\nSVar:X:%1\n")
+                .arg(cond));
+        EXPECT_FALSE(reasons.isEmpty()) << cond;
+    }
 }
