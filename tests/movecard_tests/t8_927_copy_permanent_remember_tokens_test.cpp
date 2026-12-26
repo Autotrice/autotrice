@@ -101,6 +101,18 @@ const char *kScripts[][2] = {
               "SVar:DBScry:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
               "SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"gateyes", "Name:Test Gate Yes\nManaCost:2 G W\nTypes:Legendary Creature Elf Noble\nPT:4/4\n"
+                "A:AB$ CopyPermanent | Cost$ 2 T | SorcerySpeed$ True | Defined$ Targeted | RememberTokens$ True | "
+                "NonLegendary$ True | ValidTgts$ Enchantment.YouCtrl | SubAbility$ DBUntap\n"
+                "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | "
+                "ConditionPresent$ Card.Enchantment | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"gateno", "Name:Test Gate No\nManaCost:2 G W\nTypes:Legendary Creature Elf Noble\nPT:4/4\n"
+               "A:AB$ CopyPermanent | Cost$ 2 T | SorcerySpeed$ True | Defined$ Targeted | RememberTokens$ True | "
+               "NonLegendary$ True | ValidTgts$ Enchantment.YouCtrl | SubAbility$ DBUntap\n"
+               "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | "
+               "ConditionPresent$ Card.Creature | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"auraench", "Name:Test Legend Aura\nManaCost:1 W\nTypes:Legendary Enchantment Aura\nK:Enchant creature\n"},
     {"typer", "Name:Test Typer\nManaCost:1 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | EffectZone$ Battlefield | Affected$ Enchantment.YouCtrl+Legendary | AddType$ Aura "
@@ -116,6 +128,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Yenna", "main");
+        deck.addCard("Test Gate Yes", "main");
+        deck.addCard("Test Gate No", "main");
         deck.addCard("Test Legend Aura", "main");
         deck.addCard("Test Legend Shrine", "main");
         deck.addCard("Test Typer", "main");
@@ -214,11 +228,6 @@ protected:
         return nullptr;
     }
 
-    static int life(Server_Player *player)
-    {
-        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
-    }
-
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
     {
         Command_CreateArrow cmd;
@@ -276,10 +285,11 @@ protected:
 };
 
 /// t8-927: activates Yenna's ability (index 0) aimed at @p target and resolves it.
-#define YENNA_RESOLVE(target, ges)                                                                                     \
+#define YENNA_RESOLVE(target, ges) SOURCE_RESOLVE(yenna, target, ges)
+#define SOURCE_RESOLVE(source, target, ges)                                                                                     \
     do {                                                                                                               \
         Command_ActivateAbility act;                                                                                   \
-        act.set_card_id(yenna->getId());                                                                               \
+        act.set_card_id(source->getId());                                                                              \
         act.set_ability_index(0);                                                                                      \
         ResponseContainer actRc(0);                                                                                    \
         GameEventStorage actGes;                                                                                       \
@@ -455,9 +465,49 @@ TEST_F(CopyTest, YennaPlainEnchantmentCopyDoesNothingElse)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 2);
     EXPECT_TRUE(yenna->getTapped());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    int legendary = 0;
+    int nonLegendary = 0;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Legend Shrine") {
+            (card->getCopyMods().nonLegendary ? nonLegendary : legendary)++;
+        }
+    }
+    EXPECT_EQ(legendary, 1);
+    EXPECT_EQ(nonLegendary, 1);
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 1);
     EXPECT_TRUE(yenna->getTapped());
+}
+
+TEST_F(CopyTest, GatePassingTokenUntapsAndUndoRestores)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Gate Yes", ZoneNames::TABLE);
+    Server_Card *shrine = put(players[0], "Test Legend Shrine", ZoneNames::TABLE);
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(shrine, nullptr);
+    src->setTapped(true);
+    GameEventStorage ges;
+    SOURCE_RESOLVE(src, shrine, ges);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 2);
+    EXPECT_FALSE(src->getTapped()) << "the token is an Enchantment: the gated untap runs";
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 1);
+    EXPECT_TRUE(src->getTapped());
+}
+
+TEST_F(CopyTest, GateFailingTokenSkipsTheGatedLink)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Gate No", ZoneNames::TABLE);
+    Server_Card *shrine = put(players[0], "Test Legend Shrine", ZoneNames::TABLE);
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(shrine, nullptr);
+    src->setTapped(true);
+    GameEventStorage ges;
+    SOURCE_RESOLVE(src, shrine, ges);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 2);
+    EXPECT_TRUE(src->getTapped());
 }
 
 } // namespace

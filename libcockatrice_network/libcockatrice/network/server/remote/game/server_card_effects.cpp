@@ -14524,6 +14524,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.lkiFacts.clear();
                 remembered.amount.reset();
                 remembered.pendingTokenGroups.clear();
+                remembered.predictedTokenSources.clear();
                 remembered.produced = true;
             }
             remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
