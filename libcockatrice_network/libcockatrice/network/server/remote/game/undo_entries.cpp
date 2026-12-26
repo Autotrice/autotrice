@@ -7,6 +7,7 @@
 #include "server_game.h"
 #include "server_player.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
@@ -451,22 +452,25 @@ static void dropKeyframesAfter(Server_Game *game, int entryId)
     }
 }
 
-bool restoreKeyframeBefore(Server_Game *game, int entryId)
+/// The keyframe taken right before entry @p entryId was pushed; null when there is none.
+static const Keyframe *keyframeBefore(Server_Game *game, int entryId)
 {
     // The newest match: the game-start frame and a turn-end frame share an id when nothing was recorded in between.
     const QList<Keyframe> &frames = game->undoState().keyframes;
-    for (auto it = frames.crbegin(); it != frames.crend(); ++it) {
-        const Keyframe &frame = *it;
-        if (frame.nextEntryId == entryId) {
-            const bool restored = frame.snapshot->restore(game);
-            if (restored) {
-                noteRewind(game);
-                dropKeyframesAfter(game, entryId);
-            }
-            return restored;
-        }
+    const auto it = std::find_if(frames.crbegin(), frames.crend(),
+                                 [entryId](const Keyframe &frame) { return frame.nextEntryId == entryId; });
+    return it != frames.crend() ? &*it : nullptr;
+}
+
+bool restoreKeyframeBefore(Server_Game *game, int entryId)
+{
+    const Keyframe *frame = keyframeBefore(game, entryId);
+    if (!frame || !frame->snapshot->restore(game)) {
+        return false;
     }
-    return false;
+    noteRewind(game);
+    dropKeyframesAfter(game, entryId);
+    return true;
 }
 
 void noteRewind(Server_Game *game)
@@ -486,48 +490,70 @@ void releaseAutoAdvanceHold(Server_Game *game)
 
 QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
 {
-    QSet<const Server_Card *> known; // by the entries that go
-    QSet<int> restored;              // the players whose stack goes back
-    bool onlySnapshots = true;
+    using gamestate::ZoneKey;
+    // By player and id: a token that an earlier undo made again is another object.
+    using CardKey = QPair<int, int>;
     const int count = game->resolveRecordCount();
-    for (int i = firstIndex; i < count; ++i) {
+    QSet<CardKey> made;        // by the entries that go, which know what to do about a payment (keepEntry)
+    QSet<CardKey> namedLater;  // on a stack when one of the newer entries was made
+    QMap<int, QSet<int>> left; // what the undo leaves on the stacks it restores
+    bool onlySnapshots = true;
+    for (int i = count - 1; i >= firstIndex; --i) {
         const ResolveRecord &entry = game->resolveRecordAt(i);
         if (entry.kind != ResolveRecord::Snapshot || !entry.delta) {
             onlySnapshots = false;
             continue;
         }
         for (const Server_Card *card : entry.delta->added) {
-            known.insert(card);
-        }
-        for (auto it = entry.delta->cards.constBegin(); it != entry.delta->cards.constEnd(); ++it) {
-            known.insert(it.key());
+            made.insert({entry.delta->placesAfter.value(card, ZoneKey(-1, QString())).first, card->getId()});
         }
         for (auto it = entry.delta->zones.constBegin(); it != entry.delta->zones.constEnd(); ++it) {
+            if (it.key().second != ZoneNames::STACK) {
+                continue;
+            }
+            QSet<int> ids;
+            for (const Server_Card *card : it.value().cards) {
+                ids.insert(card->getId());
+                namedLater.insert({it.key().first, card->getId()});
+            }
+            left.insert(it.key().first, ids); // the oldest entry comes last
+        }
+    }
+    const Keyframe *frame =
+        onlySnapshots && count - firstIndex > 1 ? keyframeBefore(game, game->resolveRecordAt(firstIndex).id) : nullptr;
+    if (frame) {
+        left.clear();
+        for (auto it = frame->snapshot->zones.constBegin(); it != frame->snapshot->zones.constEnd(); ++it) {
             if (it.key().second == ZoneNames::STACK) {
-                restored.insert(it.key().first);
+                QSet<int> &ids = left[it.key().first];
                 for (const Server_Card *card : it.value().cards) {
-                    known.insert(card);
+                    ids.insert(card->getId());
                 }
             }
         }
     }
-    const bool keyframe = onlySnapshots && count - firstIndex > 1; // may restore every zone (restoreKeyframeBefore)
-    const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
-    for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
-        auto *holder = qobject_cast<Server_Player *>(it.value());
+    for (auto it = left.constBegin(); it != left.constEnd(); ++it) {
+        auto *holder = qobject_cast<Server_Player *>(game->getPlayers().value(it.key(), nullptr));
         const Server_CardZone *stack = holder ? holder->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
-        if (!stack || !(keyframe || restored.contains(it.key()))) {
+        if (!stack) {
             continue;
         }
         for (const Server_Card *card : stack->getCards()) {
+            const CardKey key(it.key(), card->getId());
             // Only while Undo mana works, so that there is always something left to undo.
-            if (card->getDestroyOnZoneChange() && !known.contains(card) && holder->hasPaymentFor(card->getId()) &&
-                holder->canUndoManaSince(0)) {
-                return it.key() == playerId
-                           ? QStringLiteral("an ability on the stack was paid for since; undo the mana first")
-                           : QStringLiteral("another player's ability on the stack was paid for since; resolve it, or "
-                                            "let them undo the mana first");
+            if (!card->getDestroyOnZoneChange() || it.value().contains(card->getId()) || made.contains(key) ||
+                !holder->hasPaymentFor(card->getId()) || !holder->canUndoManaSince(0)) {
+                continue;
             }
+            if (namedLater.contains(key)) {
+                // Without the ability, the entries made after it could not be undone.
+                return QStringLiteral("an ability on the stack was paid for in between; undo what came after it one at "
+                                      "a time, then the mana");
+            }
+            return it.key() == playerId
+                       ? QStringLiteral("an ability on the stack was paid for since; undo the mana first")
+                       : QStringLiteral("another player's ability on the stack was paid for since; resolve it, or let "
+                                        "them undo the mana first");
         }
     }
     return {};

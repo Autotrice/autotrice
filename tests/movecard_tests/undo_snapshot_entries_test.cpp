@@ -929,12 +929,40 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsThePaidAbilityOfAnotherPlayer)
     EXPECT_FALSE(horn->getTapped());
 }
 
-/// #3713: a rewind over several entries can restore a whole keyframe, and with it every player's stack.
-TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedWhileAnotherPlayersPaidAbilityWaits)
+/// #3713: the cast after the ability knows of it, but the rewind goes back to before it.
+TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedOverAPaidAbilityThatALaterCastKnows)
+{
+    Server_Player *p = active();
+    Server_Card *horn = put(p, "Test Horn", ZoneNames::TABLE);
+    Server_Card *first = put(p, "Test Gain1", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Gain1", ZoneNames::HAND);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk); // so that no keyframe fits
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, first)), Response::RespOk);
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, second)), Response::RespOk);
+    ASSERT_EQ(stackSize(p), 3);
+    const QStringList all = dump();
+
+    EXPECT_NE(undo(p, firstId), Response::RespOk);
+    expectSame(all);
+    // The order that the refusal names works.
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_EQ(stackSize(p), 2);
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    ASSERT_EQ(undo(p, firstId), Response::RespOk);
+    expectSame(before);
+}
+
+/// #3713: a rewind to a keyframe restores every player's stack.
+TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPaidAbilityWaits)
 {
     Server_Player *p = active();
     Server_Player *other = players[1 - game->getActivePlayer()];
     Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    undoentries::captureKeyframe(game);
+    const QStringList before = dump();
     ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
     const int first = newest().id;
     ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
@@ -946,7 +974,25 @@ TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedWhileAnotherPlayersPaidAbilityWa
     expectSame(activated);
     ASSERT_EQ(run(other, undoManaCommand()), Response::RespOk);
     ASSERT_EQ(undo(p, first), Response::RespOk);
-    EXPECT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    expectSame(before);
+}
+
+/// Without a keyframe the entries go one by one, and these leave the other player's stack alone.
+TEST_F(UndoSnapshotEntriesTest, ARewindWithoutAKeyframeKeepsThePaidAbilityOfAnotherPlayer)
+{
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    const int second = newest().id;
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(run(other, activateCommand(horn)), Response::RespOk);
+
+    ASSERT_EQ(undo(p, second), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(stackSize(other), 1);
+    EXPECT_EQ(run(other, undoManaCommand()), Response::RespOk);
 }
 
 /// The entry changed the card and restores no zone.
