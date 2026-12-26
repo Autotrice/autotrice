@@ -479,6 +479,10 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     if (resetsCard) {
         resetState(toZone == ZoneNames::STACK);
     }
+    // CR 123.5: stickers stay through every public zone; only a move to a hand or library removes them.
+    if (toZone == ZoneNames::HAND || toZone == ZoneNames::DECK) {
+        stickers.clear();
+    }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
         lastTablePlayerId = -1;

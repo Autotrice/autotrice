@@ -9518,6 +9518,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
+        } else if (entry.family == QLatin1String("StickerSheet")) {
+            // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API.
+            entry.recognised = true;
+            if (parseStickerSheet(line, face.svars).isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
+            }
+            // Reading the sheet is all that runs: PutSticker and the sticker effects are still manual, so the card
+            // is never reported as fully automated.
+            entry.reasons.append(QStringLiteral("keyword:StickerSheet.PutSticker"));
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
