@@ -3179,7 +3179,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                                     .arg(each == card ? 1 : 0));
                 back.append(each);
                 if (held.phaseInTapped && each == card && !each->getTapped() && zone && zone->getPlayer() &&
-                    mutators::setCardTapped(zone->getPlayer(), ges, each, true, false)) {
+                    mutators::setCardTapped(zone->getPlayer(), ges, each, true, true)) {
                     tapped.append(QStringLiteral("%1:%2").arg(holderId).arg(each->getId()));
                 }
             }

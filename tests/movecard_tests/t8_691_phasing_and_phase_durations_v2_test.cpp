@@ -541,6 +541,34 @@ TEST_F(T8691Test, UndoingTheResolveThatBroughtItBackPhasesItOutAgain)
     EXPECT_FALSE(bear->getTapped());
 }
 
+TEST_F(T8691Test, UndoingThePhaseInPutsTheHoldingEffectBackToo)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oubliette = holdWithOubliette(bear);
+    ASSERT_TRUE(bear->getPhasedOutHeld());
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(bury(players[0], oubliette), Response::RespOk);
+    ASSERT_FALSE(bear->getPhasedOut());
+    ASSERT_TRUE(game->getEffectStatics().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    // Phased out again, and still held by the effect that brought it back: both restored together.
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(bear->getPhasedOutHeld());
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the effect that held it is back";
+    // Forward again: phased in by hand, the restored effect forgets it and ends, as it would have the first time.
+    GameCommand phaseIn;
+    auto *attr = phaseIn.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(bear->getId());
+    attr->set_attribute(AttrPhasedOut);
+    attr->set_attr_value("0");
+    ASSERT_EQ(command(players[1], phaseIn), Response::RespOk);
+    EXPECT_FALSE(bear->getPhasedOut());
+    EXPECT_FALSE(bear->getPhasedOutHeld());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
 TEST_F(T8691Test, TheMomentUntapsAndPhasesOutUntilItLeaves)
 {
     startGame();
@@ -609,6 +637,68 @@ TEST_F(T8691Test, TheSourcesControllerConcedingPhasesTheCreatureIn)
     ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(T8691Test, ATokenCopyLeavingRaisesBecomesTappedAsTheCreaturePhasesIn)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oubliette = holdWithOubliette(bear);
+    ASSERT_TRUE(bear->getPhasedOut());
+    ASSERT_EQ(offeredTrigger(players[2]), nullptr);
+    oubliette->setDestroyOnZoneChange(true);
+    ASSERT_EQ(bury(players[0], oubliette), Response::RespOk);
+    ASSERT_FALSE(bear->getPhasedOut());
+    ASSERT_TRUE(bear->getTapped());
+    EXPECT_NE(offeredTrigger(players[2]), nullptr) << "CR 701.21a: it became tapped";
+}
+
+TEST_F(T8691Test, TheControllerConcedingRaisesBecomesTappedAsTheCreaturePhasesIn)
+{
+    startGame();
+    // Neither is the next active player's, whose untap step would untap the bear again.
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
+    holdWithOubliette(bear);
+    ASSERT_TRUE(bear->getPhasedOut());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_FALSE(bear->getPhasedOut());
+    ASSERT_TRUE(bear->getTapped());
+    EXPECT_NE(offeredTrigger(players[2]), nullptr) << "CR 701.21a: it became tapped";
+}
+
+TEST_F(T8691Test, TheConcedingControllerNeedNotBeTheActivePlayer)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
+    holdWithOubliette(bear);
+    ASSERT_EQ(nextTurnOf(players[0]), Response::RespOk);
+    ASSERT_NE(game->getActivePlayer(), players[0]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_FALSE(bear->getPhasedOut());
+    ASSERT_TRUE(bear->getTapped());
+    EXPECT_NE(offeredTrigger(players[2]), nullptr) << "offered by the concession itself, not by a later command";
+}
+
+TEST_F(T8691Test, AWatcherOfTheConcedingPlayerGoesWithThemWithoutHarm)
+{
+    startGame();
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
+    holdWithOubliette(bear);
+    ASSERT_EQ(nextTurnOf(players[0]), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_NE(offeredTrigger(players[2]), nullptr);
 }
 
 TEST_F(T8691Test, ABlinkedSourceStillPhasesTheCreatureIn)

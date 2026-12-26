@@ -1830,6 +1830,8 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->unattachCards(ges, this);
         clearZones();
         game->recomputeStatics(ges);
+        // What that ended raised events (a held permanent phasing in tapped): offered with this command.
+        game->offerTriggers(ges);
     } else {
         game->removeArrowsRelatedToPlayer(ges, this);
         game->unattachCards(ges, this);

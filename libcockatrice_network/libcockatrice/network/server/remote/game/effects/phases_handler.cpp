@@ -163,8 +163,31 @@ public:
             return; // nothing to change or undo
         }
         const int playerId = (subjects.isEmpty() ? returning : subjects).first().controller->getPlayerId();
-        // Anthems may have left; counts and P/T are read from the board that exists now.
+        // Anthems may have left; counts and P/T are read from the board that exists now. An effect that held what
+        // phased in here (ForgetOnPhasedIn$) ends with this recompute: the undo of this resolve brings it back too.
+        const QList<EffectStatic> effectsBefore = game->getEffectStatics();
         game->recomputeStatics(ges);
+        QList<ResolveUndoStep> endedSteps;
+        for (int i = 0; i < effectsBefore.size(); ++i) {
+            const EffectStatic &was = effectsBefore.at(i);
+            if (!was.forgetOnPhasedIn) {
+                continue;
+            }
+            const QList<EffectStatic> &now = game->getEffectStatics();
+            if (std::any_of(now.cbegin(), now.cend(), [&was](const EffectStatic &other) { return other.id == was.id; })) {
+                continue;
+            }
+            ResolveUndoStep ended;
+            ended.kind = ResolveUndoStep::Handler;
+            ended.handler = QStringLiteral("EffectStatic");
+            ended.playerId = was.controllerId;
+            ended.cardId = was.sourceCardId;
+            ended.data.insert(QStringLiteral("ended"), true);
+            ended.data.insert(QStringLiteral("endedIndex"), i);
+            ended.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
+            ended.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(was));
+            endedSteps.append(ended);
+        }
         if (!all.isEmpty()) {
             announce(ges, Event_GameLogNotice::PHASED_OUT, all, playerId);
         }
@@ -178,6 +201,7 @@ public:
         undoStep.data.insert(QStringLiteral("returned"), returnedEntries);
         undoStep.data.insert(QStringLiteral("tapped"), tappedEntries);
         undoSteps.append(undoStep);
+        undoSteps.append(endedSteps);
     }
 
 private:
