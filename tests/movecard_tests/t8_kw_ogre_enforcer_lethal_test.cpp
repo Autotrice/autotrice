@@ -115,13 +115,19 @@ const char *kScripts[][2] = {
      "Name:Test Sweep Two\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
     {"sweep4",
      "Name:Test Sweep Four\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
+    {"branch",
+     "Name:Test Branch Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ X | "
+     "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBBig | FalseSubAbility$ DBSmall\n"
+     "SVar:X:Count$Valid Creature.YouCtrl\n"
+     "SVar:DBBig:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"
+     "SVar:DBSmall:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four"}) {
+    for (const char *name : {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four", "Test Branch Sweep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -426,4 +432,30 @@ TEST_F(LethalTest, TwoSourcesAddingUpToLethalLeaveItAndAreFlagged)
     // 4 damage in total, none of it lethal from one source: the server doesn't destroy it, and says so.
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
     EXPECT_EQ(noticeCount(second, Event_GameLogNotice::LETHAL_DAMAGE), 1);
+}
+
+TEST_F(LethalTest, PriorDamageDoesNotStopANewSingleLethalSource)
+{
+    startGame();
+    put(players[1], "Test Ogre", ZoneNames::TABLE);
+    GameEventStorage first;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, first), Response::RespOk);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    GameEventStorage second;
+    ASSERT_EQ(cast(players[0], "Test Sweep Four", nullptr, second), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 0);
+    EXPECT_EQ(noticeCount(second, Event_GameLogNotice::LETHAL_DAMAGE), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+}
+
+TEST_F(LethalTest, UnchosenBranchArmDoesNotCountAsASource)
+{
+    startGame();
+    put(players[1], "Test Ogre", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Branch Sweep", nullptr, ges), Response::RespOk);
+    // The chosen (false) arm deals only 2; the unchosen 4-damage arm must not leak in.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
 }

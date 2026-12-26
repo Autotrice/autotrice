@@ -11119,6 +11119,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> leaving;
         QSet<const Server_Card *> exiledFromGrave;
         QMap<Server_Card *, int> plannedDamage;
+        QMap<Server_Card *, int> plannedMaxSingle;
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         QSet<const Server_Card *> plannedDiscarded;
@@ -11138,6 +11139,7 @@ QString runResolveSegment(SegmentContext &seg,
         leaving = armSnapshot->leaving;
         exiledFromGrave = armSnapshot->exiledFromGrave;
         plannedDamage = armSnapshot->plannedDamage;
+        plannedMaxSingle = armSnapshot->plannedMaxSingle;
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
         plannedDiscarded = armSnapshot->plannedDiscarded;
@@ -12204,6 +12206,7 @@ QString runResolveSegment(SegmentContext &seg,
                     armSnapshot = ArmSnapshot{leaving,
                                               exiledFromGrave,
                                               plannedDamage,
+                                              plannedMaxSingle,
                                               milledSoFar,
                                               plannedDrawn,
                                               plannedDiscarded,
@@ -16412,8 +16415,7 @@ QString runResolveSegment(SegmentContext &seg,
                        combatKeywordsOf(library, creature)
                            .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage "
                                                     "dealt by a single source is marked on it.")) &&
-                       (creature->getDamage() > 0 ||
-                        plannedMaxSingle.value(creature) < toughness - plannedCounterLoss.value(creature))) {
+                       plannedMaxSingle.value(creature) < toughness - plannedCounterLoss.value(creature)) {
                 // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
                 // source, so that case is left to the players with a notice.
                 if (creature->getDamage() > 0) {
@@ -20336,11 +20338,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
                                          "single source is marked on it."))) {
             // Ogre Enforcer: only one source's damage counts. Damage marked before this action has no recorded
             // source, so that case is left to the players with a notice.
-            if (m.card->getDamage() > m.dealt) {
-                flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
-                continue;
+            if (largestSingle.value(m.card) < toughness) {
+                if (m.card->getDamage() > m.dealt) {
+                    flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
+                    continue;
+                }
+                lethal = false;
             }
-            lethal = largestSingle.value(m.card) >= toughness;
         }
         if (!lethal) {
             if (!known && m.dealt > 0) {
