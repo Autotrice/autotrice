@@ -14,8 +14,10 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringList>
+#include <algorithm>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/rules/gap_report.h>
 
@@ -134,9 +136,30 @@ void FileGapSink::submit(const GapReport &report)
 
 namespace
 {
-/// Card names appear in refusal wording; replace them so the dedupe key and detail are the same for every card.
-QString anonymise(QString text, const QString &card)
+/// Card and player names appear in refusal wording. The card's name becomes CARDNAME, so the detail is the same for
+/// every card. A player's name becomes PLAYER, since a record never names a player.
+QString anonymise(const Server_Game *game, QString text, const QString &card)
 {
+    QStringList names;
+    const auto players = game->getPlayers();
+    for (const Server_AbstractPlayer *p : players) {
+        const QString name = QString::fromStdString(p->getUserInfo()->name());
+        if (!name.isEmpty() && text.contains(name)) {
+            names.append(name);
+        }
+    }
+    // Longest first, so that a name inside a longer one doesn't leave the rest of the longer one behind. This holds
+    // for the card too: "Forest" must not turn the player "Forest Fan" into "CARDNAME Fan".
+    std::sort(names.begin(), names.end(), [](const QString &a, const QString &b) { return a.size() > b.size(); });
+    for (const QString &name : std::as_const(names)) {
+        if (!card.isEmpty() && card.size() >= name.size()) {
+            text.replace(card, QStringLiteral("CARDNAME"));
+        }
+        // Whole words only: a player called "Cre" must not change the script text "Creature".
+        const QRegularExpression word(QStringLiteral("(?<!\\w)%1(?!\\w)").arg(QRegularExpression::escape(name)),
+                                      QRegularExpression::UseUnicodePropertiesOption);
+        text.replace(word, QStringLiteral("PLAYER"));
+    }
     if (!card.isEmpty()) {
         text.replace(card, QStringLiteral("CARDNAME"));
     }
@@ -243,7 +266,7 @@ void recordGap(const Server_Game *game,
     gap.card = card;
     gap.ability = ability;
     gap.api = api;
-    gap.detail = anonymise(detail, card);
+    gap.detail = anonymise(game, detail, card);
     gap.site = site;
     gap.triggerMode = triggerMode;
     gap.phase = game->getActivePhase();

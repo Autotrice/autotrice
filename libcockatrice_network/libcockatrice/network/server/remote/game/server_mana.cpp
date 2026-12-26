@@ -1969,6 +1969,13 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
             game->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
         }
     }
+    if (checked.record.returnMarkSet) {
+        // Undiscovered Paradise: the permanent goes back to hand at its controller's next untap step.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
+            card->setReturnAtUntap(true);
+        }
+    }
     if (checked.record.exertSet) {
         // MANA-EXERT: the permanent skips its controller's next untap step (Server_Game::holdUntapRestricted).
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -3087,6 +3094,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exhaustKey = ability.source;
         record.exhaustZoneChanges = card->getZoneChanges();
     }
+    if (ability.returnsAtUntap && !card->getReturnAtUntap()) {
+        record.returnMarkSet = true;
+        record.returnMarkZoneChanges = card->getZoneChanges();
+    }
     if ((ability.exerts || ability.doesntUntap) && !card->getExerted()) {
         // Already exerted: the cost is paid and nothing more happens (CR 701.43a), so there is nothing to undo.
         record.exertSet = true;
@@ -3175,10 +3186,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.restricted = ability.restricted;
     r.restriction = ability.restriction;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || ability.doesntUntap ||
-                  !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
-                  ability.exhaust || ability.activationLimit > 0 || !ability.riderSvar.isEmpty() ||
-                  !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() || ability.doublePool ||
-                  !record.bonusRiders.isEmpty() || extra.any();
+                  ability.returnsAtUntap || !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() ||
+                  !ability.cardPick.kind.isEmpty() || ability.exhaust || ability.activationLimit > 0 ||
+                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() ||
+                  ability.doublePool || !record.bonusRiders.isEmpty() || extra.any();
     r.produced = produced;
     r.record = record;
     return r;
@@ -3497,10 +3508,10 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
                 !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
-                ability.doesntUntap || ability.activationLimit > 0 || !ability.xCounter.isEmpty() ||
-                !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.singleColor ||
-                ability.doublePool || ability.sorcerySpeed || !ability.activationPhases.isEmpty() ||
-                nonManaCostOf(face, ability).any()) {
+                ability.doesntUntap || ability.returnsAtUntap || ability.activationLimit > 0 ||
+                !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() || ability.anyDifferent ||
+                ability.singleColor || ability.doublePool || ability.sorcerySpeed ||
+                !ability.activationPhases.isEmpty() || nonManaCostOf(face, ability).any()) {
                 continue; // life, damage, mana, a sacrifice, another permanent, a once-only use or a timing gate is
                           // never spent by the auto-payer
             }
@@ -3936,6 +3947,13 @@ QString ManaTapper::undo(Server_Game *game,
         // EXHAUST-MANA: undo gives the use back. A sacrificed permanent returns as a new object with nothing used.
         if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
             card->unexhaust(record.exhaustKey, record.exhaustZoneChanges);
+        }
+    }
+    if (record.returnMarkSet) {
+        if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
+            if (card->getZoneChanges() == record.returnMarkZoneChanges) {
+                card->setReturnAtUntap(false);
+            }
         }
     }
     if (record.exertSet) {
