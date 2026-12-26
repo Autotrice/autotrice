@@ -5432,18 +5432,6 @@ void checkChain(const CardFace &face,
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
         // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
-        // Nothing but looks (PeekAndReveal, ChooseCard) ran before this link: the remembered cards and the SVars read
-        // are the same when the link is planned as when its step runs, so no guard has to re-read them.
-        const bool onlyLooksEarlier = !flow.writesBesideChosenMove.any && !flow.chosenMoved;
-        const bool rememberedReadable =
-            (flow.remembers || storedMemory) &&
-            (rememberedOnlyBySize
-                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
-                       (reread || onlyLooksEarlier));
-        if (readsRemembered && !rememberedReadable) {
-            reasons.append(QStringLiteral("condition:Remembered"));
-        }
         // The "may" is asked before the guard reads the gate, except where the handler asks it after the gate: the
         // forms the resolver itself asks (server_card_effects' Optional branch) - a Play's own gate or remembered
         // card, a Sacrifice's SacValid pick, a Dig's ChangeNum pick, each-of-a-graveyard, a gated remembered-library
@@ -5459,6 +5447,20 @@ void checkChain(const CardFace &face,
             ((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
              ability.param(QStringLiteral("ChangeNum")) != QLatin1String("All")) ||
             picksOneOfEachFromGraveyard(ability);
+        // Nothing but looks (PeekAndReveal, ChooseCard) ran before this link: the remembered cards and the SVars read
+        // are the same when the link is planned as when its step runs, so no guard has to re-read them.
+        // An Optional link the handler does not ask after the gate would prompt before the look ran, so it is not one.
+        const bool onlyLooksEarlier = !flow.writesBesideChosenMove.any && !flow.chosenMoved &&
+                                      (!ability.has(QStringLiteral("Optional")) || optionalAskedByHandler);
+        const bool rememberedReadable =
+            (flow.remembers || storedMemory) &&
+            (rememberedOnlyBySize
+                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
+                       (reread || onlyLooksEarlier));
+        if (readsRemembered && !rememberedReadable) {
+            reasons.append(QStringLiteral("condition:Remembered"));
+        }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
