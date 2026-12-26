@@ -939,6 +939,19 @@ bool spentTriggerRunnable(const CardFace &face, const QString &svar)
         body.has(QStringLiteral("Optional"))) {
         return false;
     }
+    // `DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True` (Pyromancer's Goggles, Primal
+    // Wellspring): copies the spell the mana was spent on; the copy handler reads the spell from the offer's event.
+    if (body.api == QLatin1String("CopySpellAbility")) {
+        static const QSet<QString> copyKeys = {"Defined", "MayChooseTarget", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!copyKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        const QString mayChoose = body.param(QStringLiteral("MayChooseTarget")).trimmed();
+        return body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
+               (mayChoose.isEmpty() || mayChoose == QLatin1String("True"));
+    }
     static const QHash<QString, QString> amountKey = {
         {"Draw", "NumCards"}, {"GainLife", "LifeAmount"}, {"Scry", "ScryNum"}};
     if (!amountKey.contains(body.api)) {
