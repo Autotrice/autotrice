@@ -106,6 +106,11 @@ const char *kScripts[][2] = {
                 "SVar:TokenReplace:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | "
                 "ReplaceWith$ DoubleToken | Description$ Doubling.\n"
                 "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
+    // A permanent with a token line the server can't read, held by whoever controls it: it checks YouCtrl.
+    {"unread", "Name:Test Unread Permanent\nManaCost:1 U\nTypes:Creature Bear\nPT:1/1\n"
+               "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Odd | "
+               "Description$ Odd.\n"
+               "SVar:Odd:DB$ ReplaceToken | Type$ Bogus\n"},
 };
 
 std::string makeDeck()
@@ -118,6 +123,7 @@ std::string makeDeck()
     deck.addCard("Test Two Clues", "main");
     deck.addCard("Test Cutpurse Effect", "main");
     deck.addCard("Test Doubler Effect", "main");
+    deck.addCard("Test Unread Permanent", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -346,6 +352,28 @@ TEST_F(T8438aTokenReplaceControllerTest, TwoDifferentNewControllersStayManual)
     startGame();
     resolveEffect(players[0]);
     resolveEffect(players[2]);
+    GameEventStorage tokenGes;
+    EXPECT_NE(resolve(players[1], put(players[1], "Test Two Clues", ZoneNames::STACK), tokenGes), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]) + tokenCount(players[1]) + tokenCount(players[2]), 0);
+}
+
+/// MTG 616.1: the creating player's own doubling line competes with the controller change: manual, nothing created.
+TEST_F(T8438aTokenReplaceControllerTest, TheCreatingPlayersDoublingLineStaysManual)
+{
+    startGame();
+    resolveEffect(players[0]);
+    resolveEffect(players[1], "Test Doubler Effect");
+    GameEventStorage tokenGes;
+    EXPECT_NE(resolve(players[1], put(players[1], "Test Two Clues", ZoneNames::STACK), tokenGes), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]) + tokenCount(players[1]) + tokenCount(players[2]), 0);
+}
+
+/// An unreadable token line the new controller holds (it checks YouCtrl) is judged as their tokens: manual.
+TEST_F(T8438aTokenReplaceControllerTest, TheNewControllersUnreadableLineStaysManual)
+{
+    startGame();
+    resolveEffect(players[0]);
+    put(players[0], "Test Unread Permanent");
     GameEventStorage tokenGes;
     EXPECT_NE(resolve(players[1], put(players[1], "Test Two Clues", ZoneNames::STACK), tokenGes), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]) + tokenCount(players[1]) + tokenCount(players[2]), 0);

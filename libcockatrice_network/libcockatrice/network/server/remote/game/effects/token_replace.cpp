@@ -341,6 +341,65 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             }
         }
         if (newController) {
+            // MTG 616.1: a line that applies to the tokens as the creating player's, but not as the new controller's
+            // (Doubling Season, Chatterfang), competes with the controller change: the creating player picks the
+            // order, so the effect stays manual instead of silently dropping it.
+            auto appliesTo = [&](const rules::ReplacementSpec &spec, const Server_Player *holder, bool solvedOk,
+                                 const Server_Player *who) {
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
+                    !solvedOk || (spec.tokenAmount.playerYou && who != holder) ||
+                    (spec.tokenAmount.playerOpponent && who == holder)) {
+                    return false;
+                }
+                for (const QString &script : scripts) {
+                    rules::CardFacts seen = plannedTokenFacts(library, script, true, plan.tapped);
+                    seen.youControl = who == holder;
+                    if (spec.tokenAmount.validToken.matches(seen) != rules::Match::No) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            auto competes = [&](const rules::ReplacementSpec &spec, const Server_Player *holder, bool solvedOk) {
+                return appliesTo(spec, holder, solvedOk, requestedOwner) &&
+                       !appliesTo(spec, holder, solvedOk, newController);
+            };
+            for (Server_Player *p : players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::CardFace *face =
+                        holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
+                    for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                        if (competes(spec, p, !spec.tokenAmount.holderSolved || holder->isSolved())) {
+                            return QStringLiteral("%1 and another effect change these tokens; choose their order and "
+                                                  "create the tokens by hand")
+                                .arg(holder->getName());
+                        }
+                    }
+                }
+            }
+            if (!players.isEmpty() && players.first()->getGame()) {
+                for (const serverrules::EffectReplacementSource &source :
+                     serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+                    for (const rules::ScriptAbility &r : source.lines) {
+                        if (competes(rules::cachedReplacementSpec(*source.face, r), source.controller, true)) {
+                            return QStringLiteral("%1 and another effect change these tokens; choose their order and "
+                                                  "create the tokens by hand")
+                                .arg(source.card->getName());
+                        }
+                    }
+                }
+            }
+            // The new controller's own lines the server can't read are judged as the tokens' owner now.
+            QList<rules::CardFacts> planned;
+            for (const QString &script : scripts) {
+                planned.append(plannedTokenFacts(library, script, true, plan.tapped));
+            }
+            if (const Server_Card *unread = unreadTokenHolder(library, players, newController, planned)) {
+                return QStringLiteral("%1 may change how many tokens are created; create them by hand")
+                    .arg(unread->getName());
+            }
             owner = newController;
             *controllerOut = newController;
         }
