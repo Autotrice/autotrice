@@ -114,7 +114,7 @@ TEST(EffectEndTriggerSpecTest, UntapStepOfTheRememberedCardsControllerIsRead)
                                          "| Static$ True | Execute$ ExileEffect\n") +
                           kExile;
     EXPECT_TRUE(reasonsOf("Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | "
-                           "Triggers$ Gone | Duration$ Permanent",
-                           svars)
-                     .isEmpty());
+                          "Triggers$ Gone | Duration$ Permanent",
+                          svars)
+                    .isEmpty());
 }

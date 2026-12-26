@@ -34,9 +34,10 @@ QString effectCard(const QString &trigger)
 
 TEST(T8905RememberedControlsTest, ControlsCardUntapStepIsSupported)
 {
-    EXPECT_EQ(allReasons(effectCard(QStringLiteral("Mode$ Phase | Phase$ Untap | ValidPlayer$ "
-                                                   "Player.controlsCard.IsRemembered | Execute$ Exile | Static$ True"))),
-              QStringList{});
+    EXPECT_EQ(
+        allReasons(effectCard(QStringLiteral("Mode$ Phase | Phase$ Untap | ValidPlayer$ "
+                                             "Player.controlsCard.IsRemembered | Execute$ Exile | Static$ True"))),
+        QStringList{});
 }
 
 TEST(T8905RememberedControlsTest, ControlsCreatureBeginCombatIsSupported)
@@ -70,13 +71,12 @@ namespace
 {
 QString soloistLike(const QString &who)
 {
-    return QStringLiteral(
-               "Name:Test\nManaCost:3 R\nTypes:Creature Human\nPT:3/2\n"
-               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
-               "TriggerZones$ Battlefield | Execute$ TrigEffect\n"
-               "SVar:TrigEffect:DB$ Effect | ValidTgts$ Creature.OppCtrl | IsCurse$ True | RememberObjects$ "
-               "Targeted | Triggers$ MustAttackTrig | Duration$ Permanent | ExileOnMoved$ Battlefield\n"
-               "SVar:MustAttackTrig:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ ") +
+    return QStringLiteral("Name:Test\nManaCost:3 R\nTypes:Creature Human\nPT:3/2\n"
+                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+                          "TriggerZones$ Battlefield | Execute$ TrigEffect\n"
+                          "SVar:TrigEffect:DB$ Effect | ValidTgts$ Creature.OppCtrl | IsCurse$ True | RememberObjects$ "
+                          "Targeted | Triggers$ MustAttackTrig | Duration$ Permanent | ExileOnMoved$ Battlefield\n"
+                          "SVar:MustAttackTrig:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ ") +
            who +
            QStringLiteral(" | Execute$ TrigPump | Static$ True\n"
                           "SVar:TrigPump:DB$ Animate | Defined$ Remembered | staticAbilities$ MustAttack | "
