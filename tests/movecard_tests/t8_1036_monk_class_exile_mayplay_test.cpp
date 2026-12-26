@@ -96,6 +96,16 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"grove", "Name:Test Grove\nTypes:Land\n"},
     {"spell", "Name:Test Spell\nManaCost:1\nTypes:Instant\n"},
+    {"upkeeper", "Name:Test Upkeeper\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigExile\n"
+                 "SVar:TrigExile:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                 "RememberChanged$ True | SubAbility$ DBMayPlay\n"
+                 "SVar:DBMayPlay:DB$ Animate | Defined$ Remembered | staticAbilities$ StPlay | Duration$ Permanent | "
+                 "SubAbility$ DBCleanup\n"
+                 "SVar:StPlay:Mode$ Continuous | MayPlay$ True | EffectZone$ Exile | Affected$ Card.Self+nonLand | "
+                 "AffectedZone$ Exile | CheckSVar$ YouCastThisTurn | Description$ x\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                 "SVar:YouCastThisTurn:Count$ThisTurnCast_Card.YouCtrl\n"},
     {"exiler", "Name:Test Exiler\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ Dig | Cost$ 0 | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
                "RememberChanged$ True | SubAbility$ DBMayPlay\n"
@@ -115,6 +125,7 @@ std::string makeDeck()
         deck.addCard("Test Grove", "main");
         deck.addCard("Test Spell", "main");
         deck.addCard("Test Exiler", "main");
+        deck.addCard("Test Upkeeper", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -429,6 +440,29 @@ TEST_F(T81036RuntimeTest, TheExiledCardIsCastOnlyAfterAnotherSpellAndLandsOnTheS
     ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_EQ(bear->getCounters().size(), 0);
+}
+
+TEST_F(T81036RuntimeTest, UpkeepTriggerExilesACardCastableOnlyAfterAnotherSpell)
+{
+    startGame();
+    put(players[0], "Test Upkeeper");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    toTop(players[0], bear);
+    game->setActivePlayer(0);
+    game->setActivePhase(1); // upkeep
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack.last(), ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_FALSE(exilePlayable(0, bear));
+    // A move out of your own exile is a free manual move on this server (only another player's cards are gated by
+    // isPermittedPlay), so "not yet castable" is judged by the play-permission list, as for every own-zone grant.
+    castAnotherSpell();
+    EXPECT_TRUE(exilePlayable(0, bear));
+    ASSERT_EQ(castFrom(players[0], bear, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
 TEST_F(T81036RuntimeTest, ALandExiledThisWayIsNeverPlayable)
