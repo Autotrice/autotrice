@@ -118,6 +118,9 @@ struct PreMoveEnterItem
     bool token = false;
     bool faceDown = false;
     bool effectTapped = false;
+    /// True only for a route that puts the card on `EnterPlan::enterControllerId`'s battlefield (the resolving
+    /// permanent spell); any other route is refused for an "enters under an opponent's control" line.
+    bool honoursEnterControl = false;
     QMap<QString, int> effectCounters;
 };
 
@@ -186,6 +189,14 @@ public:
                               GameEventStorage &ges,
                               QList<ResolveUndoStep> &undoSteps,
                               ResolveRecord *recordOut = nullptr);
+
+    /// True (after a refusal notice) when @p card would enter by hand under an "enters under an opponent's control of
+    /// your choice" line: a hand move cannot put it on the chosen player's battlefield, so it must not move at all.
+    static bool refuseUnhonourableHandEntry(Server_Game *game,
+                                            const rules::CardScriptLibrary &library,
+                                            Server_Player *mover,
+                                            const Server_Card *card,
+                                            GameEventStorage &ges);
 
     /// Refreshes last-known facts in TurnHistory for an entering token after Copy/transform settles.
     static void

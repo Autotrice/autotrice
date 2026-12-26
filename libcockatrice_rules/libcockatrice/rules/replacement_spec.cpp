@@ -1502,6 +1502,14 @@ bool parseEnterUnderChosenControl(const CardFace &face, const ScriptAbility &r)
         move.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("ChosenPlayer")) {
         return false;
     }
+    // A face that also moves cards by an owner-defined player (`DefinedPlayer$ CardOwner`, Pendant of Prosperity) needs
+    // owner-versus-controller handling the server does not have, so the whole face stays out.
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        const ScriptAbility other = ScriptAbility::parse(it.value());
+        if (other.api == QLatin1String("ChangeZone") && other.has(QStringLiteral("DefinedPlayer"))) {
+            return false;
+        }
+    }
     const QString tail = move.param(QStringLiteral("SubAbility")).trimmed();
     if (!tail.isEmpty()) {
         const ScriptAbility cleanup = ScriptAbility::parse(face.svars.value(tail));

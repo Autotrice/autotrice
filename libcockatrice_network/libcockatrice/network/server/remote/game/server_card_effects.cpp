@@ -3708,6 +3708,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         item.displayName = card->getName();
         item.token = false;
         item.faceDown = card->getFaceDown();
+        item.honoursEnterControl = true;
         if (!EnterBatch::planPreMove(game, library, {item}, ask, plans, {}, &staleError)) {
             return staleError.isEmpty() ? prompts.refusal : staleError;
         }

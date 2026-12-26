@@ -2454,6 +2454,23 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         }
     }
 
+    // An "enters under an opponent's control of your choice" card can only enter as a resolving spell: moved onto a
+    // battlefield by hand it would stay on the wrong player's side, so it does not move.
+    if (game->getAutomateCardEffects() && targetZone->getName() == ZoneNames::TABLE &&
+        startZone->getName() != ZoneNames::TABLE) {
+        auto *self = qobject_cast<Server_Player *>(this);
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (self && library) {
+            for (const CardToMove *move : cardsToMove) {
+                if (EnterBatch::refuseUnhonourableHandEntry(game, *library, self, startZone->getCard(move->card_id()),
+                                                            ges)) {
+                    return Response::RespOk;
+                }
+            }
+        }
+    }
+
     // S2a1: a Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
     // would die shuffled into its library, a resolving spell exiled instead of the graveyard, and the like). Only an
     // unambiguous redirect changes the move; a move the server can't judge goes ahead exactly as before.

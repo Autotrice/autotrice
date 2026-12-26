@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_enter_event.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -108,6 +109,10 @@ const char *kScripts[][2] = {
              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DrawIt | "
              "TriggerDescription$ When CARDNAME enters, draw a card.\n"
              "SVar:DrawIt:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"captive", "Name:Test Captive\nManaCost:5 B R\nTypes:Enchantment\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ Gain | TriggerZones$ Battlefield | "
+                "TriggerDescription$ At the beginning of your upkeep, gain 1 life.\n"
+                "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -115,6 +120,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Abby", "main");
+    deck.addCard("Test Captive", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -137,7 +143,8 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("abby", QString::fromLatin1(kScripts[0][1]) + QString::fromLatin1(kLine));
-        server.library.addScript("bear", kScripts[1][1]);
+        server.library.addScript("captive", QString::fromLatin1(kScripts[1][1]) + QString::fromLatin1(kLine));
+        server.library.addScript("bear", kScripts[2][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -349,4 +356,69 @@ TEST_F(EnterUnderChosenTest, AHandMoveCannotHonourItAndIsRefused)
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ges.sendToGame(game);
     EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "the refused move must not put the card on any battlefield";
+    }
+    EXPECT_EQ(inHand->getZone()->getName(), QString(ZoneNames::HAND));
+}
+
+TEST_F(EnterUnderChosenTest, ARouteThatCannotHonourItIsRefusedBeforeTheMove)
+{
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Abby", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    PreMoveEnterItem item;
+    item.card = inHand;
+    item.controller = players[0];
+    item.displayName = inHand->getName();
+    QList<EnterPlan> plans;
+    QString error;
+    bool asked = false;
+    const EnterBatch::AskFn ask = [&asked](const PromptSpec &, QStringList &) {
+        asked = true;
+        return false;
+    };
+    EXPECT_FALSE(EnterBatch::planPreMove(game, server.library, {item}, ask, plans, {}, &error));
+    EXPECT_FALSE(error.isEmpty());
+    EXPECT_FALSE(asked);
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+}
+
+TEST_F(EnterUnderChosenTest, TheChosenPlayerControlsTheUpkeepTrigger)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Captive", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(1); // the second opponent
+    ASSERT_NE(onTable(players[2], "Test Captive"), nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(1);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
+    }
+    game->setActivePlayer(players[2]->getPlayerId());
+    game->setActivePhase(1);
+    bool offered = false;
+    for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offered = offered || card->isOfferedTrigger();
+    }
+    EXPECT_TRUE(offered) << "the chosen player's upkeep triggers it";
+}
+
+TEST_F(EnterUnderChosenTest, ALineWithAnOwnerDefinedChangeZoneIsNotRead)
+{
+    rules::CardFace face;
+    face.svars.insert(QStringLiteral("DBChooseOpp"),
+                      QStringLiteral("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ MoveToPlay"));
+    face.svars.insert(QStringLiteral("MoveToPlay"),
+                      QStringLiteral("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | "
+                                     "Defined$ ReplacedCard | GainControl$ ChosenPlayer"));
+    const auto line = rules::ScriptAbility::parse(QStringLiteral(
+        "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control"));
+    EXPECT_TRUE(rules::ReplacementSpec::parse(face, line).isApplied());
+    face.svars.insert(QStringLiteral("DBChangeZone2"),
+                      QStringLiteral("DB$ ChangeZone | DefinedPlayer$ CardOwner | Origin$ Hand | Destination$ "
+                                     "Battlefield | ChangeType$ Land | ChangeNum$ 1"));
+    EXPECT_FALSE(rules::ReplacementSpec::parse(face, line).isApplied());
 }

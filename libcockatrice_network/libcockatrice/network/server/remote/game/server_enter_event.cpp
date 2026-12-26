@@ -4673,7 +4673,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
 
         // "Enters under the control of an opponent of your choice" is only honoured where the enter was planned before
-        // the move (a resolving permanent spell); any other route has already put the card on the wrong battlefield.
+        // the move (a resolving permanent spell). Routes the server can stop first (planPreMove, a hand move) never get
+        // here; this only reports a route it could not, where the card has already entered.
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
             if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
@@ -4715,6 +4716,32 @@ static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChoose
         }
     }
     return !spec.branchSvars.isEmpty();
+}
+
+bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
+                                             const rules::CardScriptLibrary &library,
+                                             Server_Player *mover,
+                                             const Server_Card *card,
+                                             GameEventStorage &ges)
+{
+    if (!game || !mover || !card || card->getFaceDown() || card->isOfferedTrigger()) {
+        return false;
+    }
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+    if (!face) {
+        return false;
+    }
+    for (const rules::ScriptAbility &line : face->replacements) {
+        if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
+            emitPreMoveRefusal(game, mover, card,
+                               {QStringLiteral("it stays where it is: a hand move can't put it under the chosen "
+                                               "opponent's control, so resolve it as a spell"),
+                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                               ges);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool EnterBatch::planPreMove(Server_Game *game,
@@ -4819,6 +4846,18 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     plan.usedLines.insert(controlKey);
                     if (lookahead.losesOwnEtbAbilities()) {
                         continue;
+                    }
+                    if (!item.honoursEnterControl) {
+                        // Refused before anything moves: this route would put the card on the wrong battlefield.
+                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
+                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                          QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice; "
+                                                       "resolve it as a spell, or enter it by hand")
+                                            .arg(cardLabel);
+                        }
+                        return false;
                     }
                     if (lookahead.abilityLossUncertain()) {
                         plan.manualFallback = true;
