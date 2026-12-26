@@ -101,4 +101,11 @@ TEST(T8804, NotCommanderColorIDProtectionReadsTheHolderCommanderIdentity)
     holder.commanderColors = {QStringLiteral("Red")};
     EXPECT_EQ(spec.matches(red, &holder), Match::No);
     EXPECT_EQ(spec.matches(red, nullptr), Match::Unknown);
+    holder.commanderColorsKnown = false; // another player's Plate may be the grantor: stay unsure
+    EXPECT_EQ(spec.matches(red, &holder), Match::Unknown);
+    holder.commanderColorsKnown = true;
+    holder.commanderColors.clear();
+    EXPECT_EQ(spec.matches(red, &holder), Match::Yes) << "colorless commander protects from every color";
+    holder.noCommander = true; // CR 903.4f: no commander, no protection
+    EXPECT_EQ(spec.matches(red, &holder), Match::No);
 }

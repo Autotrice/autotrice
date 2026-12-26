@@ -209,6 +209,9 @@ Match ProtectionSpec::matches(const CardFacts &source, const ProtectionHolder *h
                 reportGap(QStringLiteral("protection:unknown"), quality);
                 return Match::Unknown;
             }
+            if (holder->noCommander) {
+                return Match::No;
+            }
             const bool outside =
                 std::any_of(source.colors.cbegin(), source.colors.cend(),
                             [holder](const QString &color) { return !holder->commanderColors.contains(color); });

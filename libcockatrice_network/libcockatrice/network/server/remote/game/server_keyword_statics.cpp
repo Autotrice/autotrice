@@ -1420,9 +1420,12 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
                 youKnown = false; // an Aura an opponent controls may be the grantor
             }
         }
-        // `Protection from NotCommanderColorID`: the identity of the controller's commanders (none: no colour at all).
-        holder.commanderColorsKnown = true;
+        // `Protection from NotCommanderColorID`: the identity of the controller's commanders. With no commander the
+        // identity is undefined (CR 903.4f), so the creature gets no protection from it. When another player controls
+        // something attached, "your commander" may be that player's, so the answer stays unknown.
+        holder.commanderColorsKnown = youKnown;
         const auto *youPlayer = qobject_cast<const Server_Player *>(you);
+        holder.noCommander = youPlayer && youPlayer->getCommanders().isEmpty();
         if (!youPlayer) {
             holder.commanderColorsKnown = false;
         }

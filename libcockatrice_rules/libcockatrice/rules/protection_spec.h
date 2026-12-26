@@ -28,6 +28,7 @@ struct ProtectionHolder
     bool youColorsKnown = false;
     QStringList youColors; ///< the colours among the permanents "you" control
     bool commanderColorsKnown = false;
+    bool noCommander = false; ///< no commander: the identity is undefined (CR 903.4f), so the quality gives nothing
     QStringList commanderColors; ///< the colours in the holder's controller's commanders' identity, full names
 };
 
