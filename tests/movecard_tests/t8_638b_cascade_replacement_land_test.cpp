@@ -349,22 +349,23 @@ protected:
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
         for (unsigned o : options) {
-            cmd.add_option(o);
+            cmd->add_option(o);
         }
         ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -503,7 +504,7 @@ TEST_F(CascadeLandTest, WithoutAvernaThereIsNoLandQuestion)
     EXPECT_EQ(ask.prompt().options(0).label(), "Cast it without paying its mana cost");
 }
 
-TEST_F(CascadeLandTest, AnEntersUntappedLineDoesNotKeepTheCascadeLandFromEndingTapped)
+TEST_F(CascadeLandTest, AnEntersUntappedLineOverridesTheCascadeTappedLand)
 {
     startGame();
     Server_Player *p = players[0];
@@ -524,7 +525,7 @@ TEST_F(CascadeLandTest, AnEntersUntappedLineDoesNotKeepTheCascadeLandFromEndingT
     ASSERT_EQ(answer(p, castAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
     Server_Card *land = p->getZones().value(ZoneNames::TABLE)->getCard(before[0]);
     ASSERT_NE(land, nullptr);
-    EXPECT_TRUE(land->getTapped()) << "the cascade taps it after it entered";
+    EXPECT_FALSE(land->getTapped()) << "an enters-untapped line overrides the tapped entry (CR 614.1d/616.1)";
 }
 
 TEST_F(CascadeLandTest, AReplacementOfTheLandEnteringKeepsTheCascadeManual)
