@@ -327,6 +327,7 @@ EffectRegistry::EffectRegistry()
     }
     registerDayTimeChecks(*this);
     registerVoteDoneChecks(*this);
+    registerRestartGameChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 

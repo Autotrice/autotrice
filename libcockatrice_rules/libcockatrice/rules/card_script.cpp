@@ -11,6 +11,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "roll_adjust_static.h"
 #include "target_spec.h"
 #include "unless_spec.h"
 
@@ -2165,7 +2166,12 @@ CardScript CardScript::parse(const QString &text)
                                "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
                                "WhenNotPaid | SubAbility$ %2")
                     .arg(cost, QStringLiteral("RecoverExile") + suffix));
-            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
                 continue;
             }
             face.triggers.append(ScriptAbility::parse(
@@ -2243,6 +2249,46 @@ CardScript CardScript::parse(const QString &text)
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
                                "Card.Self+extraCostRepeated | Execute$ %1 | TriggerDescription$ %2")
                     .arg(copy, squad ? QStringLiteral("Squad") : QStringLiteral("Offspring"))));
+            break;
+        }
+    }
+    // REFLECT: "as this enters, each opponent may pay the cost; when they do, they create a token copy of it that lacks
+    // this ability". Read as an enter trigger whose copy is made only when an opponent pays (UnlessSwitched), the token
+    // losing Reflect. A token never reflects again (the copy's own enter would otherwise ask again).
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("ReflectCopy"))) {
+            continue;
+        }
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            if (!line.startsWith(QLatin1String("Reflect:"))) {
+                continue;
+            }
+            const QString cost = line.mid(8).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                break;
+            }
+            const ScriptAbility link = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | RemoveKeywords$ Reflect | "
+                               "Controller$ Player.IsRemembered | UnlessCost$ %1 | "
+                               "UnlessPayer$ Player.IsRemembered | UnlessSwitched$ True")
+                    .arg(cost));
+            // The cost is judged as an opponent's payment; inside the pass the payer is the iteration's player.
+            const ScriptAbility probe = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ Player.Opponent | "
+                               "UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(probe, &face.svars).isSupported()) {
+                break;
+            }
+            // Each opponent in turn is asked and the copy is theirs: one RepeatEach pass per opponent.
+            face.svars.insert(QStringLiteral("ReflectCopyOne"), abilityText(link));
+            face.svars.insert(QStringLiteral("ReflectCopy"),
+                              QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | "
+                                             "RepeatSubAbility$ ReflectCopyOne"));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                               "Card.Self+nonToken | Execute$ ReflectCopy | TriggerDescription$ Reflect")));
             break;
         }
     }
@@ -2992,6 +3038,16 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(svar,
                               QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(counted));
             ++instance;
+        }
+    }
+    // ROLL-ADJUST keyword form: `K:After you roll a die, you may <pay>. If you do, increase or decrease the result
+    // by 1.` with RollModifyCost / RollModificationsLimit / ModsThisTurn SVars is the `S:Mode$ RollDiceIncrement` line
+    // (rollAdjustKeywordStaticText), so the static check and the roll resolver read both forms the same way.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (isRollAdjustKeyword(keyword)) {
+                face.statics.append(ScriptAbility::parse(rollAdjustKeywordStaticText(keyword, face.svars)));
+            }
         }
     }
     // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,

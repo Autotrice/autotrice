@@ -394,6 +394,9 @@ struct EffectPlan
     /// Why the resolve is refused when it cannot pause before the continuation (a chain that is not a plain list, a
     /// warning, a branch). Used only when `continuation` is set.
     QString continuationRefusal;
+    /// Nothing after this link runs in this game (RestartGame: the rest of the chain is the new game's start). The
+    /// resolver drops the links that follow.
+    bool endsChain = false;
 };
 
 class EffectHandler
@@ -639,6 +642,7 @@ std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
 /// The marker a vote plans after its branches (`VoteDone | VoteResults$ ...`): notes the finished vote for Mode$ Vote.
 std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
+std::shared_ptr<const EffectHandler> makeRestartGameHandler();
 std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
 /// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
 std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
