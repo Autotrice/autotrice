@@ -111,11 +111,10 @@ const char *kTapper =
     "A:AB$ Pump | Cost$ T tapXType<1/Merfolk> | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
 
 // A permanent with the remembering line whose own ability taps nothing.
-const char *kPlain =
-    "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"
-    "T:Mode$ AbilityCast | ValidCard$ Card.Self | Static$ True | Execute$ TrigStore\n"
-    "SVar:TrigStore:DB$ Bookkeeping | RememberObjects$ TriggeredSpellAbility>TappedCards\n"
-    "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
+const char *kPlain = "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ AbilityCast | ValidCard$ Card.Self | Static$ True | Execute$ TrigStore\n"
+                     "SVar:TrigStore:DB$ Bookkeeping | RememberObjects$ TriggeredSpellAbility>TappedCards\n"
+                     "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
 
 const char *kScripts[][2] = {
     {"tapper", kTapper},

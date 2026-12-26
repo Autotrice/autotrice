@@ -9152,7 +9152,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (Server_Card *activated = spell->getOfferedTriggerSource()) {
                 record.tappedNoted = true;
                 record.tappedNoteResolveId = game->hasResolveHistory() ? game->lastResolveRecord().id : -1;
-                noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), false, true);
+                noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), false,
+                                     true);
             }
         } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
                                      altPickSpec->kind == rules::AltCostPick::Reveal ||
