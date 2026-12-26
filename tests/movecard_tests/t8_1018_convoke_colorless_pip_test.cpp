@@ -19,23 +19,23 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <QFile>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -46,7 +46,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -151,9 +150,9 @@ struct Pay
     bool preview = false;
     bool hasPayment = false;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
-    QList<int> sources;          ///< card ids to tap (ability 0)
-    QList<QString> sourceChoice; ///< one choice per source, empty for none
-    QList<int> convoke;          ///< creatures to tap to convoke
+    QList<int> sources;           ///< card ids to tap (ability 0)
+    QList<QString> sourceChoice;  ///< one choice per source, empty for none
+    QList<int> convoke;           ///< creatures to tap to convoke
     QList<QString> convokeChoice; ///< one colour letter per creature, empty for the server's pick
 };
 
@@ -354,8 +353,11 @@ protected:
 };
 
 /// A fixture helper: sets the player's pool counters.
-#define POOL(p, w, g) do { setPool(p, "w", w); setPool(p, "g", g); } while (0)
-
+#define POOL(p, w, g)                                                                                                  \
+    do {                                                                                                               \
+        setPool(p, "w", w);                                                                                            \
+        setPool(p, "g", g);                                                                                            \
+    } while (0)
 
 TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
 {
