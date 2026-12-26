@@ -113,6 +113,10 @@ const char *kScripts[][2] = {
     {"leyline", "Name:Test Leyline\nManaCost:2 W W\nTypes:Enchantment\nK:MayEffectFromOpeningHand:FromHand\n"
                 "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
                 "SpellDescription$ Begin the game with it on the battlefield.\n"},
+    {"gemstone", "Name:Test Gemstone\nManaCost:\nTypes:Land\nK:MayEffectFromOpeningHand:FromHand:!PlayFirst\n"
+                 "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
+                 "SubAbility$ DBCounter\nSVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ LUCK | "
+                 "CounterNum$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -122,6 +126,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Leyline", "main");
     deck.addCard("Test Bear", "main");
+    deck.addCard("Test Gemstone", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -286,6 +291,31 @@ TEST_F(OpeningHandTest, DecliningLeavesItInTheHandAndTheOfferIsMadeOnce)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
     ASSERT_EQ(beginTurnOne(), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(OpeningHandTest, AConditionedOrChainedFormStaysManual)
+{
+    startGame();
+    toHand(players[0], "Test Gemstone");
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(OpeningHandTest, OffersGoInTurnOrderFromTheStartingPlayer)
+{
+    startGame();
+    toHand(players[0], "Test Leyline");
+    toHand(players[1], "Test Leyline");
+    const int first = game->getActivePlayer();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, first);
+    ASSERT_EQ(answer(players[first], 1), Response::RespOk);
+    open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, players[1 - first]->getPlayerId());
 }
 
 TEST_F(OpeningHandTest, NothingIsOfferedWithoutTheKeyword)

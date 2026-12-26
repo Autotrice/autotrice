@@ -560,14 +560,15 @@ struct RuleFields
     }
     static auto turn(auto &r)
     {
-        return std::tie(
-            r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
-            r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops, r.stopsNotifiedThisTurn,
-            r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending, r.untapHolds,
-            r.optionalUntapAsk, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
-            r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue,
-            r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips,
-            r.nextPhaseSkipId, r.pendingTurnControls, r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
+        return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
+                        r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
+                        r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
+                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.openingHandOffered, r.openingHandAsk,
+                        r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
+                        r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
+                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn,
+                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId, r.pendingTurnControls,
+                        r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
     }
     static auto effects(auto &r)
     {

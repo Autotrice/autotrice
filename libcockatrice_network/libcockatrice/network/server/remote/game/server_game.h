@@ -275,8 +275,6 @@ private:
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
-    bool openingHandOffered = false; ///< KW-OPENING-HAND: the pre-turn-one offers were made
-    QList<std::pair<int, int>> openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;

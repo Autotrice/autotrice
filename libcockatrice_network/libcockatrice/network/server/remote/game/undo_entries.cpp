@@ -163,7 +163,7 @@ labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command,
 bool promptMakesRecord(const Server_Game *game)
 {
     const PendingResolve *open = game->getPendingResolve();
-    return open && !open->enterCopy && !open->optionalUntap && open->enterTapUnlessLife <= 0 &&
+    return open && !open->enterCopy && !open->optionalUntap && !open->openingHand && open->enterTapUnlessLife <= 0 &&
            !open->enterTapUnlessReveal;
 }
 

@@ -1524,8 +1524,8 @@ void Server_Game::resetRulesForNewGame()
     rules->stopsNotifiedThisTurn = 0;
     rules->mainTwoEndedThisTurn = false;
     rules->beginChainHeld = false;
-    openingHandOffered = false;
-    openingHandAsk.clear();
+    rules->openingHandOffered = false;
+    rules->openingHandAsk.clear();
     rules->turnStartPending = false;
     serverUntapTurn = -1;
     serverUntapKeptTapped.clear();
@@ -3147,6 +3147,10 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
         return;
     }
     askOptionalUntaps(ges);
+    if (rules->pendingResolve) {
+        return;
+    }
+    askOpeningHand(ges);
     if (rules->pendingResolve) {
         return;
     }
@@ -6211,16 +6215,25 @@ void Server_Game::holdUntapRestricted()
 
 void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
 {
-    if (openingHandOffered || !automateCardEffects || !gameStarted) {
+    if (rules->openingHandOffered || !automateCardEffects || !gameStarted) {
         return;
     }
-    openingHandOffered = true;
+    rules->openingHandOffered = true;
     const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
     if (!library) {
         return;
     }
-    const auto all = getPlayers();
-    for (Server_AbstractPlayer *owner : all) {
+    // CR 103.6a: starting with the starting player and going in turn order.
+    QList<int> order = seatOrder;
+    if (turnOrderReversed) {
+        std::reverse(order.begin(), order.end());
+    }
+    const int startAt = order.indexOf(activePlayer);
+    if (startAt > 0) {
+        std::rotate(order.begin(), order.begin() + startAt, order.end());
+    }
+    for (const int ownerId : order) {
+        Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
         for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = serverrules::faceOf(*library, card);
@@ -6228,13 +6241,15 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                 if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
                     continue;
                 }
-                // The Leyline form: "you may begin the game with it on the battlefield". Other forms (reveal it, and
-                // an effect at the first upkeep) stay manual.
+                // The Leyline form: "you may begin the game with it on the battlefield". Other forms (reveal it, an
+                // effect at the first upkeep, a condition such as !PlayFirst, or sub-abilities such as Gemstone
+                // Caverns' counter and exile) stay manual.
                 const QString effect = face->svars.value(line.section(QLatin1Char(':'), 1, 1));
-                if (effect.contains(QLatin1String("DB$ ChangeZone")) &&
+                if (line.section(QLatin1Char(':'), 2).isEmpty() && !effect.contains(QLatin1String("SubAbility$")) &&
+                    effect.contains(QLatin1String("DB$ ChangeZone")) &&
                     effect.contains(QLatin1String("Destination$ Battlefield")) &&
                     effect.contains(QLatin1String("Origin$ Hand"))) {
-                    openingHandAsk.append({owner->getPlayerId(), card->getId()});
+                    rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
                 } else {
                     gaplog::recordGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
                                       QStringLiteral("only the begin-on-the-battlefield form is automated"));
@@ -6248,8 +6263,8 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
 
 void Server_Game::askOpeningHand(GameEventStorage &ges)
 {
-    while (!openingHandAsk.isEmpty() && !rules->pendingResolve) {
-        const auto [ownerId, cardId] = openingHandAsk.takeFirst();
+    while (!rules->openingHandAsk.isEmpty() && !rules->pendingResolve) {
+        const auto [ownerId, cardId] = rules->openingHandAsk.takeFirst();
         auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
         Server_Card *card = hand ? hand->getCard(cardId) : nullptr;
@@ -6287,9 +6302,8 @@ Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList 
         CardToMove move;
         move.set_card_id(pending.cardId);
         owner->moveCard(ges, hand, {&move}, table, 0, 0);
-        offerTriggers(ges);
+        // Enter replacements and triggers run in processGameCommand; openDeferredEnterPrompt asks the next card.
     }
-    askOpeningHand(ges);
     return Response::RespOk;
 }
 
