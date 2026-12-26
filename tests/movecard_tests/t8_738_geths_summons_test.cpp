@@ -124,21 +124,18 @@ QStringList dumpReasons(const QString &file)
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // A spell whose cast trigger keeps the corrupted opponents and whose resolve reads only that memory.
-    {"drain",
-     "Name:Test Drain\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ LoseLife | Defined$ Remembered | LifeAmount$ 2 | SubAbility$ DBCleanup | SpellDescription$ Drain.\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-     "T:Mode$ SpellCast | ValidCard$ Card.Self | Static$ True | Execute$ CountCorrupted\n"
-     "SVar:CountCorrupted:DB$ Bookkeeping | RememberObjects$ Opponent.IsCorrupted\n"
-     "T:Mode$ ChangesZone | Origin$ Stack | Destination$ Any | ValidCard$ Card.Self | Static$ True | "
-     "Execute$ DBCleanup\n"},
+    // A permanent that copies each spell its controller casts (CR 707.10).
+    {"echo",
+     "Name:Test Echo\nManaCost:2\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigCopy\n"
+     "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | AILogic$ Always\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Geth's Summons", "Test Bear", "Test Drain"}) {
+    for (const char *name : {"Geth's Summons", "Test Bear", "Test Echo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -532,21 +529,38 @@ TEST_F(GethsSummonsTest, NoCorruptedOpponentGivesNoExtraTargetEvenIfPoisonedLate
     EXPECT_EQ(size(players[2], ZoneNames::GRAVE), 1);
 }
 
-// CR 707.10: a copy of the spell was never cast, so it has no snapshot and takes no corrupted-opponent targets.
-TEST_F(GethsSummonsTest, ACopyTakesNoExtraTargetsFromTheLiveBoard)
+// CR 707.10: a copy of a cast Geth's Summons keeps the original's targets and its cast-time snapshot, so it resolves
+// for the same opponents and the target check never reads the live board.
+TEST_F(GethsSummonsTest, ACopyKeepsTheCastTimeTargetsAndSnapshot)
 {
     startGame();
     poison(1, 3);
-    put(players[1], "Test Bear", ZoneNames::GRAVE);
-    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
-    GameEventStorage ges;
-    Server_Card *copy = players[0]->createTokenCard(stack, {QStringLiteral("Geth's Summons"), QString()}, 0, 0,
-                                                    QString(), true, ges, false, QString(), QString(), {});
-    ASSERT_NE(copy, nullptr);
-    const Response_ValidTargets out = askTargets(game, players[0], server.library, copy);
-    for (int slot = 1; slot < out.target_slots_size(); ++slot) {
-        EXPECT_EQ(out.target_slots(slot).max_targets(), 0);
+    poison(2, 4);
+    enter(players[0], "Test Echo");
+    Server_Card *own = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *first = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *second = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = cast();
+    ASSERT_EQ(arrowTo(spell, players[0], own), Response::RespOk);
+    ASSERT_EQ(arrowTo(spell, players[1], first), Response::RespOk);
+    ASSERT_EQ(arrowTo(spell, players[2], second), Response::RespOk);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    Server_Card *copy = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card != spell && !card->isOfferedTrigger() && card->getName() == spell->getName()) {
+            copy = card;
+        }
     }
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->getRememberedPlayers(), spell->getRememberedPlayers());
+    EXPECT_TRUE(copy->isRememberedKnown());
+    poison(1, 0);
+    resolveSpell(copy);
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 4); // Echo and the three creatures the copy returns
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(size(players[2], ZoneNames::GRAVE), 0);
 }
 
 } // namespace
