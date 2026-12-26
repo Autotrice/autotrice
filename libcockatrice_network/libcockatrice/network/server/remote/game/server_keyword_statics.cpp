@@ -489,17 +489,21 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     if (!collectLandwalks) {
                         return rules::Match::Yes;
                     }
+                    if (have.trimmed() == name) {
+                        continue; // a bare `Landwalk` names no land: nothing to carry
+                    }
                     found = true;
-                    if (have.trimmed() != name && !landwalks->contains(have.trimmed())) {
+                    if (!landwalks->contains(have.trimmed())) {
                         landwalks->append(have.trimmed());
                     }
                 }
             }
         }
     }
-    if (found) {
+    if (found && !unknown) {
         return rules::Match::Yes;
     }
+    // An unreadable card may carry further landwalks: the caller keeps those found and marks the result unknown.
     return unknown ? rules::Match::Unknown : rules::Match::No;
 }
 
@@ -843,8 +847,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             for (const QString &keyword : grant.keywords) {
                 QStringList landwalks;
                 const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword, &landwalks);
-                if (shared == rules::Match::Yes && keyword.trimmed() == QLatin1String("Landwalk")) {
+                if (keyword.trimmed() == QLatin1String("Landwalk") && shared != rules::Match::No) {
                     kept.append(landwalks); // each walker's own `Landwalk:<ValidLand>`
+                    if (shared == rules::Match::Unknown) {
+                        result.unknown = true;
+                    }
                 } else if (shared == rules::Match::Yes) {
                     kept.append(keyword);
                 } else if (shared == rules::Match::Unknown) {

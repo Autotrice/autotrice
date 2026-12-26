@@ -21,16 +21,21 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
@@ -115,10 +120,16 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | EffectZone$ Battlefield | AffectedDefined$ Self | AddKeyword$ Flying & Landwalk & "
               "Protection | SharedKeywordsZone$ Graveyard | SharedRestrictions$ Creature\n"},
     {"dup", "Name:Test Duplicant\nManaCost:4\nTypes:Artifact Creature Shapeshifter\nPT:2/4\n"
+            "A:AB$ ChangeZone | Cost$ 0 | Imprint$ True | Origin$ Graveyard | Destination$ Exile | "
+            "ValidTgts$ Creature.YouOwn | SpellDescription$ Exile target creature card from your graveyard.\n"
+            "T:Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | ValidCard$ "
+            "Card.IsImprinted+ExiledWithSource | Execute$ DBForget\n"
+            "SVar:DBForget:DB$ Bookkeeping | ForgetImprinted$ TriggeredCard\n"
             "S:Mode$ Continuous | EffectZone$ Battlefield | AffectedDefined$ Self | AddKeyword$ Flying & Landwalk | "
             "SharedKeywordsZone$ Exile | SharedRestrictions$ Card.IsImprinted+ExiledWithSource\n"},
     {"walker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
     {"islander", "Name:Test Islandwalker\nManaCost:2 U\nTypes:Creature Merfolk\nPT:2/2\nK:Landwalk:Island\n"},
+    {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -126,7 +137,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Cairn", "Test Duplicant", "Test Forestwalker", "Test Islandwalker",
-                             "Test Forestwalker", "Forest"}) {
+                             "Test Forestwalker", "Forest", "Test Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -275,20 +286,34 @@ protected:
         return move(player, inHand, to);
     }
 
+    /// Reads the real Forge script of @p file ("c/cairn_wanderer.txt").
+    static QString forgeScript(const QString &file)
+    {
+        QFile f(qEnvironmentVariable("FORGE_CARDSFOLDER") + "/" + file);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
+
     GrantedKeywords kw(const Server_Card *card)
     {
         return grantedKeywordsOf(game, server.library, card);
     }
 };
 
-TEST_F(T8916Test, SharedLandwalkIsSupportedByTheGrantParse)
+TEST_F(T8916Test, RealForgeScriptsPassCheckSupport)
 {
-    const auto grant = [](const char *line) {
-        return rules::KeywordGrant::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)), {}, true, true);
-    };
-    EXPECT_TRUE(grant("Mode$ Continuous | EffectZone$ Battlefield | AffectedDefined$ Self | AddKeyword$ Flying & "
-                      "Landwalk | SharedKeywordsZone$ Graveyard | SharedRestrictions$ Creature")
-                    .supported());
+    for (const char *file : {"c/cairn_wanderer.txt", "d/death_mask_duplicant.txt"}) {
+        const QString text = forgeScript(file);
+        if (text.isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+        rules::CardScriptLibrary lib;
+        lib.addScript(file, text);
+        const QString name = text.section('\n', 0, 0).mid(5).trimmed();
+        const auto found = lib.find(name);
+        ASSERT_TRUE(found) << file;
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[0]);
+        EXPECT_FALSE(support.vetoed) << file << ": " << support.vetoReasons.join("; ").toStdString();
+    }
 }
 
 TEST_F(T8916Test, CairnGainsTheLandwalkOfAGraveyardWalker)
@@ -306,25 +331,105 @@ TEST_F(T8916Test, CairnGainsTheLandwalkOfAGraveyardWalker)
     const QStringList both = kw(cairn).keywords;
     EXPECT_TRUE(both.contains("Landwalk:Forest"));
     EXPECT_TRUE(both.contains("Landwalk:Island"));
-    // The granted walk is what combat reads: with a Forest across the table the attacker can't be blocked.
-    put(players[1], "Forest", ZoneNames::TABLE);
-    EXPECT_TRUE(combatKeywordsOf(server.library, cairn).contains("Landwalk:Forest"));
     // Leaving the graveyard takes the keyword back.
     move(players[1], walker, ZoneNames::EXILE);
     EXPECT_EQ(kw(cairn).keywords, QStringList{"Landwalk:Island"});
 }
 
-TEST_F(T8916Test, DuplicantReadsOnlyTheCardExiledWithIt)
+TEST_F(T8916Test, CairnForestwalkRestrictsBlocksInRealCombat)
+{
+    startGame();
+    Server_Card *cairn = put(players[0], "Test Cairn", ZoneNames::TABLE);
+    put(players[1], "Test Forestwalker", ZoneNames::GRAVE);
+    Server_Card *wall = put(players[1], "Test Wall", ZoneNames::TABLE);
+    put(players[1], "Forest", ZoneNames::TABLE);
+    ASSERT_TRUE(cairn && wall);
+    game->setActivePhase(5);
+    Command_DeclareAttacker attack;
+    attack.set_card_id(cairn->getId());
+    attack.set_defender_player_id(1);
+    attack.set_defender_card_id(-1);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges2), Response::RespOk);
+    game->setActivePhase(6);
+    Command_DeclareBlocker blockCmd;
+    blockCmd.set_card_id(wall->getId());
+    blockCmd.set_attacker_player_id(0);
+    blockCmd.set_attacker_card_id(cairn->getId());
+    GameEventStorage ges3;
+    EXPECT_EQ(players[1]->cmdDeclareBlocker(blockCmd, rc, ges3), Response::RespContextError)
+        << "forestwalk: no block while the defender controls a Forest";
+}
+
+TEST_F(T8916Test, UnreadableGraveyardCardKeepsTheFoundLandwalksUnknown)
+{
+    startGame();
+    Server_Card *cairn = put(players[0], "Test Cairn", ZoneNames::TABLE);
+    put(players[0], "Test Forestwalker", ZoneNames::GRAVE);
+    EXPECT_FALSE(kw(cairn).unknown);
+    Server_Card *hidden = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    const GrantedKeywords result = kw(cairn);
+    EXPECT_TRUE(result.keywords.contains("Landwalk:Forest"));
+    EXPECT_FALSE(result.keywords.contains("Landwalk"));
+    EXPECT_TRUE(result.unknown) << "a face-down card may carry more landwalks";
+}
+
+TEST_F(T8916Test, DuplicantReadsOnlyTheCardsExiledWithItAndUndoes)
 {
     startGame();
     Server_Card *dup = put(players[0], "Test Duplicant", ZoneNames::TABLE);
     Server_Card *stray = put(players[0], "Test Forestwalker", ZoneNames::EXILE);
     ASSERT_TRUE(dup && stray);
     EXPECT_TRUE(kw(dup).keywords.isEmpty());
-    Server_Card *own = put(players[0], "Test Islandwalker", ZoneNames::EXILE);
-    ASSERT_NE(own, nullptr);
-    dup->setImprintedCards({own});
+    Server_Card *own = put(players[0], "Test Islandwalker", ZoneNames::GRAVE);
+    Server_Card *second = put(players[0], "Test Forestwalker", ZoneNames::GRAVE);
+    ASSERT_TRUE(own && second);
+    const auto imprint = [&](Server_Card *target) {
+        Command_ActivateAbility activate;
+        activate.set_card_id(dup->getId());
+        activate.set_ability_index(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+        Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(0);
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(ability->getId());
+        arrow.set_target_player_id(0);
+        arrow.set_target_zone(ZoneNames::GRAVE);
+        arrow.set_target_card_id(target->getId());
+        GameEventStorage arrowGes;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+        Command_ResolveCard resolve;
+        resolve.set_card_id(ability->getId());
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, done), Response::RespOk);
+    };
+    imprint(own);
+    EXPECT_EQ(dup->getImprintedCards().size(), 1);
     EXPECT_EQ(kw(dup).keywords, QStringList{"Landwalk:Island"});
+    imprint(second);
+    const QStringList both = kw(dup).keywords;
+    EXPECT_TRUE(both.contains("Landwalk:Island") && both.contains("Landwalk:Forest"));
+    // Undo takes the second imprint and its walk back.
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(dup->getImprintedCards().size(), 1);
+    EXPECT_EQ(kw(dup).keywords, QStringList{"Landwalk:Island"});
+    // The imprinted card leaving exile takes its walk away.
+    ASSERT_EQ(dup->getImprintedCards().size(), 1);
+    Server_Card *imprinted = dup->getImprintedCards().first();
+    ASSERT_EQ(imprinted->getZone()->getName(), QString(ZoneNames::EXILE));
+    move(players[0], imprinted, ZoneNames::GRAVE);
+    const QStringList after = kw(dup).keywords;
+    EXPECT_TRUE(after.isEmpty()) << after.join(",").toStdString();
 }
 
 } // namespace
