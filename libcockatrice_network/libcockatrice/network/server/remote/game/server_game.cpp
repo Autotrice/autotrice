@@ -3443,6 +3443,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
         EffectStatic &entry = rules->effectStatics[i];
         bool ended = false;
         bool watchedLeft = false;
+        bool endsWhenEmpty = false;             // UntilTargetedUntaps: the effect ends with its last remembered card
         std::optional<EffectStatic> beforeDrop; // what an undo gets when the effect ends here
         QList<DroppedObject> dropped;           // what an undo gets when it goes on
         const auto drop = [&](int r) {
@@ -3459,6 +3460,15 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                     const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
                     if (held && !held->getPhasedOut()) {
                         watchedLeft = true;
+                        drop(r);
+                        continue;
+                    }
+                }
+                // UntilTargetedUntaps: the effect lasts while the card stays tapped; untapped, it is forgotten.
+                if (entry.forgetUntapped) {
+                    const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
+                    if (held && !held->getTapped()) {
+                        endsWhenEmpty = true;
                         drop(r);
                         continue;
                     }
@@ -3484,9 +3494,12 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 continue;
             }
             if (entry.forgetOnMoved) {
+                // UntilTargetedUntaps: a card that left can no longer untap, so the effect ends with its last one.
+                endsWhenEmpty = endsWhenEmpty || entry.forgetUntapped;
                 drop(r);
             }
         }
+        watchedLeft = watchedLeft || (endsWhenEmpty && entry.forgetUntapped);
         const int last =
             beforeDrop && undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
         if (last >= 0 && !(watchedLeft && entry.remembered.isEmpty())) {
@@ -5379,7 +5392,8 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             effecthandlers::returnGainedControl(*this);
             break;
         }
-        case DurationMoment::UpkeepStart: {
+        case DurationMoment::UpkeepStart:
+        case DurationMoment::UpkeepEnd: {
             // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
             // its own, like the turn change before it.
             int ended = 0;
@@ -5742,6 +5756,11 @@ void Server_Game::untapActivePlayer()
         }
     }
     serverUntapTurn = turnNumber;
+    // UntilTargetedUntaps: an effect that lasts while its remembered cards stay tapped ends as they untap.
+    if (std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                    [](const EffectStatic &e) { return e.forgetUntapped; })) {
+        recomputeStatics(ges);
+    }
     // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
     offerTriggers(ges);
     flushRulesState(ges);
@@ -6498,6 +6517,11 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         GameEventStorage upkeepGes;
         sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes); // R1
         upkeepGes.sendToGame(this);
+    }
+    if (gameStarted && previousPhase == UPKEEP_PHASE && newPhase > UPKEEP_PHASE) {
+        GameEventStorage upkeepEndGes; // t8-836: "until the end of your next upkeep"
+        sweepDurations({serverrules::DurationMoment::UpkeepEnd, activePlayer, turnNumber}, upkeepEndGes);
+        upkeepEndGes.sendToGame(this);
     }
     if (activePhase == UPKEEP_PHASE && previousPhase != UPKEEP_PHASE) {
         runDuties(DutyMoment::Upkeep);
@@ -10208,7 +10232,7 @@ QList<serverrules::DurationMoment> Server_Game::turnEndMoments() const
     QList<serverrules::DurationMoment> moments{
         {serverrules::DurationMoment::TurnEnd, rules->turnChange.outgoingPlayer, rules->turnChange.outgoingTurn}};
     for (int seat : rules->turnChange.skippedSeats) {
-        moments.append({serverrules::DurationMoment::TurnEnd, seat, turnNumber});
+        moments.append({serverrules::DurationMoment::TurnEnd, seat, turnNumber, true});
     }
     return moments;
 }

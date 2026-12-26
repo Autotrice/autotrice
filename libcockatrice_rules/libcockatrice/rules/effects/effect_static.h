@@ -275,6 +275,11 @@ struct EffectStaticSpec
     /// R1: `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
     /// the turn's start instead, which is the same moment: no player has priority in the untap step).
     bool untilNextUpkeep = false;
+    /// t8-836: `Duration$ ThisTurnAndNextTurn`: lasts until the end of the turn after this one (any player's).
+    bool thisTurnAndNextTurn = false;
+    /// t8-836: `Duration$ UntilTargetedUntaps`: a remembered card is forgotten once it is untapped, and the effect ends
+    /// with the last one.
+    bool untilTargetedUntaps = false;
     /// C4: `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
     /// lasts through its controller's next untap step.
     bool untilEndOfNextUntap = false;

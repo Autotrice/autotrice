@@ -191,7 +191,13 @@ MemoryUse compute(const CardFace &face)
                 continue;
             }
             for (const AbilitySupport &ability : support.abilities) {
-                if (ability.source == root.source && !ability.supported) {
+                // A writer that also reads its own memory raises `condition:Remembered-without-producer` only because
+                // this very answer is not known yet (the probe above answers "no stored memory"). That reason alone
+                // does not make the writer one a player has to resolve by hand.
+                const bool onlyOwnRead =
+                    ability.reasons.size() == 1 &&
+                    ability.reasons.first() == QLatin1String("condition:Remembered-without-producer");
+                if (ability.source == root.source && !ability.supported && !onlyOwnRead) {
                     use.writerUnsupported = true;
                 }
             }

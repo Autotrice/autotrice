@@ -538,8 +538,22 @@ bool hasBlitzedCondition(const ScriptAbility &link)
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blitzed");
 }
 
+/// `ConditionDefined$ CastSA>Collected | ConditionPresent$ Card`: "if evidence was collected" for the spell the
+/// permanent was cast as. Only that bare pair: any other compare or zone reads more than the caster's answer.
+static bool isCollectedGate(const ScriptAbility &link)
+{
+    return link.isValid() &&
+           link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("CastSA>Collected") &&
+           link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card") &&
+           !link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionZone")) &&
+           !link.has(QStringLiteral("Condition"));
+}
+
 OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link)
 {
+    if (isCollectedGate(link)) {
+        return OptionalPaidGate::IfPaid;
+    }
     if (!link.isValid() || link.param(QStringLiteral("Condition")).trimmed() != QLatin1String("OptionalCost")) {
         return OptionalPaidGate::None;
     }
@@ -555,7 +569,10 @@ ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
     ScriptAbility result = link;
     result.params.clear();
     for (const auto &pair : link.params) {
-        if (pair.first != QLatin1String("Condition") && pair.first != QLatin1String("ConditionOptionalPaid")) {
+        const bool collected = isCollectedGate(link) && (pair.first == QLatin1String("ConditionDefined") ||
+                                                         pair.first == QLatin1String("ConditionPresent"));
+        if (!collected && pair.first != QLatin1String("Condition") &&
+            pair.first != QLatin1String("ConditionOptionalPaid")) {
             result.params.append(pair);
         }
     }
@@ -584,9 +601,10 @@ bool readsOptionalCostPaid(const CardFace &face)
     if (!ownCost) {
         return false;
     }
-    const auto reads = [](const QString &text) {
+    const auto reads = [&face](const QString &text) {
         return text.contains(QLatin1String("Condition$ OptionalCost")) ||
-               text.contains(QLatin1String("OptionalGenericCostPaid"));
+               text.contains(QLatin1String("OptionalGenericCostPaid")) ||
+               (hasOwnCollectEvidenceCost(face) && text.contains(QLatin1String("CastSA>Collected")));
     };
     for (const ScriptAbility &a : face.abilities) {
         for (const auto &pair : a.params) {

@@ -1665,7 +1665,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",    "RetiresEffect"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -2617,7 +2617,11 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     if (!narrowing.isEmpty() && !plainAlternative) {
         out.narrowsSource = true;
         out.source = ValidSelector::parse(narrowing.join(QLatin1Char(',')));
-        if (!out.source.isSupported()) {
+        // The colours of a sacrificed card are only known while an ability whose cost recorded the sacrifice resolves.
+        // The line doesn't show which ability makes the shield, so the chosen source can't be sure to be judged.
+        const bool sacrificedColors =
+            narrowing.join(QLatin1Char(',')).contains(QLatin1String("SharesColorWith Sacrificed"), Qt::CaseInsensitive);
+        if (!out.source.isSupported() || sacrificedColors) {
             out.reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
@@ -3693,11 +3697,33 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // t8-613: DamageSource$ EffectSource is the replacing Effect's own card (Deflecting Palm's damage comes from
         // the spell, not from the source it prevented).
         static const QSet<QString> keys = {"Defined",          "NumDmg",           "SubAbility",
-                                           "SpellDescription", "StackDescription", "DamageSource"};
+                                           "SpellDescription", "StackDescription", "DamageSource",
+                                           "ConditionDefined", "ConditionPresent", "ConditionCompare"};
         static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
-                                          "Opponent", "Player"};
+                                          "Opponent", "Player",         "ReplacedSource"};
         const QString damageSource = link.param(QStringLiteral("DamageSource")).trimmed();
         if (!damageSource.isEmpty() && damageSource != QLatin1String("EffectSource")) {
+            return false;
+        }
+        // t8-831: "if damage from a creature source is prevented this way, deal that much to that creature; from a
+        // noncreature source, to the source's controller" (Comeuppance). The gate reads the damage's own source:
+        // `ConditionDefined$ ReplacedSource | ConditionPresent$ Card.Creature / Card.nonCreature | ConditionCompare$
+        // GE1`.
+        const bool gated = link.has(QStringLiteral("ConditionDefined")) ||
+                           link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionCompare"));
+        if (gated) {
+            const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+            if (link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("ReplacedSource") ||
+                link.param(QStringLiteral("ConditionCompare")).trimmed() != QLatin1String("GE1") ||
+                (present != QLatin1String("Card.Creature") && present != QLatin1String("Card.nonCreature"))) {
+                return false;
+            }
+        }
+        // A card victim is the damaging creature itself, so it is only read behind the creature gate.
+        // The server deals it from the replacing Effect's card, so the link has to say so.
+        if (who == QLatin1String("ReplacedSource") &&
+            (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card.Creature") ||
+             damageSource != QLatin1String("EffectSource"))) {
             return false;
         }
         return onlyKeys(link, keys) && forms.contains(who) &&
@@ -3761,7 +3787,21 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // came off than asked" (`Count$RememberedSize` < the damage amount); the server needs that removal first.
         static const QSet<QString> keys = {"SacValid",   "ConditionCheckSVar", "ConditionSVarCompare",
                                            "SubAbility", "SpellDescription",   "StackDescription"};
-        if (!onlyKeys(link, keys) || link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+        // t8-831: "sacrifice that many permanents instead" (Dralnu, Lich Lord): the holder's controller picks that
+        // many of their own permanents through the sacrifice handler; the count is the damage the line replaces.
+        static const QSet<QString> pickKeys = {"Defined",    "SacValid",         "Amount",
+                                               "SubAbility", "SpellDescription", "StackDescription"};
+        // Only untyped permanents: the body offers every sacrificable permanent, so a type selector isn't filtered.
+        static const QRegularExpression pickable(QStringLiteral("^Permanent(\\.YouCtrl)?$"));
+        const QString sacValid = link.param(QStringLiteral("SacValid")).trimmed();
+        if (sacValid != QLatin1String("Self")) {
+            return onlyKeys(link, pickKeys) && pickable.match(sacValid).hasMatch() &&
+                   (!link.has(QStringLiteral("Defined")) ||
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You")) &&
+                   link.has(QStringLiteral("Amount")) &&
+                   damageBodyAmountOk(face, link.param(QStringLiteral("Amount")), true);
+        }
+        if (!onlyKeys(link, keys)) {
             return false;
         }
         if (!link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionSVarCompare"))) {

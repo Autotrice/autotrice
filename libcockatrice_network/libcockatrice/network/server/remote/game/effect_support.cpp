@@ -350,7 +350,11 @@ QString planTokens(const rules::CardScriptLibrary &library,
     if (effect.addTriggersFromExiled && !countersHandled) {
         return QStringLiteral("Token with another card's triggers is not resolved by this action yet");
     }
+    if (effect.rememberExiled && !countersHandled) {
+        return QStringLiteral("Token that remembers the cards its cost exiled is not resolved by this action yet");
+    }
     plan.addTriggersFromExiled = effect.addTriggersFromExiled;
+    plan.rememberExiled = effect.rememberExiled;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker

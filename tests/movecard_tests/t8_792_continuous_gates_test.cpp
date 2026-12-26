@@ -105,6 +105,12 @@ public:
     }
 };
 
+/// The tests of this file run the real scripts, which aren't in this repository.
+bool hasForgeScripts()
+{
+    return !QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER")).isEmpty();
+}
+
 QString forgeScript(const char *path)
 {
     QFile file(QDir(QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER")))
@@ -147,13 +153,16 @@ protected:
 
     void SetUp() override
     {
+        if (!hasForgeScripts()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
         for (const char *path : {"w/winter_misanthropic_guide", "s/six", "s/scotty_miracle_worker"}) {
             const QString text = forgeScript(path);
-            ASSERT_FALSE(text.isEmpty()) << "set FORGE_CARDSFOLDER: " << path;
+            ASSERT_FALSE(text.isEmpty()) << "not in FORGE_CARDSFOLDER: " << path;
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 2; ++i) {
@@ -311,6 +320,9 @@ protected:
 
 TEST(T8792ContinuousGatesSupport, TheRealScriptsAreSupported)
 {
+    if (!hasForgeScripts()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     for (const char *path : {"w/winter_misanthropic_guide", "s/six", "s/scotty_miracle_worker"}) {
         const rules::CardScript script = rules::CardScript::parse(forgeScript(path));
         ASSERT_FALSE(script.faces.isEmpty()) << path;

@@ -9,6 +9,7 @@
 #include <QDebug>
 #include <algorithm>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 
 // ---- Server_Card: whole-card capture and restore ---------------------------------------------------------------
 
@@ -265,10 +266,22 @@ void Access::restoreScalars(Server_Player &p, const PlayerScalars &state)
     p.miracleCasts = state.miracleCasts;
 }
 
-void Access::restoreCounters(Server_Player &p, const QList<CounterValue> &counters)
+/// The count to put back: moved by what the entry changed (PlayerDelta::countersAfter).
+static int countBefore(const Server_Player &p, const PlayerDelta &delta, const CounterValue &value, int now)
+{
+    if (!delta.countersAfter || !delta.countersAfter->contains(value.id)) {
+        return value.count;
+    }
+    const qint64 count = qint64(now) + value.count - delta.countersAfter->value(value.id);
+    // Mana that was added by hand can be spent already; life can go below 0.
+    const int least = p.manaTypeForCounter(value.id) >= 0 ? 0 : std::numeric_limits<int>::min();
+    return int(qBound(qint64(least), count, qint64(std::numeric_limits<int>::max())));
+}
+
+void Access::restoreCounters(Server_Player &p, const PlayerDelta &delta)
 {
     QSet<int> kept;
-    for (const CounterValue &value : counters) {
+    for (const CounterValue &value : *delta.counters) {
         kept.insert(value.id);
         Server_Counter *existing = p.counters.value(value.id, nullptr);
         // An id does not name a counter: newCounterId is max+1, so a deleted counter's id is handed to the next
@@ -276,7 +289,7 @@ void Access::restoreCounters(Server_Player &p, const QList<CounterValue> &counte
         // carry the wrong counter type (name, colour, radius) under the right id.
         if (existing && existing->getName() == value.name && same(existing->getColor(), value.counterColor) &&
             existing->getRadius() == value.radius) {
-            (void)existing->setCount(value.count);
+            (void)existing->setCount(countBefore(p, delta, value, existing->getCount()));
         } else {
             delete existing;
             p.counters.insert(value.id,
@@ -284,7 +297,7 @@ void Access::restoreCounters(Server_Player &p, const QList<CounterValue> &counte
         }
     }
     for (auto it = p.counters.begin(); it != p.counters.end();) {
-        if (kept.contains(it.key())) {
+        if (kept.contains(it.key()) || (delta.countersAfter && !delta.countersAfter->contains(it.key()))) {
             ++it;
         } else {
             delete it.value();
@@ -716,7 +729,7 @@ bool writeBack(Server_Game *game,
                 Access::restoreScalars(*p, *delta.ps);
             }
             if (delta.counters) {
-                Access::restoreCounters(*p, *delta.counters);
+                Access::restoreCounters(*p, delta);
             }
             if (delta.mana) {
                 Access::restoreMana(*p, *delta.mana);
@@ -862,11 +875,25 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         if (a.isPlayer && (!b.isPlayer || !(a.ps == b.ps))) {
             pd.ps = a.ps;
         }
+        if (a.isPlayer && (!b.isPlayer || !(a.mana == b.mana))) {
+            pd.mana = a.mana;
+        }
         if (a.isPlayer && (!b.isPlayer || !same(a.counters, b.counters))) {
             pd.counters = a.counters;
         }
-        if (a.isPlayer && (!b.isPlayer || !(a.mana == b.mana))) {
-            pd.mana = a.mana;
+        if (pd.counters && !pd.mana) {
+            pd.counters->clear();
+            pd.countersAfter.emplace();
+            for (const CounterValue &value : a.counters) {
+                if (!b.counters.contains(value)) {
+                    pd.counters->append(value);
+                }
+            }
+            for (const CounterValue &value : b.counters) {
+                if (!a.counters.contains(value)) {
+                    pd.countersAfter->insert(value.id, value.count);
+                }
+            }
         }
         if (!pd.isEmpty()) {
             delta.players.insert(it.key(), pd);

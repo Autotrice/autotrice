@@ -86,6 +86,7 @@ struct EffectStatic
     QString forgetOnCast;
     bool castBound = false;
     RememberedObject boundSpell; ///< the spell (object, zone, zone-change count at the cast) once @ref castBound
+    bool forgetUntapped = false; ///< `Duration$ UntilTargetedUntaps`: a remembered card is dropped once untapped
     QString forgetCounter;       ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
     bool remembers = false;      ///< the effect has a remembered set (it may have emptied)
     /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
