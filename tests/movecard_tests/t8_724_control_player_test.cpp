@@ -74,9 +74,19 @@ QString realScript(const QString &relative)
                                                                                  : QString();
 }
 
+bool gSearchDeck = false; ///< the search-control tests deal Test Seek and the Agent instead of the control cards
+
 QString deckText()
 {
     DeckList deck;
+    if (gSearchDeck) {
+        deck.addCard("Test Seek", "main");
+        deck.addCard("Test Agent", "main");
+        for (int i = 0; i < 40; ++i) {
+            deck.addCard("Forest", "main");
+        }
+        return deck.writeToString_Native();
+    }
     deck.addCard("Worst Fears", "main");
     deck.addCard("Secret of Bloodbending", "main");
     deck.addCard("Mindslaver", "main");
@@ -1109,6 +1119,142 @@ TEST_F(ControlPlayerTest, SecretOfBloodbendingUnpaidControlsOnlyTheCombat)
     castSpellAtBob("Secret of Bloodbending", 0);
     EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
     EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
+}
+
+/// SEARCH-CONTROL (CR 722.2, 701.19): Opposition Agent's static makes its controller answer an opponent's searches.
+class SearchControlTest : public ControlPlayerTest
+{
+protected:
+    void SetUp() override
+    {
+        gSearchDeck = true;
+        rng = &testRng;
+        server.library.addScript("t/test_seek.txt",
+                                 "Name:Test Seek\nManaCost:1\nTypes:Sorcery\n"
+                                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
+                                 "ChangeNum$ 1 | DefinedPlayer$ Player.Opponent | Shuffle$ True\n");
+        server.library.addScript("t/test_agent.txt", agentScript());
+        server.library.addScript("f/forest.txt", "Name:Forest\nTypes:Basic Land Forest\n");
+        addUser("alice", 1);
+        addUser("bob", 2);
+        addUser("carol", 3);
+        db.setAuthenticationResult(PasswordRight);
+        room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
+        server.insertRoom(room);
+    }
+    void TearDown() override
+    {
+        gSearchDeck = false;
+        ControlPlayerTest::TearDown();
+    }
+
+    static QString agentScript()
+    {
+        return QStringLiteral("Name:Test Agent\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
+                              "S:Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ You\n");
+    }
+
+    Server_Card *moveTo(Server_Player *player, const char *name, const char *to)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    return zone(player, to)->getCards().last();
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name;
+        return nullptr;
+    }
+
+    /// Alice casts Test Seek (bob searches his own library); returns who the open prompt is for, -1 for none.
+    int castSeek()
+    {
+        Server_Card *spell = moveTo(players[0], "Test Seek", ZoneNames::STACK);
+        if (!spell) {
+            return -1;
+        }
+        GameCommand resolve;
+        resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        EXPECT_EQ(command(alice, resolve), Response::RespOk);
+        const PendingResolve *prompt = game->getPendingResolve();
+        return prompt ? prompt->responderId : -1;
+    }
+
+    Response::ResponseCode answerAs(Server_Player *who, int option)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        if (!prompt) {
+            return Response::RespContextError;
+        }
+        Command_PromptResponse answer;
+        answer.set_prompt_id(prompt->promptId);
+        answer.add_option(option);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return who->cmdPromptResponse(answer, rc, ges);
+    }
+};
+
+TEST(SearchControlSupport, StaticIsReadAndOnlyTheReplacementRemains)
+{
+    const auto reasonsOf = [](const QString &params) {
+        const rules::FaceSupport support = rules::checkSupport(
+            rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Human\nPT:1/1\nS:") +
+                                     params + QLatin1Char('\n'))
+                .faces[0]);
+        return support.vetoReasons.join(QLatin1Char(','));
+    };
+    EXPECT_EQ(reasonsOf("Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ You"), QString());
+    EXPECT_EQ(reasonsOf("Mode$ Continuous | Affected$ Player.Opponent | ControlOpponentsSearchingLibrary$ You"),
+              QString());
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Player | ControlOpponentsSearchingLibrary$ You")
+                    .contains(QStringLiteral("ControlOpponentsSearchingLibrary")));
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ Opponent")
+                    .contains(QStringLiteral("ControlOpponentsSearchingLibrary")));
+}
+
+TEST_F(SearchControlTest, WithoutTheStaticTheSearcherAnswersHisOwnPrompt)
+{
+    startGame();
+    EXPECT_EQ(castSeek(), players[1]->getPlayerId());
+}
+
+TEST_F(SearchControlTest, TheStaticMakesItsControllerAnswerTheOpponentsSearch)
+{
+    startGame();
+    ASSERT_NE(moveTo(players[0], "Test Agent", ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(game->searchControllerOf(players[1]), players[0]);
+    EXPECT_EQ(game->searchControllerOf(players[0]), nullptr) << "only opponents are controlled";
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int libBefore = zone(players[1], ZoneNames::DECK)->getCards().size();
+    ASSERT_EQ(castSeek(), players[0]->getPlayerId()) << "the Agent's controller is asked, not the searcher";
+    EXPECT_NE(answerAs(players[1], 0), Response::RespOk) << "the searcher makes no choice";
+    ASSERT_EQ(answerAs(players[0], 0), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 1)
+        << "the found card goes where the search says: the searcher's hand";
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), libBefore - 1);
+}
+
+TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)
+{
+    startGame();
+    ASSERT_NE(moveTo(players[0], "Test Agent", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = moveTo(players[1], "Test Seek", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    // Bob's Seek makes alice (his opponent) search: she answers it, the Agent does not control its own controller.
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(command(bob, resolve), Response::RespOk);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->responderId, players[0]->getPlayerId());
 }
 
 } // namespace
