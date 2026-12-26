@@ -18,7 +18,6 @@
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
-#include <map>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -32,7 +31,6 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <vector>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -42,6 +40,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <map>
+#include <vector>
 
 // Grouped test: `RNG_Abstract *rng` is defined once for the group (movecard_rng.cpp); flash-gate looks for this
 // mention.
@@ -108,7 +108,8 @@ const char *kScripts[][2] = {
     {"drawclash",
      "Name:Test Draw Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBClash\n"
      "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
-     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
     {"scryclash",
      "Name:Test Scry Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBClash\n"
      "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin\nSVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
