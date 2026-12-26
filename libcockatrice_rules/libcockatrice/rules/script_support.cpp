@@ -3,6 +3,7 @@
 #include "script_support.h"
 
 #include "alt_cast_spec.h"
+#include "animate_spec.h"
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
 #include "branch_spec.h"
@@ -4569,6 +4570,9 @@ struct ChainFlow
     /// IMPRINT-GATE: an earlier link imprints the card it moves (`Imprint$ True` / `ImprintCards$`), so a later
     /// `ConditionDefined$ Imprinted` gate reads the imprinted set when its step is reached.
     bool imprintedPlanned = false;
+    /// t8-707-s1b: an earlier Token link imprints tokens that remember the cards its cost exiled
+    /// (`TokenRemembered$ ExiledCards` + `ImprintTokens$ True`), the list a trigger granted to them reads.
+    bool tokensRememberImprinted = false;
     /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
@@ -6564,6 +6568,14 @@ void checkChain(const CardFace &face,
         if (!reasons.contains(reason)) {
             reasons.append(reason);
         }
+    }
+    if (grantsRememberedReader(ability, face.svars) && !flow.tokensRememberImprinted) {
+        reasons.append(QStringLiteral("trigger:remembered"));
+    }
+    if (ability.api == QLatin1String("Token") &&
+        ability.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") &&
+        ability.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True")) {
+        flow.tokensRememberImprinted = true;
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&

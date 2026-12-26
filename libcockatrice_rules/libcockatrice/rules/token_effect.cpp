@@ -474,9 +474,16 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     break;
                 }
                 const ScriptAbility later = ScriptAbility::parse(text);
+                // An `Animate | Defined$ Imprinted` after an imprinting Token link reads the tokens themselves (each
+                // one's own memory is the exiled card), which is how a granted trigger reaches it.
+                const bool readsTokens =
+                    ability.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True") &&
+                    later.api == QLatin1String("Animate") &&
+                    later.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted");
                 for (const auto &pair : later.params) {
-                    if (pair.second.contains(QLatin1String("Remembered")) ||
-                        pair.second.contains(QLatin1String("Imprinted"))) {
+                    const bool tokenRead = readsTokens && pair.first == QLatin1String("Defined");
+                    if (!tokenRead && (pair.second.contains(QLatin1String("Remembered")) ||
+                                       pair.second.contains(QLatin1String("Imprinted")))) {
                         chainReadable = false;
                     }
                 }
