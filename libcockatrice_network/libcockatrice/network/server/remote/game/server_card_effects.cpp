@@ -13590,7 +13590,11 @@ QString runResolveSegment(SegmentContext &seg,
                         // hand).
                         for (const Server_Card *held : outcome.remembered) {
                             request.seededRemembered.append(const_cast<Server_Card *>(held));
+                            request.rememberedCards.append(const_cast<Server_Card *>(held));
                         }
+                        request.rememberedPlayers = outcome.rememberedPlayers;
+                        request.hasRemembered = true;
+                        request.heldEffectId = outcome.effectId;
                         // t8-438d: and the number it was given (`SetChosenNumber$`), read as `Count$ChosenNumber`. The
                         // draw gate retires the Effect after the body, so the body's own tail link is left out.
                         for (const EffectStatic &held : game->getEffectStatics()) {
