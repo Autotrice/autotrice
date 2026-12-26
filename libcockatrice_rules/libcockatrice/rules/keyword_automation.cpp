@@ -190,8 +190,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Fortify)", K::Read);
     add(R"(Double agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
     add(R"(Decayed)", K::Read);
-    add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Manual, R"(enforce the restriction)");
-    add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Manual, R"(enforce the restriction)");
+    add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
+    add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);
     add(R"(CARDNAME can't block unless at least two other creatures block.)", K::Read);
     add(R"(CARDNAME can't block unless a creature with greater power also blocks.)", K::Read);
     add(R"(CARDNAME can't block alone.)", K::Read);
@@ -204,6 +204,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Your deck can't have basic land cards.)", K::Ignored);
     add(R"(Remove CARDNAME from your deck before playing if you're not playing for ante.)", K::Ignored);
     add(R"(CARDNAME can only attack alone.)", K::Read);
+    add(R"(While you're searching your library, you may cast CARDNAME from your library.)", K::Partly,
+        R"(pay its mana cost by hand; the search offers the cast and puts it on the stack)");
     add(R"(Suspend)", K::Read);
     add(R"(Station)", K::Read);
     add(R"(Madness)", K::Read);

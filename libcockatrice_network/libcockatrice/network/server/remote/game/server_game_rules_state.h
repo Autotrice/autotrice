@@ -13,6 +13,7 @@
 #include "server_gap_recorder.h"
 #include "server_play_permissions.h"
 #include "server_prompt.h"
+#include "server_restart.h"
 #include "server_rules_support.h"
 #include "server_sba.h"
 #include "server_text_box_swap.h"
@@ -96,6 +97,9 @@ struct Server_Game::RulesState
     QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
+    /// A restart asked for by an effect; beginNewGame runs it from the epilogue once the stack is empty (never inside
+    /// the resolving effect: the restart deletes the stack). Not snapshotted: a restart is not undoable.
+    std::optional<RestartRequest> pendingRestart;
     int nextPromptId = 1;
     /// SPLICE: the open splice offers. They are kept apart from pendingResolve, which the whole table can notice (it
     /// refuses other resolves, holds triggers and undo entries): only the caster may know an offer was made.

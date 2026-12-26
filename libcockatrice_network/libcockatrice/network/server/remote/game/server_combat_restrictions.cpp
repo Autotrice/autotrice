@@ -13,6 +13,7 @@
 
 #include <QSet>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/attack_restrict.h>
 #include <libcockatrice/rules/block_restrict.h>
@@ -24,6 +25,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
+#include <vector>
 
 /// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
 /// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
@@ -1052,6 +1054,29 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         const serverrules::EffectStaticSource *effect;
     };
     QHash<QPair<int, int>, QList<BlockFilter>> filteredAllMustBlock;
+    // Attackers with an "if able" minimum blocker count, and those checks, run once all requirements are collected.
+    QSet<QPair<int, int>> ifAbleCountAttackers;
+    std::vector<std::function<void()>> deferredCounts;
+    // Whether blocking @p a satisfies some block requirement on it (so it excuses a creature from another one).
+    const auto attackerIsRequired = [&](const CombatAttack &a) {
+        const QPair<int, int> key{a.attackerPlayerId, a.attackerCardId};
+        if (staticMustBeBlocked.contains(key) || staticAllMustBlock.contains(key) ||
+            filteredAllMustBlock.contains(key) || ifAbleCountAttackers.contains(key)) {
+            return true;
+        }
+        const Server_Card *attacker = cardOf(game, a.attackerPlayerId, a.attackerCardId);
+        if (!attacker) {
+            return false;
+        }
+        for (const QString &keyword : combatKeywordsOf(library, attacker)) {
+            if (keyword == QString::fromLatin1(rules::kPumpMustBeBlocked) ||
+                keyword == QString::fromLatin1(rules::kPumpAllMustBlock) ||
+                keyword.startsWith(QLatin1String("MustBeBlockedBy "))) {
+                return true;
+            }
+        }
+        return false;
+    };
 
     // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
     // combat abilities may be incomplete, so say so once per creature.
@@ -1769,22 +1794,68 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 }
                                 break;
                             }
-                            const int count = int(attack.blockers.size());
-                            if (attackerMatches && blockersDeclared && count > 0 &&
-                                ((restriction.hasMin && count < restriction.minBlockers) ||
-                                 (restriction.hasMax && count > restriction.maxBlockers))) {
-                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
-                                        QStringLiteral("%1 is blocked by %2 creature(s) but %3 needs %4")
-                                            .arg(nameOf(attacker))
-                                            .arg(count)
-                                            .arg(nameOf(source))
-                                            .arg(restriction.hasMin && restriction.hasMax
-                                                     ? QStringLiteral("%1 to %2")
-                                                           .arg(restriction.minBlockers)
-                                                           .arg(restriction.maxBlockers)
-                                                 : restriction.hasMin
-                                                     ? QStringLiteral("at least %1").arg(restriction.minBlockers)
-                                                     : QStringLiteral("at most %1").arg(restriction.maxBlockers)));
+                            const bool declaring =
+                                blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE;
+                            const bool deferred =
+                                restriction.ifAble && attackerMatches && declaring && restriction.hasMin;
+                            // A minimum "if able" can only be judged once every requirement on every attacker is
+                            // known (CR 509.1c), so it runs after the holders loop.
+                            const auto evaluate = [&, attackPtr = &attack, attacker, source, restriction,
+                                                   attackerMatches, declaring](bool judgeAble) {
+                                const CombatAttack &attack = *attackPtr;
+                                const int count = int(attack.blockers.size());
+                                int possible = count;
+                                if (judgeAble && count < restriction.minBlockers) {
+                                    QSet<QPair<int, int>> blockingNow;
+                                    // Blocking another attacker that must itself be blocked excuses a creature;
+                                    // blocking an unrequired attacker does not.
+                                    QSet<QPair<int, int>> blockingRequired;
+                                    for (const CombatAttack &a : attacks) {
+                                        for (const auto &b : a.blockers) {
+                                            blockingNow.insert(b);
+                                            if (&a != &attack && attackerIsRequired(a)) {
+                                                blockingRequired.insert(b);
+                                            }
+                                        }
+                                    }
+                                    auto *defendingPlayer = qobject_cast<Server_Player *>(
+                                        game->getPlayers().value(attack.defenderPlayerId, nullptr));
+                                    for (const Server_Card *candidate : defendingPlayer
+                                                                            ? serverrules::permanentsOf(defendingPlayer)
+                                                                            : QList<Server_Card *>()) {
+                                        if (!attack.blockers.contains({attack.defenderPlayerId, candidate->getId()}) &&
+                                            !blockingRequired.contains({attack.defenderPlayerId, candidate->getId()}) &&
+                                            ableToBlock(game, library, attack, attacker, candidate,
+                                                        attack.defenderPlayerId, blockingRequired)) {
+                                            ++possible;
+                                        }
+                                    }
+                                }
+                                if (attackerMatches &&
+                                    (restriction.ifAble ? declaring : blockersDeclared && count > 0) &&
+                                    (!restriction.ifAble || !restriction.hasMin ||
+                                     possible >= restriction.minBlockers) &&
+                                    ((restriction.hasMin && count < restriction.minBlockers) ||
+                                     (restriction.hasMax && count > restriction.maxBlockers))) {
+                                    ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                            QStringLiteral("%1 is blocked by %2 creature(s) but %3 needs %4")
+                                                .arg(nameOf(attacker))
+                                                .arg(count)
+                                                .arg(nameOf(source))
+                                                .arg(restriction.hasMin && restriction.hasMax
+                                                         ? QStringLiteral("%1 to %2")
+                                                               .arg(restriction.minBlockers)
+                                                               .arg(restriction.maxBlockers)
+                                                     : restriction.hasMin
+                                                         ? QStringLiteral("at least %1").arg(restriction.minBlockers)
+                                                         : QStringLiteral("at most %1").arg(restriction.maxBlockers)));
+                                }
+                            };
+                            if (deferred) {
+                                ifAbleCountAttackers.insert({attack.attackerPlayerId, attack.attackerCardId});
+                                deferredCounts.push_back([evaluate] { evaluate(true); });
+                            } else {
+                                evaluate(false);
                             }
                             break;
                         }
@@ -2088,6 +2159,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // able to block it do so` (EndOfTurnBuff keywords). Advisory like the requirements above. One able blocker
     // satisfies the first; the second flags each able creature that isn't blocking it. A creature blocking another
     // attacker that has either requirement is excused.
+    for (const auto &run : deferredCounts) {
+        run();
+    }
     if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         QSet<QPair<int, int>> blocking;
         QSet<QPair<int, int>> required;

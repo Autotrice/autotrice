@@ -245,6 +245,9 @@ struct CombatRestriction
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present
     bool hasMax = false; ///< Max$ present
+    /// BlockerCount from a printed sentence (`must be blocked by two or more / exactly one creature if able`): the
+    /// count only binds when enough creatures are able to block.
+    bool ifAble = false;
     bool minAll = false; ///< `Min$ All`: every creature able to block does so (Tromokratis)
     /// Target$ as written (who or what may be attacked), and the parsed DefenderBit mask when supported.
     QString defender;
