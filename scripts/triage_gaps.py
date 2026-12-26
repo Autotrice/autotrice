@@ -66,6 +66,27 @@ def run_gh(args):
     return p.stdout
 
 
+MAX_DETAILS = 5
+MAX_DETAIL_CHARS = 160
+
+
+def _detail_text(v):
+    """The script text of a gap as one line that is safe inside a code span: report text is data, so it can't end the
+    span, mention anyone or fake a dedupe marker."""
+    text = " ".join(str(v or "").split()).replace("`", "'").replace("<!--", "<!- -")
+    return text if len(text) <= MAX_DETAIL_CHARS else text[:MAX_DETAIL_CHARS - 3] + "..."
+
+
+def details_lines(r):
+    """The most frequent script texts of a group as markdown list lines, or [] when no report had one."""
+    counts = r.get("details") or {}
+    top = sorted(counts, key=lambda d: (-counts[d], d))
+    lines = ["- `%s` (%d)" % (d, counts[d]) for d in top[:MAX_DETAILS]]
+    if len(top) > MAX_DETAILS:
+        lines.append("- and %d more" % (len(top) - MAX_DETAILS))
+    return ["Script text (hits):"] + lines if lines else []
+
+
 def _names(v):
     if v is None or v == "":
         return []
@@ -121,8 +142,9 @@ def _reports(source):
 
 
 def load_groups(source):
-    """{(code, card): {games:set, decks:set, players:set, count:int}} from a directory of <id>.json gap reports or a
-    single JSON export file (array of gap_report payloads). Items of other kinds in an export are skipped."""
+    """{(code, card): {games:set, decks:set, players:set, count:int, details:{text: hits}}} from a directory
+    of <id>.json gap reports or a single JSON export file (array of gap_report payloads). Items of other kinds in an
+    export are skipped."""
     groups = {}
     for default_game, rep in _reports(source):
         if rep.get("kind") not in (None, "gap", "gap_report"):
@@ -137,11 +159,16 @@ def load_groups(source):
             code, card = g.get("code"), g.get("card")
             if not code:
                 continue
-            grp = groups.setdefault((code, card or ""), {"games": set(), "decks": set(), "players": set(), "count": 0})
+            grp = groups.setdefault((code, card or ""), {"games": set(), "decks": set(), "players": set(), "count": 0,
+                                                      "details": {}})
             grp["games"].add(game)
             grp["decks"].update(decks + _names(g.get("deck_key")))
             grp["players"].update(hashlib.sha1(p.encode()).hexdigest() for p in players + _names(g.get("player_key")))
-            grp["count"] += int(g.get("count") or 1)
+            hits = int(g.get("count") or 1)
+            grp["count"] += hits
+            detail = _detail_text(g.get("detail"))
+            if detail:
+                grp["details"][detail] = grp["details"].get(detail, 0) + hits
     return groups
 
 
@@ -485,7 +512,8 @@ def classify(groups, plan_text, audit_text, issues, state):
         else:
             cls = "new"
         out.append({"code": code, "card": card, "key": key, "games": len(g["games"]), "decks": len(g["decks"]),
-                    "players": len(g["players"]), "count": g["count"], "game_ids": sorted(g["games"]),
+                    "players": len(g["players"]), "count": g["count"], "details": g["details"],
+                    "game_ids": sorted(g["games"]),
                     "class": cls, "issue": issue["number"] if issue else None,
                     "in_plan": in_plan, "in_audit": in_audit})
     out.sort(key=lambda r: (-r["games"], r["code"], r["card"]))
@@ -515,8 +543,11 @@ def issue_body(r, results):
     lines = ["Reported by the server's gap log after games: the rules engine could not automate this.", "",
              "- Reason: `%s`" % r["code"], "- Card: %s" % (r["card"] or "(none)"),
              "- Games: %d, decks: %d, distinct players: %d" % (r["games"], r["decks"], r["players"]), "",
-             "Example cards: " + (", ".join(cards) if cards else "(none)"), "",
-             "Game ids: " + ", ".join(r["game_ids"][:10]), "", marker(r["code"], r["card"])]
+             "Example cards: " + (", ".join(cards) if cards else "(none)"), ""]
+    details = details_lines(r)
+    if details:
+        lines += details + [""]
+    lines += ["Game ids: " + ", ".join(r["game_ids"][:10]), "", marker(r["code"], r["card"])]
     return "\n".join(lines)
 
 
@@ -542,6 +573,9 @@ def file_all(results, state, repo, min_games, gh=None, out=print):
             if last is None or r["games"] > last:
                 body = "Gap log update: %d games now report `%s`%s (was %s)." % (
                     r["games"], r["code"], (" on " + r["card"]) if r["card"] else "", last if last is not None else "not recorded")
+                details = details_lines(r)
+                if details:
+                    body += "\n\n" + "\n".join(details)
                 gh(["issue", "comment", str(r["issue"])] + repo_args + ["--body", body])
                 state[key] = {"issue": r["issue"], "games": r["games"]}
                 out("commented #%d for %s" % (r["issue"], key))

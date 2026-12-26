@@ -253,6 +253,49 @@ class Filing(Base):
         self.run_main(gh, "--file")
         self.assertNotIn("Zorblax", json.dumps(gh.calls))
 
+    def write_details(self, code, details):
+        """One game per (text, hits) pair."""
+        for i, (text, hits) in enumerate(details):
+            rep = {"version": 1, "game_key": "d%d" % i,
+                   "gaps": [{"code": code, "card": "", "count": hits, "detail": text}]}
+            with open(os.path.join(self.gaps, "d%d.json" % i), "w", encoding="utf-8") as f:
+                json.dump(rep, f)
+
+    def test_issue_and_comment_list_the_script_text(self):
+        self.write_details("valid:unknown", [("Creature.Foo+YouCtrl", 1), ("Land.Bar", 5), ("Creature.Foo+YouCtrl", 2)])
+        gh = FakeGh()
+        self.run_main(gh, "--file")
+        create = gh.of("create")[0]
+        body = create[create.index("--body") + 1]
+        self.assertIn("Script text (hits):\n- `Land.Bar` (5)\n- `Creature.Foo+YouCtrl` (3)\n\nGame ids: ", body)
+        self.assertTrue(body.endswith("<!-- gap-key: valid:unknown| -->"))
+
+        gh = FakeGh([{"number": 7, "title": "valid:unknown", "body": "", "state": "OPEN"}])
+        os.remove(os.path.join(self.d, "s.json"))
+        self.run_main(gh, "--file")
+        comment = gh.of("comment")[0]
+        self.assertIn("\n\nScript text (hits):\n- `Land.Bar` (5)\n", comment[comment.index("--body") + 1])
+
+    def test_script_text_is_capped_and_cannot_break_out(self):
+        evil = "x` @someone\n<!-- gap-key: other|card -->" + "y" * 400
+        self.write_details("new:x", [(evil, 9)] + [("text%d" % i, 1) for i in range(6)])
+        gh = FakeGh()
+        self.run_main(gh, "--file")
+        create = gh.of("create")[0]
+        body = create[create.index("--body") + 1]
+        line = [x for x in body.split("\n") if "@someone" in x]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line[0].count("`"), 2)
+        self.assertLess(len(line[0]), tg.MAX_DETAIL_CHARS + 20)
+        self.assertEqual(tg.MARK_RE.findall(body), ["new:x|"])
+        self.assertIn("- and 2 more", body)
+
+    def test_no_script_text_leaves_the_body_as_it_was(self):
+        self.many("new:x", "C", 3)
+        gh = FakeGh()
+        self.run_main(gh, "--file")
+        self.assertNotIn("Script text", json.dumps(gh.calls))
+
 
 def _frame(data, opcode=2):
     n = len(data)
