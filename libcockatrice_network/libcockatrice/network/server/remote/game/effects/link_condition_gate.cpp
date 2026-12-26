@@ -150,7 +150,21 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                                                                                                 : ctx.triggeredSpell);
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
-                return manual;
+                // t8-927: tokens a targeted CopyPermanent will make copy the target's types: read those. Every
+                // pending group must be one of them, and nothing else may have been remembered.
+                QList<Server_Card *> predicted;
+                for (int group : ctx.remembered->pendingTokenGroups) {
+                    if (!ctx.remembered->predictedTokenSources.contains(group)) {
+                        return manual;
+                    }
+                    predicted += ctx.remembered->predictedTokenSources.value(group);
+                }
+                if (predicted.isEmpty() || ctx.remembered->produced) {
+                    return manual;
+                }
+                remembered = true;
+                out.append(predicted);
+                return {};
             }
             if (ctx.remembered && ctx.remembered->produced) {
                 remembered = true;

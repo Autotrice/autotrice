@@ -132,6 +132,9 @@ struct RememberedCards
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// t8-927: for a pending group made by a targeted CopyPermanent, the permanents it copies. The tokens copy their
+    /// types, so a `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate reads these while planning.
+    QHash<int, QList<Server_Card *>> predictedTokenSources;
     /// A token group certain to hold at least one token (amass with no Army to put counters on), or -1.
     int certainTokenGroup = -1;
     bool hasCertainTokens() const
