@@ -316,9 +316,8 @@ public:
                 ctx.remembered->produced = true;
             }
             // Nothing has a counter: still a proliferate action per time (CR 701.34), so its triggers fire.
-            out.effects.append(
-                std::make_shared<ProliferateEffect>(QList<ProliferateEffect::Round>(), ctx.caster, ctx.library,
-                                                    ctx.players, times));
+            out.effects.append(std::make_shared<ProliferateEffect>(QList<ProliferateEffect::Round>(), ctx.caster,
+                                                                   ctx.library, ctx.players, times));
             return {};
         }
         if (prompt.options.size() > kMaxOptions) {
