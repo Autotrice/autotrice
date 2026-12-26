@@ -961,8 +961,14 @@ const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules:
         it = cache.emplace(std::make_pair(own, received), *own).first;
     } else {
         const rules::CardFace &cached = it->second;
+        // The text box is the same one only while the lists share their data: the entry keeps that data alive, so its
+        // address can't be another face's, even when the face itself is new at an old address.
         if (cached.name == own->name && cached.types == own->types && cached.pt == own->pt &&
-            cached.keywords == received->keywords && cached.svars.size() >= received->svars.size()) {
+            cached.keywords == received->keywords && cached.svars.size() >= received->svars.size() &&
+            cached.abilities.constData() == received->abilities.constData() &&
+            cached.triggers.constData() == received->triggers.constData() &&
+            cached.statics.constData() == received->statics.constData() &&
+            cached.replacements.constData() == received->replacements.constData()) {
             return &cached;
         }
         it->second = *own;
