@@ -7158,7 +7158,29 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // whole cost is undone as one unit with the effect. L1a: a payer other than the caster is named by
                 // id, the one form every payment link reads, so they pick and pay only their own cards (#2783).
                 const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : paidBy;
-                for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
+                // t8-838: a Forage cost is one of two payments; with both possible the payer picks.
+                rules::UnlessSpec::ForageChoice forage = rules::UnlessSpec::ForageChoice::SacrificeFood;
+                if (unless.hasForage()) {
+                    const ForageOptions options = forageOptionsOf(library, caster, sourcePermanent);
+                    if (options.food && options.exileThree) {
+                        PromptSpec which;
+                        which.kind = PromptSpec::PickMode;
+                        which.responderId = caster->getPlayerId();
+                        which.text = QStringLiteral("Forage: sacrifice a Food, or exile three cards from your graveyard?");
+                        which.options = {{QStringLiteral("food"), QStringLiteral("Sacrifice a Food")},
+                                         {QStringLiteral("exile"), QStringLiteral("Exile three cards from your graveyard")}};
+                        QStringList picked;
+                        if (!ask(which, picked)) {
+                            return;
+                        }
+                        if (picked.value(0) == QLatin1String("exile")) {
+                            forage = rules::UnlessSpec::ForageChoice::ExileThree;
+                        }
+                    } else if (options.exileThree) {
+                        forage = rules::UnlessSpec::ForageChoice::ExileThree;
+                    }
+                }
+                for (const rules::ScriptAbility &payment : unless.paymentLinks(named, forage)) {
                     if (payment.api == QLatin1String("FlipCoin")) {
                         // t8-319: a coin flipped as payment is rolled and announced like any flip, now.
                         expandLink(state, payment, depth + 1);
@@ -11583,7 +11605,12 @@ QString runResolveSegment(SegmentContext &seg,
                         otherPaid.insert(payer);
                     }
                     const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : payer->getPlayerId();
-                    for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
+                    // t8-838: a pass pays a Forage with the Food when there is one, else the graveyard cards.
+                    const rules::UnlessSpec::ForageChoice forage =
+                        unless.hasForage() && !forageOptionsOf(library, payer, sourcePermanent).food
+                            ? rules::UnlessSpec::ForageChoice::ExileThree
+                            : rules::UnlessSpec::ForageChoice::SacrificeFood;
+                    for (const rules::ScriptAbility &payment : unless.paymentLinks(named, forage)) {
                         replacement.append(payment);
                     }
                 }

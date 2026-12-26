@@ -136,7 +136,8 @@ const CostPartKind kCostPartKinds[] = {
     {"GainControl", ""},      // t8-319: gain control of a permanent the payer picks (Herald of Leshrac)
     {"DefinedCost_Self", ""}, // t8-318: the source permanent's own mana cost, priced when the cost is planned
     // Known shapes nothing pays yet. The missing piece is what a later slice of this mechanism adds.
-    {"Forage", "the choice of two payments (sacrifice a Food, or exile three cards from the graveyard)"},
+    // t8-838: a trigger's own `Forage` is paid (paymentLinks takes the payer's choice of the two payments).
+    {"Forage", ""},
     {"Exile", "a pick of the remembered card from the battlefield"},
 };
 
@@ -158,6 +159,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     // The shared table's unpaid kinds are refused here, before any shape is read: nothing pays them yet.
     if (const CostPartKind *known = costPartKind(part.kind); known && *known->missing) {
         return false;
+    }
+    if (part.kind == QLatin1String("Forage")) {
+        // t8-838: forage is sacrifice a Food or exile three cards from your graveyard (CR 701.61); it takes no arguments.
+        return part.selector.isEmpty() && part.description.isEmpty();
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         // t8-317: pay half your life, rounded up. The amount is worked out from the payer when the cost is planned,
@@ -768,6 +773,13 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     if (picksSource && !link.has(QStringLiteral("UnlessTriggerCost"))) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
+    // t8-838: forage is paid only as the controller's own trigger cost, where the server asks which payment.
+    const bool foragesCost = std::any_of(everyPart.cbegin(), everyPart.cend(),
+                                         [](const CostPart &each) { return each.kind == QLatin1String("Forage"); });
+    if (foragesCost && (!link.has(QStringLiteral("UnlessTriggerCost")) || payer != QLatin1String("You") ||
+                        everyPart.size() != 1)) {
+        spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+    }
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
     } else if (payer == QLatin1String("TargetedController") || payer == QLatin1String("Targeted")) {
@@ -1107,12 +1119,28 @@ ScriptAbility UnlessSpec::paymentLink() const
     return hasPart ? linkOf(part, payerText) : ScriptAbility();
 }
 
-QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
+bool UnlessSpec::hasForage() const
+{
+    const QList<CostPart> parts = allParts();
+    return std::any_of(parts.cbegin(), parts.cend(),
+                       [](const CostPart &each) { return each.kind == QLatin1String("Forage"); });
+}
+
+QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId, ForageChoice forage) const
 {
     QList<ScriptAbility> links;
     const QString who =
         payerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(payerId) : payerText;
-    for (const CostPart &each : allParts()) {
+    for (const CostPart &written : allParts()) {
+        // t8-838: forage is one of its two payments, the payer's pick: sacrifice a Food, or exile three graveyard cards.
+        CostPart each = written;
+        if (written.kind == QLatin1String("Forage")) {
+            const bool exile = forage == ForageChoice::ExileThree;
+            each.kind = exile ? QStringLiteral("ExileFromGrave") : QStringLiteral("Sac");
+            each.selector = exile ? QStringLiteral("Card") : QStringLiteral("Food");
+            each.amount = exile ? 3 : 1;
+            each.amountText = QString::number(each.amount);
+        }
         if (each.amount >= 1 || each.kind == QLatin1String("LifeTotalHalfUp") ||
             (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
             (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {

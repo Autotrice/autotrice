@@ -481,6 +481,38 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     return matching >= part.amount;
 }
 
+/// t8-838: which of the two payments of a Forage cost the payer can make now: a Food to sacrifice, and three cards in
+/// the graveyard to exile.
+struct ForageOptions
+{
+    bool food = false;
+    bool exileThree = false;
+    [[nodiscard]] bool any() const
+    {
+        return food || exileThree;
+    }
+};
+
+inline ForageOptions forageOptionsOf(const rules::CardScriptLibrary &library,
+                                     const Server_Player *payer,
+                                     const Server_Card *sourcePermanent)
+{
+    rules::CostPart sacrifice;
+    sacrifice.kind = QStringLiteral("Sac");
+    sacrifice.selector = QStringLiteral("Food");
+    sacrifice.amount = 1;
+    sacrifice.amountText = QStringLiteral("1");
+    rules::CostPart exile;
+    exile.kind = QStringLiteral("ExileFromGrave");
+    exile.selector = QStringLiteral("Card");
+    exile.amount = 3;
+    exile.amountText = QStringLiteral("3");
+    ForageOptions options;
+    options.food = unlessOnePartPayable(sacrifice, library, payer, payer, sourcePermanent);
+    options.exileThree = unlessOnePartPayable(exile, library, payer, payer, sourcePermanent);
+    return options;
+}
+
 /// G9c: every non-mana part of @p unless can be paid now, so a cost of several parts is paid whole or not at all. A
 /// part whose amount worked out to zero pays nothing.
 inline bool unlessPartPayable(const rules::UnlessSpec &unless,
@@ -500,6 +532,12 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
         }
     }
     for (rules::CostPart each : unless.allParts()) {
+        if (each.kind == QLatin1String("Forage")) {
+            if (!forageOptionsOf(library, payer, sourcePermanent).any()) {
+                return false;
+            }
+            continue;
+        }
         if (each.kind == QLatin1String("GainControl") && !unless.perCounter.isEmpty()) {
             each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
         }
