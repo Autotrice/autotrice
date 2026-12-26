@@ -6042,7 +6042,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (link.has(QStringLiteral("ValidTgts"))) {
                 expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
             }
-            if (dice.headsCountOnce && flip > 0) {
+            if ((dice.headsCountOnce || dice.winsOnce) && flip > 0) {
                 // COIN-COUNT-X: one spell target, taken by the first flip; the later flips are the same flip of the
                 // same ability, so they must not each ask for another.
                 for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "TgtZone"}) {
@@ -6070,7 +6070,31 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 expandLink(state, branchLink, depth + 1);
             };
-            if (dice.headsCountOnce) {
+            if (dice.winsOnce) {
+                // Flip until a loss, then the win branch runs once with Wins bound to the flips won.
+                ++onceCounts[result];
+                if (result == 2 || flip + 1 == maxFlips) {
+                    const int count = onceCounts.value(1);
+                    if (count > 0) {
+                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
+                        const QString saved = expandedSvars.value(dice.countSVar);
+                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
+                                .arg(dice.countSVar)
+                                .arg(count)));
+                        runBranch(1);
+                        if (hadSaved) {
+                            expandedSvars.insert(dice.countSVar, saved);
+                        } else {
+                            expandedSvars.remove(dice.countSVar);
+                        }
+                        if (halted) {
+                            return;
+                        }
+                    }
+                }
+            } else if (dice.headsCountOnce) {
                 // COIN-COUNT-X: every coin is flipped and announced first; on the last flip the Heads branch runs
                 // once with the heads count and the Tails branch once with the tails count (each only above zero),
                 // the name bound for that branch only.
@@ -7167,7 +7191,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         }
                         continue;
                     }
-                    chain.append(payment);
+                    rules::ScriptAbility paidLink = payment;
+                    if (link.api == QLatin1String("Token") &&
+                        link.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") &&
+                        payment.api == QLatin1String("ChangeZone") &&
+                        payment.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredNewCard")) {
+                        // The Token link reads the cards this payment exiles (`TokenRemembered$ ExiledCards`).
+                        paidLink.params.append({QStringLiteral("RememberChanged"), QStringLiteral("True")});
+                    }
+                    chain.append(paidLink);
                 }
             }
             run = unless.switched ? paid : !paid;
@@ -10292,6 +10324,16 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return applyPlayerDamage({redirect.player}, amount);
     };
+    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
+    const auto markPlannedDamage = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
+        if (!plannedDamage.contains(c)) {
+            if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
+                damageOrder.append(c);
+                damageController.insert(c, battlefield);
+            }
+        }
+        plannedDamage[c] += amount;
+    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
             // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
@@ -10305,6 +10347,7 @@ QString runResolveSegment(SegmentContext &seg,
             bodyContext.spell = card;
             bodyContext.sourcePermanent = sourcePermanent;
             bodyContext.svars = &face.svars;
+            bodyContext.markDamaged = markPlannedDamage;
             effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                 game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
                 permanent, amount, false, effectDamageSource, linkRetired());
@@ -10388,16 +10431,7 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
-    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    handlerContext.markDamaged = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
-        if (!plannedDamage.contains(c)) {
-            if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
-                damageOrder.append(c);
-                damageController.insert(c, battlefield);
-            }
-        }
-        plannedDamage[c] += amount;
-    };
+    handlerContext.markDamaged = markPlannedDamage;
     bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (ask(spec, keys)) {
@@ -14647,6 +14681,17 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller = battlefield;
                 step.counterType = type;
                 step.placerId = placerId;
+                if (api == QLatin1String("PutCounter") && link.has(QStringLiteral("RemovePhase"))) {
+                    // RemovePhase$ End of Turn: the parser reads only a targeted put of +1/+1 or -1/-1 counters.
+                    const QString kind = Server_Card::normalizeCounterType(type);
+                    if (link.param(QStringLiteral("RemovePhase")).trimmed() != QLatin1String("End of Turn") ||
+                        (kind != QLatin1String("+1/+1") && kind != QLatin1String("-1/-1"))) {
+                        return QStringLiteral("this counter removal is not one the server runs; resolve it by hand");
+                    }
+                    step.removeAction =
+                        int(kind == QLatin1String("+1/+1") ? rules::TokenEffect::EndStep::RemoveP1P1Counters
+                                                           : rules::TokenEffect::EndStep::RemoveM1M1Counters);
+                }
                 steps.append(step);
                 counterTotal += qMax(0, landing);
                 if (landing > 0 && !counteredCards.contains(permanent)) {
@@ -15187,6 +15232,20 @@ QString runResolveSegment(SegmentContext &seg,
                                   QStringLiteral("resolve"));
                 return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
             }
+            // TokenRemembered$ ExiledCards: the cards the cost's payment link exiled earlier in this plan. Without
+            // them (a cost paid by hand, or no payment link) the tokens would remember nothing: stay manual.
+            QList<Server_Card *> exiledForTokens;
+            if (tokenPlan.rememberExiled) {
+                exiledForTokens = remembered.cards;
+                if (exiledForTokens.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the cards the cost exiled are not known"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
+                }
+                // They are the token's memory, not this resolve's.
+                remembered.cards.clear();
+            }
             // TOKEN-REMEMBER-SOURCE: the token keeps the permanent that made it as its memory, for its own static
             // (`Remembered$CardCounters.<KIND>`). Only a permanent on the battlefield can be read back there.
             const bool rememberSource = tokenPlan.rememberSource;
@@ -15312,6 +15371,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.tokenGroup = nextTokenGroup++;
                 step.imprintOnSource = imprintTokens;
                 step.rememberSourceOnTokens = rememberSource;
+                step.rememberExiledOnTokens = exiledForTokens;
                 step.tokenChosenType = chosenTokenType;
                 step.tokenChosenColor = chosenTokenColor;
                 step.tokenGainedTriggers = gainedTriggers;
@@ -16331,6 +16391,20 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.counterId = counterId;
                     undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
                     undoStep.delta = delta;
+                    if (step.removeAction != 0 && delta > 0) {
+                        // RemovePhase$ End of Turn: as many counters as were put come off at the next end step.
+                        EndStepDuty duty;
+                        duty.playerId = step.controller->getPlayerId();
+                        duty.cardId = step.card->getId();
+                        duty.card = step.card;
+                        duty.creatorId =
+                            record.casterPlayerId; // the spell's controller, not the permanent's (CR 603.7)
+                        duty.action = step.removeAction;
+                        duty.source = record.spellName;
+                        duty.conditionSourceZoneChanges = delta;
+                        game->addEndStepDuty(duty);
+                        undoStep.data.insert(QStringLiteral("removeDuty"), duty.source);
+                    }
                     record.steps.append(undoStep);
                 }
                 if (step.dealsDamage && delta > 0) {
@@ -16730,6 +16804,16 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
                         undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
                     }
+                }
+                if (!step.rememberExiledOnTokens.isEmpty()) {
+                    // TokenRemembered$ ExiledCards: each token remembers the cards the cost exiled. Undo removes the
+                    // tokens, so the memory goes with them.
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        if (Server_Card *token = table->getCard(tokenId)) {
+                            token->setRemembered(step.rememberExiledOnTokens, token->getRememberedPlayers(), true);
+                        }
+                    }
+                    serverrules::invalidateActiveEvalCache(game);
                 }
                 if (step.rememberSourceOnTokens && sourcePermanent) {
                     // TOKEN-REMEMBER-SOURCE: each token remembers the permanent that made it, so the token's own
@@ -19170,6 +19254,25 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     ResponseContainer rc(0);
                     p->cmdSetCardCounter(cmd, rc, ges);
                 }
+                if (step.data.contains(QStringLiteral("removeDuty"))) {
+                    // RemovePhase$: the duty this step armed goes with it; an earlier duty of the same card and source
+                    // (another resolve) stays.
+                    const QString dutySource = step.data.value(QStringLiteral("removeDuty")).toString();
+                    QList<EndStepDuty> kept = game->getEndStepDuties();
+                    for (int at = int(kept.size()) - 1; at >= 0; --at) {
+                        if (kept[at].playerId == step.playerId && kept[at].cardId == step.cardId &&
+                            kept[at].source == dutySource && kept[at].conditionSourceZoneChanges == step.delta) {
+                            kept.removeAt(at);
+                            break;
+                        }
+                    }
+                    game->removeEndStepDuty(step.playerId, step.cardId, dutySource);
+                    for (const EndStepDuty &keep : kept) {
+                        if (keep.playerId == step.playerId && keep.cardId == step.cardId && keep.source == dutySource) {
+                            game->reinstateEndStepDuty(keep);
+                        }
+                    }
+                }
                 break;
             }
             case ResolveUndoStep::EnterHaste: {
@@ -20025,6 +20128,33 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             record.casterPlayerId = dutyControllerId;
         };
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (duty.action == int(rules::TokenEffect::EndStep::RemoveP1P1Counters) ||
+            duty.action == int(rules::TokenEffect::EndStep::RemoveM1M1Counters)) {
+            // RemovePhase$ End of Turn: the counters the put gave come off again (at most what is left).
+            const QString kind = duty.action == int(rules::TokenEffect::EndStep::RemoveP1P1Counters)
+                                     ? QStringLiteral("+1/+1")
+                                     : QStringLiteral("-1/-1");
+            const int counterId = token->counterIdForType(kind);
+            const int before = counterId >= 0 ? token->getCounter(counterId) : 0;
+            const int removed = qMin(before, duty.conditionSourceZoneChanges);
+            if (removed > 0) {
+                (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, token, kind,
+                                                     before - removed);
+            }
+            const int actual = before - (counterId >= 0 ? token->getCounter(counterId) : 0);
+            if (actual > 0) {
+                ResolveUndoStep counterUndo;
+                counterUndo.kind = ResolveUndoStep::CardCounter;
+                counterUndo.playerId = controller->getPlayerId();
+                counterUndo.cardId = token->getId();
+                counterUndo.counterId = counterId;
+                counterUndo.counterType = Server_Card::normalizeCounterType(kind);
+                counterUndo.delta = -actual;
+                record.steps.append(counterUndo);
+            }
+            recordDuty(controller->getPlayerId(), token->getId()); // spent; undo gives it back with the counters
+            continue;
+        }
         const EndStepDuty::What what = duty.what();
         // AtEOTCondition$: the action is done only while the condition holds as the step begins ("... unless ...").
         // The duty is spent either way.

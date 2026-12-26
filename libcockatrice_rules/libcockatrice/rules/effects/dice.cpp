@@ -191,6 +191,12 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                 spec.countSVar = name;
             }
         }
+        if (svars && spec.untilLose && !hasHeadsTails && ability.has(QStringLiteral("WinSubAbility")) &&
+            !ability.has(QStringLiteral("LoseSubAbility")) && !svars->contains(QStringLiteral("Wins")) &&
+            branchesRead(spec, *svars, QStringLiteral("Wins"))) {
+            spec.winsOnce = true;
+            spec.countSVar = QStringLiteral("Wins");
+        }
         return spec;
     }
     if (ability.has(QStringLiteral("ResultSVar"))) {
@@ -404,7 +410,7 @@ void declareRollResults(CardFace &face)
     for (const ScriptAbility &link : std::as_const(links)) {
         if (link.api == QLatin1String("FlipCoin")) {
             const DiceSpec coin = DiceSpec::parse(link, &face.svars);
-            if (coin.headsCountOnce) {
+            if (coin.headsCountOnce || coin.winsOnce) {
                 face.svars.insert(rollResultKey(coin.countSVar), coin.countSVar);
             }
             continue;

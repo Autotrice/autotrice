@@ -54,6 +54,10 @@ struct DiceSpec
     /// SVar (`NumTurns$ X`): every coin is flipped first, then each branch runs once with `countSVar` bound to its
     /// own count (heads for the Heads branch, tails for the Tails branch), only if that count is above zero.
     bool headsCountOnce = false;
+    /// `FlipUntilYouLose$ True` with a `WinSubAbility$` that reads `Wins` (and no lose branch): the win branch runs
+    /// once after the last flip with `Wins` bound to the number of flips won (Forge's FlipCoinEffect). `countSVar` is
+    /// `Wins`.
+    bool winsOnce = false;
     QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 

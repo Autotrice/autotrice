@@ -122,12 +122,18 @@ struct Step
     /// NamedCounter: PLACER: the player the counters are put by (`Placer$`), so a "whenever a player puts counters"
     /// trigger and the turn history see that player; -1 keeps the resolving controller.
     int placerId = -1;
+    /// NamedCounter: RemovePhase$ End of Turn: a rules::TokenEffect::EndStep value (0 for none). The counters this step
+    /// really puts on `card` come off again at the next end step, by an end-step duty.
+    int removeAction = 0;
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
     /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
+    /// `TokenRemembered$ ExiledCards`: the cards the cost exiled earlier in the resolve; each token this CreateTokens
+    /// step makes remembers them (undone with the tokens).
+    QList<Server_Card *> rememberExiledOnTokens;
     /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
     QString tokenChosenType;
     QString tokenChosenColor;

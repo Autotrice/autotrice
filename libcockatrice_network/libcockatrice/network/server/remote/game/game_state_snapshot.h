@@ -43,6 +43,7 @@ struct CounterValue;
 struct AbstractPlayerScalars;
 struct PlayerScalars;
 struct ManaState;
+struct PlayerDelta;
 struct PlayerState;
 struct Access
 {
@@ -55,7 +56,7 @@ struct Access
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
     static void dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards);
     static void restoreScalars(Server_Player &player, const PlayerScalars &state);
-    static void restoreCounters(Server_Player &player, const QList<CounterValue> &counters);
+    static void restoreCounters(Server_Player &player, const PlayerDelta &delta);
     static void restoreMana(Server_Player &player, const ManaState &state);
     static Server_Card *stashOf(const Server_Card *card);
     /// Cuts @p card's own links; with @p neighboursLive also the neighbours' links to it (what its destructor does).
@@ -172,7 +173,13 @@ struct PlayerDelta
     std::optional<AbstractPlayerScalars> ap;
     std::optional<QList<ArrowValue>> arrows;
     std::optional<PlayerScalars> ps;
+    /// Only the counters that changed or went away: the mana pool is made of counters too, and mana makes no entry, so
+    /// the others can have moved on since (#3849). All of them when the mana history comes back too, which fits only
+    /// the old values, and for a whole player (GameStateSnapshot::restore).
     std::optional<QList<CounterValue>> counters;
+    /// What the changed and new counters were in the after state, by id. The new ones go; the changed ones move by the
+    /// difference, so what a mana action did since (life paid, mana made) stays. Unset when counters has them all.
+    std::optional<QMap<int, int>> countersAfter;
     std::optional<ManaState> mana;
     [[nodiscard]] bool isEmpty() const
     {
