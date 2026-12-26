@@ -28,6 +28,9 @@ struct GrantedKeywords
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
     /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
     QList<const Server_Card *> cascadeGrantors;
+    /// Parallel to `cascadeGrantors`: the face of the card whose script holds the grant (its SVars hold the trigger).
+    /// For an Effect-hosted grant (Bigger on the Inside) the grantor is the receiver but the face is the Effect's.
+    QList<const rules::CardFace *> cascadeFaces;
     /// Newest Layer 6 timestamp seen for each granted keyword (0 when unknown/printed).
     QHash<QString, quint64> keywordTimestamps;
 };
@@ -100,10 +103,10 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
 bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
- * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
- * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
- * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants
- * expiring, control changes and undo. Nothing is sent when nothing changed.
+ * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script,
+ * until-end-of-turn grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that
+ * differs from what clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and
+ * going, Pump grants expiring, control changes and undo. Nothing is sent when nothing changed.
  */
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
@@ -117,9 +120,9 @@ enum class TargetKeywordVerdict
 
 /**
  * Whether @p caster (the controller of the spell or ability @p targeting, which may be null when unknown) may
- * target @p card, which @p controller controls: Shroud stops everyone, Hexproof stops opponents, and `Hexproof:<quality>`
- * stops opponents' sources the quality (read with the ValidSelector code) matches. Ward does not stop targeting.
- * Fills @p reason for Blocked and Unknown.
+ * target @p card, which @p controller controls: Shroud stops everyone, Hexproof stops opponents, and
+ * `Hexproof:<quality>` stops opponents' sources the quality (read with the ValidSelector code) matches. Ward does not
+ * stop targeting. Fills @p reason for Blocked and Unknown.
  */
 TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,
                                           const Server_Card *card,
@@ -131,10 +134,11 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
 /**
  * KW-PROTECTION: whether @p protectedCard (a battlefield permanent) has protection, printed or granted, from @p source
  * (the card dealing damage, targeting, blocking or being attached: a creature, a spell on the stack, an Aura or an
- * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality the
- * ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if the
- * permanent has any protection. Always No in a game with automation off.
+ * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality
+ * the ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if
+ * the permanent has any protection. Always No in a game with automation off.
  */
-rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source);
+rules::Match
+protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source);
 
 #endif
