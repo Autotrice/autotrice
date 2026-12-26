@@ -5866,7 +5866,7 @@ void Server_Game::holdUntapRestricted()
                 card->getDoesntUntap()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(*library, card);
+            const rules::CardFace *printed = serverrules::faceOf(*library, card); // Layer 6 ability loss counts
             if (!printed || !printed->keywords.contains(
                                 QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
                 continue;
@@ -5917,7 +5917,7 @@ void Server_Game::untapOptionalCard(const PendingResolve &pending, GameEventStor
     auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
     Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
-    if (!card || !card->getTapped() || !card->getDoesntUntap()) {
+    if (!card || owner->getConceded() || !card->getTapped() || !card->getDoesntUntap()) {
         return;
     }
     owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
@@ -5947,6 +5947,19 @@ void Server_Game::releaseUntapHolds()
         return;
     }
     GameEventStorage ges;
+    // OPTIONAL-UNTAP: the step is over with questions still open; no answer means the permanent untaps as usual, so
+    // settle the open one and the queued ones before the holds are cleared (untapOptionalCard needs the hold).
+    const QList<int> queued = rules->optionalUntapAsk;
+    rules->optionalUntapAsk.clear();
+    if (rules->pendingResolve && rules->pendingResolve->optionalUntap) {
+        closePrompt(Event_PromptClosed::STALE, QStringLiteral("the untap step is over"), ges);
+    }
+    for (const int cardId : queued) {
+        PendingResolve settle;
+        settle.casterId = activePlayer;
+        settle.cardId = cardId;
+        untapOptionalCard(settle, ges);
+    }
     for (const auto &[ownerId, cardId] : rules->untapHolds) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;

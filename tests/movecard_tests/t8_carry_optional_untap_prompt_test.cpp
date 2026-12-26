@@ -395,4 +395,21 @@ TEST_F(OptionalUntapPromptTest, CancellingThePromptUntapsItAsUsual)
     EXPECT_FALSE(oyster->getTapped());
 }
 
+TEST_F(OptionalUntapPromptTest, LeavingTheUntapStepWithThePromptOpenUntapsItAsUsual)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *oyster = place(p, "Test Oyster", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(oyster, nullptr);
+    tapAndCycle(p, oyster);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(oyster->getTapped());
+    GameCommand command;
+    command.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+    ASSERT_EQ(send(p, command), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(oyster->getTapped());
+    EXPECT_FALSE(oyster->getDoesntUntap());
+}
+
 } // namespace
