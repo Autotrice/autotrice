@@ -8,6 +8,8 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_restrictions.h"
+#include "game/server_keyword_statics.h"
+#include "game/server_rules_support.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -20,6 +22,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -101,6 +105,10 @@ const char *kScripts[][2] = {
               "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.cmcEQ3\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBP\n"
               "SVar:DBP:DB$ GainLife | LifeAmount$ 1\n"},
+    {"paper", "Name:Test Paper\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:2\n"
+              "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Ward:1 | "
+              "SetName$ ChosenName | RemoveCreatureTypes$ True | AddType$ ChosenType\n"
+              "S:Mode$ CantBlockBy | ValidAttacker$ Creature.EquippedBy\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
     // N2: spells that name a card; the name lasts for the resolve only.
     {"cleanse", "Name:Test Cleanse\nManaCost:2\nTypes:Sorcery\n"
@@ -188,6 +196,7 @@ std::string makeDeck()
                      : i < 31 ? "Test Yarder"
                      : i < 32 ? "Test Librarian"
                      : i < 34 ? "Test Memoricider"
+                     : i < 35 ? "Test Paper"
                               : "Test Bear",
                      "main");
     }
@@ -996,4 +1005,86 @@ TEST_F(EntersNameTest, NothingIsAskedWithAutomationOff)
     ASSERT_NE(needle, nullptr);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(needle->getChosenName().isEmpty());
+}
+
+// SetName$ ChosenName: Psychic Paper's chosen name and creature type on the equipped creature.
+namespace
+{
+class ChosenNameStaticTest : public NameCardTest
+{
+protected:
+    void attach(Server_Card *equipment, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(equipment->getId());
+        if (host) {
+            cmd.set_target_player_id(players[0]->getPlayerId());
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(host->getId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdAttachCard(cmd, rc, ges), Response::RespOk);
+    }
+
+    rules::CardFacts facts(const Server_Card *card)
+    {
+        return serverrules::factsOf(server.library, card, true);
+    }
+};
+} // namespace
+
+TEST_F(ChosenNameStaticTest, TheEquippedCreatureTakesTheChosenNameAndOnlyTheChosenType)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *paper = put(players[0], QStringLiteral("Test Paper"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(paper, nullptr);
+    paper->setChosenName(QStringLiteral("Test Wolf"));
+    paper->setChosenType(QStringLiteral("Wolf"));
+    EXPECT_EQ(facts(bear).name, QStringLiteral("Test Bear")); // unattached: nothing changes
+    attach(paper, bear);
+    const rules::CardFacts attached = facts(bear);
+    EXPECT_EQ(attached.name, QStringLiteral("Test Wolf"));
+    EXPECT_TRUE(attached.types.contains(QStringLiteral("Wolf")));
+    EXPECT_TRUE(attached.types.contains(QStringLiteral("Creature")));
+    EXPECT_FALSE(attached.types.contains(QStringLiteral("Bear")));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains(QStringLiteral("Ward:1")));
+    // A later choice replaces both.
+    paper->setChosenName(QStringLiteral("Test Namer"));
+    paper->setChosenType(QStringLiteral("Elf"));
+    const rules::CardFacts later = facts(bear);
+    EXPECT_EQ(later.name, QStringLiteral("Test Namer"));
+    EXPECT_TRUE(later.types.contains(QStringLiteral("Elf")));
+    EXPECT_FALSE(later.types.contains(QStringLiteral("Wolf")));
+    // Undo of the attachment: detaching restores the printed name and types.
+    attach(paper, nullptr);
+    const rules::CardFacts detached = facts(bear);
+    EXPECT_EQ(detached.name, QStringLiteral("Test Bear"));
+    EXPECT_TRUE(detached.types.contains(QStringLiteral("Bear")));
+}
+
+TEST_F(ChosenNameStaticTest, NothingChosenChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *paper = put(players[0], QStringLiteral("Test Paper"));
+    attach(paper, bear);
+    const rules::CardFacts f = facts(bear);
+    EXPECT_EQ(f.name, QStringLiteral("Test Bear"));
+    EXPECT_TRUE(f.types.contains(QStringLiteral("Bear")));
+}
+
+TEST_F(ChosenNameStaticTest, CoverageNoLongerReportsTheFourTags)
+{
+    startGame();
+    const auto paper = server.library.find("Test Paper");
+    ASSERT_NE(paper.script, nullptr);
+    for (const auto &ability : rules::checkSupport(paper.script->faces.first()).abilities) {
+        EXPECT_FALSE(ability.reasons.join(QLatin1Char(' ')).contains(QStringLiteral("SetName")));
+        EXPECT_FALSE(ability.reasons.join(QLatin1Char(' ')).contains(QStringLiteral("RemoveCreatureTypes")));
+        EXPECT_TRUE(ability.reasons.isEmpty());
+    }
 }

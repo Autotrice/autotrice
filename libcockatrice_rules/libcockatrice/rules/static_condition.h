@@ -154,7 +154,7 @@ struct StaticCondition
 /**
  * NAME-STATIC: `S:Mode$ Continuous | AffectedDefined$ Self|Enchanted|Equipped | SetName$ <name>`, a layer 3 text
  * change: the affected battlefield permanent has that name (Witness Protection). The server reads it in
- * nameInEffect on every call, so it ends with the static. A chosen name, a gated line, an `Affected$`-only line and an
+ * nameInEffect on every call, so it ends with the static. Only `ChosenName` is read from a choice (any other `Chosen*` stays unsupported); a gated line, an `Affected$`-only line and an
  * Enchanted/Equipped line without `Affected$` stay unsupported.
  */
 struct NameStatic
@@ -162,6 +162,7 @@ struct NameStatic
     bool present = false;   ///< a Continuous static with SetName$
     bool supported = false; ///< present, and the server applies it
     QString name;
+    bool chosenName = false; ///< `SetName$ ChosenName`: the name is the source's chosen name (none chosen: no change)
     QString affectedDefined; ///< "Self", "Enchanted" or "Equipped"
     ValidSelector affected;  ///< `Affected$`; matches everything when the line has none
     bool hasAffected = false;

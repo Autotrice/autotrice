@@ -119,6 +119,9 @@ void readNameStatics(const rules::CardScriptLibrary &library,
             if (!reaches || source->getTimestamp() < latestTimestamp) {
                 continue;
             }
+            if (line.chosenName && source->getChosenName().isEmpty()) {
+                continue; // nothing chosen yet: it keeps its name
+            }
             if (line.hasAffected) {
                 matchingNameStatic = true;
                 const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
@@ -129,7 +132,7 @@ void readNameStatics(const rules::CardScriptLibrary &library,
                     continue;
                 }
             }
-            latest = line.name;
+            latest = line.chosenName ? source->getChosenName() : line.name;
             latestTimestamp = source->getTimestamp();
         }
     };
