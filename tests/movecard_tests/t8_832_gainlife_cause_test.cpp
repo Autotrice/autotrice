@@ -106,6 +106,9 @@ const char *kScripts[][2] = {
              "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Player | ValidSource$ SpellAbility | "
              "SourceController$ True | ReplaceWith$ RLose | Description$ x\n"
              "SVar:RLose:DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer\nSVar:X:ReplaceCount$LifeGained\n"},
+    {"lich", "Name:Test Lich\nManaCost:B B B B\nTypes:Enchantment\n"
+             "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | AILogic$ LichDraw | ReplaceWith$ Draw\n"
+             "SVar:Draw:DB$ Draw | Defined$ You | NumCards$ Y\nSVar:Y:ReplaceCount$LifeGained\n"},
     {"gain3", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"give3",
      "Name:Test Give Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 3\n"},
@@ -116,7 +119,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rain", "Test Gain Three", "Test Give Three", "Test Vampire"}) {
+    for (const char *name : {"Test Rain", "Test Lich", "Test Gain Three", "Test Give Three", "Test Vampire"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -345,4 +348,28 @@ TEST_F(RainOfGoreTest, GainWithNoNamedCauseIsLeftAndSaidSo)
     mutators::changeLife(players[0], ges, 2);
     EXPECT_EQ(life(players[0]), before + 2);
     EXPECT_TRUE(hasNotice(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED));
+}
+
+TEST_F(RainOfGoreTest, LichDrawsTheGainedLifeInsteadOfGainingIt)
+{
+    startGame();
+    table(players[0], "Test Lich");
+    const int before = life(players[0]);
+    const int hand = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Gain Three", ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand + 3);
+}
+
+TEST_F(RainOfGoreTest, LichDoesNotChangeAnOpponentsGain)
+{
+    startGame();
+    table(players[0], "Test Lich");
+    const int before = life(players[1]);
+    const int hand = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[1], "Test Gain Three", ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before + 3);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), hand);
 }
