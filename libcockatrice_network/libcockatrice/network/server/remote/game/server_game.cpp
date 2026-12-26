@@ -1547,6 +1547,7 @@ void Server_Game::resetRulesForNewGame()
     combat::discard(this);
     pendingTriggerEvents.clear();
     rules->pendingResolve.reset();
+    rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
     rules->pendingCastChoices.clear();
@@ -4227,6 +4228,34 @@ Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player
     return nullptr;
 }
 
+void Server_Game::requestRestart(const RestartRequest &request)
+{
+    rules->pendingRestart = request;
+}
+
+bool Server_Game::hasPendingRestart() const
+{
+    return rules->pendingRestart.has_value();
+}
+
+bool Server_Game::consumePendingRestart()
+{
+    if (!rules->pendingRestart || !gameStarted || rules->pendingResolve) {
+        return false;
+    }
+    for (Server_AbstractPlayer *player : getPlayers()) {
+        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        if (stack && !stack->getCards().isEmpty()) {
+            return false; // the stack still resolves: the restart would delete the objects being resolved
+        }
+    }
+    // Take the request first: beginNewGame resets the rules state, and the request must run exactly once.
+    const RestartRequest request = *rules->pendingRestart;
+    rules->pendingRestart.reset();
+    beginNewGame(&request); // clears the resolve history and takes a fresh keyframe
+    return true;
+}
+
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
 {
     if (!automateCardEffects || !gameStarted) {
@@ -4270,6 +4299,9 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
             }
         }
         runAdvisorySbas(this, *library, ges, afterUndo);
+    }
+    if (!afterUndo && consumePendingRestart()) {
+        return; // a new game: nothing of the old one is left to offer triggers for
     }
     if (afterUndo) {
         rules->stateTriggerResolvesSeen = rules->resolvesRecorded; // an undo never offers

@@ -451,12 +451,18 @@ public:
     /// gates stay in doStartGameIfReady. @p keep is a restart: seats stay as they are, no d20, the activator goes
     /// first, and the kept cards enter the activator's battlefield as new objects. nullptr is an ordinary start.
     void beginNewGame(const RestartRequest *keep);
+    /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
+    /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
+    void requestRestart(const RestartRequest &request);
+    bool hasPendingRestart() const;
 
 private:
     QList<bool> dropKeptCardsFromRebuiltZones(const RestartRequest &keep);
     void enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander);
     /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
     void resetRulesForNewGame();
+    /// Runs the pending restart if the stack is empty and no resolve waits; true when it ran.
+    bool consumePendingRestart();
 
 public:
     mutable QRecursiveMutex gameMutex;
