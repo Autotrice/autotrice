@@ -337,6 +337,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+        pool.removeIf([](const Server_Card *c) { return !serverrules::exists(c); }); // CR 702.26b
         if (picksSources || !namedCards.isEmpty()) {
             pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
         }

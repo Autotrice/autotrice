@@ -1220,8 +1220,7 @@ public:
                 const rules::ValidSelector selector =
                     rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
-                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
                         if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                             continue;
                         }

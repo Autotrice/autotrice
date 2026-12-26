@@ -65,7 +65,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.)",
         K::Read);
     add(R"(Plot)", K::Read);
-    add(R"(MayEffectFromOpeningHand)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
+    add(R"(MayEffectFromOpeningHand)", K::Partly,
+        R"(only the begin-the-game-on-the-battlefield form (Leylines) runs; reveal it for an effect at the first upkeep (Chancellors) stays manual)");
     add(R"(Disturb)", K::Read);
     add(R"(Splice)", K::Read);
     add(R"(Horsemanship)", K::Read);
@@ -105,6 +106,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Specialize)", K::Read);
     add(R"(Protection from blue)", K::Read);
     add(R"(Fuse)", K::Read);
+    add(R"(Spend only colored mana on X. No more than one mana of each color may be spent this way.)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
     add(R"(Squad)", K::Read);

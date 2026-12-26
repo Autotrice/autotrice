@@ -118,6 +118,8 @@ const char *kScripts[][2] = {
             "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ 2\n"},
     {"emblem", "Name:Test Emblem\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ "
                "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
+    {"tower", "Name:Test Tower\nTypes:Land\n"
+              "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
     {"sweeper", "Name:Test Sweeper\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
                 "T:Mode$ Phase | Phase$ Cleanup | ValidPlayer$ You | TriggerZones$ Battlefield | Static$ True | "
                 "Execute$ DBGrow\nSVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
@@ -138,7 +140,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cap", "Test Emblem", "Test Sweeper", "Test Alarm", "Test Warden", "Test Idol"}) {
+    for (const char *name :
+         {"Test Cap", "Test Emblem", "Test Tower", "Test Sweeper", "Test Alarm", "Test Warden", "Test Idol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -454,6 +457,27 @@ TEST_F(HandSizeHoldTest, AnUnlimitedHandNeverHolds)
     EXPECT_NE(game->getActivePlayer(), active);
     EXPECT_EQ(exceeded(), 0);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
+}
+
+// #3913: Reliquary Tower while phased out.
+TEST_F(HandSizeHoldTest, APhasedOutPermanentDoesNotChangeTheHandSize)
+{
+    for (const bool phasedOut : {false, true}) {
+        startGame();
+        const int active = game->getActivePlayer();
+        Server_Player *player = players[active];
+        Server_Card *tower = put(player, "Test Tower", ZoneNames::TABLE);
+        ASSERT_NE(tower, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(player->setCardAttrHelper(ges, active, ZoneNames::TABLE, tower->getId(), AttrPhasedOut,
+                                            phasedOut ? QStringLiteral("1") : QStringLiteral("0")),
+                  Response::RespOk);
+        activeWithHand(9);
+        game->nextTurn();
+        EXPECT_EQ(game->handSizeHeldPlayer(), phasedOut ? active : -1);
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(HandSizeHoldTest, TheCleanupHooksRunOnceAndTheLimitIsReadAgainOnRelease)

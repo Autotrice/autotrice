@@ -1178,8 +1178,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         prompt.max = 1;
         prompt.text = QStringLiteral("Choose a permanent to attach the found card to");
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *permanent : serverrules::permanentsOf(p)) {
                 if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
                     continue;
                 }

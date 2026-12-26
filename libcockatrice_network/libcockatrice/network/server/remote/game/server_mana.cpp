@@ -334,11 +334,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         QStringLiteral("AddType"),         QStringLiteral("RemoveType"),         QStringLiteral("SetType"),
         QStringLiteral("RemoveLandTypes"), QStringLiteral("RemoveAllAbilities"), QStringLiteral("AddAbility")};
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             if (card->getFaceDown()) {
                 continue;
             }
@@ -780,11 +776,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
     } else {
         for (Server_Player *other : serverrules::livePlayers(game)) {
-            const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : serverrules::permanentsOf(other)) {
                 scanPermanent(card, other);
             }
         }
@@ -809,11 +801,7 @@ QString eachColorLetters(const rules::ManaAbility &ability,
     known = true;
     QStringList names;
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
             const rules::Match match = ability.eachColorValid.matches(facts);
             if (match == rules::Match::Unknown) {
@@ -918,7 +906,9 @@ QString bonusLetters(Server_Game *game,
             }
             const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
             for (const Server_Card *held : zone->getCards()) {
-                holders.append({holder, held, fromCommand});
+                if (serverrules::exists(held)) {
+                    holders.append({holder, held, fromCommand});
+                }
             }
         }
     }
@@ -3376,11 +3366,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
     if (!manaChangingPermanent(game, library).isEmpty()) {
         return result;
     }
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    if (!table) {
-        return result;
-    }
-    for (const Server_Card *card : table->getCards()) {
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
             continue;
         }
@@ -5313,7 +5299,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || card == spell) {
+                if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
                 }
                 const rules::CardFace *face = serverrules::faceOf(library, card);
@@ -7868,6 +7854,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             if (ok) {
                 cost = extra;
+                if (cost.mana.xCount() > 0 && request.hasX && !result.xCharged) {
+                    // Kicker {X}: the X added by the kicker is the one the payer announced (nothing else had an X).
+                    if (request.x < 0 || request.x > kMaxX / cost.mana.xCount()) {
+                        return refusedPayment(
+                            result,
+                            QStringLiteral("X must be at least 0 and at most %1").arg(kMaxX / cost.mana.xCount()));
+                    }
+                    cost = cost.withX(request.x);
+                    result.xCharged = true;
+                    result.xValue = request.x;
+                }
                 result.kickCharged = request.hasKicks && replicates < 0;
                 result.kicksValue = kicks;
                 result.replicateCharged = replicates >= 0;
@@ -8656,6 +8653,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             case rules::PaymentPlan::Unsupported:
                 result.issues << QStringLiteral("pay by hand (%1)").arg(plan.reasons.join(QStringLiteral(", ")));
                 break;
+        }
+    }
+    // "Spend only colored mana on X. No more than one mana of each color may be spent this way." (Emblazoned Golem):
+    // X mana is X different colors, so the spend must hold at least X colors (colorless never pays for X).
+    if (spellFace && result.xCharged && result.xValue > 0 && (request.hasPayment || payNow) &&
+        std::any_of(spellFace->keywords.cbegin(), spellFace->keywords.cend(), [](const QString &line) {
+            return line.trimmed().startsWith(QLatin1String("Spend only colored mana on X"));
+        })) {
+        int colors = 0;
+        for (int i = 0; i < 5; ++i) { // W U B R G; index 5 is colorless
+            colors += result.spend.spend.at(i) > 0 ? 1 : 0;
+        }
+        if (colors < result.xValue) {
+            return refusedPayment(result, QStringLiteral("X can be paid only with colored mana, no more than one mana "
+                                                         "of each color: %1 colors are needed, %2 spent")
+                                              .arg(result.xValue)
+                                              .arg(colors));
         }
     }
     // F4-S3: the restricted mana this payment would spend that may not pay for it. It is still paid (a warning only).

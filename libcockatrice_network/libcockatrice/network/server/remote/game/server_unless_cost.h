@@ -92,7 +92,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Card *sourcePermanent,
                                  const TriggerEventRecord *triggerEvent = nullptr,
                                  const Server_Card *alsoExiled = nullptr,
-                                 int plannedEnergy = 0)
+                                 int plannedEnergy = 0,
+                                 int graveCommitted = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -136,7 +137,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         if (!table) {
             return false;
         }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(payer)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, true);
             if (!facts.typesKnown || card->getFaceDown() || facts.types.contains(QStringLiteral("Creature"))) {
                 return true;
@@ -234,12 +235,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             owners.append(payer);
         }
         for (const Server_Player *owner : owners) {
-            const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
-            if (!table) {
-                continue;
-            }
             const bool youControl = anyController ? owner == caster : true;
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : serverrules::permanentsOf(owner)) {
                 if (card->counterIdForType(part.selector) < 0) {
                     continue;
                 }
@@ -268,8 +265,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
         int matching = 0;
         for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE, nullptr);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(qobject_cast<const Server_Player *>(each))) {
                 if (selector.matches(serverrules::factsOf(library, card, each == payer,
                                                           sourcePermanent && card == sourcePermanent)) !=
                     rules::Match::No) {
@@ -296,7 +292,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         for (const Server_Card *card : hand->getCards()) {
             matching += selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::No ? 1 : 0;
         }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(payer)) {
             const rules::Match m =
                 selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             matching += m != rules::Match::No ? 1 : 0;
@@ -335,7 +331,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         type.replace(QLatin1Char(';'), QLatin1Char(','));
         const rules::ValidSelector selector = rules::ValidSelector::parse(type);
         int matching = 0;
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(payer)) {
             if (card->getTapped()) {
                 continue;
             }
@@ -408,7 +404,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 return false;
             }
             const rules::ValidSelector selector = rules::ValidSelector::parse(where);
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : serverrules::permanentsOf(payer)) {
                 if (selector.matches(serverrules::factsOf(
                         library, card, true, sourcePermanent && card == sourcePermanent)) == rules::Match::No) {
                     continue;
@@ -449,6 +445,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const rules::ValidSelector pick = rules::ValidSelector::parse(type, true);
         int ours = 0;
         for (const Server_Card *card : own->getCards()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
             rules::CardFacts facts =
                 serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent);
             if (grave) {
@@ -457,7 +456,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             }
             ours += pick.matches(facts) != rules::Match::No ? 1 : 0;
         }
-        return ours >= part.amount;
+        // graveCommitted: graveyard cards an earlier planned payment (an earlier Repeat pass) already exiles
+        return ours - (grave ? graveCommitted : 0) >= part.amount;
     }
     const bool discard = part.kind == QLatin1String("Discard");
     const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
@@ -474,6 +474,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     const rules::ValidSelector selector = rules::ValidSelector::parse(type);
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
+        if (!serverrules::exists(card)) {
+            continue;
+        }
         const rules::Match m =
             selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
@@ -520,7 +523,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
                               const TriggerEventRecord *triggerEvent = nullptr,
-                              int plannedEnergy = 0)
+                              int plannedEnergy = 0,
+                              int graveCommitted = 0)
 {
     // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
     // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
@@ -541,7 +545,7 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
             each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
         }
         if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent,
-                                                      alsoExiled, plannedEnergy)) {
+                                                      alsoExiled, plannedEnergy, graveCommitted)) {
             return false;
         }
     }

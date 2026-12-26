@@ -872,8 +872,7 @@ namespace
 const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *drawer)
 {
     for (Server_Player *controller : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(controller)) {
             if (card->getFaceDown() || card->isOfferedTrigger()) {
                 continue;
             }
@@ -3647,6 +3646,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
+    }
+    if (pending.openingHand) {
+        return game->answerOpeningHand(pending, keys, ges);
     }
     if (pending.optionalUntap) {
         return game->answerOptionalUntap(pending, keys, ges);

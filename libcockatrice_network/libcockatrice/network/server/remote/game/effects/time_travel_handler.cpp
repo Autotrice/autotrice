@@ -178,6 +178,9 @@ public:
             // Permanents the caster controls with a time counter, then suspended cards they own (face-up in exile).
             if (Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
                 for (Server_Card *card : table->getCards()) {
+                    if (!serverrules::exists(card)) {
+                        continue;
+                    }
                     if (countersNow(card) > 0) {
                         objects.append({ctx.caster, ZoneNames::TABLE, card});
                     }
