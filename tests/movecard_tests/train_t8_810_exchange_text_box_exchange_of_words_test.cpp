@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -129,7 +130,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper",
-                             "Test Banner", "Test Humility", "Test Martyr", "Test Warden"}) {
+                             "Test Banner", "Test Humility", "Test Martyr", "Test Warden", "Test Reaper"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -172,6 +173,11 @@ protected:
                                  "Description$ x\n");
         server.library.addScript("warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                                            "S:Mode$ CantGainLife | ValidPlayer$ Player | Description$ x\n");
+        server.library.addScript("reaper",
+                                 "Name:Test Reaper\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+                                 "T:Mode$ ChangesZoneAll | ValidCards$ Card.Self | Origin$ Battlefield | "
+                                 "Destination$ Graveyard | Execute$ Pain | TriggerDescription$ x\n"
+                                 "SVar:Pain:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
         server.library.addScript("exchange", kExchangeOfWords);
         server.library.addScript("swapper", kExchangeWhileBoth);
         server.library.addScript("banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
@@ -646,6 +652,79 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_moves_cda_keeps_printed_pt)
     EXPECT_EQ(bear->getPT(), QStringLiteral("3/4")) << "the CDA moved with the text box";
     EXPECT_NE(goyf->getPT(), QStringLiteral("3/4"));
     EXPECT_EQ(face(goyf)->pt, QStringLiteral("*/1+*")) << "the printed P/T box stays";
+}
+
+TEST_F(ExchangeTextBoxTest, departed_holder_sees_the_swapped_text_while_the_swap_is_live)
+{
+    startGame();
+    Server_Card *reaper = put(players[0], "Test Reaper", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    exchange("Test Exchange", {reaper, flier});
+
+    dies(players[1], flier);
+    EXPECT_NE(offerOn(players[1]), nullptr) << "control: the Flier read the Reaper's leaves-trigger when it left";
+}
+
+TEST_F(ExchangeTextBoxTest, departed_holder_ignores_an_exchange_whose_source_left_in_an_earlier_command)
+{
+    startGame();
+    Server_Card *reaper = put(players[0], "Test Reaper", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    Server_Card *source = exchange("Test Exchange", {reaper, flier});
+    dies(players[0], source);
+    ASSERT_TRUE(hasKeyword(face(flier), "Flying")) << "the swap ended with its source";
+
+    dies(players[1], flier);
+    EXPECT_EQ(offerOn(players[1]), nullptr) << "a swap that ended turns ago must not count again";
+}
+
+TEST_F(ExchangeTextBoxTest, departed_holder_ignores_a_partner_that_left_in_an_earlier_command)
+{
+    startGame();
+    Server_Card *reaper = put(players[0], "Test Reaper", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    exchange("Test Swapper", {reaper, flier});
+    dies(players[0], reaper);
+    ASSERT_TRUE(hasKeyword(face(flier), "Flying")) << "the swap ended when either creature left";
+    ASSERT_EQ(offerOn(players[1]), nullptr);
+
+    dies(players[1], flier);
+    EXPECT_EQ(offerOn(players[1]), nullptr) << "a swap that ended in an earlier command must not count again";
+}
+
+TEST_F(ExchangeTextBoxTest, departed_holder_survives_a_deleted_token_partner)
+{
+    startGame();
+    ResponseContainer rc(0);
+    GameEventStorage setup;
+    Command_CreateToken tokenCmd;
+    tokenCmd.set_zone(ZoneNames::TABLE);
+    tokenCmd.set_card_name("Test Reaper");
+    tokenCmd.set_pt("2/2");
+    tokenCmd.set_destroy_on_zone_change(true);
+    ASSERT_EQ(players[0]->cmdCreateToken(tokenCmd, rc, setup), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    exchange("Test Swapper", {token, flier});
+
+    dies(players[0], token); // the token is deleted on the way to the graveyard
+    ASSERT_EQ(offerOn(players[1]), nullptr);
+    dies(players[1], flier);
+    EXPECT_EQ(offerOn(players[1]), nullptr) << "the deleted token is never read; the swap is long over";
+}
+
+TEST_F(ExchangeTextBoxTest, a_conceded_players_permanent_does_not_keep_a_swap_alive)
+{
+    startGame();
+    Server_Card *reaper = put(players[0], "Test Reaper", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    exchange("Test Swapper", {reaper, flier});
+    ASSERT_FALSE(hasKeyword(face(flier), "Flying"));
+
+    players[0]->setConceded(true);
+    recompute();
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying")) << "the partner's controller conceded: its permanents are gone";
 }
 
 TEST(ExchangeTextBoxSupport, ExchangeOfWordsIsSupported)

@@ -716,6 +716,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         ZoneBatchCard moved;
         moved.card = entry.card;
         moved.cardKey = quintptr(entry.card);
+        moved.zoneChanges = card->getZoneChanges();
         moved.name = card->getName();
         moved.activeFace = card->getActiveFace();
         moved.providerId = card->getProviderId();

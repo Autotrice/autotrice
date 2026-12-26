@@ -853,9 +853,8 @@ bool tableObjectLive(Server_Game *game, const Server_Card *object, int zoneChang
     if (!object) {
         return false;
     }
-    for (Server_AbstractParticipant *participant : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+    for (const Server_Player *player : livePlayers(game)) { // a conceded player's permanents are gone
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
             if (c == object) {
                 return c->getZoneChanges() == zoneChanges;
@@ -927,26 +926,33 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
     return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
 }
 
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, const Server_Card *card, int zoneChangesThen)
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+                                                    const QList<std::pair<quintptr, int>> &sameEvent)
 {
-    if (!game || !card || zoneChangesThen < 0) {
+    if (!game || !cardKey || zoneChangesThen < 0) {
         return nullptr;
     }
+    // Objects are compared by address and zone-change count only: a departed token may already be deleted.
+    const auto sameObject = [](const Server_Card *object, quintptr key) { return quintptr(object) == key; };
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
         const TextBoxSwap &swap = swaps[i];
-        const bool isA = swap.objectA == card && swap.zoneChangesA == zoneChangesThen;
-        const bool isB = swap.objectB == card && swap.zoneChangesB == zoneChangesThen;
+        const bool isA = sameObject(swap.objectA, cardKey) && swap.zoneChangesA == zoneChangesThen;
+        const bool isB = sameObject(swap.objectB, cardKey) && swap.zoneChangesB == zoneChangesThen;
         if (!isA && !isB) {
             continue;
         }
-        // The source or partner may have left in the same event as the card (they die together): one that departed at
-        // exactly the count its swap saw still counted when the card left.
+        // The source or partner counted when the card left only if it was on the battlefield still, or left in this
+        // very event (they die together): a batch entry at exactly the count the swap saw. An earlier departure,
+        // from a previous command, does not count.
         const auto stillThere = [&](const Server_Card *object, int zoneChanges) {
-            return tableObjectLive(game, object, zoneChanges) ||
-                   (object && object->departedZoneChangesOf() == zoneChanges);
+            if (tableObjectLive(game, object, zoneChanges)) {
+                return true;
+            }
+            return sameEvent.contains({quintptr(object), zoneChanges});
         };
-        if (swap.sourceObject && swap.sourceObject != card && !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
+        if (swap.sourceObject && !sameObject(swap.sourceObject, cardKey) &&
+            !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
             continue;
         }
         if (swap.endsWithEither &&
