@@ -473,4 +473,25 @@ TEST_F(OriginAlternativeTest, TwoModeCharmWithCreatureAndPlayerArrows)
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the target decides Optional$";
 }
 
+// t8-800 review: the searching player declines Optional$ in the two-mode Charm: the search link is a no-op, its
+// player arrow is spent with it, and the creature mode still resolves instead of the spell being refused.
+TEST_F(OriginAlternativeTest, TwoModeCharmDeclinedSearchStillResolvesTheOtherMode)
+{
+    startGame();
+    Server_Card *bear = bury(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = cast(players[0], "Test Duo");
+    spell->setCastModes({QStringLiteral("DBBounce"), QStringLiteral("DBSearch")});
+    pointAt(players[0], spell, players[0], bear);
+    pointAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pendingId(), {1u}, done), Response::RespOk); // No
+    EXPECT_EQ(pendingId(), 0u) << "the declined search does not refuse the spell";
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::HAND)->getCards().contains(bear))
+        << "the creature mode still bounces";
+}
+
 } // namespace

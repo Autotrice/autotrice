@@ -4124,6 +4124,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &retireOfferedEffect = state.retireOfferedEffect;
     bool &expandedHasTarget = state.expandedHasTarget;
     bool &choiceResolvedToNoOp = state.choiceResolvedToNoOp;
+    int &noOpPlayerTargets = state.noOpPlayerTargets;
     bool &optionalRememberCards = state.optionalRememberCards;
     bool &optionalRememberAmount = state.optionalRememberAmount;
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
@@ -6441,6 +6442,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (responder->getConceded()) {
                     run = false;
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 } else {
                     spec.responderId = responder->getPlayerId();
                 }
@@ -6528,6 +6530,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 run = keys.first() == QLatin1String("yes");
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 }
             }
         }
@@ -8156,6 +8159,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+            // A targeted search the player declined (or who conceded) is out of the chain, but its drawn player
+            // arrow was part of the cast: it goes with it, so the other mode's arrow count still matches.
+            for (int spent = 0; spent < expansion.noOpPlayerTargets; ++spent) {
+                const auto playerArrow = std::find_if(arrows.begin(), arrows.end(), [](const Server_Arrow *arrow) {
+                    return dynamic_cast<const Server_Player *>(arrow->getTargetItem()) != nullptr;
+                });
+                if (playerArrow == arrows.end()) {
+                    break;
+                }
+                arrows.erase(playerArrow);
+            }
             bool hasStackTargetLink = false; // a Counter link's targets are spells, which a pick doesn't list
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
