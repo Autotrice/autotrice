@@ -1,5 +1,6 @@
 /** @file changezone_trigger_controller_test.cpp
- *  @brief TriggerController$ TriggeredCardController on a self-dies ChangesZone trigger: parsed, offered, resolved, undone.
+ *  @brief TriggerController$ TriggeredCardController on a self-dies ChangesZone trigger: parsed, offered, resolved,
+ * undone.
  *  @ingroup Tests
  */
 
@@ -16,11 +17,14 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -82,11 +86,11 @@ public:
 };
 
 // "When this creature dies, return it to the battlefield tapped under its owner's control."
-const char *kMoth =
-    "Name:Test Moth\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1\n"
-    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-    "TriggerController$ TriggeredCardController | Execute$ TrigReturn\n"
-    "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ TriggeredNewCardLKICopy | Tapped$ True\n";
+const char *kMoth = "Name:Test Moth\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1\n"
+                    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                    "TriggerController$ TriggeredCardController | Execute$ TrigReturn\n"
+                    "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ "
+                    "TriggeredNewCardLKICopy | Tapped$ True\n";
 
 // An enchantment watching any opponent's creature enter; the trigger belongs to that creature's controller.
 const char *kWatch = "Name:Test Watch\nManaCost:1\nTypes:Enchantment\n"
@@ -94,10 +98,19 @@ const char *kWatch = "Name:Test Watch\nManaCost:1\nTypes:Enchantment\n"
                      "TriggerZones$ Battlefield | TriggerController$ TriggeredCardController | Execute$ TrigDraw\n"
                      "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
 
+// Athreos, God of Passage: "When this dies, an opponent may pay 3 life; if they don't, return it to your hand."
+// The targeted opponent only pays the unless cost; the dead card is the Defined$ card.
+const char *kAthreos =
+    "Name:Test Athreos\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/1\n"
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigReturn\n"
+    "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | Destination$ Hand | "
+    "UnlessCost$ PayLife<3> | UnlessPayer$ Targeted | ValidTgts$ Opponent | IsCurse$ True | Hidden$ True | "
+    "DefinedPlayer$ You\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Moth", "Test Watch", "Test Bear"}) {
+    for (const char *name : {"Test Moth", "Test Watch", "Test Bear", "Test Athreos"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -122,6 +135,7 @@ protected:
         rng = &testRng;
         server.library.addScript("moth", kMoth);
         server.library.addScript("watch", kWatch);
+        server.library.addScript("athreos", kAthreos);
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
@@ -290,14 +304,15 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerForAnyCard)
                      .unsupported.isEmpty());
     for (const char *valid : {"Creature.YouCtrl", "Creature.Other+YouCtrl"}) {
         EXPECT_TRUE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
-                                "TriggerController$ TriggeredCardController | Execute$ X")
-                            .arg(valid)
-                            .toUtf8()
-                            .constData())
-                      .unsupported.isEmpty())
+                                  "TriggerController$ TriggeredCardController | Execute$ X")
+                              .arg(valid)
+                              .toUtf8()
+                              .constData())
+                        .unsupported.isEmpty())
             << valid;
     }
-    for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.YouCtrl,Card.Self", "Creature.OppCtrl"}) {
+    for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature",
+                              "Creature.YouCtrl,Card.Self", "Creature.OppCtrl"}) {
         EXPECT_TRUE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
                                   "TriggerController$ TriggeredCardController | Execute$ X")
                               .arg(valid)
@@ -375,6 +390,62 @@ TEST_F(ChangeZoneTriggerControllerTest, DiesAndReturnsTappedThenUndoes)
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+// t8-907: the targeted opponent only pays the unless cost, so a Defined$ card that already left the graveyard (CR
+// 400.7) is simply not returned: resolving does nothing and is not refused as manual.
+TEST_F(ChangeZoneTriggerControllerTest, UnlessPayerTargetNothingHappensWhenTheCardLeftTheGraveyard)
+{
+    startGame();
+    Server_Card *offer = die("Test Athreos");
+    ASSERT_NE(offer, nullptr) << "no dies trigger offered";
+    Server_Card *dead = zone(players[0], ZoneNames::GRAVE)->getCards().first();
+    {
+        CardToMove move;
+        move.set_card_id(dead->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move},
+                                       zone(players[0], ZoneNames::EXILE), 0, 0),
+                  Response::RespOk);
+    }
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(offer->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    arrow.set_target_card_id(-1);
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    // The targeted opponent is asked whether to pay; declining runs the move, which finds the card gone.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(game->getPendingResolve()->promptId);
+        reply.add_option(1); // decline
+        ResponseContainer replyRc(0);
+        ASSERT_EQ(players[1]->cmdPromptResponse(reply, replyRc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (const auto *item : ges.getGameEventList()) {
+        if (!item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            continue;
+        }
+        const auto &notice = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+        EXPECT_NE(notice.notice_type(), Event_GameLogNotice::RESOLVE_REFUSED) << notice.reason();
+        EXPECT_NE(notice.notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) << notice.reason();
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
 }
 
 } // namespace
