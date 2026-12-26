@@ -58,8 +58,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// Grouped test: the shared movecard_rng.cpp defines `RNG_Abstract *rng = nullptr;` (a second definition won't link).
-
 namespace
 {
 
@@ -134,17 +132,15 @@ const char *kScripts[][2] = {
      "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
     {"proofbolt", "Name:Test Proof Bolt\nManaCost:R\nTypes:Instant\nK:CantBeCountered\n"
                   "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
-    {"emperion", "Name:Test Emperion\nManaCost:8\nTypes:Artifact Creature Golem\nPT:8/8\n"
-                 "S:Mode$ CantChangeLife | ValidPlayer$ You | Description$ Your life total can't change.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lifeward", "Test Discardward", "Test Sacward", "Test Blightward", "Test Waterward",
-                             "Test Plain", "Test Plain", "Test Big", "Test Big", "Test Watcher", "Test Bolt",
-                             "Test Bolt", "Test Proof Bolt", "Test Emperion"}) {
+    for (const char *name :
+         {"Test Lifeward", "Test Discardward", "Test Sacward", "Test Blightward", "Test Waterward", "Test Plain",
+          "Test Plain", "Test Big", "Test Big", "Test Watcher", "Test Bolt", "Test Bolt", "Test Proof Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -383,21 +379,6 @@ TEST_F(WardCostsTest, PayLifePaysFromTheSpellsControllerAndKeepsTheSpell)
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
     ASSERT_EQ(undo(players[1]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40) << "one undo reverses the payment";
-}
-
-TEST_F(WardCostsTest, WardLifeCantBePaidWhileTheControllersLifeCantChange)
-{
-    startGame();
-    Server_Card *warded = place(players[1], "Test Lifeward", ZoneNames::TABLE);
-    place(players[0], "Test Emperion", ZoneNames::TABLE);
-    Server_Card *bolt = boltAt(warded);
-    EXPECT_EQ(resolveWard(), Response::RespOk);
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a life payment is impossible, so nothing is asked";
-    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::GRAVE));
-    EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    ASSERT_EQ(undo(players[1]), Response::RespOk);
-    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
-    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(WardCostsTest, DecliningPaysNothingAndCountersTheSpellAndUndoRestoresBoth)

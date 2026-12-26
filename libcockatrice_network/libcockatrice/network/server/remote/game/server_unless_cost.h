@@ -79,12 +79,13 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
 
 /**
  * UNLESS-COSTS: whether @p payer can pay the non-mana part of @p unless now (rule 118.3: a player can't pay a cost
- * without the resources). PayLife needs a life total at least the amount (rule 119.4); Discard and Sac need that many
- * matching cards in hand or on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice
- * link then refuses with its own reason); DamageYou can always be paid. UNLESS-W24-6: SubCounter needs that many of the
- * counter on the source, AddCounter a source that can hold the kind; Return and ExileFromGrave need that many matching
- * cards of the payer's own battlefield or graveyard. A mana-only cost is always payable here: its
- * mana is planned as before. When this is false the resolver asks nothing and the payer has declined.
+ * without the resources). PayLife needs a life total at least the amount (rule 119.4) and life that can change (rule
+ * 119.8: CantChangeLife or CantLoseLife makes none payable); Discard and Sac need that many matching cards in hand or
+ * on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice link then refuses with its own
+ * reason); DamageYou can always be paid. UNLESS-W24-6: SubCounter needs that many of the counter on the source,
+ * AddCounter a source that can hold the kind; Return and ExileFromGrave need that many matching cards of the payer's
+ * own battlefield or graveyard. A mana-only cost is always payable here: its mana is planned as before. When this is
+ * false the resolver asks nothing and the payer has declined.
  */
 inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const rules::CardScriptLibrary &library,
