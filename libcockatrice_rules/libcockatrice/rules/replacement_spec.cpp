@@ -5181,9 +5181,11 @@ bool parseEnchantedDestroySacrifice(const CardFace &face, const ScriptAbility &r
            pump.param(QStringLiteral("KW")).trimmed() == QLatin1String("Indestructible");
 }
 
-/// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` with `X:DB$ ChooseColor | Defined$ You`. Only read
-/// when the face has an Equip keyword and nothing else that attaches it (the choice rides on the equip ability).
-bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QString &svarOut)
+/// t8-411 / t8-965: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` whose body is a chain of one or two
+/// `DB$ ChooseColor / ChooseType / NameCard | Defined$ You` SVars linked by `SubAbility$` (Psychic Paper names a card,
+/// then a creature type). Only read when the face has an Equip keyword and nothing else that attaches it (the choice
+/// rides on the equip ability). @p svarsOut is the chain in order.
+bool parseAttachedChooseChain(const CardFace &face, const ScriptAbility &r, QStringList &svarsOut)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Attached")) {
         return false;
@@ -5195,11 +5197,26 @@ bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QStr
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
     }
-    const QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
-    static const QSet<QString> bodyKeys = {"Defined"};
-    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChooseColor") ||
-        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    static const QHash<QString, QSet<QString>> bodyKeys = {
+        {QStringLiteral("ChooseColor"), {"Defined", "SubAbility"}},
+        {QStringLiteral("ChooseType"), {"Defined", "SubAbility", "Type"}},
+        {QStringLiteral("NameCard"), {"Defined", "SubAbility", "ValidCards", "ValidDescription"}}};
+    QStringList chain;
+    QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    while (!name.isEmpty()) {
+        if (chain.size() >= 2 || chain.contains(name)) {
+            return false;
+        }
+        const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
+        if (!body.isValid() || body.kind != QLatin1String("DB") || !bodyKeys.contains(body.api) ||
+            !onlyKeys(body, bodyKeys.value(body.api)) ||
+            body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            return false;
+        }
+        chain.append(name);
+        name = body.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    if (chain.isEmpty()) {
         return false;
     }
     bool equip = false;
@@ -5227,7 +5244,7 @@ bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QStr
             return false;
         }
     }
-    svarOut = name;
+    svarsOut = chain;
     return true;
 }
 
@@ -5253,15 +5270,21 @@ bool ReplacementSpec::hasEnchantedDestroySacrifice(const CardFace &face)
     return false;
 }
 
-QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+QStringList ReplacementSpec::attachedChooseSvars(const CardFace &face)
 {
     for (const ScriptAbility &r : face.replacements) {
-        QString name;
-        if (parseAttachedChooseColor(face, r, name)) {
-            return name;
+        QStringList chain;
+        if (parseAttachedChooseChain(face, r, chain)) {
+            return chain;
         }
     }
     return {};
+}
+
+QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+{
+    const QStringList chain = attachedChooseSvars(face);
+    return chain.isEmpty() ? QString() : chain.first();
 }
 
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
@@ -5512,7 +5535,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (QString attachedSvar; parseAttachedChooseColor(face, line, attachedSvar)) {
+    if (QStringList attachedSvars; parseAttachedChooseChain(face, line, attachedSvars)) {
         spec.kind = AttachedChooseColorLine;
         return spec;
     }

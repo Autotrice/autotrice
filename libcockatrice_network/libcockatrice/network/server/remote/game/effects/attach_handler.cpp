@@ -327,23 +327,22 @@ QString appendEquip(const EffectPlanContext &ctx,
         return {}; // nothing is attached, so nothing is chosen
     }
     const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, equip->attacher()) : nullptr;
-    const QString svar = face ? rules::ReplacementSpec::attachedChooseColorSvar(*face) : QString();
-    if (svar.isEmpty()) {
+    const QStringList svars = face ? rules::ReplacementSpec::attachedChooseSvars(*face) : QStringList();
+    if (svars.isEmpty()) {
         return {};
     }
-    const rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
-    const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
-    if (!handler) {
-        return QStringLiteral("the color choice of %1 can't be planned; attach it by hand")
-            .arg(nameOf(equip->attacher()));
-    }
     EffectPlanContext choiceCtx = ctx;
-    if (paused && ctx.ask) {
-        // An unanswered prompt returns false without a refusal: tell the caller to stop planning further attaches.
-        choiceCtx.ask = [&ctx, paused](const PromptSpec &spec, QStringList &keys) {
+    bool asking = false;
+    if (ctx.ask) {
+        // An unanswered prompt returns false without a refusal: stop planning the later links (the caller's later
+        // attaches too), which are asked once this one is answered.
+        choiceCtx.ask = [&ctx, paused, &asking](const PromptSpec &spec, QStringList &keys) {
             const bool answered = ctx.ask(spec, keys);
             if (!answered) {
-                *paused = true;
+                asking = true;
+                if (paused) {
+                    *paused = true;
+                }
             }
             return answered;
         };
@@ -356,9 +355,24 @@ QString appendEquip(const EffectPlanContext &ctx,
     }
     choiceCtx.sourcePermanent = equip->attacher();
     choiceCtx.svars = &face->svars;
+    // t8-965: each link is planned on its own, in order (its SubAbility$ is the next link, planned here).
     EffectPlan choicePlan;
-    if (const QString reason = handler->plan(choice, choiceCtx, choicePlan); !reason.isEmpty()) {
-        return reason;
+    for (const QString &svar : svars) {
+        rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
+        choice.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("SubAbility");
+        });
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
+        if (!handler) {
+            return QStringLiteral("the choice of %1 can't be planned; attach it by hand")
+                .arg(nameOf(equip->attacher()));
+        }
+        if (const QString reason = handler->plan(choice, choiceCtx, choicePlan); !reason.isEmpty()) {
+            return reason;
+        }
+        if (asking) {
+            break; // an unanswered prompt: the later links are asked once this one is answered
+        }
     }
     equip->setFollowUps(choicePlan.effects);
     return {};
@@ -1385,7 +1399,7 @@ public:
             // (Sanctuary Blade) would be attached with no choice: attach it by hand.
             if (tokenIsHost && ctx.library) {
                 const rules::CardFace *fixedFace = serverrules::faceOf(*ctx.library, fixedCards.first().card);
-                if (fixedFace && !rules::ReplacementSpec::attachedChooseColorSvar(*fixedFace).isEmpty()) {
+                if (fixedFace && !rules::ReplacementSpec::attachedChooseSvars(*fixedFace).isEmpty()) {
                     return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand")
                         .arg(nameOf(fixedCards.first().card));
                 }
