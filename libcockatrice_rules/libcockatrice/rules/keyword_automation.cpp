@@ -151,7 +151,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Jump-start)", K::Read);
     add(R"(Freerunning)", K::Read);
     add(R"(Enlist)", K::Read);
-    add(R"(Conspire)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Conspire)", K::Read);
     add(R"(Champion)", K::Read);
     add(R"(All creatures able to block CARDNAME do so.)", K::Read);
     add(R"(Surge)", K::Read);
