@@ -139,6 +139,14 @@ bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, 
         }
     }
     if (ctx.game) {
+        // An Animate-granted shield (The Book of Exalted Deeds): the permanent's controller can't lose and their
+        // opponents can't win while the buff, which ends when the permanent leaves the battlefield, lasts.
+        for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
+            if (buff.cantLoseShield && buff.targetCardId >= 0 && buff.targetPlayerId >= 0 &&
+                (buff.targetPlayerId == player->getPlayerId()) != win) {
+                return true;
+            }
+        }
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
             for (const rules::ScriptAbility &line : source.lines) {

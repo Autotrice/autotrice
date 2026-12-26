@@ -72,7 +72,7 @@ struct ResolveSnapshotCard
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
     bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
-    int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
+    int offeredAbility = -1;      ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
     /// KW-SUSPEND: the zone the offer's source sat in (empty: the battlefield). A source outside the battlefield (a
@@ -234,6 +234,9 @@ struct EndOfTurnBuff
     /// An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line (Glyph of
     /// Delusion): the counter type that holds the permanent through its controller's untap step. Empty: none.
     QString untapHeldCounter;
+    /// An Animate-granted can't-lose / can't-win shield (The Book of Exalted Deeds): the permanent's controller can't
+    /// lose the game and their opponents can't win it while the buff lasts.
+    bool cantLoseShield = false;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// t8-488: a shield from `Regenerate | RegenerationAbility$ <SVar>`: the follow-up's SVar name, the face it is
     /// read from, the player it works for and the card that holds the script (the source permanent, or the spell's
@@ -339,12 +342,13 @@ struct EndOfTurnBuff
                exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
                regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
                regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
-               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
-               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
-               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
-               preventReflect == o.preventReflect && preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               untapHeldCounter == o.untapHeldCounter && cantLoseShield == o.cantLoseShield &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
+               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId && preventReflect == o.preventReflect &&
+               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&

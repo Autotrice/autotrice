@@ -191,6 +191,10 @@ struct AnimateSpec
     /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
     /// step while it has a counter of this type. Empty when no such line is granted.
     QString untapHeldCounter;
+    /// A `Replacements$` pair `Event$ GameLoss | ValidPlayer$ You | Layer$ CantHappen` plus `Event$ GameWin |
+    /// ValidPlayer$ Opponent | Layer$ CantHappen` (The Book of Exalted Deeds): while the permanent stays on the
+    /// battlefield its controller can't lose the game and their opponents can't win it.
+    bool grantsCantLoseShield = false;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
