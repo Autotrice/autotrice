@@ -137,6 +137,12 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         }
         switch (spec.tokenAmount.validToken.matches(seen)) {
             case rules::Match::Yes:
+                if (spec.tokenAmount.controllerYou) {
+                    if (reason) {
+                        *reason = QStringLiteral("%1 changes who controls these tokens; create them by hand").arg(name);
+                    }
+                    return false;
+                }
                 if (spec.tokenAmount.optional) {
                     if (reason) {
                         *reason = QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
@@ -237,8 +243,12 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const Server_Player *owner,
                                TokenPlan &plan,
                                const TokenAsk &ask,
-                               bool *pending)
+                               bool *pending,
+                               Server_Player **controllerOut)
 {
+    if (controllerOut) {
+        *controllerOut = nullptr;
+    }
     int before = plan.total;
     for (const auto &batch : plan.tokens) {
         before -= batch.second;
@@ -253,6 +263,86 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (const Server_Card *unread = unreadTokenHolder(library, players, owner, planned)) {
             return QStringLiteral("%1 may change how many tokens are created; create them by hand")
                 .arg(unread->getName());
+        }
+    }
+    // t8-438a (Crafty Cutpurse): a controller line moves the whole creation event to another player. It is applied
+    // first, and every other line is then read as that player's tokens (the new controller is known).
+    const Server_Player *requestedOwner = owner;
+    {
+        QList<QString> scripts;
+        for (const auto &batch : plan.tokens) {
+            if (batch.second > 0) {
+                scripts.append(batch.first);
+            }
+        }
+        Server_Player *newController = nullptr;
+        auto considerController = [&](const rules::ReplacementSpec &spec, const QString &name, Server_Player *holder,
+                                      bool holderIsOwner) -> QString {
+            if (spec.kind != rules::ReplacementSpec::TokenAmountLine || !spec.tokenAmount.controllerYou) {
+                return {};
+            }
+            int yes = 0;
+            for (const QString &script : scripts) {
+                rules::CardFacts seen = plannedTokenFacts(library, script, true, plan.tapped);
+                seen.youControl = holderIsOwner;
+                switch (spec.tokenAmount.validToken.matches(seen)) {
+                    case rules::Match::Yes:
+                        ++yes;
+                        break;
+                    case rules::Match::Unknown:
+                        return QStringLiteral("%1 may change who controls these tokens; create them by hand").arg(name);
+                    case rules::Match::No:
+                        break;
+                }
+            }
+            if (yes == 0 || holder == requestedOwner) {
+                return {};
+            }
+            if (yes != scripts.size()) {
+                return QStringLiteral("%1 changes who controls only some of these tokens; create them by hand")
+                    .arg(name);
+            }
+            if (!controllerOut) {
+                return QStringLiteral("%1 changes who controls these tokens; create them by hand").arg(name);
+            }
+            if (newController && newController != holder) {
+                // MTG 616.1: the order of two such lines is the affected player's choice.
+                return QStringLiteral("%1 and another effect change who controls these tokens; choose their order and "
+                                      "create the tokens by hand")
+                    .arg(name);
+            }
+            newController = holder;
+            return {};
+        };
+        for (Server_Player *p : players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
+                for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                    if (const QString why = considerController(rules::cachedReplacementSpec(*face, r),
+                                                               holder->getName(), p, requestedOwner == p);
+                        !why.isEmpty()) {
+                        return why;
+                    }
+                }
+            }
+        }
+        if (!players.isEmpty() && players.first()->getGame()) {
+            for (const serverrules::EffectReplacementSource &source :
+                 serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+                for (const rules::ScriptAbility &r : source.lines) {
+                    if (const QString why = considerController(rules::cachedReplacementSpec(*source.face, r),
+                                                               source.card->getName(), source.controller,
+                                                               requestedOwner == source.controller);
+                        !why.isEmpty()) {
+                        return why;
+                    }
+                }
+            }
+        }
+        if (newController) {
+            owner = newController;
+            *controllerOut = newController;
         }
     }
     TokenEvent start;
@@ -273,7 +363,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
                     (spec.tokenAmount.holderSolved && !holder->isSolved())) {
                     continue;
@@ -295,7 +385,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : source.lines) {
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != source.controller) ||
                     (spec.tokenAmount.playerOpponent && owner == source.controller)) {
                     continue;

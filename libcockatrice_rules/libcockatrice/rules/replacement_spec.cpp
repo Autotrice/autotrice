@@ -1823,8 +1823,12 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
-                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent"};
-    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent",
+                                           "Layer"};
+    // t8-438a: an Effect's line (Crafty Cutpurse) lives in the Command zone; only a controller change is read there.
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    const bool commandZone = zones == QLatin1String("Command");
+    if (!onlyKeys(r, lineKeys) || (zones != QLatin1String("Battlefield") && !commandZone)) {
         return false;
     }
     if (r.has(QStringLiteral("Optional"))) {
@@ -1858,7 +1862,7 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
-    static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript"};
+    static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript", "NewController"};
     const bool choice = replace.isValid() && replace.api == QLatin1String("GenericChoice");
     if (choice) {
         // Only a "you may" choice between token kinds: a choice that must be made has no card here.
@@ -1876,7 +1880,23 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
-    if (type == QLatin1String("AddToken")) {
+    // `Layer$ Control` is read only with a controller change, and a controller change only with it.
+    const bool controller = type == QLatin1String("ReplaceController");
+    if ((r.has(QStringLiteral("Layer")) != controller) || (commandZone && !controller) ||
+        (replace.has(QStringLiteral("NewController")) != controller)) {
+        return false;
+    }
+    if (controller) {
+        // "created under your control instead": the holder's controller takes the tokens; nothing else is asked.
+        if (out.optional || out.holderSolved || out.playerYou || out.playerOpponent || choice || !amount.isEmpty() ||
+            replace.has(QStringLiteral("TokenScript")) ||
+            r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Control") ||
+            replace.param(QStringLiteral("NewController")).trimmed() != QLatin1String("You")) {
+            return false;
+        }
+        out.factor = 1;
+        out.controllerYou = true;
+    } else if (type == QLatin1String("AddToken")) {
         // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
         // "that many" (Chatterfang): addAmount 0.
         const QString script = replace.param(QStringLiteral("TokenScript")).trimmed();
