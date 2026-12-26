@@ -2996,8 +2996,7 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(QStringLiteral("DoubleTeamLose"),
                               QStringLiteral("DB$ Animate | Duration$ Perpetual | Defined$ Remembered | "
                                              "RemoveKeywords$ Double team | SubAbility$ DoubleTeamClean"));
-            face.svars.insert(QStringLiteral("DoubleTeamClean"),
-                              QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            face.svars.insert(QStringLiteral("DoubleTeamClean"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
             break;
         }
     }

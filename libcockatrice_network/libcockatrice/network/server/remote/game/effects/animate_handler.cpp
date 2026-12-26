@@ -320,8 +320,8 @@ public:
                 EndOfTurnBuff one = buff;
                 one.duration = serverrules::Duration::perpetualOn(card);
                 one.targetPlayerId = holder->getPlayerId();
-                one.targetCardId = zone->getName() == QLatin1String(ZoneNames::TABLE) ? card->getId()
-                                                                                       : EndOfTurnBuff::kOffBattlefield;
+                one.targetCardId =
+                    zone->getName() == QLatin1String(ZoneNames::TABLE) ? card->getId() : EndOfTurnBuff::kOffBattlefield;
                 buffs.append(one);
             }
             if (!buffs.isEmpty()) {
@@ -824,9 +824,9 @@ public:
             if (spec.perpetual && spec.defineRemembered) {
                 PlannedEffect *made = ctx.remembered->pendingConjure;
                 ctx.remembered->pendingConjure = nullptr;
-                out.effects.append(std::make_shared<AnimateRememberedEffect>(
-                    ctx.game, ctx.players, ctx.remembered->cards, buff, nullptr, false, spec.atEot, false, false, true,
-                    made));
+                out.effects.append(
+                    std::make_shared<AnimateRememberedEffect>(ctx.game, ctx.players, ctx.remembered->cards, buff,
+                                                              nullptr, false, spec.atEot, false, false, true, made));
                 return {};
             }
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
