@@ -2470,6 +2470,16 @@ public:
                                            : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
+            // CR 303.4f/303.4g: a token copy of an Aura enters enchanting something it chooses; the server doesn't
+            // pick that host (or fail to make the token when there is none), so an Aura copy is done by hand.
+            if (spec.tokensGatedLater && face && face->types.contains(QLatin1String("Aura"))) {
+                const QString why = QStringLiteral("a token copy of %1 must choose what it enchants; copy by hand")
+                                        .arg(nameOf(copied));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                  ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
             int attackPlayer = -1;
             int attackCard = -1;
             if (spec.attacking) {

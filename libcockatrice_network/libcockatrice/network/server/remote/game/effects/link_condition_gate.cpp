@@ -162,6 +162,19 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 if (predicted.isEmpty() || ctx.remembered->produced) {
                     return manual;
                 }
+                // CR 707.2: the tokens copy copiable values, but the facts read here include what statics and
+                // effects change on the target (layer 4). With any type-changer around, don't judge from them.
+                if (ctx.library && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
+                    return manual;
+                }
+                for (const Server_Card *source : predicted) {
+                    auto *owner = source && source->getZone() ? source->getZone()->getPlayer() : nullptr;
+                    QStringList scratch;
+                    if (owner && owner->getGame() &&
+                        owner->getGame()->eotApplyTypes(owner->getPlayerId(), source->getId(), scratch)) {
+                        return manual;
+                    }
+                }
                 remembered = true;
                 out.append(predicted);
                 return {};

@@ -107,6 +107,8 @@ const char *kScripts[][2] = {
               "SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"auraench", "Name:Test Legend Aura\nManaCost:1 W\nTypes:Legendary Enchantment Aura\nK:Enchant creature\n"},
+    {"typer", "Name:Test Typer\nManaCost:1 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | EffectZone$ Battlefield | Affected$ Enchantment.YouCtrl+Legendary | AddType$ Aura | Description$ Legendary enchantments are Auras.\n"},
     {"plainench", "Name:Test Legend Shrine\nManaCost:1 W\nTypes:Legendary Enchantment\n"},
 };
 
@@ -119,6 +121,7 @@ std::string makeDeck()
         deck.addCard("Test Yenna", "main");
         deck.addCard("Test Legend Aura", "main");
         deck.addCard("Test Legend Shrine", "main");
+        deck.addCard("Test Typer", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -308,7 +311,9 @@ TEST_F(CopyTest, YennaSupportCheck)
     EXPECT_FALSE(rules::checkAbilityLink(ability, false, &other).isEmpty());
 }
 
-TEST_F(CopyTest, YennaAuraCopyUntapsAndScries)
+/// CR 303.4f / 303.4g: a token copy of an Aura needs something to enchant; the server does not pick it, so the whole
+/// resolve is refused: no token, no untap, no scry.
+TEST_F(CopyTest, YennaAuraCopyIsRefusedNotUnattached)
 {
     startGame();
     Server_Card *yenna = put(players[0], "Test Yenna", ZoneNames::TABLE);
@@ -316,25 +321,46 @@ TEST_F(CopyTest, YennaAuraCopyUntapsAndScries)
     ASSERT_NE(yenna, nullptr);
     ASSERT_NE(aura, nullptr);
     yenna->setTapped(true);
+    Command_ActivateAbility act;
+    act.set_card_id(yenna->getId());
+    act.set_ability_index(0);
+    ResponseContainer actRc(0);
+    GameEventStorage actGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, aura), Response::RespOk);
     GameEventStorage ges;
-    YENNA_RESOLVE(aura, ges);
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Aura"), 2);
-    EXPECT_FALSE(yenna->getTapped());
-    EXPECT_NE(game->getPendingResolve(), nullptr); // the scry 2 asks
-    const rules::CardFace *face = nullptr;
-    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
-        if (card != aura && card->getName() == QLatin1String("Test Legend Aura")) {
-            face = serverrules::printedFaceOf(server.library, card);
-            const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
-            EXPECT_FALSE(facts.types.contains(QStringLiteral("Legendary"))) << "the copy is not legendary";
-            EXPECT_TRUE(facts.types.contains(QStringLiteral("Aura")));
-        }
-    }
-    (void)face;
-    EXPECT_TRUE(serverrules::factsOf(server.library, aura, true).types.contains(QStringLiteral("Legendary")));
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    resolve(players[0], ability, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Aura"), 1);
     EXPECT_TRUE(yenna->getTapped());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+/// CR 707.2: the tokens copy the copiable values, not what a static changes: a plain enchantment another permanent
+/// makes an Aura is still a plain enchantment copy, so the gate on Aura tokens can't be judged from the target's
+/// current types and the resolve is left to the players.
+TEST_F(CopyTest, YennaGateIgnoresTypesAStaticGivesTheTarget)
+{
+    startGame();
+    Server_Card *yenna = put(players[0], "Test Yenna", ZoneNames::TABLE);
+    Server_Card *shrine = put(players[0], "Test Legend Shrine", ZoneNames::TABLE);
+    put(players[0], "Test Typer", ZoneNames::TABLE);
+    ASSERT_NE(yenna, nullptr);
+    ASSERT_NE(shrine, nullptr);
+    yenna->setTapped(true);
+    Command_ActivateAbility act;
+    act.set_card_id(yenna->getId());
+    act.set_ability_index(0);
+    ResponseContainer actRc(0);
+    GameEventStorage actGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, shrine), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], ability, ges);
+    EXPECT_TRUE(yenna->getTapped()) << "a granted Aura type must not untap Yenna";
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a granted Aura type must not scry";
 }
 
 TEST_F(CopyTest, YennaPlainEnchantmentCopyDoesNothingElse)
