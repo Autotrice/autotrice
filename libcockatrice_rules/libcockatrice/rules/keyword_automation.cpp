@@ -131,7 +131,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Battle cry)", K::Read);
     add(R"(Annihilator)", K::Read);
     add(R"(Melee)", K::Read);
-    add(R"(Eternalize)", K::Manual, R"(pay, exile it from the graveyard and make the token copy)");
+    add(R"(Eternalize)", K::Read);
     add(R"(Tribute)", K::Partly,
         R"(with more than one opponent, choose who decides, then put on the counters or do the unpaid effect by hand)");
     add(R"(Training)", K::Read);

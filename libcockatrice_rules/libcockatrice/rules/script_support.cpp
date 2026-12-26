@@ -9339,7 +9339,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
-        } else if (entry.family == QLatin1String("Embalm")) {
+        } else if (entry.family == QLatin1String("Embalm") || entry.family == QLatin1String("Eternalize")) {
             // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
             // cost it can't write, or a second line, stays manual.
             entry.recognised = true;
@@ -9349,7 +9349,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
             if (sameKind != 1 ||
                 graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:Embalm.shape"));
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
