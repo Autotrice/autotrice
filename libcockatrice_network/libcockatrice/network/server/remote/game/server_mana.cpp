@@ -6178,6 +6178,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     !aftermathThisHalf &&
                     std::any_of(chosen.script->faces.cbegin(), chosen.script->faces.cend(), hasAftermath);
                 const bool castFromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
+                // A graveyard removal (Yixlid Jailer) takes the printed graveyard keywords with it (LKI of the card as
+                // it was cast); every printed one read off the stack face below is gated on it.
+                const AbilityLoss castLoss = castFromGrave ? graveyardCastLossOf(game, *library, spell) : AbilityLoss{};
                 if (aftermathThisHalf && !castFromGrave) {
                     gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                       QStringLiteral("aftermath half cast from the wrong zone"),
@@ -6201,9 +6204,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
                 // sent explicitly is only checked against it, so casting it another way still works.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-                    // A graveyard removal (Yixlid Jailer) took the printed Flashback/Escape with it (LKI of the card
-                    // as it was cast); an unreadable one is left to the player.
-                    const AbilityLoss castLoss = graveyardCastLossOf(game, *library, spell);
+                    // An unreadable graveyard removal is left to the player.
                     if (castLoss.kind == AbilityLossKind::Unknown) {
                         costProblems << QStringLiteral("cost:graveyard-ability-loss");
                     }
@@ -6220,7 +6221,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     // KW-JUMPSTART / KW-RETRACE (CR 702.133, CR 702.81): cast from the graveyard for the card's own
                     // cost plus one discard.
-                    if (alt.kind == rules::AltCastSpec::None) {
+                    if (alt.kind == rules::AltCastSpec::None && castLoss.kind == AbilityLossKind::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::JumpStart);
                     }
                     // GRAVEYARD-KEYWORDS: a Jump-start a Pump granted the card in the graveyard.
@@ -6233,7 +6234,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             exileOnceGrantedJumpStart = true;
                         }
                     }
-                    if (alt.kind == rules::AltCastSpec::None) {
+                    if (alt.kind == rules::AltCastSpec::None && castLoss.kind == AbilityLossKind::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
                     }
                     // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
@@ -6389,10 +6390,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         keywordAltApplied || freeThroughStatic || !staticPrice.altMana.isEmpty() ||
                         game->getPlayBook().castPermittedOf(player->getPlayerId(), spell) ||
                         !game->getPlayBook().castModeOf(player->getPlayerId(), spell).isEmpty() ||
-                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Harmonize).kind !=
-                            rules::AltCastSpec::None ||
-                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Mayhem).kind !=
-                            rules::AltCastSpec::None ||
+                        (castLoss.kind == AbilityLossKind::None &&
+                         (rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Harmonize).kind !=
+                              rules::AltCastSpec::None ||
+                          rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Mayhem).kind !=
+                              rules::AltCastSpec::None)) ||
                         grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Harmonize).kind !=
                             rules::AltCastSpec::None;
                     if (!permitted && spell->getZone() &&
@@ -6513,6 +6515,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // The alternative costs are the front face's, also when the client already set the back face.
         QList<rules::AlternativeCostStatic> alts =
             rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
+        // A graveyard removal took the printed graveyard-only costs (Harmonize, Mayhem, Disturb) with the card's
+        // abilities, so they are not offered to a card cast from there.
+        if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+            graveyardCastLossOf(game, *library, spell).kind != AbilityLossKind::None) {
+            alts.erase(std::remove_if(alts.begin(), alts.end(),
+                                      [](const rules::AlternativeCostStatic &a) {
+                                          return a.harmonize || a.mayhem || a.effectZone == QLatin1String("Graveyard");
+                                      }),
+                       alts.end());
+        }
         // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one, so
         // the tap-a-creature reduction below reads it.
         if (const rules::AltCastSpec granted =

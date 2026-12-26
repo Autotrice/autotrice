@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
@@ -33,6 +34,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -104,6 +106,10 @@ const char *kScripts[][2] = {
     {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\nK:Dredge:2\n"},
     {"unearther", "Name:Test Unearther\nManaCost:2\nTypes:Artifact\n"
                   "S:Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:R\n"},
+    {"retracer", "Name:Test Retracer\nManaCost:R\nTypes:Instant\nK:Retrace\n"},
+    {"land", "Name:Test Land\nManaCost:no cost\nTypes:Land\n"},
+    {"jumper", "Name:Test Jumper\nManaCost:R\nTypes:Instant\nK:Jump-start\n"},
+    {"harmonizer", "Name:Test Harmonizer\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\n"},
     {"watcher", "Name:Test Watcher\nManaCost:W\nTypes:Enchantment\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
                 "TriggerZones$ Graveyard | Execute$ TrigGain\n"
@@ -121,6 +127,10 @@ std::string makeDeck()
     deck.addCard("Test Phoenix", "main");
     deck.addCard("Test Unearther", "main");
     deck.addCard("Test Watcher", "main");
+    deck.addCard("Test Retracer", "main");
+    deck.addCard("Test Jumper", "main");
+    deck.addCard("Test Land", "main");
+    deck.addCard("Test Harmonizer", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -248,6 +258,47 @@ protected:
             offers += offer->isOfferedTrigger() && offer->getName() == QLatin1String("Test Watcher");
         }
         return offers;
+    }
+
+    Server_Card *castFromGrave(const QString &name)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::GRAVE);
+        if (!card) {
+            return nullptr;
+        }
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move},
+                                       zone(players[0], ZoneNames::STACK), 0, 0),
+                  Response::RespOk);
+        return zone(players[0], ZoneNames::STACK)->getCards().last();
+    }
+
+    void addPool(const char *counter, int n)
+    {
+        for (Server_Counter *c : players[0]->getCounters()) {
+            if (c->getName() == QString::fromLatin1(counter)) {
+                (void)c->setCount(c->getCount() + n);
+            }
+        }
+    }
+
+    Response::ResponseCode pay(Server_Card *spell, bool altCost, const char *color, int n)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        if (altCost) {
+            cmd.set_alt_cost(true);
+        }
+        if (qstrcmp(color, "r") == 0) {
+            cmd.mutable_payment()->set_r(n);
+        } else {
+            cmd.mutable_payment()->set_g(n);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdPayCost(cmd, rc, ges);
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -478,3 +529,45 @@ TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardZoneIsClaimedByTheRemoval
 }
 
 } // namespace
+
+// CostPayer::pay: a printed Retrace/Jump-start/Harmonize on a graveyard-cast spell is lost with the card's abilities.
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, PayCostIgnoresPrintedGraveyardKeywordsWhileJailerStands)
+{
+    startGame();
+    game->setActivePhase(3);
+    put(players[0], "Test Jailer");
+    put(players[0], "Test Land", ZoneNames::HAND);
+    Server_Card *retracer = castFromGrave("Test Retracer");
+    ASSERT_NE(retracer, nullptr);
+    retracer->setCastInfo(ZoneNames::GRAVE, 0);
+    addPool("r", 1);
+    // Without the jailer Retrace owes a discard (a prompt); with it the card is cast for its mana cost alone.
+    ASSERT_EQ(pay(retracer, false, "r", 1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "Retrace is lost: no discard is asked for";
+
+    Server_Card *jumper = castFromGrave("Test Jumper");
+    ASSERT_NE(jumper, nullptr);
+    jumper->setCastInfo(ZoneNames::GRAVE, 0);
+    addPool("r", 1);
+    ASSERT_EQ(pay(jumper, false, "r", 1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "Jump-start is lost: no discard is asked for";
+
+    Server_Card *harmonizer = castFromGrave("Test Harmonizer");
+    ASSERT_NE(harmonizer, nullptr);
+    harmonizer->setCastInfo(ZoneNames::GRAVE, 0);
+    addPool("g", 4);
+    EXPECT_NE(pay(harmonizer, true, "g", 4), Response::RespOk) << "Harmonize is lost: no alternative cost to pay";
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, PayCostKeepsPrintedGraveyardKeywordsWithoutJailer)
+{
+    startGame();
+    game->setActivePhase(3);
+    put(players[0], "Test Land", ZoneNames::HAND);
+    Server_Card *retracer = castFromGrave("Test Retracer");
+    ASSERT_NE(retracer, nullptr);
+    retracer->setCastInfo(ZoneNames::GRAVE, 0);
+    addPool("r", 1);
+    pay(retracer, false, "r", 1);
+    EXPECT_NE(game->getPendingResolve(), nullptr) << "control: Retrace asks for its discard";
+}
