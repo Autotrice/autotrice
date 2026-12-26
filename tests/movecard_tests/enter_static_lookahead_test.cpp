@@ -201,6 +201,14 @@ const char *kScripts[][2] = {
             "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT5\n"
             "SVar:X:Count$Devotion.Black\n"},
     {"shrine", "Name:Test Shrine\nManaCost:B B B B\nTypes:Enchantment\n"},
+    {"crowd_remover", "Name:Test Crowd Remover\nManaCost:2 W\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | "
+                      "IsPresent$ Creature.YouCtrl | PresentCompare$ GE3\n"},
+    {"dark_hydra", "Name:Test Dark Hydra\nManaCost:B B B B\nTypes:Creature Hydra\nPT:2/2\nK:etbCounter:P1P1:3\n"},
+    {"bronze_hydra", "Name:Test Bronze Hydra\nManaCost:3\nTypes:Artifact Creature Hydra\nPT:2/2\n"
+                     "K:etbCounter:P1P1:3\n"},
+    {"altar_hydra", "Name:Test Altar Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:2/2\nK:etbCounter:P1P1:3\n"
+                    "S:Mode$ Devotion | ValidPlayer$ You\n"},
     {"uncertain_type",
      "Name:Test Uncertain Type\nManaCost:2 U\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact | CheckSVar$ Bogus | SVarCompare$ GE1\n"
@@ -1027,6 +1035,86 @@ TEST_F(EnterStaticLookaheadTest, ColourAndZoneListLinesAreRead)
     Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
     resolve(aim("Test Raise One", {forest}));
     EXPECT_TRUE(forest->getTapped());
+}
+
+// #3958: a God already in play doesn't leave the types on the board in doubt while something enters, as long as its
+// devotion says the same with the entering permanent counted. The remover asks for three creatures you control.
+TEST_F(EnterStaticLookaheadTest, AGodThatStaysNoCreatureLeavesTheEnteringCardAutomatic)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[0], "Test Hydra", ZoneNames::STACK);
+    resolve(hydra); // two creatures: it keeps its ability
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 3);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Hydra")), 0);
+}
+
+TEST_F(EnterStaticLookaheadTest, AGodThatStaysACreatureIsCountedWhileSomethingEnters)
+{
+    startGame();
+    put(players[0], "Test God");
+    put(players[0], "Test Shrine"); // devotion 5: a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[0], "Test Hydra", ZoneNames::STACK);
+    resolve(hydra); // three creatures: it has no ability as it enters
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Hydra")), 0);
+}
+
+TEST_F(EnterStaticLookaheadTest, AnEnteringCardThatMakesTheGodACreatureLeavesItInDoubt)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[0], "Test Dark Hydra", ZoneNames::STACK);
+    resolve(hydra); // devotion 5 with it on the battlefield
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Dark Hydra")), 1); // left to the players
+}
+
+TEST_F(EnterStaticLookaheadTest, AnEnteringCardWithNoColouredSymbolLeavesTheGodAsItIs)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *first = put(players[0], "Test Bronze Hydra", ZoneNames::STACK);
+    resolve(first); // two creatures: it keeps its ability
+    EXPECT_EQ(counter(first, QStringLiteral("P1P1")), 3);
+    put(players[0], "Test Shrine"); // devotion 5: a creature
+    Server_Card *second = put(players[0], "Test Bronze Hydra", ZoneNames::STACK);
+    resolve(second); // four creatures with the God
+    EXPECT_EQ(counter(second, QStringLiteral("P1P1")), 0);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Bronze Hydra")), 0);
+}
+
+TEST_F(EnterStaticLookaheadTest, ACardEnteringForAnotherPlayerDoesNotRaiseTheDevotion)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature, so its controller has two creatures and not three
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[1], "Test Dark Hydra", ZoneNames::STACK);
+    resolve(hydra, 1); // four black symbols, but not for the God's controller
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 3);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Dark Hydra")), 0);
+}
+
+TEST_F(EnterStaticLookaheadTest, AnEnteringCardThatRaisesDevotionLeavesTheGodInDoubt)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[0], "Test Altar Hydra", ZoneNames::STACK);
+    resolve(hydra); // it raises devotion itself
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Altar Hydra")), 1); // left to the players
 }
 
 } // namespace
