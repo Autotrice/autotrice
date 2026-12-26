@@ -1356,12 +1356,12 @@ struct ReplacementSpec
                kind == RollDicePtExchangeLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
                kind == EnchantedDestroySacrificeLine || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine || kind == EnterUnderChosenControl ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
-               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
-               kind == EffectEnterCopyLine;
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
+               kind == EnterUnderChosenControl || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
+               kind == ScryAmountLine || kind == RepeatEventLine || kind == CascadeLandLine ||
+               kind == LearnReturnLine || kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {

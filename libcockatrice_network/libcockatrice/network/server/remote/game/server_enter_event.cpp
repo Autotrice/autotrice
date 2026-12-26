@@ -4671,7 +4671,6 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
         }
-    
 
         // "Enters under the control of an opponent of your choice" is only honoured where the enter was planned before
         // the move (a resolving permanent spell); any other route has already put the card on the wrong battlefield.
@@ -4861,7 +4860,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.remove(controlKey);
                             return false;
                         }
-                        const int chosenId = keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
+                        const int chosenId =
+                            keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
                         if (!options.contains(chosenId)) {
                             plan.usedLines.remove(controlKey);
                             if (errorOut) {

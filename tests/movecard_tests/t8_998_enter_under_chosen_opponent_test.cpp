@@ -1,6 +1,7 @@
 /** @file t8_998_enter_under_chosen_opponent_test.cpp
  *  @brief `R:Event$ Moved | Layer$ Control` with a ChoosePlayer / ChangeZone GainControl$ ChosenPlayer body (Abby,
- *         Xantcha, Captive Audience): the caster picks an opponent and the permanent enters under that player's control.
+ *         Xantcha, Captive Audience): the caster picks an opponent and the permanent enters under that player's
+ * control.
  *  @ingroup Tests
  */
 
@@ -28,9 +29,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -94,12 +95,13 @@ public:
     }
 };
 
-const char *kLine = "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | "
-                    "Layer$ Control | Description$ CARDNAME enters under the control of an opponent of your choice.\n"
-                    "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an "
-                    "opponent to give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
-                    "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ "
-                    "ReplacedCard | GainControl$ ChosenPlayer\n";
+const char *kLine =
+    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | "
+    "Layer$ Control | Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+    "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an "
+    "opponent to give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+    "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ "
+    "ReplacedCard | GainControl$ ChosenPlayer\n";
 
 const char *kScripts[][2] = {
     {"abby", "Name:Test Abby\nManaCost:1 R G\nTypes:Creature Human\nPT:4/4\n"
@@ -265,10 +267,10 @@ TEST_F(EnterUnderChosenTest, ParserReadsTheExactLineAndNothingLooser)
         "DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | AILogic$ Curse | SubAbility$ MoveToPlay");
     EXPECT_EQ(spec(line, good).kind, rules::ReplacementSpec::EnterUnderChosenControl);
     EXPECT_TRUE(spec(line, good).isApplied());
-    EXPECT_FALSE(spec(line, QString(good).replace(QStringLiteral("Player.Opponent"), QStringLiteral("Player")))
-                     .isApplied());
-    EXPECT_FALSE(spec(QString(line).replace(QStringLiteral("Card.Self"), QStringLiteral("Creature")), good)
-                     .isApplied());
+    EXPECT_FALSE(
+        spec(line, QString(good).replace(QStringLiteral("Player.Opponent"), QStringLiteral("Player"))).isApplied());
+    EXPECT_FALSE(
+        spec(QString(line).replace(QStringLiteral("Card.Self"), QStringLiteral("Creature")), good).isApplied());
 }
 
 TEST_F(EnterUnderChosenTest, TwoOpponentsAskAndTheChosenOneControlsIt)

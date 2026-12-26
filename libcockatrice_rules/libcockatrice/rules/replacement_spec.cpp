@@ -1472,7 +1472,8 @@ bool parseEnterLoseLife(const CardFace &face, const ScriptAbility &r, Replacemen
 /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Control | ReplaceWith$ <SVar>` whose body
 /// is `DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent` followed by `DB$ ChangeZone | Origin$ All |
 /// Destination$ Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer` and an optional
-/// `DB$ Cleanup | ClearChosenPlayer$ True`: the permanent enters under an opponent's control of the controller's choice.
+/// `DB$ Cleanup | ClearChosenPlayer$ True`: the permanent enters under an opponent's control of the controller's
+/// choice.
 bool parseEnterUnderChosenControl(const CardFace &face, const ScriptAbility &r)
 {
     static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith", "Layer",
