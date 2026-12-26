@@ -99,8 +99,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     if (part.kind == QLatin1String("PayLife")) {
         // CR 119.4/119.8: a life payment needs life that can change; not a cast/activate cost, so Angel of Jubilation
         // style locks don't apply.
-        return payer->hasLifeCounter() &&
-               serverrules::payableLife(payer, rules::LifePayment::NotACost) >= part.amount;
+        return payer->hasLifeCounter() && serverrules::payableLife(payer, rules::LifePayment::NotACost) >= part.amount;
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         // t8-317: half your life rounded up is always payable while you have a life total.
