@@ -139,7 +139,7 @@ private:
         bool morphUp = false;    ///< `Static.MorphUp`
         bool foretell = false;   ///< `Static.Foretelling`
         bool plotting = false;   ///< `Static.Plotting`
-    bool unlock = false;     ///< `Static.Unlock`
+        bool unlock = false;     ///< `Static.Unlock`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;
