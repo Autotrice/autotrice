@@ -153,7 +153,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Surge)", K::Read);
     add(R"(Read ahead)", K::Read);
     add(R"(Ravenous)", K::Read);
-    add(R"(MayFlashSac)", K::Manual, R"(work around the refusal; pay the extra mana or sacrifice at clean-up)");
+    add(R"(MayFlashSac)", K::Read);
     add(R"(Haunt)", K::Read);
     add(R"(Companion)", K::Read);
     add(R"(Beam me up)", K::Read);

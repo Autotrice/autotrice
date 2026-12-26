@@ -10215,6 +10215,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // manual.
             entry.recognised = true;
             prefixed(ExtraCostChoice::forFace(face).reasons);
+        } else if (entry.family == QLatin1String("MayFlashSac")) {
+            // KW-MAYFLASHSAC: the server allows the early cast and sacrifices the permanent at the end step.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("MayFlashCost")) {
             // FLASH-FOR-A-PRICE: the server allows the early cast and charges the generic amount; any other cost
             // (tapping creatures, beholding) is not read and grants nothing.

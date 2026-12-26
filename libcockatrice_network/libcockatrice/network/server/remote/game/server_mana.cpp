@@ -4080,6 +4080,14 @@ QString ManaTapper::undo(Server_Game *game,
             ges.enqueueGameEvent(event, player->getPlayerId());
         }
     }
+    // KW-MAYFLASHSAC: the mark is only ever set by a payment, so undoing the payment takes it back.
+    if (record.kind == ManaRecord::PayCost && record.manaSpentRecorded) {
+        if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
+            if (Server_Card *spell = stack->getCard(record.cardId)) {
+                spell->setMayFlashSacrificed(false);
+            }
+        }
+    }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.prototypeRecorded ||
          record.warpRecorded || record.overloadRecorded || record.mutateRecorded || record.kickRecorded ||
@@ -9030,6 +9038,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
+        // KW-MAYFLASHSAC: the cast needed flash and the keyword gave it, so a sacrifice is owed once it enters.
+        if (library && serverrules::mayFlashSacIsUsed(game, *library, player->getPlayerId(), spell, -1,
+                                                       result.altCharged)) {
+            spell->setMayFlashSacrificed(true);
+        }
         const int manaSpent = result.spend.spend.total() - convokeCount;
         if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {
             if (!record.turnHistoryBefore) {

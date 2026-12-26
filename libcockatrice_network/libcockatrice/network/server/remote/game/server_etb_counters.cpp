@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -216,6 +217,24 @@ void applyEtbCounters(Server_Game *game,
     Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
     if (!table || table->getCard(card->getId()) != card) {
         return;
+    }
+    // KW-MAYFLASHSAC (CR 603.7): it was cast with flash only the keyword gave, so its controller sacrifices it at the
+    // beginning of the next end step. A delayed trigger kept by the game; it follows the permanent and goes with it.
+    if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
+        bool already = false;
+        for (const EndStepDuty &have : game->getEndStepDuties()) {
+            already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId() &&
+                                  have.source == card->getName());
+        }
+        if (!already) {
+            EndStepDuty duty;
+            duty.playerId = controller->getPlayerId();
+            duty.cardId = card->getId();
+            duty.card = card;
+            duty.action = static_cast<int>(rules::TokenEffect::EndStep::Sacrifice);
+            duty.source = card->getName();
+            game->addEndStepDuty(duty);
+        }
     }
     EffectPlanContext ctx;
     ctx.game = game;
