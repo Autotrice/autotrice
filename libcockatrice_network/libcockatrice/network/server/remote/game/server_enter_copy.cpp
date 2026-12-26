@@ -654,15 +654,38 @@ bool finishPayBefore(Server_Game *game,
         for (const Server_Card *c : chosen) {
             ids.append(c->getId());
         }
+        Server_CardZone *exile = controller->getZones().value(ZoneNames::EXILE);
+        // A graveyard replacement (Rest in Peace) sends the discarded card to exile instead; the prompt was only
+        // offered when every candidate's verdict is that or nothing.
+        QList<Server_Card *> toGrave;
+        QList<Server_Card *> toExile;
+        for (Server_Card *c : chosen) {
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                library, serverrules::livePlayers(game), c, controller, controller, QStringLiteral("Hand"),
+                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+            if (exile && !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                toExile.append(c);
+            } else {
+                toGrave.append(c);
+            }
+        }
         if (hand && grave) {
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::Discard;
             step.playerId = controller->getPlayerId();
-            effectsupport::moveCards(ges, controller, hand, chosen, grave, 0);
+            if (!toExile.isEmpty()) {
+                effectsupport::moveCards(ges, controller, hand, toExile, exile, 0);
+            }
+            effectsupport::moveCards(ges, controller, hand, toGrave, grave, 0);
             for (const int id : ids) {
                 if (Server_Card *gone = grave->getCard(id)) {
                     step.discardedCardIds.append(id);
                     game->noteDiscard(gone, controller->getPlayerId());
+                }
+            }
+            for (const Server_Card *c : toExile) {
+                if (Server_Card *gone = exile ? exile->getCard(c->getId()) : nullptr) {
+                    game->noteDiscard(gone, controller->getPlayerId()); // still discarded (CR 701.9c), but exiled
                 }
             }
             if (!step.discardedCardIds.isEmpty()) {
@@ -1657,6 +1680,26 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
     const QList<Server_Card *> candidates =
         spec.payDiscard ? discardCandidates(library, spec.paySelector, controller)
                         : sacrificeCandidates(game, library, spec.paySelector, controller, card);
+    if (spec.payDiscard) {
+        // A graveyard replacement the server can't apply to a discarded card (anything but an exile redirect, or
+        // an undecided one) leaves the discard to the player.
+        for (const Server_Card *candidate : candidates) {
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                library, serverrules::livePlayers(game), candidate, controller, controller, QStringLiteral("Hand"),
+                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+            const bool toExile = verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE) &&
+                                 !verdict.shuffle && !verdict.madness && !verdict.reveal;
+            if (verdict.blocker || (verdict.redirector && !toExile)) {
+                refuse(game, controller, card,
+                       QStringLiteral("%1 changes where a discarded card goes")
+                           .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                       ges, what);
+                settled = true;
+                refused = true;
+                return std::nullopt;
+            }
+        }
+    }
     PendingResolve pending = questionFor(controller, card);
     pending.enterPayBefore = true;
     pending.spec.kind = PromptSpec::PickCards;

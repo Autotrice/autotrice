@@ -3632,6 +3632,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             if (!sources.contains(holder)) {
                 return false;
             }
+            if (sources.size() > 1) {
+                // Several permissions would have allowed this cast and the notes don't say which one was used.
+                verdict.blocker = holder;
+                return true;
+            }
         }
         if (selfOnly) {
             if (fromEffect || holder != affected) {

@@ -1388,6 +1388,11 @@ void readMovedSubject(const ScriptAbility &r,
             QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
             if (props.removeAll(QStringLiteral("CastSa Spell.MayPlaySource")) > 0) {
                 castMayPlay = true;
+                if (subject.contains(QLatin1String("IsRemembered"))) {
+                    // A stored grant for remembered cards carries no source permission to match the cast against
+                    // (Radiant Scrollwielder, Quintorius, Loremaster): stays manual.
+                    reasons.append(QStringLiteral("valid:MayPlaySource.IsRemembered"));
+                }
                 subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
             }
         }

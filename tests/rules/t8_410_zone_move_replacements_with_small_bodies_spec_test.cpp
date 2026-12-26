@@ -93,17 +93,15 @@ TEST(T8410ZoneMoveReplacements, DamagedBySubjectsStayManual)
     EXPECT_FALSE(s.isApplied());
 }
 
-TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsRememberedBesideTheCast)
+TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectWithRememberedStaysManual)
 {
-    // Intrepid Paleontologist shape: `Card.IsRemembered+CastSa Spell.MayPlaySource` is the cast term plus a plain
-    // selector property read by the general selector.
+    // Intrepid Paleontologist / Quintorius / Radiant Scrollwielder shape: a stored grant for remembered cards has no
+    // source permission to match the cast against, so the line is refused.
     const ReplacementSpec s =
         parseLine("R:Event$ Moved | EffectZone$ Command | ValidLKI$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
                   "Destination$ Graveyard | ReplaceWith$ MoveExile",
                   kMayPlayExileBody);
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
-    EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.moveBody.castMayPlay);
+    EXPECT_FALSE(s.isApplied());
 }
 
 TEST(T8410ZoneMoveReplacements, DiscardOrGraveyardLineIsAnEnterPrompt)

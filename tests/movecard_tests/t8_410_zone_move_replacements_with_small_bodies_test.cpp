@@ -102,6 +102,10 @@ const char *kScripts[][2] = {
      "Name:Test Plain Spell\nManaCost:2 R\nTypes:Instant\n"
      "A:SP$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.\n"
      "S:Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | EffectZone$ Graveyard | MayPlay$ True\n"},
+    // An instant with neither a permission nor a replacement line of its own: only an Effect can let it be cast.
+    {"bare",
+     "Name:Test Bare Spell\nManaCost:2 R\nTypes:Instant\n"
+     "A:SP$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     // Bösium Strip shape: an Effect holds the may-play permission and the replacement line.
     {"stripper",
      "Name:Test Stripper\nManaCost:3\nTypes:Artifact\n"
@@ -112,6 +116,10 @@ const char *kScripts[][2] = {
      "| ReplaceWith$ MoveExile\n"
      "SVar:MoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // Rest in Peace shape: anything going to a graveyard is exiled instead.
+    {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\nR:Event$ Moved | ActiveZones$ Battlefield | "
+             "Destination$ Graveyard | ValidCard$ Card | ReplaceWith$ Exile\nSVar:Exile:DB$ ChangeZone | Hidden$ "
+             "True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     // Mox Diamond shape: discard a land card to keep it, otherwise it goes to the graveyard.
     {"moxlike",
      "Name:Test Moxlike\nManaCost:0\nTypes:Artifact\n"
@@ -136,9 +144,9 @@ std::string makeDeck()
 {
     DeckList deck;
     const char *names[] = {"Test Bear",    "Test Castwise", "Test Plain Spell", "Test Stripper",
-                           "Test Moxlike", "Forest",        "Test Lichlike"};
-    for (int i = 0; i < 30; ++i) {
-        deck.addCard(names[i % 7], "main");
+                           "Test Moxlike", "Forest",        "Test Lichlike", "Test Rest", "Test Bare Spell"};
+    for (int i = 0; i < 36; ++i) {
+        deck.addCard(names[i % 9], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -379,12 +387,36 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, EffectPermissionExilesTheSp
     ASSERT_FALSE(zone(p, ZoneNames::STACK)->getCards().isEmpty());
     Server_Card *ability = zone(p, ZoneNames::STACK)->getCards().last();
     EXPECT_EQ(resolve(p, ability, activated), Response::RespOk);
-    Server_Card *spell = put(p, "Test Castwise", ZoneNames::GRAVE);
+    Server_Card *spell = put(p, "Test Bare Spell", ZoneNames::GRAVE);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(moveCmd(p, spell, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
     GameEventStorage ges;
     EXPECT_EQ(resolve(p, spell, ges), Response::RespOk);
-    EXPECT_EQ(find(p, ZoneNames::EXILE, "Test Castwise"), spell);
+    EXPECT_EQ(find(p, ZoneNames::EXILE, "Test Bare Spell"), spell);
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, TwoPermissionsForOneSpellLeaveTheRouteToThePlayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *holder = put(p, "Test Stripper", ZoneNames::TABLE);
+    ASSERT_NE(holder, nullptr);
+    GameEventStorage activated;
+    Command_ActivateAbility act;
+    act.set_card_id(holder->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    EXPECT_EQ(p->cmdActivateAbility(act, rc, activated), Response::RespOk);
+    ASSERT_FALSE(zone(p, ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(resolve(p, zone(p, ZoneNames::STACK)->getCards().last(), activated), Response::RespOk);
+    // The spell has its own graveyard permission too, so two permissions would let it be cast: which one was used
+    // is not known, so the exile line is not applied on a guess.
+    Server_Card *spell = put(p, "Test Plain Spell", ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(moveCmd(p, spell, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
+    GameEventStorage ges;
+    resolve(p, spell, ges);
+    EXPECT_EQ(find(p, ZoneNames::EXILE, "Test Plain Spell"), nullptr);
 }
 
 TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, AutomationOffLeavesTheSpellRouteManual)
@@ -417,6 +449,22 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DiscardingALandKeepsTheMoxL
     EXPECT_EQ(find(p, ZoneNames::GRAVE, "Test Moxlike"), nullptr);
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "the discarded land";
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().first()->getName(), QString("Forest"));
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DiscardedLandIsExiledUnderAGraveyardReplacement)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Rest", ZoneNames::TABLE), nullptr);
+    Server_Card *land = put(p, "Forest", ZoneNames::HAND);
+    Server_Card *mox = put(p, "Test Moxlike", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(mox, nullptr);
+    EXPECT_EQ(moveCmd(p, mox, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    if (game->getPendingResolve()) {
+        EXPECT_EQ(answerPrompt(p, {0}), Response::RespOk);
+    }
+    EXPECT_EQ(find(p, ZoneNames::GRAVE, "Forest"), nullptr) << "the discard must not skip Rest in Peace";
 }
 
 TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DecliningTheDiscardSendsTheMoxLikeCardToTheGraveyard)
