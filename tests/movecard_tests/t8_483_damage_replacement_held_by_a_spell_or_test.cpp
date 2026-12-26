@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -549,6 +550,47 @@ TEST_F(DamageReplacementHeldTest, SplitRedirectEffectLapsesAtEndOfTurn)
     ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(crusader->getDamage(), 3);
+}
+
+// Combat damage to the Crusader with the Effect active: the combat path can't deal the rest of a split, so it
+// refuses (the damage is dealt by hand) instead of dropping the rest; nothing is sent on and the Effect stays.
+TEST_F(DamageReplacementHeldTest, SplitRedirectRefusesCombatDamageInsteadOfDroppingTheRest)
+{
+    startGame();
+    Server_Card *crusader = put(players[1], "Test Crusader");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(crusader, nullptr);
+    ASSERT_NE(bear, nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(5);
+    ASSERT_EQ(aimCrusader(players[1], crusader, players[2]), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    Command_DeclareAttacker declare;
+    declare.set_card_id(bear->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirmAtk;
+    confirmAtk.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirmAtk, rc, ges), Response::RespOk);
+    game->setActivePhase(6);
+    Command_DeclareBlocker block;
+    block.set_card_id(crusader->getId());
+    block.set_attacker_player_id(0);
+    block.set_attacker_card_id(bear->getId());
+    block.set_force(true);
+    ASSERT_EQ(players[1]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirmBlk;
+    confirmBlk.set_step(Command_ConfirmCombat::BLOCKERS);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlk, rc, ges), Response::RespOk);
+    Command_DealCombatDamage deal;
+    players[0]->cmdDealCombatDamage(deal, rc, ges); // refuses with a notice, not half dealt
+    EXPECT_EQ(life(players[2]), 40) << "life=" << life(players[2]) << " dmg=" << crusader->getDamage()
+                                    << " notice=" << noticeText(ges).toStdString();
+    EXPECT_EQ(crusader->getDamage(), 0) << "life=" << life(players[2]) << " dmg=" << crusader->getDamage();
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the Effect is not used up by a refused damage";
 }
 
 } // namespace
