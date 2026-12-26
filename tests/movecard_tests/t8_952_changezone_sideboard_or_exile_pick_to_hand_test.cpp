@@ -97,12 +97,16 @@ const char *kScripts[][2] = {
     {"wish", "Name:Test Wish\nManaCost:1 B\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Artifact.YouOwn | "
              "ChangeTypeDesc$ artifact they own | ChangeNum$ 1 | Hidden$ True | Reveal$ True\n"},
+    {"deathwish", "Name:Test Death Wish\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Artifact.YouOwn | "
+                  "ChangeTypeDesc$ artifact they own | ChangeNum$ 1 | Hidden$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Wish", "main");
+    deck.addCard("Test Death Wish", "main");
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Rock", "main");
     }
@@ -385,6 +389,25 @@ TEST_F(WishTest, PickingTheSideboardCardRevealsIt)
         return reveals;
     };
     EXPECT_EQ(pickAndCountReveals("Test Side Rock"), 1) << "CR 701.20: a card from outside the game is revealed";
+}
+
+TEST_F(WishTest, APlainSideboardPickWithoutRevealStaysSecret)
+{
+    startGame();
+    exile(players[0], "Test Rock", false);
+    Server_Card *spell = put(players[0], "Test Death Wish", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(optionIndex(game->getPendingResolve()->spec, "Test Side Rock"));
+    ResponseContainer rc(0);
+    GameEventStorage picked;
+    EXPECT_EQ(players[0]->cmdPromptResponse(pick, rc, picked), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::HAND, "Test Side Rock"), 1);
+    for (const auto *item : picked.getGameEventList()) {
+        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_RevealCards::ext));
+    }
 }
 
 TEST_F(WishTest, PickingTheExiledCardPutsItInHand)
