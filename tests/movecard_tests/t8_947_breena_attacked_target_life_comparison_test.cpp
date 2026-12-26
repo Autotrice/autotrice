@@ -375,7 +375,7 @@ protected:
     do {                                                                                                               \
         EXPECT_EQ(counters(breena), 0);                                                                                \
         EXPECT_EQ(counters(bear), 0);                                                                                  \
-        EXPECT_EQ(zone(attacker, ZoneNames::HAND)->getCards().size(), handBefore);                                     \
+        EXPECT_EQ(static_cast<int>(zone(attacker, ZoneNames::HAND)->getCards().size()), handBefore);                                     \
     } while (false)
 
 // B (20) attacks C (10, the lowest): C does not have more life than another opponent, so nothing happens.
@@ -401,13 +401,14 @@ TEST_F(T8947BreenaTest, AttackingAHigherLifeOpponentDrawsAndPutsCounters)
     setLife(players[2], 10);
     Server_Card *bear = nullptr;
     const QList<Server_Card *> found = attack(2, 1, bear);
-    ASSERT_EQ(found.size(), 1) << "offers for A";
+    ASSERT_EQ(static_cast<int>(found.size()), 1) << "offers for A";
     const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "the resolution finished without a prompt";
-    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handBefore + 1);
-    EXPECT_EQ(counters(breena) + counters(bear), 2) << "two counters on one creature";
+    EXPECT_EQ(static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size()), handBefore + 1);
+    EXPECT_EQ(counters(breena), 2) << "two counters on the chosen creature (Breena)";
+    EXPECT_EQ(counters(bear), 0);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_NOTHING_HAPPENED(breena, bear, players[2], handBefore);
@@ -450,13 +451,48 @@ TEST_F(T8947BreenaTest, LifeLostBeforeResolutionSkipsTheDrawAndTheCounters)
     setLife(players[2], 10);
     Server_Card *bear = nullptr;
     const QList<Server_Card *> found = attack(2, 1, bear);
-    ASSERT_EQ(found.size(), 1);
+    ASSERT_EQ(static_cast<int>(found.size()), 1);
     const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
     setLife(players[1], 10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_NOTHING_HAPPENED(breena, bear, players[2], handBefore);
+}
+
+// Breena's controller attacking a higher-life opponent counts too ("a player attacks"): A draws and A gets counters.
+TEST_F(T8947BreenaTest, TheControllerAttackingAHigherLifeOpponentAlsoFires)
+{
+    startGame();
+    Server_Card *breena = put(players[0], "Test Breena");
+    ASSERT_NE(breena, nullptr);
+    setLife(players[1], 20);
+    setLife(players[2], 10);
+    Server_Card *bear = nullptr;
+    const QList<Server_Card *> found = attack(0, 1, bear);
+    ASSERT_EQ(static_cast<int>(found.size()), 1);
+    const int handBefore = static_cast<int>(zone(players[0], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
+    // A has Breena and a bear, so A is asked which creature gets the counters: pick Breena.
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "A chooses the creature";
+    int pick = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == breena->getId()) {
+            pick = i;
+        }
+    }
+    ASSERT_GE(pick, 0);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(unsigned(pick));
+    ResponseContainer answerRc(0);
+    GameEventStorage answered;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, answerRc, answered), Response::RespOk);
+    EXPECT_EQ(static_cast<int>(zone(players[0], ZoneNames::HAND)->getCards().size()), handBefore + 1);
+    EXPECT_EQ(counters(breena), 2);
+    EXPECT_EQ(counters(bear), 0);
 }
 
 // An earlier link that changes life makes the later life condition unstable: stays refused.
