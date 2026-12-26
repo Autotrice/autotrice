@@ -2889,7 +2889,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // I-009: the stack alone or with the battlefield. The card goes to the hand, exile or the top or bottom of the
         // library.
         for (const QString &part : originSet) {
-            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield")) {
+            // T8-953: a graveyard card among the targets (Endless Detour) goes to its owner's library, the only
+            // destination the Graveyard part keeps.
+            const bool graveCard =
+                part == QLatin1String("Graveyard") && destination == QLatin1String("Library") &&
+                ability.param(QStringLiteral("ValidTgts")).contains(QLatin1String("inZoneGraveyard"));
+            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield") && !graveCard) {
                 reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + part);
             }
         }

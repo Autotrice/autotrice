@@ -236,6 +236,13 @@ const char *kAetherGust =
     "or "
     "bottom of their library.\n";
 
+// T8-953: Endless Detour's shape: a spell, a nonland permanent or a graveyard card; its owner picks top or bottom.
+const char *kEndlessDetour =
+    "Name:Test Instant Detour\nManaCost:2 U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | TgtZone$ "
+    "Battlefield,Stack,Graveyard | AlternativeDecider$ TargetedOwner | Origin$ Battlefield,Stack,Graveyard | "
+    "Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1\n";
+
 // CHANGEZONE-V3: Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
 const char *kArcBlade =
     "Name:Test Sorcery Delta\nManaCost:2 R R\nTypes:Sorcery\n"
@@ -285,9 +292,13 @@ std::string makeDeck()
                              "Test Pick Forced",
                              "Test Bear",
                              "Test Bear",
+                             "Test Bear",
                              "Test Sorcery Alpha",
                              "Test Sorcery Bravo",
                              "Test Instant Charlie",
+                             "Test Instant Detour",
+                             "Test Instant Detour",
+                             "Test Instant Detour",
                              "Test Sorcery Delta",
                              "Test Instant Echo",
                              "Test Reanimate Any",
@@ -355,6 +366,7 @@ protected:
         server.library.addScript("persist", kPersist);
         server.library.addScript("evilreawakened", kEvilReawakened);
         server.library.addScript("aethergust", kAetherGust);
+        server.library.addScript("endlessdetour", kEndlessDetour);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1795,6 +1807,74 @@ TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNoti
     EXPECT_TRUE(foundNotice);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+// T8-953: Endless Detour on a spell, a nonland permanent and a graveyard card: the OWNER picks top or bottom.
+TEST_F(ZoneEffectTest, EndlessDetourOwnerPlacesEachKindOfTarget)
+{
+    startGame();
+    struct Case
+    {
+        const char *from;
+        unsigned answer;
+    };
+    for (const Case &c : {Case{ZoneNames::STACK, 0}, Case{ZoneNames::TABLE, 1}, Case{ZoneNames::GRAVE, 1}}) {
+        Server_Card *victim = put(players[1], "Test Bear", c.from);
+        Server_Card *spell = put(players[0], "Test Instant Detour", ZoneNames::STACK);
+        ASSERT_TRUE(victim && spell);
+        const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+        ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk) << c.from;
+        GameEventStorage ges;
+        ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << c.from;
+        const Event_PromptRequest request = requestOf(ges);
+        EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId()) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 1) << "nothing moves before the answer";
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {c.answer}, done), Response::RespOk) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 0) << c.from;
+        ASSERT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library + 1) << c.from;
+        const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
+        EXPECT_EQ((c.answer == 0 ? deck.first() : deck.last())->getName(), QStringLiteral("Test Bear")) << c.from;
+
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 1) << c.from;
+        EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library) << c.from;
+        // clear for the next round
+        for (Server_Player *p : {players[0], players[1]}) {
+            for (const char *z : {ZoneNames::STACK, ZoneNames::TABLE, ZoneNames::GRAVE}) {
+                Server_CardZone *from = zone(p, z);
+                while (!from->getCards().isEmpty()) {
+                    CardToMove move;
+                    move.set_card_id(from->getCards().first()->getId());
+                    GameEventStorage clear;
+                    p->moveCard(clear, from, {&move}, zone(p, ZoneNames::EXILE), 0, 0);
+                }
+            }
+        }
+    }
+}
+
+TEST_F(ZoneEffectTest, EndlessDetourRefusesALandPermanent)
+{
+    startGame();
+    Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Instant Detour", ZoneNames::STACK);
+    ASSERT_TRUE(forest && spell);
+    arrow(players[0], spell, forest);
+    GameEventStorage ges;
+    resolveWith(players[0], spell, ges);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().last()->getName() == QStringLiteral("Forest"), false);
+}
+
+TEST_F(ZoneEffectTest, EndlessDetourSupportCheckNoLongerReportsTheGraveyardOrigin)
+{
+    using rules::ScriptAbility;
+    const QStringList reasons = rules::checkAbilityLink(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | TgtZone$ "
+        "Battlefield,Stack,Graveyard | AlternativeDecider$ TargetedOwner | Origin$ Battlefield,Stack,Graveyard | "
+        "Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 } // namespace

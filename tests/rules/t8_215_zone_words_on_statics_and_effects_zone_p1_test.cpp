@@ -118,17 +118,15 @@ TEST(T8_215ZoneWordsP1, ImprintedPickFromGraveyardOrExileIsRead)
     EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Exile")) << joined(reasons);
 }
 
-TEST(T8_215ZoneWordsP1, TargetedStackBattlefieldOrGraveyardCardStaysManual)
+TEST(T8_215ZoneWordsP1, TargetedStackBattlefieldOrGraveyardCardIsRead)
 {
-    // Endless Detour: a targeted spell, permanent or graveyard card is put into its owner's library. The server picks
-    // the move by the first origin (battlefield), so a graveyard card would be planned as a battlefield one. Missing:
-    // a per-card origin for the targeted move.
+    // Endless Detour: a targeted spell, permanent or graveyard card is put into its owner's library (T8-953).
     const QStringList reasons =
         reasonsOf("SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | "
                   "TgtZone$ Battlefield,Stack,Graveyard | Origin$ Battlefield,Stack,Graveyard | Destination$ Library | "
                   "AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library | "
                   "LibraryPositionAlternative$ -1");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
 }
 
 TEST(T8_215ZoneWordsP1, CommandZoneExileStaysManual)
