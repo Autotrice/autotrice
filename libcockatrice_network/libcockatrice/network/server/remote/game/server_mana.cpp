@@ -6438,6 +6438,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Retrace);
                     }
+                    // KW-BEAMMEUP: cast from the graveyard for its Beam me up cost plus returning a creature you
+                    // control; the spell is exiled as it leaves the stack (the mark set once the payment is accepted).
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = printedAlt(rules::AltCastSpec::BeamMeUp);
+                        if (alt.kind == rules::AltCastSpec::BeamMeUp) {
+                            exileOnceGrantedJumpStart = true;
+                        }
+                    }
                     if ((alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) &&
                         !request.hasAltPicks &&
                         (!castFacts.castSources.isEmpty() ||
@@ -6478,6 +6486,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             result.issues << (alt.kind == rules::AltCastSpec::JumpStart
                                                   ? QStringLiteral("priced with its Jump-start cost")
                                                   : QStringLiteral("priced with its Retrace cost"));
+                        } else if (alt.kind == rules::AltCastSpec::BeamMeUp) {
+                            cost = alt.cost;
+                            rules::AltCostPick ret;
+                            if (!rules::graveyardKeywordPick(alt, ret)) {
+                                return refusedPayment(
+                                    result, QStringLiteral("%1: its Beam me up return can't be read: pay by hand")
+                                                .arg(result.cardName));
+                            }
+                            graveyardPick = ret;
+                            result.issues << QStringLiteral("priced with its Beam me up cost");
                         } else {
                             cost = alt.cost;
                             escapeApplied = alt.kind == rules::AltCastSpec::Escape;
@@ -7226,11 +7244,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // can't make is refused, since paying only the mana would be the wrong cost.
         const QList<Server_Card *> candidates = altPickCards(game, player, *library, *graveyardPick, spell);
         if (candidates.size() < graveyardPick->count) {
-            if (graveyardPick->kind == rules::AltCostPick::Discard) {
+            if (graveyardPick->kind == rules::AltCostPick::Discard ||
+                graveyardPick->kind == rules::AltCostPick::ReturnToHand) {
                 gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                  QStringLiteral("no card to discard for it"), QStringLiteral("mana"));
+                                  QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
                 return refusedPayment(
-                    result, QStringLiteral("%1: nothing to discard for it: pay by hand").arg(result.cardName));
+                    result, QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
             }
             result.issues
                 << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(graveyardPick->raw);
