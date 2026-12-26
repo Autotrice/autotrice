@@ -125,11 +125,10 @@ QStringList dumpReasons(const QString &file)
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // A permanent that copies each spell its controller casts (CR 707.10).
-    {"echo",
-     "Name:Test Echo\nManaCost:2\nTypes:Enchantment\n"
-     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
-     "Execute$ TrigCopy\n"
-     "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | AILogic$ Always\n"},
+    {"echo", "Name:Test Echo\nManaCost:2\nTypes:Enchantment\n"
+             "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+             "Execute$ TrigCopy\n"
+             "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | AILogic$ Always\n"},
 };
 
 std::string makeDeck()
