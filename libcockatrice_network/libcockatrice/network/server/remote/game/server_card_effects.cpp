@@ -6275,6 +6275,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
              (link.has(QStringLiteral("ConditionCheckSVar")) ||
               link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
               link.has(QStringLiteral("RememberPlayed")) ||
+              // The top card of the library (Galvanoth) is known only after the reveal, and its ConditionDefined$ gate
+              // is judged then, so the "may" is asked in PlayHandler::plan, not blindly up front.
+              link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary") ||
               // T8-601: an `Amount$ X` ("up to X") Play picks and confirms in PlayHandler::plan, once its cards
               // are known (a dig reveals them first), not in a blind "Do you want to Play?" up front.
               (link.has(QStringLiteral("Amount")) && !link.param(QStringLiteral("Amount")).trimmed().isEmpty() &&
