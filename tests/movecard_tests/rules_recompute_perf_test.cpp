@@ -17,6 +17,7 @@
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -481,6 +482,82 @@ protected:
         // Prime initial statics once.
         GameEventStorage ges;
         game->recomputeStatics(ges);
+    }
+
+    /// #3911: cycles a card and passes the turn on a large board with a Humility.
+    void measureTurnChangeWithAbilityRemoval(bool unsureTypes)
+    {
+        QList<Server_Card *> lands;
+        QList<Server_Card *> flyers;
+        Server_Card *bolt = nullptr;
+        populateLargeBoard(lands, flyers, bolt);
+        for (int i = 0; i < 2; ++i) {
+            if (unsureTypes) {
+                ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
+            }
+            ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
+        }
+        if (unsureTypes) {
+            ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Starfield")), nullptr);
+        }
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+        // An empty stack: nothing holds the turn, and the server moves on to the main phase by itself.
+        {
+            CardToMove away;
+            away.set_card_id(bolt->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&away},
+                                           zone(players[0], ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+        while (zone(players[0], ZoneNames::GRAVE)->getCards().size() < 60 &&
+               zone(players[0], ZoneNames::DECK)->getCards().size() > 5) {
+            CardToMove top;
+            top.set_card_id(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&top},
+                                           zone(players[0], ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+        const int buried = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+        ASSERT_GE(buried, 40);
+        ASSERT_NE(makeCard(players[1], QStringLiteral("Test Humility")), nullptr);
+        Server_Card *cycler = makeCard(players[0], QStringLiteral("Test Free Cycler"), ZoneNames::HAND);
+        {
+            GameEventStorage ges;
+            game->recomputeStatics(ges);
+        }
+        // Without the removal there would be nothing to measure.
+        ASSERT_EQ(abilityLossOf(game, server.library, flyers.last()).kind,
+                  unsureTypes ? AbilityLossKind::Unknown : AbilityLossKind::Lost);
+        if (!unsureTypes) {
+            ASSERT_EQ(flyers.last()->getPT(), QStringLiteral("2/2")) << "1/1 from Humility, +1/+1 from its Test Anthem";
+        }
+
+        const int inHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+        const double cycled = cycleMs(players[0], cycler);
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), buried + 1);
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), inHand) << "one card cycled, one drawn";
+
+        // The next player untaps a full board.
+        for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+            card->setTapped(true);
+        }
+        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        double turn = nextTurnMs(players[0]);
+        if (game->handSizeHeldPlayer() != -1) {
+            // Over the hand limit: the turn goes on once the player keeps the hand.
+            GameEventStorage ges;
+            const auto start = std::chrono::steady_clock::now();
+            ASSERT_TRUE(game->keepHandSize(players[0]->getPlayerId(), ges));
+            turn += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+        std::cerr << "[PERF] TurnChangeAndCyclingLatencyWithAbilityRemoval" << (unsureTypes ? "AndUnsureTypes" : "")
+                  << ": cycle=" << cycled << " ms (" << buried << " cards in the graveyard), nextTurn=" << turn
+                  << " ms\n";
+        EXPECT_LT(cycled, 500.0);
+        EXPECT_LT(turn, 500.0);
     }
 };
 
@@ -1338,69 +1415,17 @@ TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
 }
 
 /// #3911: with Humility out, every read of a creature's abilities has to look for the removal first.
+/// Two boards: one where Humility works, and one with permanents that are creatures only under a condition (a devotion
+/// god, Starfield of Nyx). There the server can't tell what is a creature, so it leaves Humility to the players, but it
+/// still looks for the removal each time.
 TEST_F(RulesRecomputePerfTest, TurnChangeAndCyclingLatencyWithAbilityRemoval)
 {
-    QList<Server_Card *> lands;
-    QList<Server_Card *> flyers;
-    Server_Card *bolt = nullptr;
-    populateLargeBoard(lands, flyers, bolt);
-    for (int i = 0; i < 2; ++i) {
-        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
-        ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
-    }
-    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Starfield")), nullptr);
-    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
-    // An empty stack: nothing holds the turn, and the server moves on to the main phase by itself.
-    {
-        CardToMove away;
-        away.set_card_id(bolt->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&away},
-                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
-    }
-    while (zone(players[0], ZoneNames::GRAVE)->getCards().size() < 60 &&
-           zone(players[0], ZoneNames::DECK)->getCards().size() > 5) {
-        CardToMove top;
-        top.set_card_id(0);
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&top},
-                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
-    }
-    const int buried = zone(players[0], ZoneNames::GRAVE)->getCards().size();
-    ASSERT_GE(buried, 40);
-    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Humility")), nullptr);
-    Server_Card *cycler = makeCard(players[0], QStringLiteral("Test Free Cycler"), ZoneNames::HAND);
-    {
-        GameEventStorage ges;
-        game->recomputeStatics(ges);
-    }
-    ASSERT_EQ(flyers.last()->getPT(), QStringLiteral("1/1")) << "Humility has to work for this to measure anything";
+    measureTurnChangeWithAbilityRemoval(false);
+}
 
-    const int inHand = zone(players[0], ZoneNames::HAND)->getCards().size();
-    const double cycled = cycleMs(players[0], cycler);
-    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), buried + 1);
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), inHand) << "one card cycled, one drawn";
-
-    // The next player untaps a full board.
-    for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
-        card->setTapped(true);
-    }
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
-    double turn = nextTurnMs(players[0]);
-    if (game->handSizeHeldPlayer() != -1) {
-        // Over the hand limit: the turn goes on once the player keeps the hand.
-        GameEventStorage ges;
-        const auto start = std::chrono::steady_clock::now();
-        ASSERT_TRUE(game->keepHandSize(players[0]->getPlayerId(), ges));
-        turn += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    }
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
-    std::cerr << "[PERF] TurnChangeAndCyclingLatencyWithAbilityRemoval: cycle=" << cycled << " ms (" << buried
-              << " cards in the graveyard), nextTurn=" << turn << " ms\n";
-    EXPECT_LT(cycled, 500.0);
-    EXPECT_LT(turn, 500.0);
+TEST_F(RulesRecomputePerfTest, TurnChangeAndCyclingLatencyWithAbilityRemovalAndUnsureTypes)
+{
+    measureTurnChangeWithAbilityRemoval(true);
 }
 
 /// #3911: what these reads look for first is the card's own line; a creature that lost it still doesn't count.
