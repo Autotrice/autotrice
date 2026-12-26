@@ -254,6 +254,9 @@ protected:
 // `Defined$ BottomOfLibrary` is a named library card the server reads (Grenzo, Dungeon Warden).
 TEST(T8811OriginWords, BottomOfLibraryMoveIsRead)
 {
+    if (reasonsOf(QStringLiteral("grenzo_dungeon_warden")) == QStringList{QStringLiteral("SKIP")}) {
+        GTEST_SKIP() << "no Forge card scripts";
+    }
     EXPECT_EQ(reasonsOf(QStringLiteral("grenzo_dungeon_warden")).join(QLatin1Char(',')).toStdString(), "");
 }
 
