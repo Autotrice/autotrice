@@ -1057,8 +1057,8 @@ public:
         QHash<QString, Server_Card *> hosts;
         QHash<QString, QList<EffectTarget>> movers;
         for (Server_Card *card : table->getCards()) {
-            if (card == ctx.targetCard || card->getParentCard() || card->isOfferedTrigger() || card->getFaceDown() ||
-                (ctx.isLeaving && ctx.isLeaving(card))) {
+            if (!serverrules::exists(card) || card == ctx.targetCard || card->getParentCard() ||
+                card->isOfferedTrigger() || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
             const rules::Match match = selector.matches(serverrules::factsOf(
@@ -1237,8 +1237,7 @@ public:
         prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
                                                               : QStringLiteral("Choose a permanent to attach");
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(p)) {
                 if (card == fixed || (ctx.isLeaving && ctx.isLeaving(card)) || card->isOfferedTrigger() ||
                     card->getFaceDown()) {
                     continue;

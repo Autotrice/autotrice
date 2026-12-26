@@ -485,6 +485,24 @@ TEST_F(CostChangeTest, CountedReductionIsCountedWhenPriced)
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
 }
 
+/// #3913: a phased-out permanent changes no costs.
+TEST_F(CostChangeTest, APhasedOutCostStaticChangesNoCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *crowd = put(p, "Test Crowd");
+    put(p, "Test Bear");
+    put(p, "Test Bear");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    for (const bool phasedOut : {false, true, false}) {
+        crowd->setPhasedOut(phasedOut);
+        GameEventStorage preview;
+        const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+        ASSERT_EQ(planned.code, Response::RespOk);
+        EXPECT_EQ(planned.response.cost(), phasedOut ? "2 W" : "W");
+    }
+}
+
 /// GRANT-COST: a cost static a permanent grants (`AddStaticAbility$ ReduceCost`) prices spells while a receiver is out.
 TEST_F(CostChangeTest, AGrantedCostStaticReducesWhileAReceiverIsOnTheBattlefield)
 {

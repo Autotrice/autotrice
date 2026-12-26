@@ -164,11 +164,7 @@ bool basicLandMoveTouches(Server_Game *game,
         return true;
     }
     for (Server_Player *player : livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
             if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
                 return true;
@@ -15769,8 +15765,7 @@ QString runResolveSegment(SegmentContext &seg,
                             "this effect acts on tokens made earlier in this resolve; resolve it by hand");
                     }
                     for (Server_Player *p : players) {
-                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                             const rules::CardFace *holderFace =
                                 holder->getFaceDown() ? nullptr : faceOf(library, holder);
                             for (const rules::ScriptAbility &r :

@@ -200,8 +200,7 @@ public:
             if (playerNamesCards && defined.kind == rules::DefinedSpec::ValidCards && defined.selector.isSupported()) {
                 // The shared Defined$ reader does not fill the targeted player's facts, so each card of that
                 // player's battlefield is matched here with the player known as the targeted one.
-                Server_CardZone *table = ctx.targetPlayer->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                for (Server_Card *card : serverrules::permanentsOf(ctx.targetPlayer)) {
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, ctx.targetPlayer == ctx.caster);
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = true;

@@ -334,11 +334,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         QStringLiteral("AddType"),         QStringLiteral("RemoveType"),         QStringLiteral("SetType"),
         QStringLiteral("RemoveLandTypes"), QStringLiteral("RemoveAllAbilities"), QStringLiteral("AddAbility")};
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             if (card->getFaceDown()) {
                 continue;
             }
@@ -780,11 +776,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
     } else {
         for (Server_Player *other : serverrules::livePlayers(game)) {
-            const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : serverrules::permanentsOf(other)) {
                 scanPermanent(card, other);
             }
         }
@@ -809,11 +801,7 @@ QString eachColorLetters(const rules::ManaAbility &ability,
     known = true;
     QStringList names;
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
             const rules::Match match = ability.eachColorValid.matches(facts);
             if (match == rules::Match::Unknown) {
@@ -918,7 +906,9 @@ QString bonusLetters(Server_Game *game,
             }
             const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
             for (const Server_Card *held : zone->getCards()) {
-                holders.append({holder, held, fromCommand});
+                if (serverrules::exists(held)) {
+                    holders.append({holder, held, fromCommand});
+                }
             }
         }
     }
@@ -3376,11 +3366,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
     if (!manaChangingPermanent(game, library).isEmpty()) {
         return result;
     }
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    if (!table) {
-        return result;
-    }
-    for (const Server_Card *card : table->getCards()) {
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
             continue;
         }
@@ -5313,7 +5299,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || card == spell) {
+                if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
                 }
                 const rules::CardFace *face = serverrules::faceOf(library, card);

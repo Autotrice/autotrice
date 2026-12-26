@@ -252,7 +252,7 @@ public:
         for (Server_Player *player : players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             QList<Server_Card *> creatures;
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (ctx.isLeaving && ctx.isLeaving(card)) {
                     continue;
                 }
@@ -353,7 +353,7 @@ public:
         // The amassing player's Armies, from the live board.
         Server_CardZone *table = actor->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> armies;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(actor)) {
             if (card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
