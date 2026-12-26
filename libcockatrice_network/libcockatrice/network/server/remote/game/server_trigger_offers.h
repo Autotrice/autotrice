@@ -80,6 +80,10 @@ struct TriggerEvent
         -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
+    /// AbilityActivated: the cost taps cards (`tapXType`) that are not chosen yet. A static line that remembers them
+    /// (`TriggeredSpellAbility>TappedCards`) waits for the event noted once they are.
+    bool tappedCostPending = false;
+    bool tappedCostPaid = false;    ///< AbilityActivated: the second note, made when the cost's tapped cards are known
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.

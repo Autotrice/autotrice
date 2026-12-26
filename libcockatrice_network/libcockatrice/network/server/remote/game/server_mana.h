@@ -204,6 +204,10 @@ struct ManaRecord
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
+    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). Any
+    /// record after it is that line's run, and has to be undone before this payment.
+    bool tappedNoted = false;
+    int tappedNoteResolveId = -1;
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
     /// PayCost (KW-SADDLE): what each creature tapped to saddle remembered before the payment (card id, epoch, Mount

@@ -354,13 +354,13 @@ TEST(T8738Parse, UlamogsDespoilerIsSupported)
     EXPECT_TRUE(dumpReasons("u/ulamogs_despoiler.txt").isEmpty());
 }
 
-// Still manual: the cards tapped to pay an activation are not recorded on the activation event.
-TEST(T8738Parse, VodalianWarMachineStaysManual)
+// The cards tapped to pay an activation are remembered by the static AbilityCast line (t8_738_war_machine_test).
+TEST(T8738Parse, VodalianWarMachineIsSupported)
 {
     if (realScript("v/vodalian_war_machine.txt").isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    EXPECT_FALSE(dumpReasons("v/vodalian_war_machine.txt").isEmpty());
+    EXPECT_TRUE(dumpReasons("v/vodalian_war_machine.txt").isEmpty());
 }
 
 /// Geth's Summons keeps the corrupted opponents as it is cast, but its target count (`OneEach`) and its second

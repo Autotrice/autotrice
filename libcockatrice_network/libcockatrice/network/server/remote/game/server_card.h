@@ -942,6 +942,9 @@ private:
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
     int riderActivationIndex = -1;
+    /// What the activation was (`Event::activationKinds`), kept so a second note of it (once the tapped cards are
+    /// chosen) tells watchers the same.
+    QStringList offeredActivationKinds;
     bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
@@ -2458,6 +2461,14 @@ public:
     int getOfferedAbility() const
     {
         return offeredAbility;
+    }
+    const QStringList &getOfferedActivationKinds() const
+    {
+        return offeredActivationKinds;
+    }
+    void setOfferedActivationKinds(const QStringList &kinds)
+    {
+        offeredActivationKinds = kinds;
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
