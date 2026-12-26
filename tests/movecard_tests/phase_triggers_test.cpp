@@ -1310,3 +1310,22 @@ TEST_F(PhaseTriggersTest, SolvedCaseSelectorIsRead)
 }
 
 } // namespace
+
+TEST(PhaseTriggerParse, EnchantedControllerDeciderIsTheTurnPlayerWhenValidPlayerIsTheSame)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedController | TriggerZones$ Battlefield | "
+        "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.optional);
+    EXPECT_EQ(spec.optionalDecider, rules::TriggerSpec::TriggerPlayer::TriggeredPlayer);
+    EXPECT_EQ(spec.player, rules::TriggerSpec::PlayerFilter::EnchantedController);
+}
+
+TEST(PhaseTriggerParse, EnchantedControllerDeciderWithOtherValidPlayerKeepsItsReason)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+        "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
+    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:Phase.OptionalDecider")));
+}
