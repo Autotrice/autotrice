@@ -121,13 +121,12 @@ const char *kScripts[][2] = {
      "SVar:DBPlaneswalk:DB$ Planeswalk | Optional$ True | SpellDescription$ Planeswalk\n"
      "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
-    {"blankvote",
-     "Name:Test Blank Vote\nManaCost:1\nTypes:Sorcery\n"
-     "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSpace\n"
-     "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
-     "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos\n"
-     "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
-     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
+    {"blankvote", "Name:Test Blank Vote\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSpace\n"
+                  "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
+                  "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos\n"
+                  "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
+                  "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
     {"pathanimist",
      "Name:Test Path\nManaCost:3 G\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | ChangeNum$ 2 | "
@@ -431,8 +430,9 @@ TEST_F(DiceCoinsTest, VoteBetweenPlaneswalkAndChaosEnsuesLogsTheChosenBranch)
 // its SubAbility chain still runs.
 TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunning)
 {
-    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | SubAbility$ A | SpellDescription$ ,,")),
-              QStringList{});
+    EXPECT_EQ(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | SubAbility$ A | SpellDescription$ ,,")),
+        QStringList{});
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
     for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
