@@ -284,8 +284,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         const quint64 stamp = (receiver->getTimestamp() && grantor.source->getTimestamp())
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
-        const GrantedSurvival survival =
-            grantedSurvives(receiverLoss, stamp, lineRemovesAbilities(outer));
+        const GrantedSurvival survival = grantedSurvives(receiverLoss, stamp, lineRemovesAbilities(outer));
         if (survival == GrantedSurvival::Lost) {
             continue;
         }
