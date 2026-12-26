@@ -548,6 +548,9 @@ public:
                 !reason.isEmpty()) {
                 return reason;
             }
+            if (named.isEmpty() && defined == QStringLiteral("Convoked")) {
+                return {}; // nobody convoked (or they all left): no creature connives
+            }
             if (named.isEmpty()) {
                 return QStringLiteral("no creature is left to connive; resolve it by hand");
             }

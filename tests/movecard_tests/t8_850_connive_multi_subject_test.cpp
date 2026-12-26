@@ -403,4 +403,24 @@ TEST_F(ConniveMultiTest, SeveralCreaturesWithADrawReplacementStayManual)
     EXPECT_EQ(plusCounters(bearA) + plusCounters(ogreB), 0);
 }
 
+/// Nobody convoked (or every convoker left): the connive has no subject and does nothing; the chain is not refused.
+TEST_F(ConniveMultiTest, NoConvokingCreatureConnivesNobody)
+{
+    startGame();
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = convokedSpell({});
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int life = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1) << "the earlier link still ran";
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
 } // namespace
