@@ -5250,10 +5250,10 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
     // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
-    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",     "Reveal",
-                                          "NoReveal",         "Defined",          "DestinationZone", "DestinationZone2",
-                                          "LibraryPosition2", "SpellDescription", "StackDescription",
-                                          "LibraryPosition", "RestRandomOrder", "SubAbility"};
+    static const QSet<QString> digKeys = {
+        "DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",           "NoReveal",
+        "Defined",          "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription",
+        "StackDescription", "LibraryPosition", "RestRandomOrder",  "SubAbility"};
     static const QSet<QString> digUntilKeys = {"Valid",
                                                "ValidDescription",
                                                "FoundDestination",
