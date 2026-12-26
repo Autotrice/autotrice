@@ -1661,6 +1661,8 @@ TEST_F(PhasedOutTurnTest, ABoardPhasedOutByASpellDoesNothingUntilItIsBack)
         EXPECT_EQ(threeDamageBecomes(theirs), acting ? 6 : 3);
     };
     expectActing(true);
+    GameEventStorage ges;
+    game->recomputeStatics(ges); // the cards above came without a command: their P/T isn't worked out yet
     const QStringList before = dump();
 
     ASSERT_EQ(run(mine, resolveCommand(shelter)), Response::RespOk);
