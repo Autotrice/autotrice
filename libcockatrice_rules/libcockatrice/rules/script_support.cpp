@@ -7823,15 +7823,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QString &numberChooser,
                                            bool lateStore)
 {
-    // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with the
-    // link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
+    // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with
+    // the link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
     if (BranchPlan::hasArmGate(withUnless)) {
         QStringList both = checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars,
                                                    triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore);
         ScriptAbility own = BranchPlan::armGateAsPlain(withUnless);
-        own.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("BranchSideDescription");
-        });
+        own.params.removeIf(
+            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("BranchSideDescription"); });
         both.append(checkAbilityLinkInChain(own, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget,
                                             numberChooser, lateStore));
         both.removeDuplicates();
