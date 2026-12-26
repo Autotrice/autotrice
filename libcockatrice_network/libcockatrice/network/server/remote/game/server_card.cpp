@@ -208,6 +208,9 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
 {
     rolledResults.clear();
+    if (fromZone != toZone) {
+        storedDice.clear(); // a reposition on the same zone keeps the object
+    }
     randomChoiceOffers.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;

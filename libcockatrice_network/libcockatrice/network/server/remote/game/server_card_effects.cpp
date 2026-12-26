@@ -2126,6 +2126,96 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
     filter(out.mutable_unknown_cards());
 }
 
+/// Whether @p link picks a stack object that has targets (`TargetType$ SpellAbility.numTargets GE1`, Wyll's Reversal):
+/// a spell or an ability on the stack that someone has drawn an arrow from.
+bool picksStackObjectWithTargets(const rules::ScriptAbility &link)
+{
+    if (link.api != QLatin1String("TargetOnly") || !link.has(QStringLiteral("TargetType"))) {
+        return false;
+    }
+    rules::StackTargetKinds::Options options;
+    options.spellAbilityBase = true;
+    options.minTargets = true;
+    const rules::StackTargetKinds kinds =
+        rules::StackTargetKinds::parse(link.param(QStringLiteral("TargetType")).trimmed(), options);
+    if (!kinds.isSupported() || kinds.terms.isEmpty()) {
+        return false;
+    }
+    // Only the plain shape script_support reads: a bare `SpellAbility.numTargets GE1` (a `TargetType$ Spell` pick
+    // stays on the ordinary card legality).
+    for (const rules::StackTargetKinds::Term &term : kinds.terms) {
+        if (term.kind != rules::StackTargetKinds::Kind::Any || term.ctrl != rules::StackTargetKinds::Ctrl::Any ||
+            term.hasSelector || term.singleTarget || term.minTargets != 1 ||
+            term.targeting != rules::StackTargetKinds::Targeting::None) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The legality of @p card as the stack object a link with `TargetType$ SpellAbility.numTargets GE1` picks: a spell or
+/// an ability token other than @p spell that has at least one arrow. An ability token is judged by its source, the
+/// way a counterspell reads it.
+Legality stackObjectWithTargetsLegality(const rules::CardScriptLibrary &library,
+                                        Server_Player *caster,
+                                        const rules::TargetSpec &spec,
+                                        const QString &valid,
+                                        const Server_Card *card,
+                                        const Server_Card *spell,
+                                        const Server_Card *source,
+                                        const QStringList &otherZones,
+                                        Server_Player *&controller,
+                                        QString &reason,
+                                        std::optional<int> xValue)
+{
+    if (card->isOfferedTrigger() || card->isOfferedAbility()) {
+        Server_CardZone *zone = card->getZone();
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card == spell) {
+            reason = QStringLiteral("%1 is not another object on the stack").arg(nameOf(card));
+            return Legality::Illegal;
+        }
+        controller = dynamic_cast<Server_Player *>(zone->getPlayer());
+        if (!controller || controller->getConceded()) {
+            reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
+            return Legality::Unknown;
+        }
+        const Server_Card *abilitySource = card->getOfferedTriggerSource();
+        if (abilitySource) {
+            const rules::Match sourceMatch =
+                spec.cards.matches(factsOf(library, abilitySource, controller == caster, false));
+            if (sourceMatch == rules::Match::No) {
+                reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
+                return Legality::Illegal;
+            }
+            if (sourceMatch == rules::Match::Unknown) {
+                reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+                return Legality::Unknown;
+            }
+        } else {
+            bool anySource = !spec.cardTerms.isEmpty();
+            for (const QString &term : spec.cardTerms) {
+                anySource = anySource && (term == QLatin1String("Card") || term == QLatin1String("Emblem"));
+            }
+            if (!anySource) {
+                reason = QStringLiteral("the source of %1 is gone, so %2 can't be checked; resolve it by hand")
+                             .arg(nameOf(card), valid);
+                return Legality::Unknown;
+            }
+        }
+    } else {
+        const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
+                                                     otherZones, spell, xValue);
+        if (legality != Legality::Legal) {
+            return legality;
+        }
+    }
+    if (!controller || arrowsFrom(controller, card).isEmpty()) {
+        reason = QStringLiteral("%1 has no targets").arg(nameOf(card));
+        return Legality::Illegal;
+    }
+    return Legality::Legal;
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -2166,13 +2256,15 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality = link.api == QLatin1String("Counter")
-                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
-                                                        reasonOut, xValue, &counterKinds)
-                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
-                                                       source, otherZones, spell, xValue,
-                                                       link.api == QLatin1String("CopySpellAbility") ||
-                                                           link.api == QLatin1String("ChangeTargets"));
+    const Legality legality =
+        link.api == QLatin1String("Counter") ? stackTargetLegality(library, caster, spec, valid, card, spell,
+                                                                   controller, reasonOut, xValue, &counterKinds)
+        : picksStackObjectWithTargets(link)
+            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones, controller,
+                                             reasonOut, xValue)
+            : cardTargetLegality(
+                  library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell, xValue,
+                  link.api == QLatin1String("CopySpellAbility") || link.api == QLatin1String("ChangeTargets"));
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -2597,8 +2689,11 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality =
-                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source, otherZones,
-                                       spell, xValue, link.api == QLatin1String("CopySpellAbility"));
+                    zoneName == QLatin1String(ZoneNames::STACK) && picksStackObjectWithTargets(link)
+                        ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones,
+                                                         controller, ignored, xValue)
+                        : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source,
+                                             otherZones, spell, xValue, link.api == QLatin1String("CopySpellAbility"));
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
                 } else if (legality == Legality::Legal && (!constrained || named.contains(controller)) &&
@@ -5289,6 +5384,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 choiceResolvedToNoOp = true;
             }
             charmModeChosen = charmModeChosen || !chosen.isEmpty();
+            if (!chosen.isEmpty()) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), 0);
+            }
             for (const QString &key : chosen) {
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
                 expandLink(state, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
@@ -5508,6 +5606,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             choiceResolvedToNoOp = true;
         }
         charmModeChosen = charmModeChosen || !keys.isEmpty();
+        if (!keys.isEmpty()) {
+            // Choosing modes is facing a dilemma (Mode$ FacesDilemma); Random$ True only for a random pick.
+            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), pickRandom ? 1 : 0);
+        }
         expandLink(state, effecthandlers::charmMemoryLink(link, keys), depth + 1);
         if (spec.repeatable) {
             for (const QString &picked : keys) { // each pick runs, in the order made
@@ -5739,7 +5841,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
-            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
+            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId(),
+                                  link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True") ? 1 : 0);
             charmModeChosen = true;
             if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                 // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records
@@ -5837,6 +5940,65 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                .arg(nameOf(exchanger)));
                 return;
             }
+        }
+        if (dice.rerollResults) {
+            // RerollResults$: the roller may reroll any number of the dice stored on the source permanent; each
+            // rerolled die replaces its stored value. A roll replacement (advantage, a result exchange) would change
+            // these rolls in ways not automated here.
+            if (extraDice > 0 || !exchangers.isEmpty()) {
+                refuseRoll(QStringLiteral("a roll replacement changes this reroll in a way that isn't automated; "
+                                          "resolve it by hand"));
+                return;
+            }
+            const QList<int> held = sourcePermanent ? sourcePermanent->getStoredDice() : QList<int>();
+            if (held.isEmpty() || !sourcePermanent->getZone()) {
+                return; // nothing stored, nothing to reroll
+            }
+            QStringList keys;
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Choose the stored results of %1 to reroll").arg(nameOf(sourcePermanent));
+            for (int i = 0; i < held.size(); ++i) {
+                spec.options.append({QStringLiteral("d%1").arg(i), QString::number(held.at(i))});
+            }
+            spec.min = 0;
+            spec.max = int(held.size());
+            if (!ask(spec, keys)) {
+                return;
+            }
+            QList<int> picked;
+            for (const QString &key : std::as_const(keys)) {
+                const int index = key.mid(1).toInt();
+                if (index >= 0 && index < held.size() && !picked.contains(index)) {
+                    picked.append(index);
+                }
+            }
+            std::sort(picked.begin(), picked.end());
+            QStringList rerolled;
+            QStringList diceText;
+            for (const int index : std::as_const(picked)) {
+                const int rollNumber = rollsPlanned++;
+                int one = 0;
+                if (const std::optional<int> keptRoll = card->getRolledResult(rollNumber)) {
+                    one = *keptRoll;
+                } else {
+                    one = static_cast<int>(rng->rand(1, dice.sides));
+                    card->setRolledResult(rollNumber, one);
+                }
+                rerolled.append(QStringLiteral("%1=%2").arg(index).arg(one));
+                diceText.append(QString::number(one));
+            }
+            rules::ScriptAbility rolled = link;
+            rolled.params.append({rules::rolledParam(), QString::number(picked.isEmpty() ? 0 : 1)});
+            rolled.params.append({rules::rolledDiceParam(), diceText.join(',')});
+            rolled.params.append({rules::rolledKeptParam(), diceText.join(',')});
+            rolled.params.append({rules::rolledRerollParam(), rerolled.join(',')});
+            rolled.params.append({rules::rolledHostParam(),
+                                  QStringLiteral("%1:%2")
+                                      .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                      .arg(sourcePermanent->getId())});
+            chain.append(rolled);
+            return;
         }
         if (diceCount + extraDice > 40) {
             refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
@@ -6061,6 +6223,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             rules::ScriptAbility rolled = link;
             rolled.params.append({rules::rolledParam(), QString::number(result)});
+            if (dice.storeResults) {
+                // StoreResults$: the dice stay on the source permanent, which must be on the battlefield to hold them.
+                if (!sourcePermanent || !sourcePermanent->getZone() ||
+                    sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    refuseRoll(QStringLiteral("these results are stored on a permanent that isn't on the battlefield; "
+                                              "resolve it by hand"));
+                    return;
+                }
+                rolled.params.append({rules::rolledHostParam(),
+                                      QStringLiteral("%1:%2")
+                                          .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                          .arg(sourcePermanent->getId())});
+            }
             if (!dice.isCoin) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
                 // Which of those dice count (an advantage line's ignored die is announced but rolled back):
@@ -18455,8 +18630,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                              : player->getZones().value(zoneName);
                 for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                     Server_Player *controller = nullptr;
-                    Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
-                                                           nullptr, otherZones, spell, targetX);
+                    Legality legality =
+                        zoneName == QLatin1String(ZoneNames::STACK) && picksStackObjectWithTargets(link)
+                            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, nullptr,
+                                                             otherZones, controller, ignored, targetX)
+                            : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr,
+                                                 otherZones, spell, targetX);
                     // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&

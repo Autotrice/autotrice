@@ -893,11 +893,22 @@ void parseLosesGame(const ScriptAbility &trigger, TriggerSpec &spec)
 }
 
 /// Mode$ FacesDilemma: a player faced a dilemma, choosing one or more modes for a spell or ability. ValidPlayer$
-/// names who. Random$ True (only the random variants of the choice) is not read: this choice is never random.
+/// names who. Random$ True fires only for a choice the server made at random (`AtRandom$`).
 void parseFacesDilemma(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::FacesDilemma;
-    parsePlayerSubject(trigger, spec, QStringLiteral("FacesDilemma"));
+    parsePlayerSubject(trigger, spec, QStringLiteral("FacesDilemma"), {"Random"});
+    const QString random = trigger.param(QStringLiteral("Random")).trimmed();
+    if (random == QLatin1String("True")) {
+        spec.randomOnly = true;
+    } else if (trigger.has(QStringLiteral("Random")) && random != QLatin1String("False")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:FacesDilemma.Random"));
+    }
+}
+
+bool facesDilemmaMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return (!spec.randomOnly || context.randomChoice) && playerSubjectMatches(spec, context);
 }
 
 /// Mode$ TurnBegin: a turn began. ValidPlayer$ names whose turn (You, Opponent or any player).
@@ -1060,7 +1071,7 @@ void registerFacesDilemmaTrigger(TriggerModeRegistry &registry)
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::FacesDilemma;
-    rule.matches = playerSubjectMatches;
+    rule.matches = facesDilemmaMatches;
     rule.subjectIsPlayer = true;
     rule.defaultText = QStringLiteral("Whenever a player faces a dilemma.");
     mode.events.append(rule);

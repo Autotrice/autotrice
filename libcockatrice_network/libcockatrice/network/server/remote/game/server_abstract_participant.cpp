@@ -1167,9 +1167,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const rules::CardScriptLibrary *perfLib =
         g->getRoom() ? g->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     std::optional<serverrules::BoardEvalScope> postCmdScope;
-    if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
-        postCmdScope.emplace(g, *perfLib);
-    }
+    const auto openPostCmdScope = [&]() {
+        if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
+            postCmdScope.emplace(g, *perfLib);
+        }
+    };
+    openPostCmdScope();
     g->recomputeStatics(ges);
     if (response == Response::RespOk && !isUndo && !justPaused &&
         (commandOffersTriggers(type) || commandOffersZoneBatches(type))) {
@@ -1196,13 +1199,18 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
-    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE) {
+    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE &&
+        (g->handSizeHeldPlayer() != -1 || g->cleanupTriggerHeldPlayer() != -1)) {
+        // #3903: a release changes the turn, and the view of the board read above belongs to the turn that ends. The
+        // steps of the new turn open their own, as they do for a passed turn.
+        postCmdScope.reset();
         if (g->handSizeHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseHandSizeHoldIfMet(ges);
         }
         if (g->cleanupTriggerHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseCleanupTriggerHoldIfMet(ges) || cleanupHoldReleased;
         }
+        openPostCmdScope();
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();

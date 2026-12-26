@@ -66,5 +66,16 @@ TEST(T8323CountFormsP2, IsPrimeReadsAnSVarOperand)
 TEST(T8323CountFormsP2, StackAndRollHistoryStayManual)
 {
     EXPECT_FALSE(CountExpr::parseAmount("Count$MaxDistinctOnStack", {}).isSupported());
-    EXPECT_FALSE(CountExpr::parseAmount("Count$MaxSameStoredRolls", {}).isSupported());
+}
+
+TEST(T8323CountFormsP2, MaxSameStoredRollsReadsTheSourcesStoredDice)
+{
+    const CountExpr expr = CountExpr::parseAmount("Count$MaxSameStoredRolls", {});
+    ASSERT_TRUE(expr.isSupported());
+    BoardView board;
+    EXPECT_FALSE(expr.evaluate(board).has_value()) << "no source: unknown, never zero";
+    board.sourceStoredRolls = QList<int>{};
+    EXPECT_EQ(expr.evaluate(board), 0);
+    board.sourceStoredRolls = QList<int>{3, 1, 3, 6, 3};
+    EXPECT_EQ(expr.evaluate(board), 3);
 }

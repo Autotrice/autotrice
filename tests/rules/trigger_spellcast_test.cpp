@@ -98,9 +98,11 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X");
     EXPECT_EQ(playerOther.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOther.unsupported, QStringList{});
-    EXPECT_EQ(
-        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X").unsupported,
-        (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
+    // #3870 reads Player.Chosen: the player the watcher chose.
+    const TriggerSpec playerChosen =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
+    EXPECT_EQ(playerChosen.activator, TriggerSpec::PlayerFilter::Chosen);
+    EXPECT_EQ(playerChosen.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
 }

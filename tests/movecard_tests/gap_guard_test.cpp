@@ -132,8 +132,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
-        {QStringLiteral("server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
-                        "spell cost {%1}: pay it by hand\")"),
+        {QStringLiteral(
+             "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
+             "spell cost {%1}: pay it by hand\")"),
          QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
@@ -167,6 +168,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral(
+             "server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
+             "for this move\");"),
+         QStringLiteral("the companion action is once per game (CR 116.2g): a rules outcome, not a gap")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
          QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),

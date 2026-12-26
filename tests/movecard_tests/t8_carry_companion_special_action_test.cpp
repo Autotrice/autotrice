@@ -5,6 +5,7 @@
 
 #include "game/effect_support.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -133,6 +134,23 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
             event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+/// The notices of @p type that @p forActor alone gets, or that the others get.
+static QList<Event_GameLogNotice>
+noticesFor(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type, bool forActor)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type &&
+            item->getRecipients().testFlag(forActor ? GameEventStorageItem::SendToPrivate
+                                                    : GameEventStorageItem::SendToOthers)) {
             result.append(event.GetExtension(Event_GameLogNotice::ext));
         }
     }
@@ -411,6 +429,7 @@ TEST_F(CompanionTest, OnlyOncePerGame)
     toHand(QStringLiteral("Test Companion"), ges3);
     EXPECT_EQ(totalPool(players[0]), 3) << "the second use is not a companion action";
     EXPECT_TRUE(noticesOf(ges3, Event_GameLogNotice::COST_PAID).isEmpty());
+    EXPECT_EQ(noticesFor(ges3, Event_GameLogNotice::RESOLVE_REFUSED, true).size(), 1) << "the player is told why";
 }
 
 TEST_F(CompanionTest, NotOutsideTheMainPhaseOrWithAStackOrForAPlainCard)
@@ -440,6 +459,117 @@ TEST_F(CompanionTest, TooLittleManaIsNoticedAndNotChargedHalf)
     EXPECT_EQ(handCount(QStringLiteral("Test Companion")), 1);
     EXPECT_EQ(totalPool(players[0]), 2);
     EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+static void expectNamedOnlyToTheActor(const GameEventStorage &ges)
+{
+    const auto own = noticesFor(ges, Event_GameLogNotice::RESOLVE_REFUSED, true);
+    ASSERT_EQ(own.size(), 1);
+    EXPECT_EQ(own.first().card_name(), "Test Companion");
+    EXPECT_NE(own.first().reason().find("companion"), std::string::npos);
+    const auto others = noticesFor(ges, Event_GameLogNotice::RESOLVE_REFUSED, false);
+    ASSERT_EQ(others.size(), 1);
+    EXPECT_EQ(others.first().SerializeAsString().find("Test Companion"), std::string::npos);
+    EXPECT_FALSE(others.first().has_card_id()) << "it would tell which card is played later";
+}
+
+/// #3884: the card can come from a wish done by hand, so the others may not know it.
+TEST_F(CompanionTest, ARefusalNamesTheCardOnlyToItsPlayer)
+{
+    startGame();
+    game->setActivePlayer(0);
+    game->setActivePhase(4);
+    GameEventStorage timing;
+    toHand(QStringLiteral("Test Companion"), timing);
+    expectNamedOnlyToTheActor(timing);
+}
+
+TEST_F(CompanionTest, ARefusalOverManaNamesTheCardOnlyToItsPlayer)
+{
+    startGame();
+    mainPhase();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    expectNamedOnlyToTheActor(ges);
+}
+
+TEST_F(CompanionTest, ThePaidActionIsToldWithoutTheCard)
+{
+    startGame();
+    mainPhase();
+    give3();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    const auto paid = noticesFor(ges, Event_GameLogNotice::COST_PAID, false);
+    ASSERT_EQ(paid.size(), 1);
+    EXPECT_EQ(paid.first().SerializeAsString().find("Test Companion"), std::string::npos);
+    EXPECT_FALSE(paid.first().has_card_id());
+}
+
+/// #3885: once per game, so the next game in the same room starts afresh.
+TEST_F(CompanionTest, TheNextGameChargesAgain)
+{
+    startGame();
+    mainPhase();
+    give3();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    ASSERT_TRUE(players[0]->isCompanionActionUsed());
+
+    game->beginNewGame(nullptr);
+    EXPECT_FALSE(players[0]->isCompanionActionUsed());
+    mainPhase();
+    give3();
+    GameEventStorage next;
+    toHand(QStringLiteral("Test Companion"), next);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(noticesOf(next, Event_GameLogNotice::COST_PAID).size(), 1);
+}
+
+/// Conceding clears the zones and taking it back sets them up anew: a fresh deck comes with a fresh action.
+TEST_F(CompanionTest, FreshZonesGiveTheActionBack)
+{
+    startGame();
+    mainPhase();
+    give3();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    ASSERT_TRUE(players[0]->isCompanionActionUsed());
+    players[0]->clearZones();
+    players[0]->setupZones();
+    EXPECT_FALSE(players[0]->isCompanionActionUsed());
+    EXPECT_NE(sideCard(QStringLiteral("Test Companion")), nullptr);
+}
+
+/// #3885: a rewind to before the action gives it back with the card and the mana.
+TEST_F(CompanionTest, ARestoredSnapshotGivesTheActionBack)
+{
+    startGame();
+    mainPhase();
+    give3();
+    const auto before = gamestate::GameStateSnapshot::capture(game);
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    ASSERT_TRUE(players[0]->isCompanionActionUsed());
+    const auto after = gamestate::GameStateSnapshot::capture(game);
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_FALSE(players[0]->isCompanionActionUsed());
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_NE(sideCard(QStringLiteral("Test Companion")), nullptr);
+    ASSERT_TRUE(after.restore(game));
+    EXPECT_TRUE(players[0]->isCompanionActionUsed());
+}
+
+TEST_F(CompanionTest, ASecondUseIsNoticed)
+{
+    startGame();
+    mainPhase();
+    players[0]->setCompanionActionUsed(true);
+    give3();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    expectNamedOnlyToTheActor(ges);
 }
 
 } // namespace
