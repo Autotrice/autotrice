@@ -7038,7 +7038,8 @@ bool readsCorruptedOutsideChain(const CardFace &face, const ScriptAbility &trigg
     }
     auto names = [](const ScriptAbility &line) {
         for (const auto &param : line.params) {
-            if (param.second.contains(QLatin1String("IsCorrupted"))) {
+            // A target selector is judged again as the spell resolves (CR 608.2b), so it reads the live board.
+            if (param.first != QLatin1String("ValidTgts") && param.second.contains(QLatin1String("IsCorrupted"))) {
                 return true;
             }
         }
@@ -7050,7 +7051,13 @@ bool readsCorruptedOutsideChain(const CardFace &face, const ScriptAbility &trigg
         }
     }
     for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
-        if (!chain.contains(it.key()) && it.value().contains(QLatin1String("IsCorrupted"))) {
+        // A target count that counts the corrupted opponents is fixed as the spell is cast (CR 601.2c): the server
+        // answers it from the cast-time snapshot, so only the other SVars that name IsCorrupted read the live board.
+        if (chain.contains(it.key()) || !it.value().contains(QLatin1String("IsCorrupted"))) {
+            continue;
+        }
+        const ScriptAbility link = ScriptAbility::parse(it.value());
+        if (link.isValid() ? names(link) : !CountExpr::parseAmount(it.value(), face.svars).corruptedPlayerSet()) {
             return true;
         }
     }
@@ -9614,6 +9621,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                    line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
                    line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
                    line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked by exactly one creature if able.") ||
                    line.trimmed() == QLatin1String("CARDNAME can only attack alone.") ||
                    CombatRestriction::isCompanionOrFilteredKeyword(line)) {
             // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |

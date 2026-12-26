@@ -545,6 +545,14 @@ void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Serv
 /// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
 /// string (effects/copy_permanent_handler.cpp).
 QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
+/// t8-438b: a planned effect that creates @p amount token copies of the battlefield permanent @p copied under
+/// @p controller's control (Mirrormind Crown, Moonlit Meditation: "create that many tokens that are copies of equipped
+/// creature"). Null with @p reason set when the permanent can't be copied by the server.
+std::shared_ptr<PlannedEffect> makeCopyTokensOfPermanent(const rules::CardScriptLibrary &library,
+                                                         Server_Player *controller,
+                                                         Server_Card *copied,
+                                                         int amount,
+                                                         QString *reason);
 /// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
 /// (the Clone effect, and a card entering as a copy). @p exceptions (ETB-CLONE-MODS) makes its AddTypes, AddKeywords
 /// and SetPower/SetToughness part of the copiable values (CR 707.9); the undo step restores the previous ones.

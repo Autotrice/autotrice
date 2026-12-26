@@ -1931,9 +1931,9 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken", "EffectOnly",
-                                           "ReplaceWith", "Description", "Secondary",  "ValidPlayer",
-                                           "Optional",    "IsPresent",   "Layer"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
+                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent",
+                                           "Layer",       "CheckSVar",   "SVarCompare"};
     // t8-438a: an Effect's line (Crafty Cutpurse) lives in the Command zone; only a controller change is read there.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool commandZone = zones == QLatin1String("Command");
@@ -1947,10 +1947,23 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.optional = true;
     }
     if (r.has(QStringLiteral("IsPresent"))) {
-        if (r.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.Self+IsSolved")) {
+        const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
+        if (present == QLatin1String("Card.Self+AttachedTo Creature")) {
+            out.holderAttached = true; // Mirrormind Crown: only while the Equipment is attached to a creature
+        } else if (present == QLatin1String("Card.Self+IsSolved")) {
+            out.holderSolved = true;
+        } else {
             return false;
         }
-        out.holderSolved = true;
+    }
+    // t8-438b: "the first time each turn" is exactly `X = tokens you created this turn` compared to 0.
+    if (r.has(QStringLiteral("CheckSVar")) || r.has(QStringLiteral("SVarCompare"))) {
+        if (face.svars.value(r.param(QStringLiteral("CheckSVar")).trimmed()) !=
+                QLatin1String("Count$ThisTurnEntered_Battlefield_Card.tokenCreated+YouOwn") ||
+            r.param(QStringLiteral("SVarCompare")).trimmed() != QLatin1String("EQ0")) {
+            return false;
+        }
+        out.oncePerTurn = true;
     }
     if (r.has(QStringLiteral("ValidPlayer"))) {
         const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
@@ -1971,7 +1984,7 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
-    static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript", "NewController"};
+    static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript", "NewController", "ValidChoices"};
     const bool choice = replace.isValid() && replace.api == QLatin1String("GenericChoice");
     if (choice) {
         // Only a "you may" choice between token kinds: a choice that must be made has no card here.
@@ -1988,14 +2001,35 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         (out.holderSolved && type != QLatin1String("AddToken"))) {
         return false;
     }
+    // t8-438b: `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` is a copy of the one permanent the
+    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick stays manual.
+    const QString validChoices = replace.param(QStringLiteral("ValidChoices")).trimmed();
+    const bool copyChosen = !choice && type == QLatin1String("ReplaceToken") &&
+                            replace.param(QStringLiteral("TokenScript")).trimmed() == QLatin1String("Chosen");
+    if (copyChosen) {
+        if (!out.optional || !out.playerYou || out.holderSolved || commandZone || r.has(QStringLiteral("ValidToken")) ||
+            r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Copy") ||
+            !r.has(QStringLiteral("CheckSVar")) ||
+            (validChoices != QLatin1String("Card.EquippedBy") && validChoices != QLatin1String("Card.EnchantedBy"))) {
+            return false;
+        }
+        out.copyOfAttached = true;
+    } else if (!validChoices.isEmpty() || out.holderAttached || out.oncePerTurn) {
+        return false;
+    }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
     // `Layer$ Control` is read only with a controller change, and a controller change only with it.
     const bool controller = type == QLatin1String("ReplaceController");
-    if ((r.has(QStringLiteral("Layer")) != controller) || (commandZone && !controller) ||
+    if ((r.has(QStringLiteral("Layer")) != (controller || copyChosen)) || (commandZone && !controller) ||
         (replace.has(QStringLiteral("NewController")) != controller)) {
         return false;
     }
-    if (controller) {
+    if (copyChosen) {
+        if (!amount.isEmpty()) {
+            return false;
+        }
+        out.factor = 1;
+    } else if (controller) {
         // "created under your control instead": the holder's controller takes the tokens; nothing else is asked.
         if (out.optional || out.holderSolved || out.playerYou || out.playerOpponent || choice || !amount.isEmpty() ||
             replace.has(QStringLiteral("TokenScript")) ||

@@ -255,6 +255,16 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
     } else if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
         result.kind = AllMustBlock;
         result.attacker = affected;
+    } else if (text == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
+               text == QLatin1String("CARDNAME must be blocked by exactly one creature if able.")) {
+        const bool exactlyOne = text.contains(QLatin1String("exactly one"));
+        result.kind = BlockerCount;
+        result.attacker = affected;
+        result.hasMin = true;
+        result.minBlockers = exactlyOne ? 1 : 2;
+        result.hasMax = exactlyOne;
+        result.maxBlockers = 1;
+        result.ifAble = true;
     } else if (text == QLatin1String("CARDNAME can only attack alone.")) {
         result.kind = OnlyAttackAlone;
         result.attacker = affected;

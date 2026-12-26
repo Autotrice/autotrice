@@ -60,6 +60,7 @@ struct DiceSpec
     /// once after the last flip with `Wins` bound to the number of flips won (Forge's FlipCoinEffect). `countSVar` is
     /// `Wins`.
     bool winsOnce = false;
+    QString loseCountSVar; ///< Win/Lose once-mode: the name the Lose branch reads its count by (`Losses`)
     QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 
