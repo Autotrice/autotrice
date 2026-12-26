@@ -289,7 +289,6 @@ protected:
         }
         return result;
     }
-
 };
 
 } // namespace
