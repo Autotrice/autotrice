@@ -94,7 +94,8 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
 }
 
 /// CR 722 (game/effects/control_player_handler.cpp): the caster controls the targeted player's next turn. Another
-/// player named by Defined$, another controller and `Combat$ True` (control of a phase only) stay manual.
+/// player named by Defined$ and another controller stay manual. `Combat$ True` (control of the target's next combat
+/// phase only) is read: the server starts it at that begin combat step and ends it with the combat phase.
 ///
 /// The server side is complete, but no client can act for the controlled seat yet, so a controlled turn would stop the
 /// game: its player may not act and its controller has no way to. Every line therefore keeps `controlPlayer:no-client`.

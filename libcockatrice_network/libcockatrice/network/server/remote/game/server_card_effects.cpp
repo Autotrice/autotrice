@@ -4723,6 +4723,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return;
         }
         if ((paidSource->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
+            // The skipped link's target was still chosen as the spell was cast (CR 601.2c): a TargetOnly link keeps it
+            // for the later links that read Defined$ Targeted.
+            const QString ownValid = rawLink.param(QStringLiteral("ValidTgts")).trimmed();
+            if (!ownValid.isEmpty()) {
+                QString carrier = QStringLiteral("DB$ TargetOnly | ValidTgts$ %1").arg(ownValid);
+                for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
+                    if (rawLink.has(key)) {
+                        carrier += QStringLiteral(" | %1$ %2").arg(key, rawLink.param(key).trimmed());
+                    }
+                }
+                chain.append(rules::ScriptAbility::parse(carrier));
+                expandedHasTarget = true;
+            }
             followSubAbility(rawLink);
             return;
         }
@@ -12014,7 +12027,8 @@ QString runResolveSegment(SegmentContext &seg,
                 // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
                 // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
                 for (Server_Card *each : subjects) {
-                    const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    const rules::CardFacts facts =
+                        factsOf(library, each, each->getZone()->getPlayer() == caster, false);
                     bool changesDamage = false;
                     for (const QString &keyword : facts.keywords) {
                         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
