@@ -343,7 +343,7 @@ public:
                 const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
                 if (name == QLatin1String("Lifelink") || name == QLatin1String("Deathtouch") ||
                     name == QLatin1String("Wither") || name == QLatin1String("Infect") ||
-                    name == QLatin1String("Protection")) {
+                    name.section(QLatin1Char(' '), 0, 0) == QLatin1String("Protection")) {
                     return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
                 }
             }

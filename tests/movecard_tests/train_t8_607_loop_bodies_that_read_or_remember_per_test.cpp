@@ -97,6 +97,17 @@ const char *kScripts[][2] = {
                 "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
     {"anthem", "Name:Test Anthem\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"flyer", "Name:Test Flyer Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
+    {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
+    {"dmgdoubler", "Name:Test Damage Doubler\nManaCost:2 R\nTypes:Artifact\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | "
+                   "ReplaceWith$ DmgTwice\n"
+                   "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"fogstatic", "Name:Test Fog Static\nManaCost:2 G\nTypes:Enchantment\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Creature | Prevent$ True\n"},
     {"predation", "Name:Test Predation\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | "
                   "ChooseOrder$ True | UseImprinted$ True | RepeatSubAbility$ DBToken\n"
                   "SVar:DBToken:DB$ Token | TokenScript$ g_4_4_beast | TokenOwner$ You | RememberTokens$ True | "
@@ -111,7 +122,8 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem"}) {
+    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
+                             "Test Pro Bear", "Test Ogre", "Test Damage Doubler", "Test Fog Static"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -311,7 +323,7 @@ TEST_F(T8607Test, EachBeastFightsADifferentCreatureAndUndoTakesItAllBack)
 TEST_F(T8607Test, ALethallyDamagedCreatureDiesAndUndoBringsItBack)
 {
     startGame();
-    put(players[1], "Test Bear");
+    Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
@@ -323,6 +335,7 @@ TEST_F(T8607Test, ALethallyDamagedCreatureDiesAndUndoBringsItBack)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(beasts(players[0]).size(), 0);
+    EXPECT_EQ(bear->getDamage(), 0) << "undo clears the damage the fight marked";
 }
 
 TEST_F(T8607Test, ATokenDoublerRefusesTheFightInsteadOfSkippingIt)
@@ -352,6 +365,34 @@ TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
+
+/// Resolves Predation against one opposing creature with `extra` already on the board; true when it resolved.
+#define REFUSAL_CASE(Name, ownCard, oppCard, resolves)                                                                \
+    TEST_F(T8607Test, Name)                                                                                           \
+    {                                                                                                                 \
+        startGame();                                                                                                  \
+        if (qstrlen(ownCard) > 0) {                                                                                   \
+            put(players[0], ownCard);                                                                                 \
+        }                                                                                                             \
+        Server_Card *victim = put(players[1], oppCard);                                                               \
+        Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);                                     \
+        ASSERT_NE(spell, nullptr);                                                                                    \
+        GameEventStorage ges;                                                                                         \
+        const bool ok = resolve(players[0], spell, ges) == Response::RespOk;                                          \
+        EXPECT_EQ(ok, resolves);                                                                                      \
+        if (!ok) {                                                                                                    \
+            EXPECT_EQ(beasts(players[0]).size(), 0);                                                                  \
+            EXPECT_EQ(victim->getDamage(), 0);                                                                        \
+            EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                      \
+        }                                                                                                             \
+    }
+
+REFUSAL_CASE(ControlWithNothingInTheWayTheFightResolves, "", "Test Wall", true)
+REFUSAL_CASE(AKeywordStaticOnTheBoardRefusesTheFight, "Test Flyer Anthem", "Test Wall", false)
+REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", false)
+REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", false)
+REFUSAL_CASE(APreventionEffectRefusesTheFight, "Test Fog Static", "Test Wall", false)
+REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", false)
 
 } // namespace
 
