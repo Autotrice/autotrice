@@ -280,6 +280,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        if (spec.chooserId < 0 && ctx.promptResponderId >= 0) {
+            spec.chooserId = ctx.promptResponderId;
+        }
         const bool isName = spec.kind == rules::ChooseSpec::Name;
         // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.

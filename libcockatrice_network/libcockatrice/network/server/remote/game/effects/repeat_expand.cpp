@@ -32,7 +32,8 @@ void repeatPasses(const rules::ScriptAbility &link,
     // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
     const bool optional = rules::isOptionalRepeat(link);
-    const bool stops = optional || hasRepeatStop(link);
+    // a fixed-count Repeat whose pass asks an optional discard is planned a pass at a time too (rules::passAsks)
+    const bool stops = optional || hasRepeatStop(link) || (ctx.svars && rules::passAsks(link, *ctx.svars));
     if (lazy) {
         *lazy = stops;
     }

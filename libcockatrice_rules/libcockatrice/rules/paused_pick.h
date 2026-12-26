@@ -108,6 +108,32 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
                                  PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported);
 }
 
+/// A fixed-count `Repeat` (no stop param, no own targets) whose pass holds an optional discard pick: what the next pass
+/// asks depends on the hands the last pass left, so the resolver plans one pass, runs it, and pauses silently at the
+/// marker before planning the next (the #2900 machinery, with no yes/no question). Every link of the pass must run
+/// straight through. The parser (effects/repeat.cpp) and the resolver (repeat_expand.cpp, server_card_effects.cpp)
+/// read this one predicate.
+inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &svars)
+{
+    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) ||
+        !repeat.has(QStringLiteral("MaxRepeat")) || repeat.has(QStringLiteral("ValidTgts")) ||
+        repeat.has(QStringLiteral("RepeatCheckSVar")) || repeat.has(QStringLiteral("RepeatDefined")) ||
+        repeat.has(QStringLiteral("RepeatPresent")) || repeat.has(QStringLiteral("RepeatOptional"))) {
+        return false;
+    }
+    bool asks = false;
+    int links = 0;
+    for (QString key = repeat.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty(); ++links) {
+        const ScriptAbility link = ScriptAbility::parse(svars.value(key));
+        if (!link.isValid() || links >= 8 || !plainInOptionalPass(link.api)) {
+            return false;
+        }
+        asks = asks || optionalDiscardPick(link);
+        key = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return asks;
+}
+
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
 /// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
