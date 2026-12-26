@@ -755,6 +755,18 @@ public:
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
+        // spell on the stack that set it off is the card whose script holds the lines.
+        if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
+            !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+            const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
+                                                                        : ctx.spell->getOfferedEventCard();
+            // The spell may have resolved (or been countered) while its trigger waited: the card still holds its
+            // script.
+            if (cast && !cast->isOfferedTrigger() && cast->getZone()) {
+                source = cast;
+            }
+        }
         // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
         // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
         const EffectStatic *detachedParent = nullptr;

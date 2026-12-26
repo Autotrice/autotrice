@@ -1227,7 +1227,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
     }
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
-        const rules::LandPlayStatic spec = rules::LandPlayStatic::forEffect(effect.ability);
+        const rules::LandPlayStatic spec = rules::LandPlayStatic::forEffect(effect.ability, &effect.face->svars);
         const bool rememberedPlayer =
             spec.rememberedPlayer && effect.remembersPlayer && effect.rememberedPlayers.contains(playerId);
         if (!spec.isSupported() || !effect.controller ||
@@ -1254,7 +1254,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
         } else if (spec.unlimited) {
             unlimited = true;
         } else {
-            extra += spec.extra;
+            extra += spec.chosenAmount ? effect.chosenNumber.value_or(0) : spec.extra;
         }
     }
     return forbidden ? 0 : unlimited ? kUnlimitedLandPlays : 1 + extra;

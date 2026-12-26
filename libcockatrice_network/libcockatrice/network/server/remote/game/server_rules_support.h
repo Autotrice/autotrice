@@ -39,6 +39,14 @@ struct TurnHistory;
 namespace serverrules
 {
 
+/// The `Enchant:<selector>` keywords @p aura enchants by now: its printed ones, minus those an Animate removed, plus
+/// those an Animate granted (the Animate buffs on @p game, then @p planned: a not-yet-applied Animate link of the same
+/// resolve, whose removals carry a "-" prefix). Dropped with the buff when the Aura leaves the battlefield.
+QStringList effectiveEnchantKeywords(const Server_Game *game,
+                                     const Server_Card *aura,
+                                     const rules::CardFace *face,
+                                     const QStringList &planned = {});
+
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
@@ -401,6 +409,11 @@ void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Serv
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl);
+
+/// CR 202.3e: counts the X an X spell on the stack was cast with into @p facts' mana value (the printed cost counts X
+/// as 0). The mana value becomes unknown when the server never charged an X for it. A card not on the stack, or one
+/// with no X in its cost, is left alone.
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts);
 
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.

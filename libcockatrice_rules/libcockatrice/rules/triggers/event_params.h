@@ -535,14 +535,26 @@ inline QString serverZone(const QString &forge)
     return zones.value(forge);
 }
 
-/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone).
+/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone). An `Ante` entry is
+/// skipped when the list names another zone: the ante zone holds no cards (CR 407, an optional variant). A list of
+/// only Ante stays unsupported, since an empty @p out would mean every zone.
 inline void parseZones(const QString &text, const QString &key, QStringList &out, TriggerSpec &spec)
 {
-    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    const QStringList entries = text.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    bool hasOtherZone = false;
+    for (const QString &raw : entries) {
+        if (raw.trimmed() != QLatin1String("Ante")) {
+            hasOtherZone = true;
+        }
+    }
+    for (const QString &raw : entries) {
         const QString forge = raw.trimmed();
         if (forge == QLatin1String("Any")) {
             out.clear();
             return;
+        }
+        if (forge == QLatin1String("Ante") && hasOtherZone) {
+            continue;
         }
         const QString zone = serverZone(forge);
         if (zone.isEmpty()) {

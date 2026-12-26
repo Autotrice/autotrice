@@ -384,6 +384,37 @@ void applyEtbCounters(Server_Game *game,
         controller->cmdSetCardCounter(cmd, rc, ges);
         serverrules::invalidateActiveEvalCache(game);
     }
+    // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
+    // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
+    for (const rules::ScriptAbility &line : face.replacements) {
+        const rules::ReplacementSpec &repl = rules::cachedReplacementSpec(face, line);
+        if (repl.kind != rules::ReplacementSpec::EnterPromptLine || repl.enterPrompt.chooseCounterType.isEmpty()) {
+            continue;
+        }
+        int amount = 0;
+        if (card->getChosenType().isEmpty()) {
+            continue;
+        }
+        // `ChosenType` reads the type the card kept as it entered.
+        RememberedCards chosen;
+        chosen.spellChosenType = card->getChosenType();
+        EffectPlanContext counted = ctx;
+        counted.remembered = &chosen;
+        if (!effectsupport::evalAmount(repl.enterPrompt.chooseCounterAmount, counted, &amount) || amount <= 0) {
+            continue;
+        }
+        const QString type = repl.enterPrompt.chooseCounterType;
+        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, type, amount, controller,
+                                                     enteringSet);
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type(type.toStdString());
+        cmd.set_counter_value(card->getCounter(card->counterIdForType(type)) + amount);
+        ResponseContainer rc(0);
+        controller->cmdSetCardCounter(cmd, rc, ges);
+        serverrules::invalidateActiveEvalCache(game);
+    }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
     // source.
