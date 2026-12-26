@@ -7362,7 +7362,10 @@ void checkTrigger(const CardFace &face,
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
-    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers &&
+    const bool rememberedPlayerFilter = spec.player == TriggerSpec::PlayerFilter::Remembered ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
+    if (spec.event == TriggerSpec::Event::Phase && rememberedPlayerFilter && !remembers &&
         trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("trigger:remembered"));
     }

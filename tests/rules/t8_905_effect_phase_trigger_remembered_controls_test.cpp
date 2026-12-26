@@ -90,3 +90,30 @@ TEST(T8905RememberedControlsTest, BehemothShapeIsSupported)
 {
     EXPECT_EQ(allReasons(soloistLike(QStringLiteral("Player.controlsCreature.IsRemembered_GE1"))), QStringList{});
 }
+
+TEST(T8905RememberedControlsTest, PrintedPhaseTriggerOnControlsRememberedStaysManual)
+{
+    for (const char *who : {"Player.controlsCard.IsRemembered", "Player.controlsCreature.IsRemembered_GE1"}) {
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Orc\nPT:2/2\n"
+                                            "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ ") +
+                             QString::fromLatin1(who) +
+                             QStringLiteral(" | TriggerZones$ Battlefield | Execute$ Exile\n"
+                                            "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | "
+                                            "Destination$ Exile\n");
+        EXPECT_FALSE(allReasons(text).isEmpty()) << who;
+    }
+}
+
+TEST(T8905RememberedControlsTest, TelekinesisStaysManualOnActivatedThisGameGate)
+{
+    const QStringList reasons = allReasons(QStringLiteral(
+        "Name:Test\nManaCost:U U\nTypes:Instant\n"
+        "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBPump\n"
+        "SVar:DBPump:DB$ Effect | Triggers$ ExileEff | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | "
+        "Duration$ Permanent\n"
+        "SVar:ExileEff:Mode$ Phase | Phase$ Untap | ValidPlayer$ Player.controlsCard.IsRemembered | Execute$ Exile | "
+        "Static$ True\n"
+        "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile | ConditionCheckSVar$ "
+        "Count$ActivatedThisGame\n"));
+    EXPECT_FALSE(reasons.isEmpty());
+}
