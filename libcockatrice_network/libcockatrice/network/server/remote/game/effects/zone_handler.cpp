@@ -2251,7 +2251,8 @@ public:
         // T8-910: `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
         // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
         if (!ctx.targeted && link.kind == QLatin1String("AB") && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
-            spec.chooser.isEmpty() && spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+            spec.chooser.isEmpty() && spec.origins.size() == 2 &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
             !spec.atRandom && !spec.hasChangeNum) {

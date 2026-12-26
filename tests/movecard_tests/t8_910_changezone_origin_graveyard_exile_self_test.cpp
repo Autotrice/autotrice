@@ -348,9 +348,9 @@ TEST_F(T8910ChangezoneOriginGraveyardExileSelfRun, CardAlreadyLeftBothZonesIsNoO
     CardToMove move;
     move.set_card_id(card->getId());
     GameEventStorage mv;
-    ASSERT_EQ(players[0]->moveCard(mv, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::HAND),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(mv, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
     GameEventStorage res;
     ASSERT_EQ(resolve(players[0], ability, res), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().count(card), 1);
