@@ -1738,11 +1738,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
             bool run = false;
             if (move) {
-                const QList<Server_Player *> named =
-                    ctx.definedPlayers ? ctx.definedPlayers(QStringLiteral("ReplacedTarget"))
-                                       : QList<Server_Player *>();
-                const Server_CardZone *yard = named.size() == 1 ? named.first()->getZones().value(ZoneNames::GRAVE)
-                                                                 : nullptr;
+                const QList<Server_Player *> named = ctx.definedPlayers
+                                                         ? ctx.definedPlayers(QStringLiteral("ReplacedTarget"))
+                                                         : QList<Server_Player *>();
+                const Server_CardZone *yard =
+                    named.size() == 1 ? named.first()->getZones().value(ZoneNames::GRAVE) : nullptr;
                 if (!yard || named.first() != controller || amount < 1) {
                     return refuse(request, link.api,
                                   QStringLiteral("this exile names a graveyard the body's controller does not own; "
@@ -1765,18 +1765,18 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
                 const EffectHandler *handler = EffectHandlerRegistry::instance().find(bare.api);
                 if (!handler || !handler->handles(bare)) {
-                    return refuse(request, link.api,
-                                  QStringLiteral("%1 can't run inside a replacement body; resolve it by hand")
-                                      .arg(link.api));
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
                 }
                 EffectPlan plan;
                 if (const QString reason = handler->plan(bare, ctx, plan); !reason.isEmpty()) {
                     return refuse(request, link.api, reason);
                 }
                 if (plan.placesSpell) {
-                    return refuse(request, link.api,
-                                  QStringLiteral("%1 would move the replacing permanent; resolve it by hand")
-                                      .arg(link.api));
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
                 }
                 for (const auto &effect : plan.effects) {
                     planned.append(std::make_shared<BodyEffect>(outer.game, effect));

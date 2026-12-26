@@ -4122,8 +4122,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     if (link.api == QLatin1String("LosesGame")) {
         // t8-963: "if fewer cards than that were exiled, you lose the game" (damageChainOk checks what the count
         // reads). The player is the holder's controller.
-        static const QSet<QString> keys = {"Defined",          "ConditionCheckSVar", "ConditionSVarCompare",
-                                           "SubAbility",       "SpellDescription",   "StackDescription"};
+        static const QSet<QString> keys = {"Defined",    "ConditionCheckSVar", "ConditionSVarCompare",
+                                           "SubAbility", "SpellDescription",   "StackDescription"};
         return onlyKeys(link, keys) && whoOk({"You"}) && link.has(QStringLiteral("ConditionCheckSVar")) &&
                !damageGateOperand(face, link, QStringLiteral("Count$ValidExile Card.IsRemembered"), "LT").isEmpty();
     }
@@ -4262,9 +4262,8 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         // t8-963: the loss reads what the gated exile before it remembered, against the same amount.
         if (link.api == QLatin1String("LosesGame")) {
-            if (!gatedExile ||
-                damageGateOperand(face, link, QStringLiteral("Count$ValidExile Card.IsRemembered"), "LT") !=
-                    gatedExileCount) {
+            if (!gatedExile || damageGateOperand(face, link, QStringLiteral("Count$ValidExile Card.IsRemembered"),
+                                                 "LT") != gatedExileCount) {
                 return false;
             }
         }
