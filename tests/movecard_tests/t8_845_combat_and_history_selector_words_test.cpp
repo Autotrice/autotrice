@@ -35,18 +35,20 @@ QStringList reasonsOfText(const char *text)
 
 TEST(T8845CombatHistoryWords, DiscardOfTheSacrificedCreaturesColoursIsReadable)
 {
-    const QStringList reasons = reasonsOfText(
-        "Name:Mind Extraction\n"
-        "ManaCost:2 B\n"
-        "Types:Sorcery\n"
-        "A:SP$ Discard | Cost$ 2 B Sac<1/Creature> | ValidTgts$ Player | DiscardValid$ Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ Target player reveals their hand and discards all cards of each of the sacrificed creature's colors.\n"
-        );
+    const QStringList reasons =
+        reasonsOfText("Name:Mind Extraction\n"
+                      "ManaCost:2 B\n"
+                      "Types:Sorcery\n"
+                      "A:SP$ Discard | Cost$ 2 B Sac<1/Creature> | ValidTgts$ Player | DiscardValid$ "
+                      "Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ Target player "
+                      "reveals their hand and discards all cards of each of the sacrificed creature's colors.\n");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T8845CombatHistoryWords, SharesColorWithSacrificedReadsTheSacrificedColours)
 {
-    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Card.SharesColorWith Sacrificed"));
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(QStringLiteral("Card.SharesColorWith Sacrificed"));
     ASSERT_TRUE(selector.isSupported());
 
     rules::CardFacts card;
