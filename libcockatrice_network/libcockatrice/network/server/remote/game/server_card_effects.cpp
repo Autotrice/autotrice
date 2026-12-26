@@ -126,6 +126,36 @@ using serverrules::livePlayers;
 namespace
 {
 
+/// KW-PARADIGM (CR 702.192a): makes the rest-of-game effect that offers @p controller a free copy of a spell named
+/// like @p name at each of their first main phases, unless they already have one for that name. It belongs to the
+/// player and the name, not to a card: it outlives the exiled card, and a second copy does not add another. Returns
+/// the id of the new effect, or -1 when there was nothing to make.
+int armParadigm(Server_Game *game,
+                const Server_Player *controller,
+                const QString &name,
+                const QString &providerId,
+                const QString &activeFace)
+{
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.detachedSource && entry.controllerId == controller->getPlayerId() && entry.sourceName == name &&
+            entry.triggers == QStringList{QStringLiteral("ParadigmTrigger")}) {
+            return -1;
+        }
+    }
+    EffectStatic entry;
+    entry.controllerId = controller->getPlayerId();
+    entry.sourcePlayerId = controller->getPlayerId();
+    entry.sourceCardId = -1;
+    entry.triggers = {QStringLiteral("ParadigmTrigger")};
+    entry.detachedSource = true;
+    entry.sourceName = name;
+    entry.sourceProviderId = providerId;
+    entry.sourceActiveFace = activeFace;
+    entry.duration = serverrules::Duration::permanent();
+    entry.armed = true;
+    return game->addEffectStatic(entry);
+}
+
 /// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
 /// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
 QString selectorWithoutControllers(const QString &selector)
@@ -4021,9 +4051,14 @@ void moveSpellOffStack(Server_Game *game,
                        const effectsupport::MoveVerdict &spellVerdict,
                        ResolveRecord &record,
                        GameEventStorage &ges,
-                       const QList<std::shared_ptr<PlannedEffect>> &followUps)
+                       const QList<std::shared_ptr<PlannedEffect>> &followUps,
+                       bool paradigmArm = false)
 {
     const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+    // KW-PARADIGM: what the effect names, read before the move (a copy is gone once it leaves the stack).
+    const QString armedName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
+    const QString armedProviderId = card->getProviderId();
+    const QString armedFace = card->getActiveFace();
     // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
     // stack order.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
@@ -4139,6 +4174,18 @@ void moveSpellOffStack(Server_Game *game,
         mutators::moveCard(caster, ges, stack, {&spellMove}, spellOwner->getZones().value(ZoneNames::GRAVE), 0, 0);
         if (spellOwner != caster) {
             record.spellMovedCardId = card->getId();
+        }
+    }
+    // KW-PARADIGM: the caster's trigger for this name, armed once however the spell (or its copy) left the stack.
+    if (paradigmArm) {
+        const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
+        if (effectId >= 0) {
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = QStringLiteral("DelayedTrigger"); // its undo removes the effect by id
+            undoStep.playerId = caster->getPlayerId();
+            undoStep.data.insert(QStringLiteral("effectId"), effectId);
+            record.steps.append(undoStep);
         }
     }
     // S2a1: the links after the move (their undo steps follow the move's, so undo takes them back first).
@@ -10304,7 +10351,7 @@ QString runResolveSegment(SegmentContext &seg,
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; // the most one damage hit (one source) puts on a creature in this plan
-    QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
+    QMap<Server_Card *, int> plannedPrevented; // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
     QList<Server_Card *> damageOrder;
@@ -16879,26 +16926,39 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-REBOUND (CR 702.88): a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
     // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and a
     // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
+    // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
+    // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
+    // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
+                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+                             face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-        card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-        face.keywords.contains(QStringLiteral("Rebound"))) {
+        ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+          face.keywords.contains(QStringLiteral("Rebound"))) ||
+         paradigmArm)) {
+        // KW-PARADIGM: the same exile, from any zone, into its owner's exile.
+        const bool paradigmExile = paradigmArm;
+        const char *keywordName = paradigmExile ? "Paradigm" : "Rebound";
         if (buybackToHand || spellToExile) {
-            return QStringLiteral("%1 has Rebound and also moves itself; resolve it by hand").arg(nameOf(card));
+            return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
+                .arg(nameOf(card), QString::fromLatin1(keywordName));
         }
         const effectsupport::MoveVerdict reboundVerdict =
             moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
         if (reboundVerdict.blocker || reboundVerdict.redirector) {
             const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
-            return QStringLiteral("%1 changes where the spell goes and it has Rebound; resolve it by hand")
-                .arg(nameOf(replacer));
+            return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
+                .arg(nameOf(replacer), QString::fromLatin1(keywordName));
         }
         spellVerdict = reboundVerdict;
         spellVerdict.zone = ZoneNames::EXILE;
         spellToExile = true;
         exileCounters = rules::ZoneMoveSpec();
-        exileCounters.withCountersType = QStringLiteral("REBOUND");
-        exileCounters.withCountersAmount = 1;
+        if (!paradigmExile) {
+            exileCounters.withCountersType = QStringLiteral("REBOUND");
+            exileCounters.withCountersAmount = 1;
+        }
     }
 
     evalScope.reset();
@@ -17915,7 +17975,7 @@ QString runResolveSegment(SegmentContext &seg,
     } else if (!spellPlaced && !pausing && !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
         moveSpellOffStack(game, library, card, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                           adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges,
-                          spellFollowUp);
+                          spellFollowUp, paradigmArm);
     }
 
     // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
@@ -18368,6 +18428,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     bool adventureExile = false;
     bool buybackToHand = false;
     bool spellToExile = false;
+    bool paradigmArm = false; // KW-PARADIGM: the resolved spell arms its caster's rest-of-game trigger
     rules::ZoneMoveSpec exileCounters = st ? st->exileCounters : rules::ZoneMoveSpec();
     const bool fizzled = st ? st->fizzled : false;
     QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
@@ -18433,18 +18494,23 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             }
         }
         // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
+        paradigmArm = st && !fizzled && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
+                      st->face.keywords.contains(QStringLiteral("Paradigm"));
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
-            spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-            st->face.keywords.contains(QStringLiteral("Rebound"))) {
+            ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+              st->face.keywords.contains(QStringLiteral("Rebound"))) ||
+             paradigmArm)) {
             const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
             if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
                 spellToExile = true;
                 spellVerdict = reboundVerdict;
                 spellVerdict.zone = ZoneNames::EXILE;
-                exileCounters.withCountersType = QStringLiteral("REBOUND");
-                exileCounters.withCountersAmount = 1;
+                if (!paradigmArm) {
+                    exileCounters.withCountersType = QStringLiteral("REBOUND");
+                    exileCounters.withCountersAmount = 1;
+                }
             }
         }
         if (spellVerdict.blocker ||
@@ -18460,7 +18526,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                       adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
-                      ges, spellFollowUp);
+                      ges, spellFollowUp, paradigmArm);
 }
 
 } // namespace resolvepause

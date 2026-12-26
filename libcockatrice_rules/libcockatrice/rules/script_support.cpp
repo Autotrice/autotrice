@@ -8762,7 +8762,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
                Cost::parse(parts[1]).isSupported();
     }
-    if (family == QLatin1String("Rebound") || family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
+        family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
         family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
         family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
@@ -9815,6 +9816,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Rebound")) {
                 entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+            }
+        } else if (entry.family == QLatin1String("Paradigm")) {
+            // KW-PARADIGM: CardScript::parse expands the bare keyword into the ParadigmTrigger / ParadigmCast SVars;
+            // the server exiles the resolving spell and arms a per-player, per-name effect that runs them each first
+            // main phase. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Paradigm")) {
+                entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
             }
         } else if (entry.family == QLatin1String("Epic")) {
             // KW-EPIC: CardScript::parse expands the bare keyword on an instant or sorcery with one spell line into the

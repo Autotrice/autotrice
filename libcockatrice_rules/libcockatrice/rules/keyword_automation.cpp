@@ -97,6 +97,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Split second)", K::Read);
     add(R"(Prototype)", K::Read);
     add(R"(Offspring)", K::Read);
+    add(R"(Reflect)", K::Read);
     add(R"(Mentor)", K::Read);
     add(R"(Vanishing)", K::Read);
     add(R"(Strive)", K::Read);
@@ -178,7 +179,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't attack or block alone.)", K::Read);
     add(R"(Ripple)", K::Read);
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
-    add(R"(Paradigm)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
+    add(R"(Paradigm)", K::Read);
     add(R"(Impending)", K::Read);
     add(R"(Epic)", K::Read);
     add(R"(CARDNAME can't attack alone.)", K::Read);
