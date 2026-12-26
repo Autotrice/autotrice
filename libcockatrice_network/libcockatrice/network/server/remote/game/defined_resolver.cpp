@@ -784,6 +784,21 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::TriggeredSpellTapped: {
+            // The permanents the triggering ability's `tapXType` cost tapped, read from the ability on the stack. The
+            // cost is paid by the time the static run is offered; an unpaid one has recorded nothing.
+            if (!ctx.triggeredSpell || ctx.triggeredSpell->getPaidTappedObjects().isEmpty()) {
+                return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
+            }
+            for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::Convoked: {
             // The creatures tapped to convoke the spell, recorded as objects on the spell and kept by the permanent it
             // became. Only the same object is read (CR 400.7): a creature that left since is not touched.

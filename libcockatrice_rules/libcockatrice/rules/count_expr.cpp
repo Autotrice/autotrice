@@ -59,6 +59,7 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
+        MaxSameStoredRolls, ///< Count$MaxSameStoredRolls: the most stored dice on the source showing one value
         DistinctUnlockedDoors, ///< Count$DistinctUnlockedDoors: different names among your Rooms' unlocked doors
         UnlockedDoors,         ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
         YourTurns,             ///< Count$YourTurns
@@ -3252,6 +3253,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::YourSpeed:
             value = board.yourSpeed;
             break;
+        case Node::MaxSameStoredRolls:
+            if (board.sourceStoredRolls) {
+                QMap<int, int> tally;
+                int best = 0;
+                for (const int one : *board.sourceStoredRolls) {
+                    best = qMax(best, ++tally[one]);
+                }
+                value = best;
+            }
+            break;
         case Node::DistinctUnlockedDoors:
             if (board.distinctUnlockedDoors) {
                 value = *board.distinctUnlockedDoors;
@@ -6104,6 +6115,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourSpeed") && arg.isEmpty()) { // SPEED: 0 when the player has none
         node->kind = Node::YourSpeed;
+        return node;
+    }
+    if (keyword == QLatin1String("MaxSameStoredRolls") && arg.isEmpty()) {
+        node->kind = Node::MaxSameStoredRolls;
         return node;
     }
     if (keyword == QLatin1String("DistinctUnlockedDoors") && arg.isEmpty()) {

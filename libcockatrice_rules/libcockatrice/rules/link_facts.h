@@ -142,6 +142,45 @@ struct Writes
                api == QLatin1String("Nothing");
     }
 
+    /// T8-816: true for a ChangeZoneAll that puts the cards a DigUntil imprinted back in the library (Part in
+    /// Friendship's "put the rest on the bottom"). It moves only cards still in the library when it runs, so a Branch
+    /// arm that took the found card out first leaves it alone; the arm that ran does not change what this link does.
+    static bool isImprintedRest(const ScriptAbility &link)
+    {
+        return link.api == QLatin1String("ChangeZoneAll") &&
+               link.param(QStringLiteral("ChangeType")).trimmed() == QLatin1String("Card.IsImprinted") &&
+               link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+               link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") &&
+               !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Optional")) &&
+               !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
+               !link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionDefined"));
+    }
+
+    /// T8-816: true for a plain move of the cards an earlier link remembered from the library to the battlefield or
+    /// hand (Part in Friendship's found card). It reads the remembered set the plan hands the guard and asks nobody.
+    static bool isRememberedFromLibrary(const ScriptAbility &link)
+    {
+        if (link.api != QLatin1String("ChangeZone") ||
+            link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
+            link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+            return false;
+        }
+        const QString destination = link.param(QStringLiteral("Destination")).trimmed();
+        if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand")) {
+            return false;
+        }
+        for (const auto &pair : link.params) {
+            if (pair.first != QLatin1String("Defined") && pair.first != QLatin1String("Origin") &&
+                pair.first != QLatin1String("Destination") && pair.first != QLatin1String("SubAbility") &&
+                pair.first != QLatin1String("ConditionCheckSVar") &&
+                pair.first != QLatin1String("ConditionSVarCompare") &&
+                !pair.first.endsWith(QLatin1String("Description"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// T8-463: true when @p link may follow a guarded step without working from what it produced: a neutral API, or a
     /// Shuffle that names nothing an earlier link remembered (it only reorders a library). The write table keeps
     /// counting a Shuffle as a write, so a gate on the library's contents is still disturbed by it; only the

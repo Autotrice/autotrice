@@ -174,6 +174,10 @@ struct RepeatEachPlan
     /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
     /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.
     bool fromChosen = false;
+    /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
+    /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
+    /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.
+    bool fromImprinted = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
     /// `AmountFromVotes$ True`: each pass reads how many votes its card got as `Votes`. Only a loop over the cards a
@@ -219,6 +223,48 @@ struct RepeatEachPlan
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };
+
+/// The pool a `RepeatCards$ Card.IsImprinted` loop at @p marker reads is only this resolve's `DigUntil | ImprintFound`
+/// cards: a DigUntil with `ImprintFound$ True` comes before the marker, and no other link (before it) imprints, keeps
+/// or forgets imprinted cards. When @p zones (server zone names) is not empty the dig's landing zone
+/// (`FoundDestination$`, Hand by default) must be one of them. The parser and the server splice share this check, so
+/// the parser never accepts a pool the splice would refuse.
+inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links, int marker, const QStringList &zones = {})
+{
+    bool produced = false;
+    for (int i = 0; i < marker && i < links.size(); ++i) {
+        const ScriptAbility &link = links.at(i);
+        const bool dig = link.api == QLatin1String("DigUntil");
+        for (const auto &param : link.params) {
+            const QString &key = param.first;
+            const bool off = param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
+            if (key.startsWith(QLatin1String("Imprint")) || key == QLatin1String("ClearImprinted") ||
+                key == QLatin1String("ForgetImprinted") ||
+                (key == QLatin1String("ForgetObjects") && param.second.trimmed() == QLatin1String("Imprinted"))) {
+                if (off) {
+                    continue;
+                }
+                if (!(dig && key == QLatin1String("ImprintFound"))) {
+                    return false;
+                }
+                produced = true;
+                if (!zones.isEmpty()) {
+                    static const QMap<QString, QString> landing = {{"Battlefield", "table"},
+                                                                   {"Exile", "rfg"},
+                                                                   {"Hand", "hand"},
+                                                                   {"Graveyard", "grave"},
+                                                                   {"Library", "deck"}};
+                    const QString dest =
+                        link.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
+                    if (!landing.contains(dest) || !zones.contains(landing.value(dest))) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return produced;
+}
 
 } // namespace rules
 

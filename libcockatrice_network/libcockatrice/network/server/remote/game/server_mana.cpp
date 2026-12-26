@@ -3748,6 +3748,10 @@ QString ManaTapper::undo(Server_Game *game,
             return QStringLiteral("the mana is no longer in the pool");
         }
     }
+    if (record.kind == ManaRecord::PayCost && record.tappedNoted && game->hasResolveHistory() &&
+        game->lastResolveRecord().id != record.tappedNoteResolveId) {
+        return QStringLiteral("a static line remembered the tapped cards after this payment; undo that first");
+    }
     if (record.riderTokenId >= 0) {
         // What the rider showed can't be taken back with the mana: its resolve has to be undone first.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -9129,6 +9133,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
             spell->setPaidTapped(std::optional<QList<rules::CardFacts>>(paidFacts), paidObjects);
             record.paidRecorded = true;
+            // The cards the cost tapped are chosen now: a static AbilityCast line that remembers them runs on this
+            // second note of the activation (its first was made before they were known).
+            if (Server_Card *activated = spell->getOfferedTriggerSource()) {
+                record.tappedNoted = true;
+                record.tappedNoteResolveId = game->hasResolveHistory() ? game->lastResolveRecord().id : -1;
+                noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), false,
+                                     true);
+            }
         } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
                                      altPickSpec->kind == rules::AltCostPick::Reveal ||
                                      altPickSpec->kind == rules::AltCostPick::Behold)) {

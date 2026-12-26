@@ -579,6 +579,11 @@ struct CardRulesState
     /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
     /// spell has left the stack).
     QMap<int, int> rolledResults;
+    /// DICE-AND-COINS (`RollDice | StoreResults$ True`, Centaur of Attention): the dice results stored on this
+    /// permanent, in roll order; `Count$MaxSameStoredRolls` reads them. Z: any zone change (a card that leaves, or
+    /// flickers, keeps nothing); R: no (read by the static P/T it feeds); U: the dice handler's undo step restores the
+    /// list the roll replaced.
+    QList<int> storedDice;
     /// RANDOM-PICKS, server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
     /// by offer number, so planning again after a prompt answer offers the same subset (the answer still fits). Z: any
     /// zone change; R: no (server-only, the offer is shown when the effect runs); U: nothing to undo.
@@ -937,6 +942,9 @@ private:
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
     int riderActivationIndex = -1;
+    /// What the activation was (`Event::activationKinds`), kept so a second note of it (once the tapped cards are
+    /// chosen) tells watchers the same.
+    QStringList offeredActivationKinds;
     bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
@@ -1848,6 +1856,14 @@ public:
     {
         rules.rolledResults.insert(rollNumber, value);
     }
+    const QList<int> &getStoredDice() const
+    {
+        return rules.storedDice;
+    }
+    void setStoredDice(const QList<int> &dice)
+    {
+        rules.storedDice = dice;
+    }
     /// The options offer @p offerNumber already showed, or an empty list when it is planned for the first time.
     QStringList getRandomChoiceOffer(int offerNumber) const
     {
@@ -2445,6 +2461,14 @@ public:
     int getOfferedAbility() const
     {
         return offeredAbility;
+    }
+    const QStringList &getOfferedActivationKinds() const
+    {
+        return offeredActivationKinds;
+    }
+    void setOfferedActivationKinds(const QStringList &kinds)
+    {
+        offeredActivationKinds = kinds;
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.

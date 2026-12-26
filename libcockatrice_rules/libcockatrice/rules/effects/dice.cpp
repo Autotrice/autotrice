@@ -65,6 +65,10 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                            "NoteDoubles",
                                            "SubsForEach",
                                            "UseHighestRoll",
+                                           "StoreResults",
+                                           "RerollResults",
+                                           rolledRerollParam(),
+                                           rolledHostParam(),
                                            rolledKeptParam(),
                                            rolledHighestParam(),
                                            rolledBasePtParam()};
@@ -259,6 +263,17 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     flagOf(QStringLiteral("NoteDoubles"), spec.noteDoubles);
     flagOf(QStringLiteral("SubsForEach"), spec.subsForEach);
     flagOf(QStringLiteral("UseHighestRoll"), spec.useHighestRoll);
+    flagOf(QStringLiteral("StoreResults"), spec.storeResults);
+    flagOf(QStringLiteral("RerollResults"), spec.rerollResults);
+    if (spec.rerollResults && (spec.storeResults || ability.has(QStringLiteral("Amount")) ||
+                               ability.has(QStringLiteral("ResultSubAbilities")) || spec.subsForEach ||
+                               spec.useHighestRoll || ability.has(QStringLiteral("ChosenSVar")) ||
+                               ability.has(QStringLiteral("ResultSVar")) || ability.has(QStringLiteral("Modifier")) ||
+                               ability.has(QStringLiteral("IgnoreLower")))) {
+        // A reroll only replaces stored dice: it has no dice of its own to count, sum or branch on.
+        veto(QStringLiteral("RerollResults"));
+        spec.rerollResults = false;
+    }
     if (spec.subsForEach && spec.useHighestRoll) {
         // One runs a branch per die, the other picks one die's result: they can't both pick a branch.
         veto(QStringLiteral("SubsForEach"));

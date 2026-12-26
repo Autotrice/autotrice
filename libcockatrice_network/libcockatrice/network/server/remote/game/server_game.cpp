@@ -40,6 +40,7 @@
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
+#include "game/server_restart.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
@@ -130,6 +131,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
@@ -1267,14 +1269,14 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
 void Server_Game::beginNewGame(const RestartRequest *keep)
 {
-    Q_UNUSED(keep); // slice A: a restart's keep list is not read yet; every caller passes nullptr
     QElapsedTimer startupTimer;
     startupTimer.start();
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
     auto players = getPlayers();
 
-    if (shufflePlayers && players.size() > 1) {
+    // A restart keeps the seat order whatever the game was created with.
+    if (!keep && shufflePlayers && players.size() > 1) {
         shufflePlayerSeats();
         players = getPlayers();
     }
@@ -1283,7 +1285,14 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     commanderParty.init(this, rules::party::findRuleset(commanderPartyRuleset));
 
     for (Server_AbstractPlayer *player : players.values()) {
+        // A restart runs on players still in the game: drop the old zones, counters, commanders and arrows first.
+        // After an ended game this is a no-op.
+        player->clearZones();
         player->setupZones();
+    }
+    QList<bool> keptWereCommanders;
+    if (keep) {
+        keptWereCommanders = dropKeptCardsFromRebuiltZones(*keep);
     }
     if (commanderRules) {
         linkCommanderDamageCounters();
@@ -1324,8 +1333,22 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
 
     sendGameStateToPlayers();
 
+    if (keep) {
+        // CR 727.1: the restart's activator goes first, with no roll. The kept cards are on the battlefield before the
+        // first turn begins (and before any opening hand is drawn).
+        {
+            GameEventStorage ges;
+            Event_GameSay said;
+            said.set_message("The game was restarted. The game history before it is cleared and cannot be undone.");
+            ges.enqueueGameEvent(said, -1);
+            ges.sendToGame(this);
+        }
+        enterKeptCards(*keep, keptWereCommanders);
+        rolledFirstPlayer = players.contains(keep->activatorId) ? keep->activatorId : -1;
+    }
+
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
-    if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
+    if (!keep && (commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
         for (int id : seatOrder) {
             if (players.contains(id)) {
@@ -1355,6 +1378,80 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     emit gameInfoChanged(gameInfo);
 }
 
+QList<bool> Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
+{
+    // The kept cards are in the deck lists, so the rebuilt library holds a copy of each: take out one per kept card,
+    // from its owner's library (a commander from the command zone). A card no deck list had stays kept all the same.
+    // Returns, per kept card, whether it was a commander: the designation follows the card (CR 903.3).
+    QList<bool> wasCommander;
+    const auto players = getPlayers();
+    for (const RestartKeep &kept : keep.keep) {
+        wasCommander.append(false);
+        Server_AbstractPlayer *owner = players.value(kept.ownerId, nullptr);
+        if (!owner) {
+            continue;
+        }
+        for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = owner->getZones().value(zoneName, nullptr);
+            bool found = false;
+            for (int i = 0; zone && i < zone->getCards().size(); ++i) {
+                if (zone->getCards().at(i)->getCardRef() == kept.card) {
+                    // A hidden zone is addressed by position, a public one by card id.
+                    const int at = zone->getType() == ServerInfo_Zone::HiddenZone ? i : zone->getCards().at(i)->getId();
+                    Server_Card *dropped = zone->getCard(at, nullptr, true);
+                    if (dropped->isCommander()) {
+                        wasCommander.last() = true;
+                        // Clears the owner's commander list, tax counter and the opponents' damage counters first.
+                        if (auto *ownerPlayer = qobject_cast<Server_Player *>(owner)) {
+                            ownerPlayer->unregisterCommander(dropped, nullptr);
+                        }
+                    }
+                    delete dropped;
+                    found = true;
+                    break;
+                }
+            }
+            if (found) {
+                break;
+            }
+        }
+    }
+    return wasCommander;
+}
+
+void Server_Game::enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander)
+{
+    // Each kept card is made again as a new object owned by its original owner and put onto the activator's
+    // battlefield through the ordinary hand-to-battlefield move, so enter replacements and triggers apply.
+    const auto players = getPlayers();
+    auto *activator = qobject_cast<Server_Player *>(players.value(keep.activatorId, nullptr));
+    Server_CardZone *table = activator ? activator->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+    if (!table) {
+        return;
+    }
+    for (int index = 0; index < keep.keep.size(); ++index) {
+        const RestartKeep &kept = keep.keep.at(index);
+        auto *owner = qobject_cast<Server_Player *>(players.value(kept.ownerId, nullptr));
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        if (!hand) {
+            continue;
+        }
+        auto *card = new Server_Card(kept.card, owner->newCardId(), 0, 0, hand);
+        card->setOwnerPlayerId(owner->getPlayerId());
+        hand->insertCard(card, -1, 0);
+        GameEventStorage ges;
+        effectsupport::moveCards(ges, owner, hand, {card}, table, -1);
+        // The owner's own move already notes the entry when the owner is the activator.
+        if (automateCardEffects && card->getZone() == table && kept.ownerId != keep.activatorId) {
+            noteEntered(card); // the watchers' and the card's own enters triggers
+        }
+        if (wasCommander.value(index, false)) {
+            owner->registerCommander(card, &ges, true); // still its owner's commander (CR 903.3)
+        }
+        ges.sendToGame(this);
+    }
+}
+
 void Server_Game::resetRulesForNewGame()
 {
     // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
@@ -1368,9 +1465,14 @@ void Server_Game::resetRulesForNewGame()
     // the token batch and the command journal.
     // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
     // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
-    // record and the published resolve ids.
+    // record and the published resolve ids. Of the players: the once-per-game companion action.
     // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
     // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    for (Server_AbstractPlayer *participant : getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(participant)) {
+            player->setCompanionActionUsed(false);
+        }
+    }
     rules->enterPrompts.clear();
     rules->manualTappedOnMove.clear();
     rules->playBook = serverrules::PlayPermissionBook();
@@ -2779,7 +2881,7 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind,
     // One dilemma per chooser: a choice's plan may be rebuilt (after its own prompt answer) without facing it twice.
     if (kind == rules::TriggerSpec::Event::FacesDilemma) {
         for (const TriggerEvent &pending : pendingTriggerEvents) {
-            if (pending.kind == kind && pending.controllerId == playerId) {
+            if (pending.kind == kind && pending.controllerId == playerId && pending.eventAmount == amount) {
                 return;
             }
         }

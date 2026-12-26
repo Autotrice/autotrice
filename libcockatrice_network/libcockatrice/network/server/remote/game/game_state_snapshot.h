@@ -152,6 +152,9 @@ struct ManaState
     rules::ManaPool persistent;
     /// The CombatMana$ True part of @p persistent, which ends with the combat phase.
     rules::ManaPool combat;
+    /// Server_Player::companionActionUsed. Here, not with the scalars: its payment is in the history, makes no entry
+    /// and must come and go with the flag.
+    bool companionActionUsed = false;
     /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
     bool operator==(const ManaState &other) const;
 };
