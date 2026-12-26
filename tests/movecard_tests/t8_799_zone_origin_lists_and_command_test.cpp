@@ -16,6 +16,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -27,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -228,4 +230,35 @@ TEST_F(CommandOriginTest, EveryCardInTheCommandZoneEntersTheBattlefield)
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::COMMAND)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+namespace
+{
+bool cardSupported(const char *script)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(script)).faces[0]);
+    if (s.abilities.isEmpty()) {
+        return false;
+    }
+    return std::all_of(s.abilities.cbegin(), s.abilities.cend(), [](const auto &a) { return a.supported; });
+}
+
+const char *kMillThenPick =
+    "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
+    "A:AB$ Mill | Cost$ 0 | NumCards$ 3 | Defined$ You | Imprint$ True | SubAbility$ DBPick\n"
+    "SVar:DBPick:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Land.YouOwn+IsImprinted | "
+    "RememberChanged$ True | Hidden$ True | Optional$ True | SubAbility$ DBCleanup\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n";
+} // namespace
+
+TEST(T8_799_GraveyardOrExilePick, ReadsAPickAmongTheImprintedCards)
+{
+    EXPECT_TRUE(cardSupported(kMillThenPick));
+}
+
+TEST(T8_799_GraveyardOrExilePick, StillRefusesAPickThatNamesNeitherMemory)
+{
+    EXPECT_FALSE(cardSupported("Name:Test\nManaCost:2\nTypes:Artifact\n"
+                               "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard,Exile | Destination$ Hand | "
+                               "ChangeType$ Land.YouOwn | Hidden$ True\n"));
 }

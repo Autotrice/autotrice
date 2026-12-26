@@ -88,7 +88,7 @@ bool eachProvider(Server_Game *game,
         if (card->getFaceDown() || !exists(card)) {
             return false;
         }
-        const rules::CardFace *printed = printedFaceOf(library, card);
+        const rules::CardFace *printed = textBoxFaceOf(library, card);
         if (!printed || printed->statics.isEmpty()) {
             return false;
         }

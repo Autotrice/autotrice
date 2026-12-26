@@ -763,6 +763,13 @@ void offerTriggers(Server_Game *game,
         for (Server_Card *card : table->getCards()) {
             if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
                 Watcher w = watcherOf(card, player);
+                // EXCHANGE-TEXT-BOX: a permanent reading another card's text box is watched as that card, the way a
+                // copy is: its offers carry the partner's name and resolve against the partner's trigger lines.
+                if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+                    w.name = swapped->name;
+                    w.providerId.clear();
+                    w.activeFace.clear();
+                }
                 const AbilityLoss loss = abilityLossOf(game, *library, card);
                 w.printedLost = (loss.kind == AbilityLossKind::Lost);
                 w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
@@ -906,8 +913,8 @@ void offerTriggers(Server_Game *game,
         watchers.append(watcher);
     }
     // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
-    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
-    // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here:
+    // a graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
@@ -1066,6 +1073,20 @@ void offerTriggers(Server_Game *game,
                (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
                 card->getZoneChanges() != event.subjectZoneChanges);
     };
+    // EXCHANGE-TEXT-BOX: the permanents that left a battlefield in this command, by address and count (a token may
+    // be deleted by now): a swap's source or partner among them left in the same event as the card that read it.
+    QList<std::pair<quintptr, int>> leaversTogether;
+    for (const TriggerEvent &event : events) {
+        for (const ZoneBatchCard &entry : event.batch) {
+            if (entry.leftBattlefield && entry.cardKey) {
+                leaversTogether.append({entry.cardKey, entry.zoneChanges});
+            }
+        }
+        if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone == ZoneNames::TABLE &&
+            event.subject) {
+            leaversTogether.append({quintptr(event.subject.data()), event.subjectZoneChanges});
+        }
+    }
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
@@ -1085,6 +1106,13 @@ void offerTriggers(Server_Game *game,
                     Watcher leaver{nullptr, e, entry.name, entry.providerId, entry.activeFace, player, b};
                     leaver.printedLost = entry.abilitiesLost;
                     leaver.lossUnknown = entry.abilitiesLossUnknown;
+                    // EXCHANGE-TEXT-BOX: a leaver that read another card's text box is watched as that card.
+                    if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
+                            game, entry.cardKey, entry.zoneChanges, leaversTogether)) {
+                        leaver.name = swapped->name;
+                        leaver.providerId.clear();
+                        leaver.activeFace.clear();
+                    }
                     if (!leaver.printedLost) {
                         watchers.append(leaver);
                     }
@@ -1126,6 +1154,13 @@ void offerTriggers(Server_Game *game,
                 const QString copied = left->departedCopyOf(event.subjectZoneChanges);
                 if (!copied.isEmpty()) {
                     leaver.name = copied;
+                    leaver.providerId.clear();
+                    leaver.activeFace.clear();
+                }
+                if (const rules::CardFace *swapped =
+                        serverrules::departedSwappedTextBoxFaceOf(game, quintptr(left), event.subjectZoneChanges,
+                                                                  leaversTogether)) {
+                    leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
                 }
@@ -1884,6 +1919,8 @@ void offerTriggers(Server_Game *game,
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
                 context.destroyed = event.destroyed;
+                context.causerKnown = event.causerId >= 0;
+                context.causerIsYou = event.causerId == watcher.controller->getPlayerId();
                 // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
                 context.sourceChosenKnown = watcher.card != nullptr;
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();

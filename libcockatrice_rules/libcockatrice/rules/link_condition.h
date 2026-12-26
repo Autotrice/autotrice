@@ -515,8 +515,8 @@ struct LinkGate
                     remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
                 }
                 if (StaticCondition::isCastFlag(out.named.named)) {
-                } else if (!remembers && (out.named.named == QLatin1String("Threshold") ||
-                                          out.named.named == QLatin1String("Delirium"))) {
+                } else if (out.named.named == QLatin1String("Threshold") ||
+                           out.named.named == QLatin1String("Delirium")) {
                     out.reads.facts.bits |= linkfacts::Other;
                 } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
                     out.reads.facts.bits |= linkfacts::Hand;

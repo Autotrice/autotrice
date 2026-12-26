@@ -489,22 +489,7 @@ bool namesCard(const QString &text, const QString &name)
     return whole.match(text).hasMatch();
 }
 
-/// Whether everyone can see @p card where it is.
-bool isPublicCard(const Server_Card *card)
-{
-    Server_CardZone *zone = card->getZone();
-    if (!zone || card->getFaceDown()) {
-        return !card->getFaceDown();
-    }
-    const QString name = zone->getName();
-    if (name == QLatin1String(ZoneNames::DECK)) {
-        return zone->getAlwaysRevealTopCard() && !zone->getCards().isEmpty() && zone->getCards().first() == card;
-    }
-    if (name == QLatin1String(ZoneNames::HAND)) {
-        return zone->staticRevealedCardIds().contains(card->getId());
-    }
-    return name != QLatin1String(ZoneNames::SIDEBOARD);
-}
+using effectsupport::isPublicCard;
 
 /// The names in @p text of cards that aren't public (in a hand, a library or a sideboard, or face down), each with the
 /// players who know such a card: its owner, except in their library or face down in exile, and the responder of
@@ -1995,11 +1980,17 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
-        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
-        card->getDestroyOnZoneChange()) {
+        card->isOfferedTrigger() || !card->getCopyOf().isEmpty()) {
         return;
     }
-    const auto lookup = library->find(card->getName());
+    // A token made from a double-faced token script (an Incubator token) turns over like a card; any other token has
+    // no face to turn to.
+    const bool scriptToken = !card->getTokenScript().isEmpty();
+    if (!scriptToken && card->getDestroyOnZoneChange()) {
+        return;
+    }
+    const auto lookup = scriptToken ? rules::CardScriptLibrary::Lookup{library->findToken(card->getTokenScript())}
+                                    : library->find(card->getName());
     if (!lookup) {
         return;
     }
@@ -4910,7 +4901,7 @@ int loseManaConvertFor(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -6089,7 +6080,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
             if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -8962,20 +8953,66 @@ const ResolveRecord &Server_Game::resolveRecordAt(int index) const
 void Server_Game::popResolveRecord()
 {
     if (!rules->resolveHistory.isEmpty()) {
-        // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
-        const ResolveRecord &last = rules->resolveHistory.last();
-        if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
-            auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
-            restored->keepAttackersOf(*rules->turnHistory);
-            rules->turnHistory = std::move(restored);
+        releaseEntry(takeResolveRecord());
+    }
+}
+
+ResolveRecord Server_Game::takeResolveRecord()
+{
+    // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
+    const ResolveRecord last = rules->resolveHistory.takeLast();
+    if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
+        auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+        restored->keepAttackersOf(*rules->turnHistory);
+        rules->turnHistory = std::move(restored);
+    }
+    if (last.kind != ResolveRecord::Snapshot) {
+        --rules->resolveDepth;
+    }
+    rules->enterPrompts.dropUndone(this);
+    return last;
+}
+
+void Server_Game::releaseTakenRecords(const QList<ResolveRecord> &taken)
+{
+    for (const ResolveRecord &entry : taken) {
+        releaseEntry(entry);
+    }
+}
+
+struct KeptUndoHistory
+{
+    QList<ResolveRecord> entries;
+    int resolveDepth = 0;
+    QList<Server_Game::ReturnedAs> returnedAs;
+    QStringList sentEffectLines;
+    /// The entries share these and an undo changes them in place, so what they held is kept too.
+    QList<QPair<std::shared_ptr<CombatAdvance>, CombatAdvance>> advances;
+};
+
+std::shared_ptr<const KeptUndoHistory> Server_Game::keepUndoHistory() const
+{
+    auto kept = std::make_shared<KeptUndoHistory>();
+    kept->entries = rules->resolveHistory;
+    kept->resolveDepth = rules->resolveDepth;
+    kept->returnedAs = returnedAs;
+    kept->sentEffectLines = rules->sentEffectLines;
+    for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+        if (entry.advance) {
+            kept->advances.append({entry.advance, *entry.advance});
         }
-        const bool isRecord = last.kind != ResolveRecord::Snapshot;
-        releaseEntry(last);
-        rules->resolveHistory.removeLast();
-        if (isRecord) {
-            --rules->resolveDepth;
-        }
-        rules->enterPrompts.dropUndone(this);
+    }
+    return kept;
+}
+
+void Server_Game::putBackUndoHistory(const KeptUndoHistory &kept)
+{
+    rules->resolveHistory = kept.entries;
+    rules->resolveDepth = kept.resolveDepth;
+    returnedAs = kept.returnedAs;
+    rules->sentEffectLines = kept.sentEffectLines;
+    for (const auto &[advance, held] : kept.advances) {
+        *advance = held;
     }
 }
 
@@ -9814,6 +9851,16 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+QList<TextBoxSwap> &Server_Game::textBoxSwaps()
+{
+    return rules->textBoxSwaps;
+}
+
+const QList<TextBoxSwap> &Server_Game::textBoxSwaps() const
+{
+    return rules->textBoxSwaps;
 }
 
 void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)

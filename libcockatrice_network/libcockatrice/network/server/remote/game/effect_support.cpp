@@ -3439,6 +3439,57 @@ int replacedEventBonus(const rules::CardScriptLibrary &library,
     return qMin(add, 1000);
 }
 
+int replacedEventTimes(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
+                       const Server_Card **unknownReplacer)
+{
+    *unknownReplacer = nullptr;
+    if (!player || players.isEmpty() || !players.first()->getGame()) {
+        return 1;
+    }
+    serverrules::BoardEvalScope evalScope(players.first()->getGame(), library);
+    int times = 1;
+    const Server_Card *unknown = nullptr;
+    for (Server_Player *holder : players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & eventBit) || spec.isInert()) {
+                    continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::RepeatEventLine) {
+                    if (holder == player) { // every such line is about its holder
+                        times = qMin(times * spec.repeatTimes, 64);
+                    }
+                } else {
+                    unknown = unknown ? unknown : permanent;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source :
+         serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if ((spec.events & eventBit) && !spec.isInert()) {
+                unknown = unknown ? unknown : source.card; // an Effect's line is never applied
+            }
+        }
+    }
+    if (unknown) {
+        *unknownReplacer = unknown;
+        return 1;
+    }
+    return times;
+}
+
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
 {
     if (!card || !controller || !controller->getGame()) {
@@ -3770,6 +3821,22 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.blocker = results.first().redirector; // a caller that can't ask refuses
     }
     return verdict;
+}
+
+bool isPublicCard(const Server_Card *card)
+{
+    Server_CardZone *zone = card->getZone();
+    if (!zone || card->getFaceDown()) {
+        return !card->getFaceDown();
+    }
+    const QString name = zone->getName();
+    if (name == QLatin1String(ZoneNames::DECK)) {
+        return zone->getAlwaysRevealTopCard() && !zone->getCards().isEmpty() && zone->getCards().first() == card;
+    }
+    if (name == QLatin1String(ZoneNames::HAND)) {
+        return zone->staticRevealedCardIds().contains(card->getId());
+    }
+    return name != QLatin1String(ZoneNames::SIDEBOARD);
 }
 
 bool askMoveChoice(MoveVerdict &verdict,
@@ -6594,6 +6661,13 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             // D3: a once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
             // of a multi-card draw is drawn normally (CR 121.6: each card is a separate draw).
             const bool onceOnly = c.chain && c.chain->retiresEffect;
+            // CR 121.2: each draw from an empty library is replaced on its own, so a body that changes the board
+            // (returns a creature, may lose the game) cannot be planned once per card against the same graveyard.
+            if (drawLineIsLibraryEmptyCheck(c.line) && !c.wholeCount && count > 1 &&
+                !(c.chain && c.chain->body.api == QLatin1String("WinsGame"))) {
+                refuseBody(c);
+                return out;
+            }
             int drawnNormally = 0;
             for (int i = 0; i < count; i += step) {
                 if (skipFirst && i == 0) {
@@ -6793,7 +6867,12 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
         // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
-        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && !c.drawBody && totalLoseLife == 0) {
+        // CR 121.2: every draw past the end of the library is replaced on its own. Only a body that ends the game
+        // (WinsGame) is right to run once; any other body re-plans per draw against a changed board, so with more
+        // than one replaced draw it stays manual.
+        const bool runsOnce =
+            totalDraws - initialLibrarySize <= 1 || (c.chain && c.chain->body.api == QLatin1String("WinsGame"));
+        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && !c.drawBody && totalLoseLife == 0 && runsOnce) {
             if (initialLibrarySize > 0) {
                 out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
             }

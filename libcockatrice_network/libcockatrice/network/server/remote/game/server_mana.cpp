@@ -299,7 +299,7 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
             if (card->getFaceDown() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -342,7 +342,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             if (card->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -4325,6 +4325,35 @@ std::optional<int> costTally(const rules::CostModifier &mod,
                 continue;
             }
             ++arrows;
+            if (mod.tallyFiltered) {
+                // Only a permanent or card that matches the selector counts; a player or anything unreadable
+                // leaves the price to the payer.
+                const Server_Card *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+                if (!target) {
+                    continue;
+                }
+                // The battlefield zone's player is the permanent's controller; the owner is the card's own owner id.
+                // A card in any other zone is not controlled by anyone and is off the battlefield.
+                const Server_CardZone *targetZone = target->getZone();
+                const bool onBattlefield = targetZone && targetZone->getName() == QLatin1String(ZoneNames::TABLE);
+                const bool youControl = onBattlefield && targetZone->getPlayer() == controller;
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, target, youControl, target == source, false, source);
+                facts.offBattlefield = !onBattlefield;
+                const int ownerId = target->getOwnerPlayerId();
+                if (ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == controller->getPlayerId();
+                }
+                const rules::Match match = mod.tallySelector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return std::nullopt;
+                }
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+            }
             distinct.insert(arrow->getTargetItem());
         }
         if (arrows == 0) {

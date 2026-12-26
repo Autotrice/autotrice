@@ -716,6 +716,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         ZoneBatchCard moved;
         moved.card = entry.card;
         moved.cardKey = quintptr(entry.card);
+        moved.zoneChanges = card->getZoneChanges();
         moved.name = card->getName();
         moved.activeFace = card->getActiveFace();
         moved.providerId = card->getProviderId();
@@ -1033,6 +1034,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.faceDown = card.card->getFaceDown();
                 diesEv.token = card.card->getDestroyOnZoneChange();
                 diesEv.destroyed = game->isDestroying();
+                diesEv.causerId = game->getDestroyCauser();
                 diesEv.controllerId = startzone->getPlayer()->getPlayerId();
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {

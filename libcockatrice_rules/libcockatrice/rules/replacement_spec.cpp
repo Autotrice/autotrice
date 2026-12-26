@@ -2710,6 +2710,49 @@ static ReplacementSpec::Kind parseEventBonus(const CardFace &face, const ScriptA
     return copy ? ReplacementSpec::CopySpellAmountLine : ReplacementSpec::ScryAmountLine;
 }
 
+/// `Event$ Proliferate | ValidPlayer$ You | ReplaceWith$ <DB$ ReplaceEffect | VarName$ Num | VarValue$
+/// ReplaceCount$Num/Twice>` and `Event$ Explore | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <DB$ Explore |
+/// Defined$ ReplacedCard | Num$ 2>` on a permanent: the event happens twice. Any other form is not read.
+static bool parseRepeatEvent(const CardFace &face, const ScriptAbility &r, int &times)
+{
+    const bool prolif = r.api == QLatin1String("Proliferate");
+    if (r.kind != QLatin1String("Event") || (!prolif && r.api != QLatin1String("Explore"))) {
+        return false;
+    }
+    QSet<QString> lineKeys = {"Event", "ActiveZones", "ReplaceWith", "Description", "AILogic"};
+    lineKeys.insert(prolif ? QStringLiteral("ValidPlayer") : QStringLiteral("ValidExplorer"));
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    if (!body.isValid() || body.kind != QLatin1String("DB")) {
+        return false;
+    }
+    if (prolif) {
+        static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+        QString value = body.param(QStringLiteral("VarValue")).trimmed();
+        if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+            value = face.svars.value(value).trimmed();
+        }
+        if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+            body.api != QLatin1String("ReplaceEffect") || !onlyKeys(body, bodyKeys) ||
+            body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Num") ||
+            value != QLatin1String("ReplaceCount$Num/Twice")) {
+            return false;
+        }
+    } else {
+        static const QSet<QString> bodyKeys = {"Defined", "Num"};
+        if (r.param(QStringLiteral("ValidExplorer")).trimmed() != QLatin1String("Creature.YouCtrl") ||
+            body.api != QLatin1String("Explore") || !onlyKeys(body, bodyKeys) ||
+            body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+            body.param(QStringLiteral("Num")).trimmed() != QLatin1String("2")) {
+            return false;
+        }
+    }
+    times = 2;
+    return true;
+}
+
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
 /// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
 static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
@@ -3712,8 +3755,8 @@ static bool drawChainLinkOk(const CardFace &face, const ScriptAbility &link, con
         !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
         return false;
     }
-    static const QSet<QString> apis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
-                                       "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    static const QSet<QString> apis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
+                                       "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife"};
     if (!apis.contains(link.api)) {
         return false;
     }
@@ -4737,6 +4780,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"BeginPhase", BeginPhaseEvent},
         {"BeginTurn", BeginTurnEvent},
         {"Mill", MillEvent},
+        {"Proliferate", ProliferateEvent},
+        {"Explore", ExploreEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -4927,6 +4972,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLifeGainAmount(face, line, spec.lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        return spec;
+    }
+
+    if (parseRepeatEvent(face, line, spec.repeatTimes)) {
+        spec.kind = RepeatEventLine;
         return spec;
     }
 
@@ -5137,8 +5187,8 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
     static const QSet<QString> none;
-    static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
-                                           "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    static const QSet<QString> drawApis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
+                                           "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
