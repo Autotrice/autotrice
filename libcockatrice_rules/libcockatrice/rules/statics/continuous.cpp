@@ -370,7 +370,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // HandSizeStatic has judged these
         }
         if (voteStatic.present && (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
-                                   key == QLatin1String("AdditionalVote"))) {
+                                   key == QLatin1String("AdditionalVote") || key == QLatin1String("AdditionalOptionalVote"))) {
             continue; // VoteStatic has judged these
         }
         if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
