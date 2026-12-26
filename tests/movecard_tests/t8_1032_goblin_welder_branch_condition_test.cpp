@@ -1,10 +1,12 @@
 /** @file t8_1032_goblin_welder_branch_condition_test.cpp
- *  @brief t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts: t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts
- *         The support test reads the real Forge script; the game tests use it with made-up artifacts.
+ *  @brief t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts:
+ * t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts The support
+ * test reads the real Forge script; the game tests use it with made-up artifacts.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -14,17 +16,18 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include "game/server_arrow.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -34,8 +37,6 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -270,7 +271,8 @@ protected:
 
 QString welderText()
 {
-    const QString dir = QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER"),
+    const QString dir = QProcessEnvironment::systemEnvironment().value(
+        QStringLiteral("FORGE_CARDSFOLDER"),
         QStringLiteral("C:/Users/Danie/Documents/Projects/forge/forge-gui/res/cardsfolder"));
     QFile f(dir + QStringLiteral("/g/goblin_welder.txt"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -416,7 +418,8 @@ TEST(T81032GoblinWelderRefusal, ASecondTargetOfAnotherControllerStaysRefused)
         "SVar:A:Remembered$Valid Artifact.sharesControllerWith Remembered\n"
         "SVar:B:Imprinted$Valid Artifact.sharesControllerWith Remembered\n");
     const QStringList reasons = reasonsOf(text);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Branch.BranchConditionSVar"))) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Branch.BranchConditionSVar")))
+        << reasons.join(' ').toStdString();
 }
 
 } // namespace

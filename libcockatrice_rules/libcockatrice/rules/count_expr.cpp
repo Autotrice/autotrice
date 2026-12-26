@@ -358,7 +358,8 @@ const QStringList &cardTypeWords();
 /// One value of a card, summed over a list the way Forge adds up `Remembered$CardPower` and its kin.
 int devotionSymbols(const QString &manaCost, const QString &colors);
 
-std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node, const QList<CardFacts> *otherList = nullptr)
+std::optional<int>
+listProp(const QList<CardFacts> &allCards, const Node &node, const QList<CardFacts> *otherList = nullptr)
 {
     // A list's Defined form may filter it (`Remembered.Creature$CardPower`): only the matching cards count.
     QList<CardFacts> matching;
