@@ -1079,6 +1079,44 @@ TEST_F(EffectEnterCopyServerTest, ATokenEnteringThroughThePreMovePlanCopiesAndSt
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
+TEST_F(EffectEnterCopyServerTest, ASecondCardInOnePreMoveBatchIsCopiedToo)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    GameEventStorage ges;
+    QList<Server_Card *> made;
+    QList<Server_Player *> controllers;
+    QList<PreMoveEnterItem> items;
+    for (const char *name : {"Test Elf", "Test Giant"}) {
+        Command_CreateToken token;
+        token.set_zone(ZoneNames::TABLE);
+        token.set_card_name(name);
+        token.set_pt("1/1");
+        ASSERT_EQ(players[1]->cmdCreateToken(token, rc, ges), Response::RespOk);
+        Server_Card *card = zone(players[1], ZoneNames::TABLE)->getCards().last();
+        card->setDestroyOnZoneChange(true);
+        game->noteEntered(card);
+        PreMoveEnterItem item;
+        item.card = card;
+        item.controller = players[1];
+        item.displayName = card->getName();
+        item.token = true;
+        items.append(item);
+        made.append(card);
+        controllers.append(players[1]);
+    }
+    QList<EnterPlan> plans;
+    const EnterBatch::AskFn ask = [](const PromptSpec &, QStringList &) { return false; };
+    ASSERT_TRUE(EnterBatch::planPreMove(game, server.library, items, ask, plans));
+    QList<ResolveUndoStep> undoSteps;
+    EnterBatch::commitPreMove(game, server.library, made, controllers, plans, ges, undoSteps);
+    game->clearTriggerEvents();
+
+    EXPECT_EQ(made[0]->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(made[1]->getCopyOf(), QString("Test Bear")) << "one event: every matching card is copied";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "retired once, after the whole batch";
+}
+
 TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRestoresIt)
 {
     Server_Card *bear = put(players[0], "Test Bear");
@@ -1093,6 +1131,7 @@ TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRe
         ASSERT_EQ(send(players[1], undo), Response::RespOk);
         ++undos;
     }
+    // Two units: the Effect's retirement and the copy of the entering creature.
     EXPECT_EQ(undos, 2);
     EXPECT_TRUE(elf->getCopyOf().isEmpty());
     EXPECT_EQ(elf->getPT(), QString("1/1"));

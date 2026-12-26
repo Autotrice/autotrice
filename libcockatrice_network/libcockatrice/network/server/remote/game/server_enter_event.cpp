@@ -5458,6 +5458,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
     }
 
     QList<const Server_Card *> tokensToRefresh;
+    QList<int> effectsToRetire;
     for (int i = 0; i < count; ++i) {
         Server_Card *card = committedCards.at(i);
         Server_Player *controller = controllers.at(i);
@@ -5524,10 +5525,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
             const QList<int> added = plan.retireEffectIds.mid(retiredBefore.size());
             plan.retireEffectIds = retiredBefore;
+            // Retired once after the whole batch: every matching card of one event is copied.
             for (int effectId : added) {
-                ResolveUndoStep step;
-                if (effectsupport::retireEffectStatic(game, effectId, step)) {
-                    undoSteps.append(step);
+                if (!effectsToRetire.contains(effectId)) {
+                    effectsToRetire.append(effectId);
                 }
             }
         }
@@ -5704,6 +5705,13 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (plan.token) {
             tokensToRefresh.append(card);
+        }
+    }
+
+    for (int effectId : effectsToRetire) {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
         }
     }
 
