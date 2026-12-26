@@ -150,6 +150,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
         };
         if (!buff.addAbilities.isEmpty() || !buff.addStatics.isEmpty() || buff.removedAbilityIndex >= 0 ||
             buff.removeLandTypes || std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
+            !buff.controllerTurnKeywords.isEmpty() ||
             std::any_of(buff.removeKeywords.cbegin(), buff.removeKeywords.cend(), isAbility)) {
             cache.anyAbilityChange = true;
         }

@@ -3734,6 +3734,13 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
                     keywords.append(keyword);
                 }
             }
+            if (activePlayer == playerId) {
+                for (const QString &keyword : buff.controllerTurnKeywords) {
+                    if (!keywords.contains(keyword)) {
+                        keywords.append(keyword);
+                    }
+                }
+            }
         }
     }
     return keywords;
@@ -4401,7 +4408,8 @@ const ResolveSnapshotCard *leftIn(const ResolveUndoStep &step, int playerId, int
 bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return a.timestamp == b.timestamp && a.sameSubjectAs(b) && a.sourceName == b.sourceName &&
-           a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords;
+           a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords &&
+           a.controllerTurnKeywords == b.controllerTurnKeywords;
 }
 
 /// Whether @p duration ended at one of the @p moments since number @p from.

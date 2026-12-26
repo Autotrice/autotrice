@@ -9,6 +9,7 @@
 #include "game/server_cant_actions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -116,6 +117,11 @@ const char *kScripts[][2] = {
     {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GuardNoSac\n"
               "SVar:GuardNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Secondary$ True\n"},
+    {"spire", "Name:Test Spire\nManaCost:U R\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 1 | Types$ Elemental | "
+              "staticAbilities$ StFirst\n"
+              "SVar:StFirst:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | "
+              "Condition$ PlayerTurn\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
@@ -126,7 +132,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
         for (const char *name : {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac",
-                                 "Test Heist", "Test Guard", "Test Shield", "Test Doom"}) {
+                                 "Test Heist", "Test Guard", "Test Spire", "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }
