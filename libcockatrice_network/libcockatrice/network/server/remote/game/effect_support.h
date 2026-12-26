@@ -533,7 +533,8 @@ struct MoveChoice
 enum class DiscardCause
 {
     Unknown,
-    Effect, ///< an effect makes the player discard
+    Effect,    ///< an effect makes the player discard
+    Countered, ///< a spell leaves the stack because it was countered (not because it finished resolving)
 };
 
 /// What the replacement layer says about one automated move of @p affected.

@@ -3623,6 +3623,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
         }
+        if (body && spec.moveBody.notFizzled && cause == DiscardCause::Countered) {
+            return false; // `Fizzle$ False`: a countered spell is not redirected
+        }
         if (graveyard && spec.redirect.opponentCauseOnly && causeControllerId == p->getPlayerId()) {
             return false; // its controller's own spell or ability made the discard
         }

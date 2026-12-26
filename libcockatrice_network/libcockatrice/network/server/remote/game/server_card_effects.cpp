@@ -14891,7 +14891,7 @@ QString runResolveSegment(SegmentContext &seg,
                     // manual.
                     const effectsupport::MoveVerdict counterVerdict =
                         moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
-                                    forgeZone(step.destination));
+                                    forgeZone(step.destination), effectsupport::DiscardCause::Countered);
                     if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                                       : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                           ? counterVerdict.redirector
