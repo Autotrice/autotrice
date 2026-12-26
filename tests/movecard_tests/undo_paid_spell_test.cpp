@@ -3,9 +3,11 @@
  */
 
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/remembered_object.h"
 #include "game/rewind_vote.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
@@ -104,6 +106,7 @@ public:
 
 const std::pair<const char *, const char *> kScripts[] = {
     {"grove", "Name:Test Grove\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"den", "Name:Test Den\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"sprout", "Name:Test Sprout\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"bloom", "Name:Test Bloom\nManaCost:X G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
     {"growth", "Name:Test Growth\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
@@ -122,7 +125,7 @@ std::string makeDeck(bool commander)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Sprout", "Test Bloom", "Test Growth", "Test Reducer", "Test Gem", "Test Engine",
-                             "Test Leader", "Test Doom"}) {
+                             "Test Leader", "Test Doom", "Test Den"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -393,6 +396,66 @@ protected:
         return players[game->getActivePlayer()];
     }
 };
+
+/// The undo of an action that made no mana leaves the mana alone, also while some was floating before it.
+TEST_F(UndoPaidSpellTest, ManaMadeAfterACastCanStillBeTakenBackOnceTheCastIsUndone)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *first = put(p, "Test Grove");
+    Server_Card *second = put(p, "Test Grove");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, first), Response::RespOk);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(tap(p, second), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    ASSERT_EQ(green(p), 2);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_TRUE(first->getTapped());
+    EXPECT_EQ(green(p), 1);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(first->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+/// Floating mana (free and restricted), counters and effects: two captures are equal until one of them changes.
+TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
+{
+    using gamestate::GameStateDelta;
+    using gamestate::GameStateSnapshot;
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *den = put(p, "Test Den");
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(tap(p, den), Response::RespOk);
+    ASSERT_EQ(green(p), 2);
+    ASSERT_TRUE(grove->setCounter(1, 2));
+    EffectStatic effect;
+    effect.controllerId = p->getPlayerId();
+    effect.sourcePlayerId = p->getPlayerId();
+    effect.sourceCardId = grove->getId();
+    effect.statics << "StaticsA";
+    game->addEffectStatic(effect);
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = p->getPlayerId();
+    buff.targetCardId = den->getId();
+    buff.addPower = 1;
+    game->addEotBuffs({buff});
+
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
+
+    ASSERT_TRUE(grove->setCounter(1, 3));
+    EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
+    ASSERT_TRUE(grove->setCounter(1, 2));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
+}
 
 /// #3746: the mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
 TEST_F(UndoPaidSpellTest, UndoOfACastGivesTheManaBack)

@@ -64,6 +64,7 @@ private:
         const Server_Card *spell = nullptr;
         int zoneChanges = -1;
         QString keyword;
+        bool operator==(const MiracleCast &) const = default;
     };
     QList<MiracleCast> miracleCasts;
     /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
