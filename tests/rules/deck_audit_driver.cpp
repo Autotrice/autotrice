@@ -646,8 +646,13 @@ TEST(DeckAudit, Report)
 
     QString decksDir = qEnvironmentVariable("DECK_AUDIT_DECKS");
     if (decksDir.isEmpty())
+#ifdef COCKATRICE_SOURCE_DIR
+        decksDir = QString::fromUtf8(COCKATRICE_SOURCE_DIR) + "/docs/priority-decks";
+#else
         decksDir = QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../../docs/priority-decks");
+#endif
     QList<Deck> loaded = loadDecks(decksDir, folder);
+    ASSERT_FALSE(loaded.isEmpty()) << "no decks found under " << decksDir.toStdString();
     if (const QString extra = extraDecksDir(); !extra.isEmpty())
         loaded += loadDecks(extra, folder);
 

@@ -5,6 +5,7 @@
  *  Usage: scenario_runner [--dir <scenarios>] [--cards <cardsfolder>] [--transcripts <dir>] [--gtest_filter=...]
  *  Without a cards folder (FORGE_CARDSFOLDER or --cards) every scenario is skipped; with VERIFY_STRICT=1 in the
  *  environment a missing cards folder is a failure instead, so verify.sh can never report a skip as a pass.
+ *  ScenarioFiles.AllRegistered always runs and fails when no scenario was found or one could not be registered.
  *  @ingroup Tests
  */
 
@@ -79,7 +80,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
+#ifdef COCKATRICE_SOURCE_DIR
+QString g_dir = QString::fromUtf8(COCKATRICE_SOURCE_DIR) + QStringLiteral("/tests/scenarios"); // --dir overrides
+#else
 QString g_dir = QFileInfo(__FILE__).absolutePath(); // the source directory; --dir overrides
+#endif
 QString g_cards;
 QString g_transcripts;
 
@@ -1371,7 +1376,7 @@ public:
             if (qEnvironmentVariable("VERIFY_STRICT") == "1") {
                 FAIL() << "no cards folder (FORGE_CARDSFOLDER or --cards); a skip is not a pass under verify.sh";
             }
-            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set: this scenario was not played";
         }
         ScenarioRun run(scenario);
         const QString error = run.play();
@@ -1413,23 +1418,64 @@ QString testName(const QString &name)
     return out;
 }
 
+/// Fails when a scenario is missing from the run, which would otherwise pass without it.
+class ScenarioFilesTest : public ::testing::Test
+{
+public:
+    explicit ScenarioFilesTest(QStringList _problems) : problems(std::move(_problems))
+    {
+    }
+
+    void TestBody() override
+    {
+        for (const QString &problem : problems) {
+            ADD_FAILURE() << problem.toStdString();
+        }
+        if (!g_cards.isEmpty() && !QDir(g_cards).exists()) {
+            ADD_FAILURE() << "the cards folder (FORGE_CARDSFOLDER or --cards) does not exist: "
+                          << g_cards.toStdString();
+        }
+    }
+
+private:
+    QStringList problems;
+};
+
 void registerScenarios()
 {
+    QStringList problems; // reported by ScenarioFiles.AllRegistered
+    QSet<QString> registered;
     QStringList files;
     QDirIterator it(g_dir, {"*.json"}, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         files << it.next();
     }
     files.sort();
+    if (files.isEmpty()) {
+        problems << QString("no scenario files (*.json) found under %1: nothing was played").arg(g_dir);
+    }
     for (const QString &path : files) {
-        const QJsonDocument doc = QJsonDocument::fromJson(readFile(path).toUtf8());
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(readFile(path).toUtf8(), &parseError);
+        if (parseError.error != QJsonParseError::NoError) {
+            problems << QString("%1 can't be read: %2").arg(path, parseError.errorString());
+            continue;
+        }
         QJsonArray list = doc.isArray() ? doc.array() : QJsonArray{doc.object()};
         const QString suite = QDir(g_dir).relativeFilePath(path).replace('/', '_').chopped(5);
         for (const QJsonValue &v : list) {
             const QJsonObject scenario = v.toObject();
             if (scenario["name"].toString().isEmpty()) {
+                problems << QString("%1 has a scenario without a name").arg(path);
                 continue;
             }
+            // CTest keeps only one of two tests with the same name.
+            const QString fullName = testName(suite) + "." + testName(scenario["name"].toString());
+            if (registered.contains(fullName)) {
+                problems << QString("%1 has a second scenario called %2").arg(path, fullName);
+                continue;
+            }
+            registered.insert(fullName);
             const QString file = path;
             ::testing::RegisterTest(testName(suite).toUtf8().constData(),
                                     testName(scenario["name"].toString()).toUtf8().constData(), nullptr, nullptr,
@@ -1437,6 +1483,8 @@ void registerScenarios()
                                     [scenario, file]() -> ::testing::Test * { return new ScenarioTest(scenario, file); });
         }
     }
+    ::testing::RegisterTest("ScenarioFiles", "AllRegistered", nullptr, nullptr, __FILE__, __LINE__,
+                            [problems]() -> ::testing::Test * { return new ScenarioFilesTest(problems); });
 }
 
 } // namespace
