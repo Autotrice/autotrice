@@ -128,13 +128,38 @@ const char *kScripts[][2] = {
      "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
      "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // t8-978: Master of Ceremonies' chain as a spell: each opponent picks money, friends or secrets; each loop
+    // pass remembers {pass player, caster} and the Token / Draw act on every remembered player.
+    {"ceremony",
+     "Name:Test Ceremony\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Money,Friends,Secrets | "
+     "ShowChoice$ ExceptSelf | SubAbility$ DBMoney\n"
+     "SVar:Money:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Money | "
+     "SpellDescription$ Money\n"
+     "SVar:Friends:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Friends | "
+     "SpellDescription$ Friends\n"
+     "SVar:Secrets:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Secrets | "
+     "SpellDescription$ Secrets\n"
+     "SVar:DBMoney:DB$ RepeatEach | RepeatPlayers$ Player.NotedForMoney | RepeatSubAbility$ DBMoneyNote | "
+     "SubAbility$ DBFriends | ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBMoneyNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBTreasure\n"
+     "SVar:DBTreasure:DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac\n"
+     "SVar:DBFriends:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFriends | RepeatSubAbility$ DBFriendsNote | "
+     "SubAbility$ DBSecrets | ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBFriendsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenOwner$ Remembered | TokenScript$ gw_1_1_citizen\n"
+     "SVar:DBSecrets:DB$ RepeatEach | RepeatPlayers$ Player.NotedForSecrets | RepeatSubAbility$ DBSecretsNote | "
+     "SubAbility$ DBCleanup | ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
+     "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
-                                "Test Fortune Loop"}) {
+                                "Test Fortune Loop", "Test Ceremony"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -162,6 +187,10 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("c_a_treasure_sac",
+                                      "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\nOracle:\n");
+        server.library.addTokenScript("gw_1_1_citizen", "Name:Citizen Token\nManaCost:no cost\nColors:green,white\n"
+                                                        "Types:Creature Citizen\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -283,6 +312,30 @@ protected:
             GameEventStorage picked;
             ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
         }
+    }
+
+    /// Resolves Test Ceremony; each opponent answers with its option (0 Money, 1 Friends, 2 Secrets).
+    void castCeremony(unsigned pick1, unsigned pick2)
+    {
+        Server_Card *spell = put(players[0], "Test Ceremony", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        for (const auto &[who, pick] : {std::pair{players[1], pick1}, std::pair{players[2], pick2}}) {
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(game->getPendingResolve()->responderId, who->getPlayerId());
+            GameEventStorage picked;
+            ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
+        }
+    }
+
+    static int countNamed(Server_Player *player, const QString &name)
+    {
+        int n = 0;
+        for (Server_Card *c : zone(player, ZoneNames::TABLE)->getCards()) {
+            n += c->getName().contains(name) ? 1 : 0;
+        }
+        return n;
     }
 
     QSet<int> noted(const QString &name) const
@@ -409,4 +462,59 @@ TEST_F(NotedPlayersResolveTest, NoOneNotedMeansNoPassAndTheSubAbilityStillRuns)
     EXPECT_EQ(players[1]->getLifeTotal(), life1);
     EXPECT_EQ(players[2]->getLifeTotal(), life2);
     EXPECT_EQ(players[0]->getLifeTotal(), life0 + 1);
+}
+
+TEST_F(NotedPlayersResolveTest, CeremonyMoneyAndFriendsGiveTheCasterAndEachPickerTheirToken)
+{
+    startGame();
+    castCeremony(0, 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countNamed(players[0], "Treasure"), 1);
+    EXPECT_EQ(countNamed(players[0], "Citizen"), 1);
+    EXPECT_EQ(countNamed(players[1], "Treasure"), 1);
+    EXPECT_EQ(countNamed(players[1], "Citizen"), 0) << "the next pass does not inherit the previous player";
+    EXPECT_EQ(countNamed(players[2], "Citizen"), 1);
+    EXPECT_EQ(countNamed(players[2], "Treasure"), 0);
+    EXPECT_TRUE(noted("Money").isEmpty());
+    EXPECT_TRUE(noted("Friends").isEmpty());
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    for (Server_Player *player : players) {
+        EXPECT_EQ(countNamed(player, "Treasure"), 0) << "undo takes back every token";
+        EXPECT_EQ(countNamed(player, "Citizen"), 0);
+    }
+    EXPECT_TRUE(noted("Money").isEmpty());
+    EXPECT_TRUE(noted("Friends").isEmpty());
+}
+
+TEST_F(NotedPlayersResolveTest, CeremonyBothMoneyGivesEachPickerOneTreasureAndTheCasterTwo)
+{
+    startGame();
+    castCeremony(0, 0);
+    EXPECT_EQ(countNamed(players[0], "Treasure"), 2) << "one per pass, the pass player's pass does not inherit";
+    EXPECT_EQ(countNamed(players[1], "Treasure"), 1);
+    EXPECT_EQ(countNamed(players[2], "Treasure"), 1);
+}
+
+TEST_F(NotedPlayersResolveTest, CeremonySecretsDrawsForTheCasterAndThePicker)
+{
+    startGame();
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
+    castCeremony(2, 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1 + 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
+    // the spell left the caster's hand for the stack before the count, so the caster's draw nets +1 over that
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0 + 1);
+    EXPECT_EQ(countNamed(players[2], "Treasure"), 1);
+    EXPECT_EQ(countNamed(players[0], "Treasure"), 1);
+    EXPECT_TRUE(noted("Secrets").isEmpty());
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
+    EXPECT_EQ(countNamed(players[0], "Treasure"), 0);
+    EXPECT_EQ(countNamed(players[2], "Treasure"), 0);
 }

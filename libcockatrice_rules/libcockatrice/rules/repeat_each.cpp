@@ -1624,6 +1624,24 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         amount.lastKnownList = amount.stat.startsWith(QLatin1String("RememberedLKI$"));
         deferredCounts.append(amount);
     };
+    // t8-978: a player pass whose body remembers the caster beside the pass player (`Bookkeeping | RememberObjects$ You`)
+    // under `ClearRememberedBeforeLoop$ True`: each pass starts with the pass player alone remembered and forgets
+    // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
+    // caster) rather than the pass player alone.
+    bool passRemembersPlayers = false;
+    if (plan.over == Over::Players && link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() ==
+                                          QLatin1String("True")) {
+        QSet<QString> walked;
+        for (QString at = name; !at.isEmpty() && !walked.contains(at) && svars.contains(at);) {
+            walked.insert(at);
+            const ScriptAbility step = ScriptAbility::parse(svars.value(at));
+            if (step.api == QLatin1String("Bookkeeping") &&
+                step.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("You")) {
+                passRemembersPlayers = true;
+            }
+            at = step.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
     QSet<QString> seen;
     while (!name.isEmpty()) {
         if (seen.contains(name) || plan.chain.size() >= 8) {
@@ -1873,6 +1891,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        (isRememberedCardForm(value) || readsRealRememberedSet(value))) {
                 // CONDITION-GATE: a player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
                 // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).
+            } else if (passRemembersPlayers &&
+                       ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
+                        (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
+                       value.trimmed() == QLatin1String("Remembered")) {
+                // t8-978: left as written: the resolver reads every player the pass remembered (see above).
+            } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
+                       key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
+                // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
             } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
                         (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("ChangeZone") &&

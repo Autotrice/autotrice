@@ -11931,7 +11931,9 @@ QString runResolveSegment(SegmentContext &seg,
             subjectImprinted = false;
             imprintedAdded = false;
             if (playerSubject) {
-                if (playerAdded) {
+                if (clearSaved) {
+                    remembered.players = savedPlayers;
+                } else if (playerAdded) {
                     remembered.players.removeAll(playerSubject);
                 }
                 if (remembered.players == savedPlayers) {
@@ -11994,6 +11996,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             savedPlayers = remembered.players;
             savedPlayersProduced = remembered.playersProduced;
+            if (clearSaved) {
+                // t8-978: the pass starts with itself alone remembered and forgets what it remembered at its end.
+                remembered.players.clear();
+            }
             playerAdded = !remembered.players.contains(player);
             if (playerAdded) {
                 remembered.players.append(player);
@@ -12433,6 +12439,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!spliced.isEmpty()) {
                 seg.repeatPassPlayers[group] = passPlayers;
+                if (supportedLinks.at(linkIndex).param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() ==
+                    QLatin1String("True")) {
+                    seg.repeatPassClear.insert(group); // each pass starts and ends with its own players only
+                }
             } else {
                 choiceResolvedToNoOp = true;
             }
@@ -13329,7 +13339,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (!remember.isEmpty()) {
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
                 boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
-                if (who.usesTriggered() || boardPlayers) {
+                // t8-978: inside a player pass `You` is the caster, joining the pass player; the pass forgets it.
+                const bool passCaster = who.kind == rules::PlayerSpec::Kind::You && passFrame.playerSubject;
+                if (who.usesTriggered() || boardPlayers || passCaster) {
                     if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
                         !reason.isEmpty()) {
                         return reason;
@@ -13475,7 +13487,7 @@ QString runResolveSegment(SegmentContext &seg,
                  // kept too: it says no player qualified when the spell was cast.
                  (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
-            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
+            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory && !passFrame.playerSubject) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
                 // is written out with the new objects and becomes known.
                 const bool known = sourcePermanent->isRememberedKnown();
