@@ -2,7 +2,7 @@
 #define COCKATRICE_SERVER_VOTE_EXTRA_H
 
 // ADDITIONAL-VOTE: how many extra votes a player casts while voting (`Mode$ Continuous | Affected$ You |
-// AdditionalVote$ N`, Brago's Representative). Read at the moment the voter votes: every face-up permanent the voter
+// AdditionalVote$ N`, Brago's Representative). Read at the moment the voter votes: every face-up permanent (phased-out ones do not exist, CR 702.26b) the voter
 // controls adds its N; the votes of several sources stack. Nothing is stored, so planning again reads the same count.
 
 #include "server_card.h"
@@ -23,12 +23,8 @@ inline int extraVotesFor(Server_Game *game, const rules::CardScriptLibrary &libr
     if (!game || !voter) {
         return 0;
     }
-    const Server_CardZone *table = voter->getZones().value(ZoneNames::TABLE);
-    if (!table) {
-        return 0;
-    }
     int extra = 0;
-    for (const Server_Card *card : table->getCards()) {
+    for (const Server_Card *card : permanentsOf(voter)) {
         if (card->getFaceDown() || card->isOfferedTrigger()) {
             continue;
         }

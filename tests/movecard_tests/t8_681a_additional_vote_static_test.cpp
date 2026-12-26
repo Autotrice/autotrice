@@ -444,3 +444,18 @@ TEST_F(AddVoteTest, AnOpponentsExtraVoteDoesNotGiveYouOne)
     ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, a3), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38);
 }
+
+TEST_F(AddVoteTest, APhasedOutHolderGrantsNoExtraVote)
+{
+    startGame();
+    Server_Card *brago = put(players[0], "Test Brago");
+    ASSERT_NE(brago, nullptr);
+    brago->setPhasedOut(true);
+    CAST(spell, "Test Plain", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage a1;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "no second vote while phased out";
+}
