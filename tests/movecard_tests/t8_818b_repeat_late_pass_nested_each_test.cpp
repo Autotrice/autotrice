@@ -98,14 +98,13 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // A pass is a RepeatEach over the players (starting with the caster) and a counter step: every pass after the
     // first is expanded late, with its own RepeatEach tables. Each player loses 1 life a pass; three passes.
-    {"cycler",
-     "Name:Test Cycler\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ Repeat | RepeatSubAbility$ DBEach | RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\n"
-     "SVar:Left:Number$3\n"
-     "SVar:DBEach:DB$ RepeatEach | StartingWith$ You | RepeatSubAbility$ DBLose | RepeatPlayers$ Player | "
-     "SubAbility$ DBDec\n"
-     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"
-     "SVar:DBDec:DB$ StoreSVar | SVar$ Left | Type$ CountSVar | Expression$ Left/Minus.1\n"},
+    {"cycler", "Name:Test Cycler\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ Repeat | RepeatSubAbility$ DBEach | RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\n"
+               "SVar:Left:Number$3\n"
+               "SVar:DBEach:DB$ RepeatEach | StartingWith$ You | RepeatSubAbility$ DBLose | RepeatPlayers$ Player | "
+               "SubAbility$ DBDec\n"
+               "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"
+               "SVar:DBDec:DB$ StoreSVar | SVar$ Left | Type$ CountSVar | Expression$ Left/Minus.1\n"},
 };
 
 std::string makeDeck()
@@ -233,7 +232,6 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
-
 
 TEST(T8818bRepeatLatePassNestedEachSupport, ARepeatEachInTheLatePassRaisesNoReason)
 {
