@@ -43,8 +43,9 @@ TEST(RepeatEachPassRemembersPlayers, OtherRememberedPlayerReadsStayRefused)
 
 TEST(RepeatEachPassRemembersPlayers, AConditionDefinedRememberedGateStaysRefused)
 {
-    EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ Draw | Defined$ Remembered | ConditionDefined$ Remembered | "
-                                            "ConditionPresent$ Card | ConditionCompare$ GE1")
+    EXPECT_FALSE(planFor(kNotedHead, kNote,
+                         "DB$ Draw | Defined$ Remembered | ConditionDefined$ Remembered | "
+                         "ConditionPresent$ Card | ConditionCompare$ GE1")
                      .isSupported());
 }
 
