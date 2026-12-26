@@ -171,7 +171,7 @@ QStringList unsupportedOf(const Cost &cost)
     if (cost.mana.noCost) {
         return {QStringLiteral("cost:no-cost")};
     }
-    QStringList reasons = cost.unsupportedReasons();
+    QStringList reasons = cost.unsupportedReasons(true);
     // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
         reasons.append(QStringLiteral("cost:unknown"));

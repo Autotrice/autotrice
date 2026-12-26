@@ -32,8 +32,10 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -3500,6 +3502,9 @@ QString ManaTapper::undo(Server_Game *game,
                 .arg(record.cardName);
         }
     } else if (record.kind == ManaRecord::PayCost) {
+        if (record.rollRecorded) {
+            return QStringLiteral("a die was rolled paying for %1; it can't be rolled back").arg(record.cardName);
+        }
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -8205,6 +8210,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             break;
         }
     }
+    // COST-ROLL-X: `RollDice<1/SIDES/NAME>` on an activated ability. Rolled below, once the payment is going through.
+    const rules::CostPart *rollPart = nullptr;
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.isRollDice() && spell->isOfferedAbility() && !request.hasCost) {
+            rollPart = &part;
+            break;
+        }
+    }
     bool payNow = false;
     if (request.hasPayment) {
         result.spend.spend = request.payment;
@@ -8661,6 +8674,31 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.counterAllSourceId = counterAllSource->getId();
         record.counterAllType = counterAllType;
         record.counterAllRemoved = counterAllHeld;
+    }
+    if (rollPart) {
+        // COST-ROLL-X (CR 601.2h): the die is rolled as the cost is paid; its result is the ability's X from here on.
+        const int sides = rollPart->rollSides();
+        const int value = int(rng->rand(1, sides));
+        Event_RollDie rolled;
+        rolled.set_sides(static_cast<uint32_t>(sides));
+        rolled.set_value(static_cast<uint32_t>(value));
+        rolled.add_values(static_cast<uint32_t>(value));
+        ges->enqueueGameEvent(rolled, player->getPlayerId());
+        spell->setCostRollResult(rollPart->description.trimmed(), value);
+        record.rollRecorded = true;
+        if (game->getAutomateCardEffects()) {
+            for (const rules::TriggerSpec::Event kind :
+                 {rules::TriggerSpec::Event::RolledDie, rules::TriggerSpec::Event::RolledDieOnce}) {
+                TriggerEvent event;
+                event.kind = kind;
+                event.controllerId = player->getPlayerId();
+                event.eventAmount = value;
+                event.rollSides = sides;
+                event.rollHighest = kind == rules::TriggerSpec::Event::RolledDieOnce ? value : -1;
+                event.turnPlayerId = game->getActivePlayer();
+                game->noteTriggerEvent(event);
+            }
+        }
     }
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;

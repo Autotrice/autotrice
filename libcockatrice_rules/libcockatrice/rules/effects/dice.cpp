@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // RollDice and FlipCoin: the support side. The resolve side is game/effects/dice_handler.cpp in the network library.
 
+#include "../cost.h"
 #include "../count_expr.h"
 #include "../dice_spec.h"
 #include "../effect_registry.h"
@@ -46,12 +47,27 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         static const QSet<QString> shared = {"SubAbility",   "Cost",        "SpellDescription", "StackDescription",
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {
-            "Sides",       "ResultSubAbilities", "Defined",          "Amount",          "Modifier",
-            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",      "ChosenSVar",
-            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",     "MaxRollsResults",
-            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam(), rolledHighestParam(),
-            rolledBasePtParam()};
+        static const QSet<QString> dice = {"Sides",
+                                           "ResultSubAbilities",
+                                           "Defined",
+                                           "Amount",
+                                           "Modifier",
+                                           rolledParam(),
+                                           rolledDiceParam(),
+                                           rolledStoreParam(),
+                                           "ResultSVar",
+                                           "ChosenSVar",
+                                           "OtherSVar",
+                                           "EvenOddResults",
+                                           "DifferentResults",
+                                           "IgnoreLower",
+                                           "MaxRollsResults",
+                                           "NoteDoubles",
+                                           "SubsForEach",
+                                           "UseHighestRoll",
+                                           rolledKeptParam(),
+                                           rolledHighestParam(),
+                                           rolledBasePtParam()};
         static const QSet<QString> coin = {
             "WinSubAbility", "LoseSubAbility",  "HeadsSubAbility",  "TailsSubAbility",   "NoCall",
             "Defined",       "Amount",          "FlipUntilYouLose", "ValidTgts",         "TgtPrompt",
@@ -311,6 +327,18 @@ static bool branchesRead(const DiceSpec &spec, const QMap<QString, QString> &sva
 
 void declareRollResults(CardFace &face)
 {
+    // `Cost$ RollDice<1/SIDES/NAME>`: the paid cost stores the roll as NAME. A real SVar of that name wins (a clash is
+    // left undeclared, so the amount that reads it stays manual).
+    for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+        if (!ability.has(QStringLiteral("Cost"))) {
+            continue;
+        }
+        for (const CostPart &part : Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
+            if (part.isRollDice() && !face.svars.contains(part.description.trimmed())) {
+                face.svars.insert(rollResultKey(part.description.trimmed()), part.description.trimmed());
+            }
+        }
+    }
     QList<ScriptAbility> links = face.abilities;
     for (const QString &value : std::as_const(face.svars)) {
         links.append(ScriptAbility::parse(value));
