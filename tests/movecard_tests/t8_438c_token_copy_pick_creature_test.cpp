@@ -410,6 +410,24 @@ TEST_F(T8438cTokenCopyOfEquippedTest, FaceDownCreatureIsACandidate)
     const Event_PromptRequest pick = promptOf(asked);
     ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
     EXPECT_EQ(pick.prompt().options_size(), 2);
+    for (int i = 0; i < pick.prompt().options_size(); ++i) {
+        EXPECT_NE(QString::fromStdString(pick.prompt().options(i).label()), QLatin1String("Test Wolf"));
+    }
+}
+
+/// A phased-out creature doesn't exist for the pick (CR 702.26b): with one phased in, it is copied with no pick.
+TEST_F(T8438cTokenCopyOfEquippedTest, PhasedOutCreatureIsNotACandidate)
+{
+    startGame();
+    put(players[0], "Test Esix");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Wolf")->setPhasedOut(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], promptOf(ges), 0, answered), Response::RespOk);
+    EXPECT_EQ(promptOf(answered).prompt().options_size(), 0);
+    EXPECT_EQ(countNamed(players[0], "Test Bear"), 3);
 }
 
 } // namespace

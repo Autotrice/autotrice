@@ -2009,7 +2009,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     // t8-438b: `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` is a copy of the one permanent the
-    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick stays manual.
+    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read too
+    // (t8-438c: the server asks which one).
     const QString validChoices = replace.param(QStringLiteral("ValidChoices")).trimmed();
     const bool copyChosen = !choice && type == QLatin1String("ReplaceToken") &&
                             replace.param(QStringLiteral("TokenScript")).trimmed() == QLatin1String("Chosen");
@@ -2067,7 +2068,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.addAmount = n;
     } else if (type == QLatin1String("ReplaceToken")) {
         // "instead create one of each": every matching token becomes one of these scripts (Divine Visitation, Academy
-        // Manufactor). A chosen script (Mirrormind Crown, Esix) needs the player's choice, so it stays manual.
+        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is asked
+        // (t8-438c).
         if (!amount.isEmpty()) {
             return false;
         }

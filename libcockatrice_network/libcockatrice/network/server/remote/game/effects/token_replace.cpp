@@ -609,20 +609,24 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         auto pickKey = [](const Server_Card *card) {
             return QStringLiteral("c%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
         };
+        // A face-down permanent's real name is hidden from the other players.
+        auto shownName = [](const Server_Card *card) {
+            return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+        };
         QList<Server_Card *> pickable;
         if (lines[i].spec.tokenAmount.copyPicked) {
             // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (card->isOfferedTrigger()) {
-                        continue;
+                    if (card->isOfferedTrigger() || card->getPhasedOut()) {
+                        continue; // a phased-out permanent is treated as though it doesn't exist (CR 702.26b)
                     }
                     const rules::Match m = lines[i].spec.tokenAmount.copyPick.matches(
                         serverrules::factsOf(library, card, p == owner, card == lines[i].holder));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("%1 can't tell whether %2 can be copied; create the tokens by hand")
-                            .arg(name, card->getName());
+                            .arg(name, shownName(card));
                     }
                     if (m == rules::Match::Yes) {
                         pickable.append(card);
@@ -668,11 +672,11 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 pick.responderId = owner->getPlayerId();
                 pick.min = 1;
                 pick.max = 1;
-                pick.text = QStringLiteral("%1: choose a permanent to copy").arg(name);
+                pick.text = QStringLiteral("%1: choose a creature to copy").arg(name);
                 for (const Server_Card *card : pickable) {
                     PromptOption o;
                     o.key = pickKey(card);
-                    o.label = card->getName();
+                    o.label = shownName(card);
                     o.playerId = card->getZone()->getPlayer()->getPlayerId();
                     o.zoneName = ZoneNames::TABLE;
                     o.cardId = card->getId();
