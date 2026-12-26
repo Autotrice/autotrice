@@ -43,6 +43,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -168,6 +169,11 @@ const char *kScripts[][2] = {
     // Only creature spells are floored; only the caster's spells (Activator$ You).
     {"selfsphere", "Name:Test Self Sphere\nManaCost:3\nTypes:Artifact\n"
                    "S:Mode$ SetCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
+    // Dream Chisel's shape: only a creature spell cast face down is cheaper.
+    {"chisel", "Name:Test Chisel\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | Activator$ You | "
+               "Amount$ 1\n"},
+    {"morphling", "Name:Test Morphling\nManaCost:4 U\nTypes:Creature Illusion\nPT:3/3\nK:Morph:2 U\n"},
     {"bearsphere", "Name:Test Bear Sphere\nManaCost:3\nTypes:Artifact\n"
                    "S:Mode$ SetCost | ValidCard$ Creature | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
 };
@@ -184,7 +190,7 @@ std::string makeDeck(bool withBanner)
           "Test Dismissal",   "Test Rock",       "Test Oiled",        "Test Fast Forward", "Test Boon",
           "Test Tax",         "Test Sloth",      "Test Counter Font", "Test Rad Font",     "Test Dispute",
           "Test Opener",      "Test Veteran",    "Test Nocturne",     "Test Zenith",       "Test Sphere",
-          "Test Self Sphere", "Test Bear Sphere"}) {
+          "Test Self Sphere", "Test Bear Sphere", "Test Chisel",       "Test Morphling"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -780,6 +786,54 @@ TEST(ReduceCostAmountParse, RelativeBoardCountsAndManaPlusAmountReductions)
     EXPECT_TRUE(drone.isSupported()) << drone.reasons.join(",").toStdString();
     EXPECT_TRUE(drone.counted);
     EXPECT_FALSE(drone.colors.isEmpty());
+}
+
+TEST_F(ReduceCostAmountTest, FaceDownCastReductionAppliesToTheFlatThree)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *morph = put(p, "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(p, morph), "3"); // no Chisel: the flat {3}
+    put(p, "Test Chisel");
+    EXPECT_EQ(priced(p, morph), "2");
+    put(p, "Test Chisel");
+    EXPECT_EQ(priced(p, morph), "1");
+}
+
+TEST_F(ReduceCostAmountTest, FaceDownReductionNeverGoesBelowZeroAndIgnoresNormalCasts)
+{
+    startGame();
+    Server_Player *p = players[0];
+    for (int i = 0; i < 4; ++i) {
+        put(p, "Test Chisel");
+    }
+    Server_Card *morph = put(p, "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    EXPECT_EQ(priced(p, morph), "4 U"); // cast face up: unaffected
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(p, morph), "0");
+}
+
+TEST_F(ReduceCostAmountTest, AnOpponentsChiselDoesNothingToAFaceDownCast)
+{
+    startGame();
+    put(players[1], "Test Chisel");
+    Server_Card *morph = put(players[0], "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(players[0], morph), "3");
+}
+
+TEST(ReduceCostAmountParse, IsCastFaceDownIsReadAsASpellGate)
+{
+    const rules::CostModifier mod = rules::CostModifier::parse(
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ "
+                                                   "Spell.isCastFaceDown | Activator$ You | Amount$ 1")),
+        {});
+    EXPECT_TRUE(mod.isSupported()) << mod.reasons.join(",").toStdString();
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown")).isSupported());
 }
 
 } // namespace

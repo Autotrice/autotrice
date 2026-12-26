@@ -6312,7 +6312,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             })) {
             cost = rules::Cost::parse(QStringLiteral("3"));
             result.faceDownCharged = true;
-            result.issues << QStringLiteral("priced as a face-down spell ({3}); cost changes are not applied");
+            // Only a static that names the face-down cast (`ValidSpell$ Spell.isCastFaceDown`, Dream Chisel) is applied
+            // to the flat {3}; every other change would read the hidden face, so it is still left unapplied.
+            static const rules::CardFace noFace;
+            castFacts.modes.insert(QStringLiteral("isCastFaceDown"));
+            CostChanges all = costChanges(game, *library, spell, player, noFace, false, PricedFor::Spell, castFacts);
+            if (all.modifiers.size() == all.adjustments.size()) {
+                for (int i = 0; i < all.modifiers.size(); ++i) {
+                    if (all.modifiers[i].validSpell.contains(QLatin1String("isCastFaceDown"))) {
+                        changes.modifiers.append(all.modifiers[i]);
+                        changes.adjustments.append(all.adjustments[i]);
+                    }
+                }
+            }
+            changes.vetoer = all.vetoer;
+            result.issues << (changes.modifiers.isEmpty()
+                                  ? QStringLiteral("priced as a face-down spell ({3}); cost changes are not applied")
+                                  : QStringLiteral("priced as a face-down spell ({3}); only cost changes naming a "
+                                                   "face-down cast are applied"));
+            if (!changes.vetoer.isEmpty()) {
+                result.costMayChange = true;
+                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            }
         } else {
             costProblems << QStringLiteral("cost:face-down");
         }

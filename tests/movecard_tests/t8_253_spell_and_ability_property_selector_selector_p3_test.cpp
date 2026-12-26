@@ -75,10 +75,10 @@ TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, AForetellCostStaticIsPr
     EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidSpell$ Static.Plotting | AffectedZone$ Hand | Activator$ You | "
                         "Amount$ 2")
                     .isEmpty());
-    // A face-down spell is priced as a flat {3} without cost changes, so the filter is not applied either.
+    // A face-down cast is read as a cast mode: the payment applies it to the flat {3} (reducecost_amount_test).
     EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | Activator$ You | "
                         "Amount$ 1")
-                    .contains(QStringLiteral("validSpell:Spell.isCastFaceDown")));
+                    .isEmpty());
 }
 
 TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, TapPowerValueReadsTheStationForms)
