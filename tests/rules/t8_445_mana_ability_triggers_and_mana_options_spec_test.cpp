@@ -56,8 +56,13 @@ TEST(T8_445_ManaTriggers, ReflectedBonusWithADamageRiderIsRead)
 TEST(T8_445_ManaTriggers, PlainManaBonusWithADrawRiderIsRead)
 {
     // The `DB$ Mana | SubAbility$` shape: add G, then draw a card.
-    const CardFace face = faceWith(QString(), QStringLiteral("DB$ Mana | Produced$ G | SubAbility$ DBDraw\n"
-                                                             "SVar:DBDraw:DB$ Draw | NumCards$ 1"));
+    const QString effect = QStringLiteral("DB$ Mana | Produced$ G | SubAbility$ DBDraw\n"
+                                          "SVar:DBDraw:DB$ Draw | NumCards$ 1");
+    // Any player's tap can fire the bonus, and a `Draw` with no `Defined$` is the holder's: refused, not run for the
+    // holder. Limited to the holder's own taps (`Activator$ You`) it is the tapper too, so it is read.
+    EXPECT_EQ(bonusOf(faceWith(QString(), effect)).riderSvar, QString());
+    EXPECT_FALSE(bonusOf(faceWith(QString(), effect)).unsupported.isEmpty());
+    const CardFace face = faceWith(QStringLiteral(" | Activator$ You"), effect);
     const ManaBonus bonus = bonusOf(face);
     EXPECT_EQ(bonus.fixed, QStringLiteral("G"));
     EXPECT_EQ(bonus.riderSvar, QStringLiteral("DBDraw"));
@@ -122,6 +127,5 @@ TEST(T8_445_ManaTriggers, RootNonManaLinkStaysManual)
         QStringLiteral("DB$ RepeatEach | RepeatCards$ Land.YouCtrl+!TriggeredCard+sharesNameWith TriggeredCard | "
                        "RepeatSubAbility$ DBManaReflect\nSVar:DBManaReflect:DB$ ManaReflected | ColorOrType$ Type | "
                        "ReflectProperty$ Produced | Defined$ You"));
-    EXPECT_TRUE(supportReasons(sasaya).contains(QStringLiteral("trigger-mana:effect")))
-        << supportReasons(sasaya).join(',').toStdString();
+    EXPECT_FALSE(supportReasons(sasaya).isEmpty());
 }

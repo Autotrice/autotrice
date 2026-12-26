@@ -531,7 +531,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             const std::optional<rules::DefinedCostSource> priced = rules::definedCostSource(each.kind);
             if (!priced) {
                 continue;
-        }
+            }
             ownManaCost = true;
             const Server_Card *priceCard = nullptr;
             if (priced->defined == QLatin1String("Self")) {
@@ -598,7 +598,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                     if (shard.generic <= 0) {
                         continue;
                     }
-            }
+                }
                 cost.mana.shards.append(shard);
             }
         }
@@ -3666,8 +3666,8 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
         return cur;
     }
     if (Server_Card *still = findCardByRef(game, cur)) {
-            return cardRefOf(still);
-        }
+        return cardRefOf(still);
+    }
     return {};
 }
 
@@ -7761,8 +7761,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     expansion.players = livePlayers(game);
     const QList<Server_Player *> &players = expansion.players;
     expansion.spellAscends = !card->isOfferedTrigger() && face.keywords.contains(QStringLiteral("Ascend")) &&
-                              !game->hasCitysBlessing(caster->getPlayerId()) &&
-                              serverrules::countControlledPermanents(caster) >= 10;
+                             !game->hasCitysBlessing(caster->getPlayerId()) &&
+                             serverrules::countControlledPermanents(caster) >= 10;
     const bool &spellAscends = expansion.spellAscends;
     // The player the permanent chose as it entered (an "as it enters, choose a player" line) is the chosen player of
     // its own abilities; a ChoosePlayer link of the chain replaces it.
@@ -10665,14 +10665,14 @@ QString runResolveSegment(SegmentContext &seg,
         QHash<int, BranchTag> newBranch;
         for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
             if (!(dropped && it.key() == marker)) {
-            newBranch.insert(moved(it.key()), it.value());
-        }
+                newBranch.insert(moved(it.key()), it.value());
+            }
         }
         QHash<int, std::pair<int, int>> newPass;
         for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
             if (!(dropped && it.key() == marker)) {
-            newPass.insert(moved(it.key()), it.value());
-        }
+                newPass.insert(moved(it.key()), it.value());
+            }
         }
         const auto markerBranch = seg.branchTags.constFind(marker);
         const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
@@ -11254,7 +11254,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.amountFromVotes) {
                 // VOTE-COUNTS: each pass reads its card's votes; a card the vote did not keep a count for stops the
                 // plan instead of running with a made-up number.
-            for (Server_Card *each : subjects) {
+                for (Server_Card *each : subjects) {
                     if (!remembered.voteCounts.contains(each)) {
                         return refuseRepeat(QStringLiteral("repeat:RepeatEach.votes-unknown"),
                                             QStringLiteral("the votes this effect repeats for can't be worked out; "
@@ -12295,9 +12295,9 @@ QString runResolveSegment(SegmentContext &seg,
                         return dependsOn;
                     }
                 } else {
-                leaving.insert(sourcePermanent);
-                leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
-            }
+                    leaving.insert(sourcePermanent);
+                    leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
+                }
             }
             int pickAmount = 0;
             if (randomLink) {
@@ -12452,7 +12452,7 @@ QString runResolveSegment(SegmentContext &seg,
             pendingGuard.reader = sharedGuard;
             if (!armGuard && guardedeffect::remembersCards(link)) {
                 rememberBound = sharedMeasured; // REFLEX-BOUND: the link's steps run exactly when this reads Run
-                }
+            }
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
             const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
@@ -13086,7 +13086,7 @@ QString runResolveSegment(SegmentContext &seg,
             int amount = 0;
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
             if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                         QStringLiteral("1"))) {
+                                                            QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
             amount = qMax(0, amount);
@@ -14300,7 +14300,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const int landing =
                     shareSigned > 0 ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
                                                                           type, shareSigned, placer ? placer : caster)
-                                        : shareSigned;
+                                    : shareSigned;
                 Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;
@@ -15312,7 +15312,7 @@ QString runResolveSegment(SegmentContext &seg,
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
     bool omenToLibrary = false;  // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
-    bool adventureExile = false;        // FACES-S: an adventure half that resolved is exiled "on an adventure"
+    bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
     Server_Player *spellOwner = caster; // CAST-OTHERS: a card cast from another player's exile goes back to them
     if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
         if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
@@ -15891,7 +15891,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                                                   !step.noLossCause && caster
                                                                               ? caster->getPlayerId()
                                                                               : -1);
-                    mutators::changeLife(p, ges, step.amount, nullptr, step.dealsDamage);
+                        mutators::changeLife(p, ges, step.amount, nullptr, step.dealsDamage);
                     }
                     const int delta = p->getLifeTotal() - before;
                     if (step.amount < 0 && step.dealsDamage) {
@@ -18104,7 +18104,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                  record.spellZone.isEmpty() || record.spellZone == QLatin1String(ZoneNames::GRAVE)
                      ? QStringLiteral("graveyard")
                  : record.spellZone == QLatin1String(ZoneNames::DECK) ? QStringLiteral("library")
-                     : record.spellZone);
+                                                                      : record.spellZone);
     }
 
     QSet<CardIdKey> restoredByLater; // cards a later step of this resolve puts back (in reverse order) before this one

@@ -1023,10 +1023,11 @@ QString bonusLetters(Server_Game *game,
                 continue;
             }
         }
-        if (!bonus.riderSvar.isEmpty() && fromCommand) {
-            // The rider runs from a trigger token put on the battlefield holder's stack; a command-zone holder
-            // has no permanent to be its source, so the bonus is not automated rather than half-run.
-            unreadable = source->getName();
+        if (!bonus.riderSvar.isEmpty() && (bonus.commandZone || !source)) {
+            // The rider runs from a trigger token put on the battlefield holder's stack; a command-zone holder or a
+            // vanished Effect source has no permanent to be its source, so the bonus is not automated rather than
+            // half-run.
+            unreadable = entry.name;
             continue;
         }
         if (!bonus.riderSvar.isEmpty()) {
@@ -1724,7 +1725,8 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     QString activeFace = source->getActiveFace();
     if (!record.riderFace.isEmpty()) {
         if (!library.find(record.riderFace)) {
-            checked.riderNote = QStringLiteral("the card that granted its extra effect has no script; do it by hand");
+            noteRiderNotRun(game, ges, player, record.cardName,
+                            QStringLiteral("the card that granted its extra effect has no script; do it by hand"));
             return;
         }
         faceName = record.riderFace;
