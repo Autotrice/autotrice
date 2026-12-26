@@ -2528,6 +2528,24 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // shape (planLibrarySearch). Every other destination or a second player word stays manual.
     const bool searchesTargetedLibrary = targetsPlayersOnly(ability) && !ability.has(QStringLiteral("Defined")) &&
                                          ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+    // t8-909: "target opponent chooses N of those cards" (Gifts Ungiven, Intuition): the caster's library holds the
+    // cards an earlier search remembered (`ChangeType$ Card.IsRemembered`, `NoLooking$ True`), and the targeted player
+    // (`Chooser$ Targeted`) picks among them for the caster's hand, graveyard or exile. planSearchBy reads the pair
+    // (the chooser sees the remembered cards only).
+    const bool opponentPicksRemembered = [&] {
+        const QString to = ability.param(QStringLiteral("Destination")).trimmed();
+        const QString pickOwner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const QString pickChooser = ability.param(QStringLiteral("Chooser")).trimmed();
+        return searchesTargetedLibrary && pickOwner == QLatin1String("You") &&
+               (pickChooser == QLatin1String("Targeted") || pickChooser == QLatin1String("TargetedPlayer")) &&
+               ability.param(QStringLiteral("ChangeType")).trimmed() == QLatin1String("Card.IsRemembered") &&
+               ability.param(QStringLiteral("NoLooking")).trimmed() == QLatin1String("True") &&
+               (to == QLatin1String("Hand") || to == QLatin1String("Graveyard") || to == QLatin1String("Exile")) &&
+               !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Imprint")) &&
+               !ability.has(QStringLiteral("OriginAlternative")) && !ability.has(QStringLiteral("Reorder")) &&
+               !ability.has(QStringLiteral("Tapped")) && !ability.has(QStringLiteral("GainControl")) &&
+               !ability.has(QStringLiteral("AtRandom")) && !ability.has(QStringLiteral("LibraryPosition"));
+    }();
     if ((!ability.has(QStringLiteral("ValidTgts")) || searchesTargetedLibrary) &&
         !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
@@ -2579,6 +2597,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
+                 !opponentPicksRemembered &&
                  !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
                 // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
                 // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
@@ -2591,7 +2610,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
             }
         }
-        if (chooserReasons(ability, true).isEmpty()) {
+        if (chooserReasons(ability, true).isEmpty() || opponentPicksRemembered) {
             reasons.removeAll(QStringLiteral("param:ChangeZone.Chooser")); // the searcher: nothing to change
         } else {
             reasons.append(chooserReasons(ability, true));
