@@ -82,6 +82,9 @@ struct TriggerSpec
         ExhaustActivated,   ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
         AbilityActivated,   ///< a player put an activated ability (not a mana ability) on a stack (Mode$ AbilityCast;
                             ///< same file); the subject is the ability's source
+        AbilityTriggered,   ///< a permanent's own triggered ability was put on a stack by an attack or an entering
+                            ///< (Mode$ AbilityTriggered, general form; triggers/final_chapter.cpp); the subject is
+                            ///< the permanent the ability is on
         Clashed,            ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,          ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
         RolledDie,          ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
@@ -430,6 +433,8 @@ struct TriggerSpec
     /// the activator controls that card, -1 when it does not, 0 when the trigger names none. Forge matches `You` there
     /// against the card's controller, not the watcher's.
     int activationSourceController = 0;
+    /// AbilityTriggered: the `ValidMode$` events ("Attacks", "ChangesZone") the ability's trigger may be one of.
+    QStringList abilityTriggerModes;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;

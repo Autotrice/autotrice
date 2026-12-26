@@ -15,9 +15,50 @@ namespace rules
 namespace
 {
 
+/// General Mode$ AbilityTriggered: "whenever a creature entering / attacking causes a triggered ability of that
+/// creature to trigger". The server raises the event when it puts a permanent's own trigger on a stack for an Entered or
+/// Attacks event; only that form (TriggeredOwnAbility$ True) and those two events are read, the rest stays manual.
+void parseAbilityTriggered(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::AbilityTriggered;
+    eventparams::checkParams(trigger, spec, spec.mode,
+                             {"ValidMode", "ValidDestination", "ValidSource", "TriggeredOwnAbility", "Execute",
+                              "TriggerZones", "OptionalDecider"});
+    static const QSet<QString> raised = {"Attacks", "ChangesZone"};
+    static const QSet<QString> tolerated = {"Attacks", "AttackersDeclared", "AttackersDeclaredOneTarget",
+                                            "ChangesZone", "ChangesZoneAll"};
+    const QString modeReason = QStringLiteral("trigger-param:AbilityTriggered.ValidMode");
+    for (const QString &raw : trigger.param(QStringLiteral("ValidMode")).split(QLatin1Char(','))) {
+        const QString name = raw.trimmed();
+        if (raised.contains(name)) {
+            spec.abilityTriggerModes.append(name);
+        } else if (!tolerated.contains(name) && !spec.unsupported.contains(modeReason)) {
+            spec.unsupported.append(modeReason);
+        }
+    }
+    if (spec.abilityTriggerModes.isEmpty() && !spec.unsupported.contains(modeReason)) {
+        spec.unsupported.append(modeReason);
+    }
+    // An entering creature's ability is the one raised; any other move (a death, a leave) is not.
+    if (spec.abilityTriggerModes.contains(QStringLiteral("ChangesZone")) &&
+        trigger.param(QStringLiteral("ValidDestination")).trimmed() != QLatin1String("Battlefield")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:AbilityTriggered.ValidDestination"));
+    }
+    if (trigger.param(QStringLiteral("TriggeredOwnAbility")).trimmed() != QLatin1String("True")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:AbilityTriggered.TriggeredOwnAbility"));
+    }
+    spec.validCard = eventparams::cardSelector(trigger.param(QStringLiteral("ValidSource")), spec,
+                                               QStringLiteral("ValidSource"));
+}
+
 void parseFinalChapter(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     const bool resolves = spec.mode == QLatin1String("AbilityResolves");
+    if (!resolves && trigger.param(QStringLiteral("ValidMode")).trimmed() != QLatin1String("CounterAdded") &&
+        !trigger.has(QStringLiteral("ValidSpellAbility"))) {
+        parseAbilityTriggered(trigger, spec);
+        return;
+    }
     spec.event = resolves ? TriggerSpec::Event::ChapterResolved : TriggerSpec::Event::ChapterTriggered;
     QSet<QString> known = {"ValidSource", "ValidSpellAbility", "Execute", "TriggerZones", "OptionalDecider",
                            "ActivationLimit"};
@@ -36,6 +77,16 @@ void parseFinalChapter(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.validCard = eventparams::cardSelector(trigger.param(QStringLiteral("ValidSource")), spec,
                                                QStringLiteral("ValidSource"));
+}
+
+bool abilityTriggeredMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    for (const QString &kind : context.activationKinds) {
+        if (spec.abilityTriggerModes.contains(kind)) {
+            return spec.validCard.matches(context.facts) == Match::Yes;
+        }
+    }
+    return false;
 }
 
 bool sagaMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -62,6 +113,12 @@ void registerFinalChapterTrigger(TriggerModeRegistry &registry)
     triggered.event = TriggerSpec::Event::ChapterTriggered;
     triggered.defaultText = QStringLiteral("When the final chapter of a Saga triggers.");
     mode.events.append(triggered);
+    TriggerEventRule own;
+    own.event = TriggerSpec::Event::AbilityTriggered;
+    own.matches = abilityTriggeredMatches;
+    own.subjectIsLive = true;
+    own.defaultText = QStringLiteral("When a triggered ability of a permanent triggers.");
+    mode.events.append(own);
     registry.add(mode);
 }
 

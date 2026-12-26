@@ -296,7 +296,8 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
-    } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
+    } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated ||
+               event.kind == rules::TriggerSpec::Event::AbilityTriggered) {
         record.spell = qobject_cast<Server_Card *>(event.abilityToken.data());
     }
     if (scope.hasTriggeredSourceSA) {
@@ -304,7 +305,9 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // names the targeting spell or ability, an activated-ability event the ability token, the rest the subject.
         record.sourceSa = qobject_cast<Server_Card *>(
             event.kind == rules::TriggerSpec::Event::BecomesTarget      ? event.sourceCard.data()
-            : event.kind == rules::TriggerSpec::Event::AbilityActivated ? event.abilityToken.data()
+            : event.kind == rules::TriggerSpec::Event::AbilityActivated ||
+                    event.kind == rules::TriggerSpec::Event::AbilityTriggered
+                ? event.abilityToken.data()
                                                                         : event.subject.data());
     }
     if (scope.hasTriggeredCards) {
@@ -3191,6 +3194,9 @@ void offerTriggers(Server_Game *game,
         QString name;
     };
     QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
+    // Mode$ AbilityTriggered: each own trigger put on a stack for an Entered or Attacks event, offered to the
+    // watchers once this loop is done (the token it names is on the stack by then).
+    QList<TriggerEvent> ownAbilityEvents;
     // #3103: a trigger its controller decides on creature by creature gets a token for each, so each can be told apart
     // and declined alone. A crowd entering together still groups: past this many for one watcher's trigger, or when
     // tokens for all of them could reach a flood cap (which would drop triggers a group keeps).
@@ -3477,6 +3483,24 @@ void offerTriggers(Server_Game *game,
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
         offerNotices.append({offer, controller, watcher.name});
+        if (!fromEffect && watcher.card &&
+            (event.kind == rules::TriggerSpec::Event::Entered || event.kind == rules::TriggerSpec::Event::Attacks)) {
+            TriggerEvent own;
+            own.kind = rules::TriggerSpec::Event::AbilityTriggered;
+            own.subject = watcher.card.data();
+            own.subjectZoneChanges = watcher.card->getZoneChanges();
+            own.name = watcher.card->getName();
+            own.activeFace = watcher.card->getActiveFace();
+            own.providerId = watcher.card->getProviderId();
+            own.token = watcher.card->getDestroyOnZoneChange();
+            own.controllerId = controller->getPlayerId();
+            own.turnPlayerId = game->getActivePlayer();
+            own.abilityToken = offer;
+            own.facts = serverrules::factsOf(*library, watcher.card.data(), true);
+            own.activationKinds = {event.kind == rules::TriggerSpec::Event::Entered ? QStringLiteral("ChangesZone")
+                                                                                    : QStringLiteral("Attacks")};
+            ownAbilityEvents.append(own);
+        }
         if (staticRun) {
             game->queueStaticOffer(controller->getPlayerId(), offer->getId());
             continue; // never opens or joins a group: it resolves alone
@@ -3512,6 +3536,9 @@ void offerTriggers(Server_Game *game,
         notice.set_reason(
             QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
         ges.enqueueGameEvent(notice, firstCapped->getPlayerId());
+    }
+    if (!ownAbilityEvents.isEmpty()) {
+        offerTriggers(game, ownAbilityEvents, ges, createdOut); // never raises more of them: no cycle
     }
 }
 
