@@ -116,18 +116,17 @@ const char *kScripts[][2] = {
                     "SubAbility$ DBLose\n"
                     "SVar:DBLose:DB$ LoseLife | Defined$ Opponent.NotedForEveryone | LifeAmount$ 1\n"},
     // t8-977: each opponent picks Fame or Fortune (noting themselves), then the loop runs for the Fortune ones.
-    {"fortune_loop",
-     "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
-     "SubAbility$ DBLoop\n"
-     "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
-     "SpellDescription$ Fame\n"
-     "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
-     "SpellDescription$ Fortune\n"
-     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
-     "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
-     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"fortune_loop", "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
+                     "SubAbility$ DBLoop\n"
+                     "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
+                     "SpellDescription$ Fame\n"
+                     "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
+                     "SpellDescription$ Fortune\n"
+                     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
+                     "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
+                     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
+                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     // t8-978: Master of Ceremonies' chain as a spell: each opponent picks money, friends or secrets; each loop
     // pass remembers {pass player, caster} and the Token / Draw act on every remembered player.
     {"ceremony",
@@ -159,7 +158,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
-                                "Test Fortune Loop", "Test Ceremony"}) {
+                             "Test Fortune Loop", "Test Ceremony"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }

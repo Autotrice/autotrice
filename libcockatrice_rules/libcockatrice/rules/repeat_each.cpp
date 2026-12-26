@@ -1624,13 +1624,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         amount.lastKnownList = amount.stat.startsWith(QLatin1String("RememberedLKI$"));
         deferredCounts.append(amount);
     };
-    // t8-978: a player pass whose body remembers the caster beside the pass player (`Bookkeeping | RememberObjects$ You`)
-    // under `ClearRememberedBeforeLoop$ True`: each pass starts with the pass player alone remembered and forgets
+    // t8-978: a player pass whose body remembers the caster beside the pass player (`Bookkeeping | RememberObjects$
+    // You`) under `ClearRememberedBeforeLoop$ True`: each pass starts with the pass player alone remembered and forgets
     // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
     // caster) rather than the pass player alone.
     bool passRemembersPlayers = false;
-    if (plan.over == Over::Players && link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() ==
-                                          QLatin1String("True")) {
+    if (plan.over == Over::Players &&
+        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True")) {
         QSet<QString> walked;
         for (QString at = name; !at.isEmpty() && !walked.contains(at) && svars.contains(at);) {
             walked.insert(at);
