@@ -110,3 +110,27 @@ TEST(KeyTriggerZones, AnUnknownZoneStaysManual)
     EXPECT_FALSE(spec.supported());
     EXPECT_EQ(spec.unsupported, QStringList{"trigger-zone:TriggerZones.Ante"});
 }
+
+// Ante holds no cards (CR 407: an optional variant), so an Origin/Destination list drops it when another zone remains.
+TEST(KeyTriggerZones, AnteIsSkippedInAZoneListThatNamesAnotherZone)
+{
+    const TriggerSpec all =
+        specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Battlefield | Destination$ "
+               "Ante,Command,Exile,Hand,Library | Execute$ X");
+    EXPECT_TRUE(all.supported()) << all.unsupported.join(",").toStdString();
+    EXPECT_EQ(all.destinationZones, (QStringList{"command", "rfg", "hand", "deck"}));
+    EXPECT_FALSE(all.destinationZones.contains("grave"));
+
+    const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ "
+                                    "Ante,Command,Exile,Graveyard,Library | Execute$ X");
+    EXPECT_TRUE(land.supported()) << land.unsupported.join(",").toStdString();
+    EXPECT_EQ(land.originZones, (QStringList{"command", "rfg", "grave", "deck"}));
+}
+
+TEST(KeyTriggerZones, AnteAloneInAZoneListStaysUnsupported)
+{
+    const TriggerSpec spec = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Battlefield | "
+                                    "Destination$ Ante | Execute$ X");
+    EXPECT_FALSE(spec.supported());
+    EXPECT_EQ(spec.unsupported, QStringList{"trigger-zone:Destination.Ante"});
+}
