@@ -376,3 +376,39 @@ TEST_F(StickerPutTest, ChainedLinksDoNotReofferOrOverspend)
     EXPECT_TRUE(chain.lastOffered.isEmpty());
     EXPECT_EQ(chain.plan.effects.size(), planned);
 }
+
+TEST_F(StickerPutTest, APermanentThatLeftTheBattlefieldIsRefused)
+{
+    startGame(5);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[0]->getPlayerId());
+
+    Chain chain;
+    EXPECT_FALSE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QString()).isEmpty());
+    EXPECT_TRUE(chain.plan.effects.isEmpty());
+}
+
+TEST_F(StickerPutTest, UndoFindsAStolenPermanentInItsControllersZone)
+{
+    startGame(5);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[0]->getPlayerId());
+
+    Chain chain;
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK1")).isEmpty());
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    chain.plan.effects[0]->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+    // The step names the zone holder (the controller), not a changed owner field.
+    bear->setOwnerPlayerId(players[1]->getPlayerId());
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
+    EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
+    GameEventStorage undoGes;
+    handler->undo(game, steps[0], undoGes);
+    EXPECT_TRUE(bear->getStickers().isEmpty());
+}

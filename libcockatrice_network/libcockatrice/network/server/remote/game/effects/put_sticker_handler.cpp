@@ -72,7 +72,9 @@ public:
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
         step.data.insert(QStringLiteral("payer"), payer->getPlayerId());
-        step.data.insert(QStringLiteral("owner"), target->getOwnerPlayerId());
+        // The permanent sits in its controller's battlefield, which is not its owner's zone list when it was stolen.
+        const Server_AbstractPlayer *holder = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+        step.data.insert(QStringLiteral("owner"), holder ? holder->getPlayerId() : target->getOwnerPlayerId());
         step.data.insert(QStringLiteral("target"), target->getId());
         step.data.insert(QStringLiteral("sheet"), sheet->getId());
         step.data.insert(QStringLiteral("label"), sticker.label());
@@ -107,7 +109,8 @@ public:
             return QStringLiteral("nobody is resolving this; put the sticker on by hand");
         }
         Server_Card *target = ctx.sourcePermanent;
-        if (!target) {
+        // CR 400.7 / 701.51a: a permanent that left the battlefield is a new object; the sticker is not put on it.
+        if (!target || !target->getZone() || target->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
             return QStringLiteral("the permanent to put the sticker on has left the battlefield");
         }
         // CR 123.3a / 701.51a: a player puts a sticker only on an object they own.
