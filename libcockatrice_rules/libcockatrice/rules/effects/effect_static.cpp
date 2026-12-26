@@ -1425,6 +1425,12 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                 if (delayedTriggerAbilityKeys().contains(pair.first)) {
                     continue; // the ability's own target/cost/text, not the trigger's
                 }
+                // The link's own generic ConditionCheckSVar$ gate (Howl of the Horde's Raid copy): the resolver
+                // measures it before this link sets the trigger up, so the trigger line never sees it.
+                if (pair.first == QLatin1String("ConditionCheckSVar") ||
+                    pair.first == QLatin1String("ConditionSVarCompare")) {
+                    continue;
+                }
                 parts << pair.first + QStringLiteral("$ ") + pair.second;
             }
             return parts.join(QStringLiteral(" | "));
