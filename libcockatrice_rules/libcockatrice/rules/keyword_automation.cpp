@@ -124,7 +124,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Transmute)", K::Read);
     add(R"(Skulk)", K::Read);
     add(R"(Scavenge)", K::Read);
-    add(R"(Hidden agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
+    add(R"(Hidden agenda)", K::Partly,
+        R"(the server picks the secret name (your most numerous creature); turn face up by hand)");
     add(R"(Emerge)", K::Read);
     add(R"(Phasing)", K::Read);
     add(R"(More Than Meets the Eye)", K::Read);
@@ -192,7 +193,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Prevent all combat damage that would be dealt to and dealt by CARDNAME.)", K::Read);
     add(R"(MayEffectFromOpeningDeck)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Fortify)", K::Read);
-    add(R"(Double agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
+    add(R"(Double agenda)", K::Partly, R"(the server picks the secret names; only the first is read by NamedCard)");
     add(R"(Decayed)", K::Read);
     add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
     add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);
