@@ -98,4 +98,27 @@ TEST(PlayerAndCountWords844, PayLifeInsteadKeepsItsHostZoneAndGateChecks)
               "");
 }
 
+TEST(PlayerAndCountWords844, MindlockOrbPlayersCantSearchLibrariesIsAutomated)
+{
+    EXPECT_EQ(reasonsOf("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x\n"), "");
+}
+
+TEST(PlayerAndCountWords844, TargetPlayerLosesAllRadCountersIsAutomated)
+{
+    EXPECT_EQ(reasonsOf("A:AB$ Charm | Cost$ 1 T | Choices$ DBDraw,DBRad\n"
+                        "SVar:DBDraw:DB$ Draw | SpellDescription$ x\n"
+                        "SVar:DBRad:DB$ RemoveCounter | ValidTgts$ Player | CounterType$ RAD | CounterNum$ All | "
+                        "SpellDescription$ x\n"),
+              "");
+}
+
+
+TEST(PlayerAndCountWords844, EachDamageToAPlayerOrPlaneswalkerIsAutomated)
+{
+    EXPECT_EQ(reasonsOf("A:AB$ EachDamage | Cost$ SubCounter<4/LOYALTY> | Planeswalker$ True | ValidCards$ "
+                        "Dragon.Creature+YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player,Planeswalker | "
+                        "SpellDescription$ x\n"),
+              "");
+}
+
 } // namespace
