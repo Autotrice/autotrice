@@ -1,0 +1,350 @@
+/** @file t8_998_enter_under_chosen_opponent_test.cpp
+ *  @brief `R:Event$ Moved | Layer$ Control` with a ChoosePlayer / ChangeZone GainControl$ ChosenPlayer body (Abby,
+ *         Xantcha, Captive Audience): the caster picks an opponent and the permanent enters under that player's control.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &container) override
+    {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
+    }
+    QList<int> notices;
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kLine = "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | "
+                    "Layer$ Control | Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+                    "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an "
+                    "opponent to give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+                    "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ "
+                    "ReplacedCard | GainControl$ ChosenPlayer\n";
+
+const char *kScripts[][2] = {
+    {"abby", "Name:Test Abby\nManaCost:1 R G\nTypes:Creature Human\nPT:4/4\n"
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DrawIt | "
+             "TriggerDescription$ When CARDNAME enters, draw a card.\n"
+             "SVar:DrawIt:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    deck.addCard("Test Abby", "main");
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class EnterUnderChosenTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+    int count = 3;
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("abby", QString::fromLatin1(kScripts[0][1]) + QString::fromLatin1(kLine));
+        server.library.addScript("bear", kScripts[1][1]);
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = count,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (int i = 0; i < count; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < count; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    void answer(int option)
+    {
+        GameCommand command;
+        auto *reply = command.MutableExtension(Command_PromptResponse::ext);
+        reply->set_prompt_id(pendingId());
+        reply->add_option(option);
+        GameEventStorage done;
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, done), Response::RespOk);
+        done.sendToGame(game);
+    }
+
+    static Server_Card *onTable(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+};
+
+} // namespace
+
+TEST_F(EnterUnderChosenTest, ParserReadsTheExactLineAndNothingLooser)
+{
+    const auto spec = [](const QString &line, const QString &chooser) {
+        rules::CardFace face;
+        face.svars.insert(QStringLiteral("DBChooseOpp"), chooser);
+        face.svars.insert(QStringLiteral("MoveToPlay"),
+                          QStringLiteral("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | "
+                                         "Defined$ ReplacedCard | GainControl$ ChosenPlayer"));
+        return rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse(line));
+    };
+    const QString line = QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ "
+                                        "DBChooseOpp | Layer$ Control");
+    const QString good = QStringLiteral(
+        "DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | AILogic$ Curse | SubAbility$ MoveToPlay");
+    EXPECT_EQ(spec(line, good).kind, rules::ReplacementSpec::EnterUnderChosenControl);
+    EXPECT_TRUE(spec(line, good).isApplied());
+    EXPECT_FALSE(spec(line, QString(good).replace(QStringLiteral("Player.Opponent"), QStringLiteral("Player")))
+                     .isApplied());
+    EXPECT_FALSE(spec(QString(line).replace(QStringLiteral("Card.Self"), QStringLiteral("Creature")), good)
+                     .isApplied());
+}
+
+TEST_F(EnterUnderChosenTest, TwoOpponentsAskAndTheChosenOneControlsIt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "two opponents: the caster is asked";
+    answer(1); // the second opponent
+    Server_Card *abby = onTable(players[2], "Test Abby");
+    ASSERT_NE(abby, nullptr);
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+    EXPECT_EQ(abby->getOwnerPlayerId(), players[0]->getPlayerId());
+    EXPECT_EQ(abby->getZone()->getPlayer(), players[2]);
+
+    // The chosen player controls the enters trigger.
+    bool offered = false;
+    for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offered = offered || card->isOfferedTrigger();
+    }
+    EXPECT_TRUE(offered);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger());
+    }
+}
+
+TEST_F(EnterUnderChosenTest, OneOpponentIsNotAsked)
+{
+    count = 2;
+    startGame();
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_NE(onTable(players[1], "Test Abby"), nullptr);
+}
+
+TEST_F(EnterUnderChosenTest, UndoPutsTheSpellBackOnTheCastersStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(0);
+    ASSERT_NE(onTable(players[1], "Test Abby"), nullptr);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(onTable(players[1], "Test Abby"), nullptr);
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+    bool onStack = false;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        onStack = onStack || card->getName() == QLatin1String("Test Abby");
+    }
+    EXPECT_TRUE(onStack);
+}
+
+TEST_F(EnterUnderChosenTest, AHandMoveCannotHonourItAndIsRefused)
+{
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Abby", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+}

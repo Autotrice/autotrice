@@ -86,6 +86,7 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
+    int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
     int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
     QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
     std::optional<int> chosenNumber; ///< t8-742: the number named as it enters

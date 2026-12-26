@@ -4671,6 +4671,29 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
         }
+    
+
+        // "Enters under the control of an opponent of your choice" is only honoured where the enter was planned before
+        // the move (a resolving permanent spell); any other route has already put the card on the wrong battlefield.
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
+                continue;
+            }
+            const QString controlKey = QStringLiteral("enterControl:%1:%2").arg(prof).arg(rIdx);
+            if (plan.usedLines.contains(controlKey)) {
+                continue;
+            }
+            plan.usedLines.insert(controlKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            plan.manualFallback = true;
+            emitPreMoveRefusal(game, controller, card,
+                               {QStringLiteral("this way of entering can't put it under the chosen opponent's control"),
+                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                               ges);
+        }
     }
 
     if (plan.manualFallback) {
@@ -4779,6 +4802,84 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString cardLabel = plan.displayName.isEmpty() ? face->name : plan.displayName;
             const EnterLookahead lookahead =
                 evaluateEnterLookahead(game, library, controller, item.card, face, &item, &plan, boardExcluded);
+
+            // CR 614.12 / 616.1b: "enters under the control of an opponent of your choice" is decided first; the
+            // permanent spell path puts the card on that player's battlefield (plan.enterControllerId).
+            {
+                bool askedControl = false;
+                for (int rIdx = 0; rIdx < face->replacements.size() && !askedControl; ++rIdx) {
+                    const rules::ReplacementSpec &spec =
+                        rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+                    if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
+                        continue;
+                    }
+                    const QString controlKey = QStringLiteral("enterControl:%1:%2").arg(prof).arg(rIdx);
+                    if (plan.usedLines.contains(controlKey)) {
+                        continue;
+                    }
+                    plan.usedLines.insert(controlKey);
+                    if (lookahead.losesOwnEtbAbilities()) {
+                        continue;
+                    }
+                    if (lookahead.abilityLossUncertain()) {
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append({lookahead.uncertaintyReason,
+                                                     QStringLiteral("enters under an opponent's control"),
+                                                     QStringLiteral("enter-copy")});
+                        break;
+                    }
+                    QList<int> options;
+                    for (Server_Player *p : serverrules::livePlayers(game)) {
+                        if (p != controller) {
+                            options.append(p->getPlayerId());
+                        }
+                    }
+                    if (options.isEmpty()) {
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append({QStringLiteral("there is no opponent to choose"),
+                                                     QStringLiteral("enters under an opponent's control"),
+                                                     QStringLiteral("enter-copy")});
+                        break;
+                    }
+                    if (options.size() == 1) {
+                        plan.enterControllerId = options.first();
+                    } else {
+                        PromptSpec pspec;
+                        pspec.kind = PromptSpec::PickPlayer;
+                        pspec.responderId = controller->getPlayerId();
+                        pspec.min = 1;
+                        pspec.max = 1;
+                        pspec.text = QStringLiteral("Choose an opponent to give control of %1 to").arg(cardLabel);
+                        for (int id : options) {
+                            if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
+                                pspec.options.append({QStringLiteral("p%1").arg(id),
+                                                      QString::fromStdString(p->getUserInfo()->name()), id});
+                            }
+                        }
+                        QStringList keys;
+                        if (!ask(pspec, keys)) {
+                            plan.usedLines.remove(controlKey);
+                            return false;
+                        }
+                        const int chosenId = keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
+                        if (!options.contains(chosenId)) {
+                            plan.usedLines.remove(controlKey);
+                            if (errorOut) {
+                                *errorOut = QStringLiteral("the choice is no longer on offer");
+                            }
+                            return false;
+                        }
+                        plan.enterControllerId = chosenId;
+                    }
+                    askedControl = true;
+                }
+                if (plan.manualFallback) {
+                    break;
+                }
+                if (askedControl) {
+                    continue; // re-evaluate the profile with the choice made
+                }
+            }
 
             // CR 616.1c: Copy precedes other ETB replacements and restarts the profile loop (CR 616.1f).
             const QString copyKey = QStringLiteral("copy:%1").arg(prof);

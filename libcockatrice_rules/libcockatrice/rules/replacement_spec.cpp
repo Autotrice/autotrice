@@ -1469,6 +1469,50 @@ bool parseEnterLoseLife(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
+/// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Control | ReplaceWith$ <SVar>` whose body
+/// is `DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent` followed by `DB$ ChangeZone | Origin$ All |
+/// Destination$ Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer` and an optional
+/// `DB$ Cleanup | ClearChosenPlayer$ True`: the permanent enters under an opponent's control of the controller's choice.
+bool parseEnterUnderChosenControl(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith", "Layer",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Control")) {
+        return false;
+    }
+    const ScriptAbility choose =
+        ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> chooseKeys = {"Defined", "Choices", "ChoiceTitle", "AILogic", "SubAbility"};
+    if (!choose.isValid() || choose.kind != QLatin1String("DB") || choose.api != QLatin1String("ChoosePlayer") ||
+        !onlyKeys(choose, chooseKeys) || choose.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+        choose.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
+        return false;
+    }
+    const ScriptAbility move =
+        ScriptAbility::parse(face.svars.value(choose.param(QStringLiteral("SubAbility")).trimmed()));
+    static const QSet<QString> moveKeys = {"Hidden", "Origin", "Destination", "Defined", "GainControl", "SubAbility"};
+    if (!move.isValid() || move.kind != QLatin1String("DB") || move.api != QLatin1String("ChangeZone") ||
+        !onlyKeys(move, moveKeys) || move.param(QStringLiteral("Origin")).trimmed() != QLatin1String("All") ||
+        move.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        move.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        move.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("ChosenPlayer")) {
+        return false;
+    }
+    const QString tail = move.param(QStringLiteral("SubAbility")).trimmed();
+    if (!tail.isEmpty()) {
+        const ScriptAbility cleanup = ScriptAbility::parse(face.svars.value(tail));
+        static const QSet<QString> cleanupKeys = {"ClearChosenPlayer"};
+        if (!cleanup.isValid() || cleanup.api != QLatin1String("Cleanup") || !onlyKeys(cleanup, cleanupKeys) ||
+            cleanup.param(QStringLiteral("ClearChosenPlayer")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$ <SVar:
 /// DB$ DayTime | Value$ Day|Night>`: as the card enters, it becomes day (or night) if it is neither (Brimstone
 /// Vandal, Firmament Sage, The Celestus). The line is the card's own and changes the game's day/night state.
@@ -5531,6 +5575,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseEnterLoseLife(face, line, spec.enterLoseLife)) {
         spec.kind = EnterLoseLifeLine;
+        return spec;
+    }
+
+    if (parseEnterUnderChosenControl(face, line)) {
+        spec.kind = EnterUnderChosenControl;
         return spec;
     }
 

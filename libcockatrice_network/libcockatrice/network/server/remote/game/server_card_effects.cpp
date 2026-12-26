@@ -3744,7 +3744,35 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
         return {};
     }
-    if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
+    // "Enters under the control of an opponent of your choice": the planned player's battlefield gets the card, so the
+    // chosen player controls its enters triggers and the permanent from the start; the owner stays the caster.
+    Server_Player *taker = caster;
+    for (const EnterPlan &plan : plans) {
+        if (plan.enterControllerId >= 0) {
+            if (Server_Player *chosen = findLivePlayer(game, plan.enterControllerId)) {
+                taker = chosen;
+            }
+        }
+    }
+    if (taker != caster) {
+        Server_CardZone *takerTable = taker->getZones().value(ZoneNames::TABLE);
+        const int stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+        CardToMove move;
+        move.set_card_id(card->getId());
+        {
+            // The chosen player makes the move: a card enters the battlefield of the player who moves it, and that is
+            // what notes its entry for the enters triggers.
+            const Server_AbstractPlayer::CrossOwnerMoves cross(taker);
+            if (!takerTable || mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) !=
+                                   Response::RespOk) {
+                return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+            }
+        }
+        record.steps.append(effecthandlers::movedPermanentSpellStep(game, caster->getPlayerId(), card, stackIndex,
+                                                                    globalIndex));
+        game->noteResolveEntered();
+    } else if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
     }
     if (spellCopy) {
@@ -3752,7 +3780,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         game->noteEntered(card);
     }
     if (!plans.isEmpty()) {
-        EnterBatch::commitPreMove(game, library, {card}, {caster}, plans, ges, record.steps, &record);
+        EnterBatch::commitPreMove(game, library, {card}, {taker}, plans, ges, record.steps, &record);
     }
     serverrules::checkPermanentAscend(game, library, ges);
     for (int pid : game->getCitysBlessingHolders()) {
