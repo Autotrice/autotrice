@@ -378,10 +378,9 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
                     .reasons.contains(QStringLiteral("mayplay:condition")));
 
     auto reasonsOf = [&](const char *line) { return parse(line).reasons; };
-    EXPECT_TRUE(
-        reasonsOf(
-            "Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Teamwork")
-            .contains(QStringLiteral("mayplay:valid-sa")));
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ "
+                          "Spell.Teamwork")
+                    .contains(QStringLiteral("mayplay:valid-sa")));
     // LIVE-LIMIT: MayPlayLimit$ N on a card's own static is read (server_play_permissions.cpp tracks the per-turn
     // budget); a value that is not a positive number keeps the reason.
     EXPECT_FALSE(
