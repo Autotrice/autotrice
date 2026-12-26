@@ -154,6 +154,9 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.cmc = event.eventCmc;
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
+    if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
+        record.addedCounterType = event.counterType;
+    }
     record.scryBottom = event.scryBottom;
     record.rollHighest = event.rollHighest;
     record.opponentsAttacked = opponentsAttacked;

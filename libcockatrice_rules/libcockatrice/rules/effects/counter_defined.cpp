@@ -133,7 +133,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                                           "RandomType",
                                           "CounterTypePerDefined",
                                           "ForColor",
-                                          "SpecifyCounter"};
+                                          "SpecifyCounter",
+                                          "TriggeredCounterMap"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -288,6 +289,44 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         reasons.append(QStringLiteral("param:PutCounter.TypeList"));
     }
     const bool fromSource = ability.has(QStringLiteral("EachFromSource"));
+    // TRIGGERED-COUNTER-MAP: `TriggeredCounterMap$ True` puts the kind and number of counters the trigger's event saw
+    // on the Defined$ Self permanent (no CounterType$ or CounterNum$ beside it; a map value or a pick is another form).
+    const bool counterMap = ability.has(QStringLiteral("TriggeredCounterMap"));
+    if (counterMap) {
+        bool otherForm = false;
+        for (const char *other : {"CounterType",
+                                  "CounterNum",
+                                  "CounterTypes",
+                                  "EachFromSource",
+                                  "EachExistingCounter",
+                                  "Choices",
+                                  "Adapt",
+                                  "Monstrosity",
+                                  "Bolster",
+                                  "UpTo",
+                                  "DividedAsYouChoose",
+                                  "DividedUpTo",
+                                  "ValidTgts",
+                                  "TargetMin",
+                                  "TargetMax",
+                                  "RandomType",
+                                  "UniqueType",
+                                  "CounterNumPerDefined",
+                                  "TypeList",
+                                  "Subtract",
+                                  "RememberCards",
+                                  "RememberPut",
+                                  "RememberAmount",
+                                  "ForColor",
+                                  "SpecifyCounter",
+                                  "CounterTypePerDefined"}) {
+            otherForm = otherForm || ability.has(QString::fromLatin1(other));
+        }
+        if (ability.param(QStringLiteral("TriggeredCounterMap")).trimmed() != QLatin1String("True") || otherForm ||
+            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+            reasons.append(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
+        }
+    }
     // COUNTERS-EXISTING: `CounterType$ ExistingCounter | EachExistingCounter$ True` puts one counter of every kind
     // already on the subject. The subject gives the kinds, so a fixed kind, a pick or a second counter source is
     // another form.
@@ -344,7 +383,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         reasons.append(QStringLiteral("param:PutCounter.ChoiceTitle"));
     }
     const bool existingPick = picksExistingKind(ability);
-    if (!adapt && !monstrosity && !bolster && !kindSet && !fromSource && !eachExisting && !existingPick) {
+    if (!adapt && !monstrosity && !bolster && !kindSet && !fromSource && !eachExisting && !existingPick &&
+        !counterMap) {
         const QStringList kinds = ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
         for (const QString &kind : kinds) {
             const QString k = kind.trimmed();
@@ -556,8 +596,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
                ability.has(QStringLiteral("EachExistingCounter")) ||
                ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||
-               ability.has(QStringLiteral("RandomType")) || targetsPlayerForCounters(ability) ||
-               picksExistingKind(ability);
+               ability.has(QStringLiteral("RandomType")) || ability.has(QStringLiteral("TriggeredCounterMap")) ||
+               targetsPlayerForCounters(ability) || picksExistingKind(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }

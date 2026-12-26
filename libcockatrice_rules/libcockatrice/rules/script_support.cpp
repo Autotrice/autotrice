@@ -191,7 +191,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
           "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
           // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
-          "RemovePhase"}},
+          "RemovePhase",
+          // TriggeredCounterMap$ True: the kind and number of counters a CounterAddedOnce event saw (counter_defined).
+          "TriggeredCounterMap"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -8246,6 +8248,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
+        }
+        // TRIGGERED-COUNTER-MAP: the counters the event put on exist only in a counter trigger's chain.
+        if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("TriggeredCounterMap")) &&
+            !triggerScope.hasTriggerAmount) {
+            registeredReasons.append(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
         }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
         // player of the trigger's event, so it stands only in an attack trigger's chain.

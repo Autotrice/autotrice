@@ -72,6 +72,9 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// CounterAddedOnce events: the kind of counter put on, as the server names it (`TriggeredCounterMap$`); empty for
+    /// any other event.
+    QString addedCounterType;
     /// Scry events: cards put on the bottom of the library (TriggerCount$ScryBottom); -1 when not applicable.
     int scryBottom = -1;
     /// Die triggers: the highest result of the roll (TriggerCountMax$Result). Z: n/a (on the offer token); R: no; U:
