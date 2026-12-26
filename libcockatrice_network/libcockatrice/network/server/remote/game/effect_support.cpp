@@ -957,7 +957,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
                     if (const int planned = ctx.plannedPlayerCounters(player, QLatin1String(kind))) {
-                        stats.counters[QLatin1String(kind)] = qMax(0, stats.counters.value(QLatin1String(kind)) + planned);
+                        stats.counters[QLatin1String(kind)] =
+                            qMax(0, stats.counters.value(QLatin1String(kind)) + planned);
                     }
                 }
             }

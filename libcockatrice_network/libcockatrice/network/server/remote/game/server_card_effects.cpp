@@ -6610,9 +6610,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         int amount = 0;
                         if (effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
                                                     QStringLiteral("1"))) {
-                            plannedEnergy += earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")
-                                                 ? -amount
-                                                 : amount;
+                            plannedEnergy +=
+                                earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True") ? -amount
+                                                                                                             : amount;
                         }
                     }
                 }
@@ -6710,7 +6710,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         capacity = qMin(capacity, low);
                     }
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
+                    bool othersPayable =
+                        unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
                     if (unless.hasMana) {
                         othersPayable =
                             othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -6795,7 +6796,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     owedFree = true;
-                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy) ||
+                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
+                                              plannedEnergy) ||
                            (unless.hasPart && unless.hasMana &&
                             unlessManaShort(owedCost,
                                             unlessPoolLeft.contains(payer->getPlayerId())

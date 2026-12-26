@@ -485,9 +485,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
         if (each.kind == QLatin1String("GainControl") && !unless.perCounter.isEmpty()) {
             each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
         }
-        if (each.amount >= 1 &&
-            !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled,
-                                plannedEnergy)) {
+        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent,
+                                                      alsoExiled, plannedEnergy)) {
             return false;
         }
     }
