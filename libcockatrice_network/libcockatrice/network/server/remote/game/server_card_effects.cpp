@@ -1920,13 +1920,18 @@ std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
                                             const QString &key,
                                             const QMap<QString, QString> &svars)
 {
-    if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility() || !spell->isRememberedKnown()) {
+    if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
         return std::nullopt;
     }
     const std::optional<QString> set =
         rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
     if (set != QLatin1String("Opponents")) {
         return std::nullopt;
+    }
+    if (!spell->isRememberedKnown()) {
+        // CR 707.10: a copy of the spell was never cast, so no opponent was corrupted "as it was cast" and it adds no
+        // such target. A spell with no snapshot that is no copy stays unanswered.
+        return spell->getDestroyOnZoneChange() ? std::optional<int>(0) : std::nullopt;
     }
     bool snapshotted = false;
     for (const QString &line : svars) {
@@ -6044,10 +6049,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             rolled.params.append({rules::rolledDiceParam(), diceText.join(',')});
             rolled.params.append({rules::rolledKeptParam(), diceText.join(',')});
             rolled.params.append({rules::rolledRerollParam(), rerolled.join(',')});
-            rolled.params.append({rules::rolledHostParam(),
-                                  QStringLiteral("%1:%2")
-                                      .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                      .arg(sourcePermanent->getId())});
+            rolled.params.append(
+                {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                               .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                               .arg(sourcePermanent->getId())});
             chain.append(rolled);
             return;
         }
@@ -6282,10 +6287,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               "resolve it by hand"));
                     return;
                 }
-                rolled.params.append({rules::rolledHostParam(),
-                                      QStringLiteral("%1:%2")
-                                          .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                          .arg(sourcePermanent->getId())});
+                rolled.params.append(
+                    {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                                   .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                                   .arg(sourcePermanent->getId())});
             }
             if (!dice.isCoin) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});

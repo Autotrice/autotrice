@@ -7,6 +7,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -33,6 +34,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -470,6 +472,81 @@ TEST_F(GethsSummonsTest, UndoingTheCastClearsTheSnapshot)
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(spell->getRememberedPlayers().isEmpty());
     EXPECT_FALSE(spell->isRememberedKnown());
+}
+
+/// The second targeted link's slot, asked the way the client asks.
+static Response_ValidTargets
+askTargets(Server_Game *game, Server_Player *caster, rules::CardScriptLibrary &library, Server_Card *spell)
+{
+    Response_ValidTargets out;
+    CardEffectResolver(game, caster, library).validTargets(spell, out);
+    return out;
+}
+
+static bool slotHas(const Response_ValidTargets &out, int slot, Server_Player *owner, Server_Card *card, bool unknown)
+{
+    const auto &slotOut = out.target_slots(slot);
+    const auto &refs = unknown ? slotOut.unknown_cards() : slotOut.legal_cards();
+    for (const auto &ref : refs) {
+        if (ref.player_id() == owner->getPlayerId() && ref.card_id() == card->getId()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// CR 601.2c: the query reads the cast-time snapshot: a player who lost poison is still a legal pick, one who gained
+// it after the cast is not, and neither is left "unknown".
+TEST_F(GethsSummonsTest, ValidTargetsReadTheCastSnapshotNotTheBoard)
+{
+    startGame();
+    poison(1, 3);
+    Server_Card *first = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *second = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = cast();
+    poison(1, 0);
+    poison(2, 5);
+    const Response_ValidTargets out = askTargets(game, players[0], server.library, spell);
+    ASSERT_GE(out.target_slots_size(), 2);
+    EXPECT_TRUE(slotHas(out, 1, players[1], first, false));
+    EXPECT_FALSE(slotHas(out, 1, players[1], first, true));
+    EXPECT_FALSE(slotHas(out, 1, players[2], second, false));
+    EXPECT_FALSE(slotHas(out, 1, players[2], second, true));
+}
+
+// Nobody corrupted as the spell was cast: no extra target, even if an opponent is corrupted by resolution.
+TEST_F(GethsSummonsTest, NoCorruptedOpponentGivesNoExtraTargetEvenIfPoisonedLater)
+{
+    startGame();
+    Server_Card *own = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *second = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = cast();
+    poison(2, 4);
+    const Response_ValidTargets out = askTargets(game, players[0], server.library, spell);
+    for (int slot = 0; slot < out.target_slots_size(); ++slot) {
+        EXPECT_FALSE(slotHas(out, slot, players[2], second, false));
+    }
+    ASSERT_EQ(arrowTo(spell, players[0], own), Response::RespOk);
+    resolveSpell(spell);
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(size(players[2], ZoneNames::GRAVE), 1);
+}
+
+// CR 707.10: a copy of the spell was never cast, so it has no snapshot and takes no corrupted-opponent targets.
+TEST_F(GethsSummonsTest, ACopyTakesNoExtraTargetsFromTheLiveBoard)
+{
+    startGame();
+    poison(1, 3);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    GameEventStorage ges;
+    Server_Card *copy = players[0]->createTokenCard(stack, {QStringLiteral("Geth's Summons"), QString()}, 0, 0,
+                                                    QString(), true, ges, false, QString(), QString(), {});
+    ASSERT_NE(copy, nullptr);
+    const Response_ValidTargets out = askTargets(game, players[0], server.library, copy);
+    for (int slot = 1; slot < out.target_slots_size(); ++slot) {
+        EXPECT_EQ(out.target_slots(slot).max_targets(), 0);
+    }
 }
 
 } // namespace
