@@ -488,9 +488,10 @@ TEST(SpentCopyCoverage, TheCopyBodyIsSupportedAndAnUnreadShapeStaysRefused)
 {
     const auto reasons = [](const char *body) {
         const QString text =
-            QStringLiteral("Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ "
-                           "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Instant.Red | ValidActivatingPlayer$ "
-                           "You | Execute$ TrigBody\nSVar:TrigBody:%1\n")
+            QStringLiteral(
+                "Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ "
+                "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Instant.Red | ValidActivatingPlayer$ "
+                "You | Execute$ TrigBody\nSVar:TrigBody:%1\n")
                 .arg(QString::fromLatin1(body));
         const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         QStringList out = support.vetoReasons;
