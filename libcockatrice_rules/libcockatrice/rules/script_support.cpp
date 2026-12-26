@@ -9614,6 +9614,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                    line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
                    line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
                    line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked by exactly one creature if able.") ||
                    line.trimmed() == QLatin1String("CARDNAME can only attack alone.") ||
                    CombatRestriction::isCompanionOrFilteredKeyword(line)) {
             // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |

@@ -190,8 +190,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Fortify)", K::Read);
     add(R"(Double agenda)", K::Manual, R"(name the card(s) secretly before the game and reveal later)");
     add(R"(Decayed)", K::Read);
-    add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Manual, R"(enforce the restriction)");
-    add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Manual, R"(enforce the restriction)");
+    add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
+    add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);
     add(R"(CARDNAME can't block unless at least two other creatures block.)", K::Read);
     add(R"(CARDNAME can't block unless a creature with greater power also blocks.)", K::Read);
     add(R"(CARDNAME can't block alone.)", K::Read);
