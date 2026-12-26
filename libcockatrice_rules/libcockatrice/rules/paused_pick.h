@@ -168,6 +168,37 @@ inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &
     return asks;
 }
 
+/// T8-964: a `Random$ True` Sacrifice asks nobody: the server draws the permanents from the named players' battlefields
+/// with its RNG when the chain is planned (the arm leaves cards an earlier link already sends away out of the draw), so
+/// it may follow earlier Sacrifices that were planned the same way. Only the fixed player groups and a literal amount
+/// are read; any other parameter keeps the pick manual (the server's Sacrifice arm and its prompt:after-sacrifice
+/// check read this same list; keep them in step).
+inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("Sacrifice") ||
+        ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic", "SacValid"};
+    for (const auto &pair : ability.params) {
+        const QString value = pair.second.trimmed();
+        bool literal = false;
+        if (common.contains(pair.first) || pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.endsWith(QLatin1String("Description")) ||
+            ((pair.first == QLatin1String("Random") || pair.first == QLatin1String("RememberSacrificed") ||
+              pair.first == QLatin1String("ShowSacrificedCards")) &&
+             value == QLatin1String("True")) ||
+            (pair.first == QLatin1String("Defined") &&
+             (value == QLatin1String("Targeted") || value == QLatin1String("You") ||
+              value == QLatin1String("Player") || value == QLatin1String("Player.Opponent"))) ||
+            (pair.first == QLatin1String("Amount") && value.toInt(&literal) >= 0 && literal)) {
+            continue;
+        }
+        return false;
+    }
+    return ability.has(QStringLiteral("SacValid"));
+}
+
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
 /// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
