@@ -6271,6 +6271,27 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
     for (const int ownerId : order) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        // The pre-game forms that run before the opening hand is drawn (a reveal from the deck, a choice made
+        // before the draw, a starting hand size) are not automated: on record rather than silent.
+        for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND}) {
+            Server_CardZone *pregame = owner ? owner->getZones().value(zoneName, nullptr) : nullptr;
+            for (Server_Card *card : pregame ? pregame->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = serverrules::faceOf(*library, card);
+                for (const QString &line : face ? face->keywords : QStringList()) {
+                    const bool deckEffect = line.startsWith(QLatin1String("MayEffectFromOpeningDeck:"));
+                    const bool preDraw = line.startsWith(QLatin1String("Before drawing your opening hand"));
+                    const bool handSize = line.startsWith(QLatin1String("Your starting hand size is"));
+                    if (deckEffect || preDraw || handSize) {
+                        gaplog::recordGap(this,
+                                          deckEffect ? QStringLiteral("manual:opening-deck-effect")
+                                          : preDraw  ? QStringLiteral("manual:pre-draw-choice")
+                                                     : QStringLiteral("manual:starting-hand-size"),
+                                          card->getName(), {}, {},
+                                          QStringLiteral("the pre-game step is not automated"));
+                    }
+                }
+            }
+        }
         for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = serverrules::faceOf(*library, card);
             for (const QString &line : face ? face->keywords : QStringList()) {
