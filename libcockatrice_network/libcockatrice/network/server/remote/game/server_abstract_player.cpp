@@ -3548,7 +3548,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
         Server_Card *card = cards.at(findId);
         QString displayedName = card->getFaceDown() ? QString() : card->getName();
         ServerInfo_Card *cardInfo = zoneInfo->add_card_list();
-        cardInfo->set_provider_id(card->getProviderId().toStdString());
+        if (!card->getFaceDown()) {
+            cardInfo->set_provider_id(card->getProviderId().toStdString());
+        }
         cardInfo->set_name(displayedName.toStdString());
         if (!card->getFaceDown() && !card->getFoil().isEmpty()) {
             cardInfo->set_foil(card->getFoil().toStdString());
