@@ -22,6 +22,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -92,6 +93,9 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // A plain (no pass) damage that reads a targeted player's drawn count resolves through amountOf, as before.
+    {"drawn burn", "Name:Test Drawn Burn\nManaCost:R\nTypes:Sorcery\n"
+                   "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ TargetedPlayer$CardsDrawn\n"},
     {"gem", "Name:Test Gem\nManaCost:1\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"creatures", "Name:Test Creatures\nManaCost:B\nTypes:Sorcery\n"
@@ -213,11 +217,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Creatures",  "Test Graves",    "Test Burn",           "Test Less",        "Test Cull",
-          "Test Turn",       "Test Wrath",     "Test Gain",           "Test Sac Grave",   "Test Owner Loop",
-          "Test Owner Card", "Test Blim",      "Test Ravager",        "Test Excruciator", "Test Tithe",
-          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",         "Test Famine",      "Test Plain Famine",
-          "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God", "Molten Psyche"}) {
+         {"Test Creatures",  "Test Graves",     "Test Burn",     "Test Less",           "Test Cull",
+          "Test Turn",       "Test Wrath",      "Test Gain",     "Test Sac Grave",      "Test Owner Loop",
+          "Test Owner Card", "Test Blim",       "Test Ravager",  "Test Excruciator",    "Test Tithe",
+          "Test Deep Pick",  "Test Deep Sift",  "Test Hunger",   "Test Famine",         "Test Plain Famine",
+          "Test Refrain",    "Test Drawn Burn", "Vona's Hunger", "Zodiark, Umbral God", "Molten Psyche"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -987,4 +991,38 @@ TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithNothingToDrawTakesNot
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     expectLife(40, 40 - 3, 40);
+}
+
+// A damage outside any pass that reads a drawn count is not the pass's business: it must not be refused as "no amount".
+TEST_F(RepeatEachPlayerCountsTest, ADamageOutsideAnyPassReadingCardsDrawnIsNotRefusedAsUnreadable)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Drawn Burn", ZoneNames::STACK);
+    GameEventStorage drawEvents;
+    ASSERT_EQ(players[1]->drawCards(drawEvents, 2), Response::RespOk);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    expectLife(40, 38, 40);
+}
+
+// A draw that asks for more than the library holds counts only the cards actually drawn.
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAShortLibraryCountsOnlyWhatItDrew)
+{
+    if (realScript(kRealScripts[2]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = psyche(3, 3);
+    trimLibrary(players[2], 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    expectLife(40, 40 - 3, 40 - 1);
 }

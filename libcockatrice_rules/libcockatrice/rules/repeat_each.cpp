@@ -2142,6 +2142,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         const linkfacts::Reads reads = deferredRead ? deferredCountReads(amount) : countReads(amount);
         linkfacts::Writes iteration;
         linkfacts::Writes beforeAmount;
+        // T8-991: every link that could write the draw history other than the pass's own draw (any position).
+        linkfacts::Writes drawHistoryWriters;
         // REPEAT-SCOPED: a count of the iteration player's own board survives the pass's own writes when every
         // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
         // the other players' cards). Only links at or after the count's own link qualify: the count is read before
@@ -2182,6 +2184,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 if (i < amount.link && !noDrawHistory) {
                     beforeAmount.add(sub);
                 }
+                if (!noDrawHistory) {
+                    drawHistoryWriters.add(sub);
+                }
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
@@ -2189,14 +2194,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // not change what it records, so only the turn-history check below applies to it.
         // T8-991: a draw count read when its link is planned sees the pass's own draw, so only the history check
         // below judges it.
-        if (!amount.lastKnownList && !amount.afterPassDraw && linkfacts::conflicts(reads, iteration) && !scopedWrites) {
+        // Any other writer of the draw history (a Draw of another player, a replacement) is still judged.
+        if (!amount.lastKnownList &&
+            linkfacts::conflicts(reads, amount.afterPassDraw ? drawHistoryWriters : iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
         // the counted history makes it stale as well (countReads leaves those facts out of the check above).
         linkfacts::Reads history;
         history.facts = historyFacts(amount);
-        if (linkfacts::conflicts(history, beforeAmount)) {
+        if (linkfacts::conflicts(history, amount.afterPassDraw ? drawHistoryWriters : beforeAmount)) {
             r << where + QStringLiteral(".after-iteration");
         }
         // The links before the loop: a count left to the resolver is read after they are planned, as any later
