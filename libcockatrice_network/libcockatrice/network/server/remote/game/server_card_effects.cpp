@@ -13839,7 +13839,8 @@ QString runResolveSegment(SegmentContext &seg,
             may.kind = PromptSpec::Confirm;
             may.responderId = caster->getPlayerId();
             may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc);
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList mayKeys;
             if (!ask(may, mayKeys)) {
                 return prompts.refusal; // the question is open: the resolve is planned again with the answer

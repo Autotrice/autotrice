@@ -99,15 +99,20 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // Primal Amulet's charge ability as an activated ability (Forge triggers it on a cast spell).
     {"amulet",
-     "Name:Test Amulet\nManaCost:4\nTypes:Artifact\nA:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ FullyCharged | TrueSubAbility$ DBRemoveCtrs\nSVar:DBRemoveCtrs:DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ All | Optional$ True | RememberAmount$ True | SubAbility$ DBTransform\nSVar:DBTransform:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ Discharged | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:FullyCharged:Count$Valid Card.Self+counters_GE4_CHARGE\nSVar:Discharged:Count$RememberedSize\nAlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wellspring\nTypes:Land\n"},
+     "Name:Test Amulet\nManaCost:4\nTypes:Artifact\nA:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ CHARGE | "
+     "CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ FullyCharged | "
+     "TrueSubAbility$ DBRemoveCtrs\nSVar:DBRemoveCtrs:DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | "
+     "CounterNum$ All | Optional$ True | RememberAmount$ True | SubAbility$ DBTransform\nSVar:DBTransform:DB$ SetState "
+     "| Defined$ Self | Mode$ Transform | ConditionCheckSVar$ Discharged | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ "
+     "Cleanup | ClearRemembered$ True\nSVar:FullyCharged:Count$Valid "
+     "Card.Self+counters_GE4_CHARGE\nSVar:Discharged:Count$RememberedSize\nAlternateMode:"
+     "DoubleFaced\n\nALTERNATE\n\nName:Test Wellspring\nTypes:Land\n"},
 };
-
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
@@ -469,7 +474,10 @@ TEST_F(T8LateOptionalRun, YesRemovesTheCountersAndTransforms)
     GameEventStorage ges;
     charge(3, ges);
     EXPECT_EQ(::charge(amulet), 4) << "the counter lands before the question";
-    ASSERT_NE(game->getPendingResolve(), nullptr) << "the you-may is asked once the count holds; charge " << ::charge(amulet) << " face " << amulet->getActiveFace().toStdString() << "\n" << gaps().join('\n').toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr)
+        << "the you-may is asked once the count holds; charge " << ::charge(amulet) << " face "
+        << amulet->getActiveFace().toStdString() << "\n"
+        << gaps().join('\n').toStdString();
     GameEventStorage answer;
     ASSERT_EQ(say(true, answer), Response::RespOk) << refusalOf(answer).toStdString();
     EXPECT_EQ(refusalOf(answer), QString()) << gaps().join('\n').toStdString();

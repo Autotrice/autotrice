@@ -394,16 +394,16 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
 }
 
 /// t8-1007b: the hidden key the resolver puts on each arm link of a Branch planned after a pause (branchPausable): the
-/// Branch's gate is read once, at the first arm link the plan reaches, and that verdict holds for the arm's later links.
-/// It ends in Description, so it is ignored as text everywhere else.
+/// Branch's gate is read once, at the first arm link the plan reaches, and that verdict holds for the arm's later
+/// links. It ends in Description, so it is ignored as text everywhere else.
 inline QString pausedBranchKey()
 {
     return QStringLiteral("BranchPausedDescription");
 }
 
-/// t8-1008: a plain "you may" on a Branch arm link the plan can ask once the Branch is read on the live board: the caster
-/// decides (no OptionalDecider$, no other controller, no target), and the link is a built-in form whose "may" is the
-/// generic yes/no the expansion asks for it (no handler asks it later, no cost).
+/// t8-1008: a plain "you may" on a Branch arm link the plan can ask once the Branch is read on the live board: the
+/// caster decides (no OptionalDecider$, no other controller, no target), and the link is a built-in form whose "may" is
+/// the generic yes/no the expansion asks for it (no handler asks it later, no cost).
 inline bool lateOptionalArmForm(const ScriptAbility &link)
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "GainLife", "LoseLife",   "Draw",
@@ -424,7 +424,8 @@ inline bool lateOptionalArmForm(const ScriptAbility &link)
 /// PutCounter / RemoveCounter, the condition reads no chain state, and the arms and the links after them run straight
 /// through (only the last may be a link the resolver can't pause before), so the resolver pauses before the first arm
 /// link and plans each arm link's own gate on the live board (CR 608.2c) instead of building a BranchGate. An arm link
-/// may carry a plain Optional$ (lateOptionalArmForm, t8-1008): it is asked in the resumed segment, after the gates pass.
+/// may carry a plain Optional$ (lateOptionalArmForm, t8-1008): it is asked in the resumed segment, after the gates
+/// pass.
 inline bool branchPausable(const ScriptAbility &branch,
                            const QList<ScriptAbility> &earlier,
                            const QMap<QString, QString> &svars,

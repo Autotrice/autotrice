@@ -101,18 +101,23 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // The arm (a TapAll with a gate of its own) asks nobody, but canGuardArm refuses it, so branchPausable decides.
-    {"pauser",
-     "Name:Test Pauser\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
+    {"pauser", "Name:Test Pauser\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ "
+               "DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+               "TrueSubAbility$ DBTap\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid "
+               "Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | "
+               "ConditionSVarCompare$ GE1\n"},
     // The same with a missing SubAbility after the Branch: that turns pausing off, so the pause is needed but refused.
-    {"pauserskip",
-     "Name:Test Pauser Skip\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap | SubAbility$ DBMissing\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
+    {"pauserskip", "Name:Test Pauser Skip\nManaCost:B\nTypes:Sorcery\n"
+                   "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ "
+                   "DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                   "TrueSubAbility$ DBTap | SubAbility$ DBMissing\nSVar:X:Count$Valid "
+                   "Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | "
+                   "ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
     // A two-link arm: the TapAll after the gated GainLife runs on the same verdict.
     {"pausertwo",
      "Name:Test Pauser Two\nManaCost:B\nTypes:Sorcery\n"
@@ -122,7 +127,6 @@ const char *kScripts[][2] = {
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1 | "
      "SubAbility$ DBTap\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl\n"},
 };
-
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
