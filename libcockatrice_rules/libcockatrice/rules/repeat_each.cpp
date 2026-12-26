@@ -272,6 +272,20 @@ bool fightsPassTokenWithImprinted(const QString &defined, const QList<ScriptAbil
     return false;
 }
 
+/// True when a link of @p chain keeps the cards it moves or reveals as imprinted (a Dig with ImprintRevealed$): a
+/// later link of the same pass reads them through `Imprinted$...`.
+bool imprintedByEarlierPassLink(const QList<ScriptAbility> &chain)
+{
+    for (const ScriptAbility &link : chain) {
+        for (const char *key : {"ImprintRevealed", "Imprint", "ImprintChanged"}) {
+            if (link.param(QLatin1String(key)).trimmed() == QLatin1String("True")) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// An `Imprinted` word naming the iteration card under `UseImprinted$ True`: Forge imprints the iteration card, so
 /// `AttachedTo$ Imprinted` / `Object$ Imprinted` find it while the pass runs, and `Remembered` keeps its real set.
 bool isImprintedCardForm(const QString &value)
@@ -1796,6 +1810,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         amount.link = linkIndex;
                         amount.key = key;
                         plan.amounts.append(amount);
+                    } else if (!plan.useImprinted && takesCountAmount(sub.api, key) &&
+                               imprintedByEarlierPassLink(plan.chain) &&
+                               CountExpr::parseAmount(value, svars).isSupported()) {
+                        // IMPRINT-IN-PASS: an earlier link of this same pass imprinted the card the amount reads (a
+                        // Dig with ImprintRevealed$), so the resolver measures the count when the link runs, after
+                        // that link; the Cleanup that clears the imprint ends the pass.
                     } else {
                         r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                     }
