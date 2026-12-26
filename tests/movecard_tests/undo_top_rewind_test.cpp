@@ -115,6 +115,12 @@ const char *kScripts[][2] = {
                 "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Exile | "
                 "SubAbility$ DBReturn\n"
                 "SVar:DBReturn:DB$ ChangeZone | Defined$ Self | Origin$ Exile | Destination$ Battlefield\n"},
+    {"sphere", "Name:Test Sphere\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Exile | "
+               "SubAbility$ DBExileAll\n"
+               "SVar:DBExileAll:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | "
+               "ChangeType$ Creature.cmcLEY\n"
+               "SVar:Y:Count$CardCounters.VOID\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"watcher", "Name:Test Watcher\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Land | "
@@ -130,7 +136,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher", "Test Top",
-                             "Test Clock", "Test Flicker"}) {
+                             "Test Clock", "Test Flicker", "Test Sphere"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -583,6 +589,31 @@ TEST_F(TopFixture, AFlickerWhoseSourceWasExiledIsLeftByHand)
 {
     Server_Player *p = active();
     top = put(p, "Test Flicker", ZoneNames::TABLE);
+    ASSERT_NE(top, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, 0, ges), Response::RespOk);
+    moveTop(p, ZoneNames::TABLE, ZoneNames::EXILE);
+    const QList<Server_Card *> stack = p->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    ResponseContainer rc(0);
+    GameEventStorage refused;
+    EXPECT_NE(p->processGameCommand(resolveCommand(stack.first()), rc, refused), Response::RespOk);
+    QString why;
+    for (const auto *item : refused.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            why += QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    EXPECT_TRUE(why.contains(QStringLiteral("no longer the permanent this ability came from"))) << why.toStdString();
+    EXPECT_EQ(top->getZone()->getName(), QString(ZoneNames::EXILE));
+}
+
+// The same for a link that reads the source only through an amount inside its selector (Sphere of Annihilation).
+TEST_F(TopFixture, ASphereWhoseSourceWasExiledIsLeftByHand)
+{
+    Server_Player *p = active();
+    top = put(p, "Test Sphere", ZoneNames::TABLE);
     ASSERT_NE(top, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(activate(p, 0, ges), Response::RespOk);

@@ -4364,19 +4364,44 @@ private:
         ctx.remembered->produced = true;
     }
 
-    /// Whether a link after @p link names the ability's source, so it can't be judged once the source's move is skipped
-    /// (Shorecrasher Elemental: exile it, then return it).
-    static bool laterLinkNamesSource(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
+    /// Whether script text @p line reads the ability's source: by name (`Self`), or through an amount it uses, also
+    /// inside a selector (`Creature.cmcLEY` with `Y` = `Count$CardCounters.VOID`).
+    static bool readsSource(const QString &line, const QMap<QString, QString> &svars, QSet<QString> &seen)
+    {
+        if (line.contains(QLatin1String("Self")) || line.contains(QLatin1String("Count$Card"))) {
+            return true;
+        }
+        static const QRegularExpression word(QStringLiteral("[A-Za-z0-9_]+"));
+        static const QRegularExpression comparison(QStringLiteral("(?:LE|GE|LT|GT|EQ|NE)([A-Za-z0-9_]+)$"));
+        for (auto it = word.globalMatch(line); it.hasNext();) {
+            const QString whole = it.next().captured();
+            for (const QString &name : {whole, comparison.match(whole).captured(1)}) {
+                if (name.isEmpty() || seen.contains(name) || !svars.contains(name)) {
+                    continue;
+                }
+                seen.insert(name);
+                if (readsSource(svars.value(name), svars, seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Whether a link after @p link reads the ability's source, so it can't be judged once the source's move is skipped
+    /// (Shorecrasher Elemental: exile it, then return it; Sphere of Annihilation: exile what its counters allow).
+    static bool laterLinkReadsSource(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
     {
         QString next = link.param(QStringLiteral("SubAbility")).trimmed();
-        QSet<QString> seen;
-        while (!next.isEmpty() && !seen.contains(next)) {
-            seen.insert(next);
+        QSet<QString> links;
+        while (!next.isEmpty() && !links.contains(next)) {
+            links.insert(next);
             if (!ctx.svars || !ctx.svars->contains(next)) {
                 return true; // can't be read
             }
             const QString line = ctx.svars->value(next);
-            if (line.contains(QLatin1String("Self"))) {
+            QSet<QString> seen;
+            if (readsSource(line, *ctx.svars, seen)) {
                 return true;
             }
             next = rules::ScriptAbility::parse(line).param(QStringLiteral("SubAbility")).trimmed();
@@ -4403,7 +4428,7 @@ private:
             return std::nullopt;
         }
         if (spec.rememberChanged || spec.rememberTargets || spec.rememberLki || spec.imprint ||
-            laterLinkNamesSource(link, ctx)) {
+            laterLinkReadsSource(link, ctx)) {
             return QStringLiteral("%1 is no longer the permanent this ability came from; resolve it by hand")
                 .arg(nameOf(ctx.spell));
         }
