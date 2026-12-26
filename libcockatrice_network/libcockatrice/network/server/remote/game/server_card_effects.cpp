@@ -5802,9 +5802,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         for (const rules::ScriptAbility &sideLink : branch.links) {
             const int before = int(chain.size());
+            // t8-1008: an arm link's "may" waits until the plan reads the Branch on the live board.
+            const bool lateOptionalBefore = state.lateOptionalArm;
+            state.lateOptionalArm = pausableBranch;
             expandLink(state, sideLink, depth + 1);
+            state.lateOptionalArm = lateOptionalBefore;
             if (halted) {
                 return;
+            }
+            if (pausableBranch) {
+                // t8-1007b: the plan reads this Branch's gate once, at the first arm link it reaches, and keeps that
+                // verdict for the arm's later links (a planned RemoveCounter must not flip the rest of the arm).
+                for (int i = before; i < int(chain.size()); ++i) {
+                    if (!chain[i].has(rules::pausedBranchKey())) {
+                        chain[i].params.append({rules::pausedBranchKey(), QStringLiteral("1")});
+                    }
+                }
             }
             if (gate) {
                 const bool trueArm = sideLink.param(QStringLiteral("ConditionSVarCompare")).trimmed() == trueCompare;
@@ -7324,7 +7337,23 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             rules::optionalHandDiscardEach(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
-        if (linkCheck.isEmpty() &&
+        // t8-1008: an arm link of a Branch planned after a pause asks its plain "may" when the plan reaches it, once
+        // the Branch's gate has been read on the live board (a false Branch asks nothing: CR 608.2c, 608.2d).
+        const bool lateOptional = state.lateOptionalArm && linkCheck.isEmpty() && !askedByHandler &&
+                                  !targetControllerDecides && link.has(rules::BranchPlan::sideKey()) &&
+                                  rules::lateOptionalArmForm(link);
+        if (lateOptional) {
+            // A declined link records its memory as known, as below (a number with no earlier one is a known 0).
+            if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                optionalRememberAmount = true;
+            }
+            if (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True")) {
+                optionalRememberCards = true;
+            }
+        }
+        if (linkCheck.isEmpty() && !lateOptional &&
             (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") || targetControllerDecides) &&
             // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
             !link.has(QStringLiteral("UnlessTriggerCost")) &&
@@ -7607,6 +7636,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
         }
         rules::ScriptAbility toRun = link;
+        if (lateOptional) {
+            toRun.params.append({QStringLiteral("__OptionalLate"), QStringLiteral("1")});
+        }
         if (link.api == QLatin1String("CopySpellAbility") && rememberedCardGate(link)) {
             // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was
             // accepted, so the gate is settled here: the link is left out when it was declined and runs ungated
@@ -11822,6 +11854,9 @@ QString runResolveSegment(SegmentContext &seg,
         return false;
     };
     QList<int> linkStarts; // where each link's steps begin
+    // t8-1007b: the Branch count (BranchSideDescription's count name) -> whether its true side holds, read once at the
+    // first arm link of a Branch planned after a pause.
+    QHash<QString, bool> pausedBranchVerdicts;
     // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
     const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
                                            [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
@@ -13648,6 +13683,36 @@ QString runResolveSegment(SegmentContext &seg,
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
+        // t8-1007b: an arm link of a Branch planned after a pause (rules::branchPausable). The Branch is one condition
+        // (CR 608.2c): it is read once, at the first arm link the plan reaches (on the live board, the pause has run
+        // the earlier links), and that verdict holds for both arms' later links, whatever the arm's planned steps do.
+        bool pausedBranchRead = false;
+        if (link.has(rules::pausedBranchKey()) && link.has(QStringLiteral("ConditionCheckSVar"))) {
+            const QString side = link.param(rules::BranchPlan::sideKey()).trimmed();
+            const bool trueSide = side.startsWith(QLatin1String("true "));
+            const QString count = side.section(QLatin1Char(' '), 1);
+            bool branchHolds = false;
+            if (const auto found = pausedBranchVerdicts.constFind(count); found != pausedBranchVerdicts.constEnd()) {
+                branchHolds = *found;
+            } else {
+                const rules::ScriptAbility branchGate = rules::BranchPlan::withoutArmGate(link);
+                int left = 0;
+                if (!guardedeffect::conditionAmount(branchGate, handlerContext, &left)) {
+                    return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                }
+                const std::optional<bool> holds = guardedeffect::svarGateResult(branchGate, left, handlerContext);
+                if (!holds) {
+                    return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                }
+                branchHolds = trueSide ? *holds : !*holds;
+                pausedBranchVerdicts.insert(count, branchHolds);
+            }
+            if (branchHolds != trueSide) {
+                ++supportedEffects;
+                continue;
+            }
+            pausedBranchRead = true;
+        }
         // t8-1006: a Branch arm link's own gate (kept under hidden keys beside the Branch's) must hold too (CR 608.2c).
         if (rules::BranchPlan::hasArmGate(link)) {
             const rules::ScriptAbility own = rules::BranchPlan::armGateAsPlain(link);
@@ -13664,7 +13729,7 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
-        if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+        if (link.has(QStringLiteral("ConditionCheckSVar")) && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
@@ -13726,6 +13791,34 @@ QString runResolveSegment(SegmentContext &seg,
             guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
+        }
+        if (link.has(QStringLiteral("__OptionalLate"))) {
+            // t8-1008: the "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
+            // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
+            // 608.2d). No: the link does nothing (a RememberAmount$ link leaves the known 0 the expansion recorded).
+            QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+            if (desc.isEmpty() && (api == QLatin1String("RemoveCounter") || api == QLatin1String("PutCounter"))) {
+                const QString kind = link.param(QStringLiteral("CounterType")).trimmed().toLower();
+                const QString on = link.param(QStringLiteral("Defined")).trimmed();
+                const QString where = on.isEmpty() || on == QLatin1String("Self") ? nameOf(card) : QStringLiteral("it");
+                desc = api == QLatin1String("RemoveCounter")
+                           ? QStringLiteral("remove the %1 counters from %2").arg(kind, where)
+                           : QStringLiteral("put %1 counters on %2").arg(kind, where);
+            }
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = caster->getPlayerId();
+            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc);
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ask(may, mayKeys)) {
+                return prompts.refusal; // the question is open: the resolve is planned again with the answer
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                choiceResolvedToNoOp = true;
+                ++supportedEffects;
+                continue;
+            }
         }
         if (api == QLatin1String("GenericChoice")) {
             // REVEAL-THEN-CHOICE: a GenericChoice that follows a PeekAndReveal was left in the chain. The reveal has

@@ -393,6 +393,32 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));
 }
 
+/// t8-1007b: the hidden key the resolver puts on each arm link of a Branch planned after a pause (branchPausable): the
+/// Branch's gate is read once, at the first arm link the plan reaches, and that verdict holds for the arm's later links.
+/// It ends in Description, so it is ignored as text everywhere else.
+inline QString pausedBranchKey()
+{
+    return QStringLiteral("BranchPausedDescription");
+}
+
+/// t8-1008: a plain "you may" on a Branch arm link the plan can ask once the Branch is read on the live board: the caster
+/// decides (no OptionalDecider$, no other controller, no target), and the link is a built-in form whose "may" is the
+/// generic yes/no the expansion asks for it (no handler asks it later, no cost).
+inline bool lateOptionalArmForm(const ScriptAbility &link)
+{
+    static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "GainLife", "LoseLife",   "Draw",
+                                       "Token",      "Pump",          "PumpAll",  "Untap",      "Tap",
+                                       "Destroy",    "DestroyAll",    "Mill",     "DealDamage", "DamageAll"};
+    if (link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") || !apis.contains(link.api) ||
+        link.has(QStringLiteral("OptionalDecider")) || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("UnlessTriggerCost")) ||
+        link.has(QStringLiteral("Controller")) || link.has(QStringLiteral("DefinedPlayer"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return !defined.startsWith(QLatin1String("Targeted"));
+}
+
 /// t8-1007: whether a Branch whose count an earlier link changes can be planned after a pause. @p earlier are the links
 /// ahead of it, @p later the links after it along its SubAbility$. Every earlier link that writes is a plain
 /// PutCounter / RemoveCounter, the condition reads no chain state, and the arms and the links after them run straight
@@ -438,9 +464,11 @@ inline bool branchPausable(const ScriptAbility &branch,
     }
     for (int i = 0; i < after.size(); ++i) {
         const ScriptAbility &link = after.at(i);
+        // t8-1008: an arm link's plain "may" is asked by the plan once the Branch is read after the pause.
+        const bool lateOptional = i < plan.links.size() && lateOptionalArmForm(link);
         // A LosesGame / WinsGame arm offers a concede prompt while planning (t8-385): it stays manual.
         if (link.api == QLatin1String("LosesGame") || link.api == QLatin1String("WinsGame") ||
-            link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
+            (link.has(QStringLiteral("Optional")) && !lateOptional) || link.has(QStringLiteral("UnlessCost")) ||
             link.has(QStringLiteral("ValidTgts")) || link.api == QLatin1String("Scry") ||
             link.api == QLatin1String("Surveil") || pausedPick(link, &svars)) {
             return false; // an arm that asks pauses on its own
