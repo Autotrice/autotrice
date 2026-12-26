@@ -2617,7 +2617,11 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     if (!narrowing.isEmpty() && !plainAlternative) {
         out.narrowsSource = true;
         out.source = ValidSelector::parse(narrowing.join(QLatin1Char(',')));
-        if (!out.source.isSupported()) {
+        // The colours of a sacrificed card are only known while an ability whose cost recorded the sacrifice resolves.
+        // The line doesn't show which ability makes the shield, so the chosen source can't be sure to be judged.
+        const bool sacrificedColors =
+            narrowing.join(QLatin1Char(',')).contains(QLatin1String("SharesColorWith Sacrificed"), Qt::CaseInsensitive);
+        if (!out.source.isSupported() || sacrificedColors) {
             out.reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
