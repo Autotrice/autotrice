@@ -2987,8 +2987,10 @@ public:
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {
-                const effectsupport::MoveVerdict verdict = moveVerdict(
-                    *library, livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                const effectsupport::MoveVerdict verdict =
+                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
+                                noticePlayerId); // the caster controls the spell or ability that discards
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (verdict.blocker || (verdict.redirector && !madness)) {
                     skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
@@ -2998,6 +3000,7 @@ public:
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
                 step.discarded = chosen;
+                step.causeControllerId = noticePlayerId; // the caster controls the spell or ability that discards
                 discards.append(step);
             }
         }
@@ -16655,7 +16658,10 @@ QString runResolveSegment(SegmentContext &seg,
                     continue;
                 }
                 const effectsupport::MoveVerdict verdict = moveVerdict(
-                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                    step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
+                                                : effectsupport::DiscardCause::Unknown,
+                    false, {}, step.causeControllerId);
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (!verdict.blocker && verdict.redirector && !madness &&
                     verdict.zone == QLatin1String(ZoneNames::EXILE)) {
@@ -16934,8 +16940,8 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
     // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
     // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
-                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !adventureExile &&
+                             !omenToLibrary && !fizzled && !card->getFaceDown() &&
                              face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
