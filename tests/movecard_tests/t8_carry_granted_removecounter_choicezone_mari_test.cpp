@@ -1,3 +1,4 @@
+// Picked up by the tests/movecard_tests *_test.cpp glob (develop removed test-list.cmake in #3694).
 /** @file t8_carry_granted_removecounter_choicezone_mari_test.cpp
  *  @brief Mari, the Killing Quill: a granted DamageDone trigger whose RemoveCounter picks from `Choices$ ...
  *         OwnedBy TriggeredTarget | ChoiceZone$ Exile`, and the dies trigger exiling with a HIT counter.
