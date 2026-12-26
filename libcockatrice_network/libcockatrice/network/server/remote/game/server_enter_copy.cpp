@@ -194,6 +194,26 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
+    if (spec.evenOddChoice) {
+        if (keys.isEmpty() || (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even"))) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenParity(card, controller, keys.first(), ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
     // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
     if (spec.numberChoice) {
         bool numeric = false;
@@ -1365,13 +1385,22 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         }
         return pending;
     }
+    if (spec.evenOddChoice) {
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
+        return pending;
+    }
     if (spec.numberChoice) {
-        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+        // A random number is drawn by the game; one with a single legal value needs no question either.
+        if (spec.number.random || (!spec.number.unbounded && spec.number.min == spec.number.max)) {
             ResolveRecord record;
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            const int value =
+                spec.number.random ? static_cast<int>(rng->rand(spec.number.min, spec.number.max)) : spec.number.min;
+            effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
             game->pushResolveRecord(record);
             settled = true;
             return std::nullopt;
