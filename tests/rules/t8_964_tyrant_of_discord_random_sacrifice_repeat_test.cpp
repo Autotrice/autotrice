@@ -43,16 +43,17 @@ TEST(T8964RandomSacrifice, TyrantOfDiscordIsNotRefusedAfterSacrifice)
 
 TEST(T8964RandomSacrifice, RandomSacrificeOfAPlayerGroupAsksNobody)
 {
-    EXPECT_TRUE(randomSacrificeAsksNobody(ScriptAbility::parse(
-        "DB$ Sacrifice | Defined$ Targeted | SacValid$ Permanent | Amount$ 1 | RememberSacrificed$ True | Random$ True")));
+    EXPECT_TRUE(
+        randomSacrificeAsksNobody(ScriptAbility::parse("DB$ Sacrifice | Defined$ Targeted | SacValid$ Permanent | "
+                                                       "Amount$ 1 | RememberSacrificed$ True | Random$ True")));
     EXPECT_TRUE(randomSacrificeAsksNobody(
         ScriptAbility::parse("DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Random$ True")));
 }
 
 TEST(T8964RandomSacrifice, ChosenOrOddFormsStillAsk)
 {
-    EXPECT_FALSE(randomSacrificeAsksNobody(
-        ScriptAbility::parse("DB$ Sacrifice | Defined$ Targeted | SacValid$ Permanent")));
+    EXPECT_FALSE(
+        randomSacrificeAsksNobody(ScriptAbility::parse("DB$ Sacrifice | Defined$ Targeted | SacValid$ Permanent")));
     EXPECT_FALSE(randomSacrificeAsksNobody(ScriptAbility::parse(
         "DB$ Sacrifice | Defined$ Targeted | SacValid$ Permanent | Random$ True | Optional$ True")));
     EXPECT_FALSE(randomSacrificeAsksNobody(

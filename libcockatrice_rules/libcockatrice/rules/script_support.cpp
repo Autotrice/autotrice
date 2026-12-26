@@ -5731,11 +5731,10 @@ void checkChain(const CardFace &face,
             flow.hand.isEmpty()) {
             flow.hand = name;
         }
-        const bool changesBoardApi =
-            api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-            api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
-            api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
-            (registered && registered->changesBoard);
+        const bool changesBoardApi = api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                                     api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                                     api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                                     api == QLatin1String("Sacrifice") || (registered && registered->changesBoard);
         if (changesBoardApi && api != QLatin1String("Sacrifice")) {
             flow.boardOther = true;
         }

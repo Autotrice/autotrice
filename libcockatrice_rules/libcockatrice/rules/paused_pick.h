@@ -189,8 +189,8 @@ inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
               pair.first == QLatin1String("ShowSacrificedCards")) &&
              value == QLatin1String("True")) ||
             (pair.first == QLatin1String("Defined") &&
-             (value == QLatin1String("Targeted") || value == QLatin1String("You") ||
-              value == QLatin1String("Player") || value == QLatin1String("Player.Opponent"))) ||
+             (value == QLatin1String("Targeted") || value == QLatin1String("You") || value == QLatin1String("Player") ||
+              value == QLatin1String("Player.Opponent"))) ||
             (pair.first == QLatin1String("Amount") && value.toInt(&literal) >= 0 && literal)) {
             continue;
         }
