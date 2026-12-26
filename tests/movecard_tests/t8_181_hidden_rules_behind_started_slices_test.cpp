@@ -83,7 +83,6 @@ const QList<RefusedBody> &refusedBodies()
         {"Firestorm Phoenix", "replacement"},
         {"Frankenstein's Monster", "replacement"},
         {"Indominus Rex, Alpha", "replacement"},
-        {"Nephalia Academy", "replacement"},
         {"River Song's Diary", "replacement"},
         {"Rod of Absorption", "replacement"},
         {"Olag, Ludevic's Hubris", "replacement"},
@@ -180,7 +179,8 @@ TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
 
 // Faces that left the Next list: Phyrexian Vindicator's prevention line is read since #2848 and Vesuvan Shapeshifter's
 // turn-face-up line since #2911. The NumTimes trigger costs are read since #3470 (trigger_cost_test pays one), and
-// Deflecting Palm's shield since #3661. Nothing else on these cards is refused.
+// Deflecting Palm's shield since #3661 and Nephalia Academy's reveal and discard replacement since #3730. Nothing else
+// on these cards is refused.
 TEST(T8_181, OpenedBodiesRaiseNoReason)
 {
     if (!haveCardsfolder()) {
@@ -188,7 +188,7 @@ TEST(T8_181, OpenedBodiesRaiseNoReason)
     }
     for (const char *name : {"Phyrexian Vindicator", "Vesuvan Shapeshifter", "Bloodthirsty Adversary",
                              "Hawkeye, Master Marksman", "Intrepid Adversary", "Primal Adversary", "Spectral Adversary",
-                             "Tainted Adversary", "Tranquil Frillback", "Deflecting Palm"}) {
+                             "Tainted Adversary", "Tranquil Frillback", "Deflecting Palm", "Nephalia Academy"}) {
         const rules::CardFace *face = faceByName(QString::fromLatin1(name));
         ASSERT_NE(face, nullptr) << name;
         const QStringList reasons = reasonsOf(rules::checkSupport(*face));
