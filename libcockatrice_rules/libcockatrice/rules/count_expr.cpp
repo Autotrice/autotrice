@@ -50,6 +50,7 @@ struct CountExpr::Node
         Cards,
         Hand,
         AllHands,
+        LifeLost, ///< Count$AFLifeLost: the life the chain's earlier LoseLife link took
         Domain,
         Ref,
         TargetPower,
@@ -2286,6 +2287,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = size;
             break;
         }
+        case Node::LifeLost:
+            value = board.lifeLost;
+            break;
         case Node::Domain:
             value = countDomain(board);
             break;
@@ -6226,6 +6230,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::AllHands;
         return node;
     }
+    if (keyword == QLatin1String("AFLifeLost") && arg.isEmpty()) {
+        node->kind = Node::LifeLost;
+        return node;
+    }
     if (keyword == QLatin1String("Domain")) {
         node->kind = Node::Domain;
         return node;
@@ -7038,6 +7046,11 @@ bool CountExpr::usesTargetBeyondController() const
 bool CountExpr::usesParentTarget() const
 {
     return root && nodeUsesParentTarget(*root);
+}
+
+bool CountExpr::usesLifeLost() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::LifeLost; });
 }
 
 bool CountExpr::usesTriggerRememberedCmc() const
