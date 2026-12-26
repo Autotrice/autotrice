@@ -47,6 +47,8 @@
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -91,12 +93,24 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            seen += event.SerializeAsString();
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                prompts.append(event.GetExtension(Event_PromptRequest::ext).prompt());
+            }
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
     }
+    [[nodiscard]] bool saw(const std::string &text) const
+    {
+        return seen.find(text) != std::string::npos;
+    }
+    std::string seen;                 ///< every game event sent to this user
+    QList<ServerInfo_Prompt> prompts; ///< the questions among them
 };
 
 class ScriptedServer : public FakeServer
@@ -113,6 +127,9 @@ const char *kScripts[][2] = {
     {"leyline", "Name:Test Leyline\nManaCost:2 W W\nTypes:Enchantment\nK:MayEffectFromOpeningHand:FromHand\n"
                 "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
                 "SpellDescription$ Begin the game with it on the battlefield.\n"},
+    {"axe", "Name:Test Axe\nManaCost:4\nTypes:Artifact Equipment\nK:MayEffectFromOpeningHand:FromHand\n"
+            "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
+            "SpellDescription$ Begin the game with it on the battlefield.\n"},
     {"gemstone", "Name:Test Gemstone\nManaCost:\nTypes:Land\nK:MayEffectFromOpeningHand:FromHand:!PlayFirst\n"
                  "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
                  "SubAbility$ DBCounter\nSVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ LUCK | "
@@ -125,6 +142,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Leyline", "main");
+    deck.addCard("Test Axe", "main");
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Gemstone", "main");
     for (int i = 0; i < 20; ++i) {
@@ -139,8 +157,8 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    ServerInfo_User users[4];
+    QuietUserInterface *uis[4] = {}; ///< the two players, a spectator and one who may join later
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
@@ -151,7 +169,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 4; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -177,7 +195,7 @@ protected:
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
-                          .spectatorsAllowed = false,
+                          .spectatorsAllowed = true,
                           .spectatorsNeedPassword = false,
                           .spectatorsCanTalk = false,
                           .spectatorsSeeEverything = false,
@@ -187,9 +205,9 @@ protected:
                           .commanderRules = false,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
+        game->addPlayer(uis[0], rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[1], rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[2], rc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
         const auto all = game->getPlayers();
         for (int i = 0; i < 2; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
@@ -249,15 +267,49 @@ protected:
         return send(players[game->getActivePlayer()], command);
     }
 
-    Response::ResponseCode answer(Server_Player *p, quint32 option)
+    /// Answers with the listed cards at @p options; none keeps every card in the hand.
+    Response::ResponseCode answer(Server_Player *p, const QList<quint32> &options)
     {
         const PendingResolve *open = game->getPendingResolve();
         EXPECT_NE(open, nullptr);
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
         cmd->set_prompt_id(open ? open->promptId : 0);
-        cmd->add_option(option);
+        for (const quint32 option : options) {
+            cmd->add_option(option);
+        }
         return send(p, command);
+    }
+
+    void forgetWhatWasSent()
+    {
+        for (auto *ui : uis) {
+            ui->seen.clear();
+            ui->prompts.clear();
+        }
+    }
+
+    /// @p prompt, as sent to someone who isn't asked, says only that player @p askedId is deciding.
+    void expectNeutral(const ServerInfo_Prompt &prompt, int askedId)
+    {
+        EXPECT_EQ(prompt.responder_player_id(), askedId);
+        EXPECT_FALSE(prompt.has_source_card_id());
+        EXPECT_FALSE(prompt.has_source_card_name());
+        EXPECT_EQ(prompt.options_size(), 0);
+        EXPECT_FALSE(prompt.has_min());
+        EXPECT_FALSE(prompt.has_max());
+        EXPECT_FALSE(prompt.has_total());
+        EXPECT_EQ(prompt.text(), "Making a choice that depends on hidden cards");
+    }
+
+    void expectNobodyElseReadANameOf(int asked)
+    {
+        for (int i = 0; i < 4; ++i) {
+            if (i != asked) {
+                EXPECT_FALSE(uis[i]->saw("Test Leyline")) << "user " << i;
+                EXPECT_FALSE(uis[i]->saw("Test Axe")) << "user " << i;
+            }
+        }
     }
 };
 
@@ -272,7 +324,7 @@ TEST_F(OpeningHandTest, AcceptingTheOfferPutsTheLeylineIntoPlay)
     ASSERT_NE(open, nullptr);
     EXPECT_TRUE(open->openingHand);
     EXPECT_EQ(open->responderId, players[1]->getPlayerId());
-    ASSERT_EQ(answer(players[1], 0), Response::RespOk);
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QString("Test Leyline"));
@@ -285,7 +337,7 @@ TEST_F(OpeningHandTest, DecliningLeavesItInTheHandAndTheOfferIsMadeOnce)
     toHand(players[0], "Test Leyline");
     ASSERT_EQ(beginTurnOne(), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    ASSERT_EQ(answer(players[0], 1), Response::RespOk);
+    ASSERT_EQ(answer(players[0], {}), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
@@ -312,7 +364,7 @@ TEST_F(OpeningHandTest, OffersGoInTurnOrderFromTheStartingPlayer)
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
     EXPECT_EQ(open->responderId, first);
-    ASSERT_EQ(answer(players[first], 1), Response::RespOk);
+    ASSERT_EQ(answer(players[first], {}), Response::RespOk);
     open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
     EXPECT_EQ(open->responderId, players[1 - first]->getPlayerId());
@@ -324,6 +376,107 @@ TEST_F(OpeningHandTest, NothingIsOfferedWithoutTheKeyword)
     toHand(players[0], "Test Bear");
     ASSERT_EQ(beginTurnOne(), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(OpeningHandTest, OnlyTheOwnerLearnsWhichCardTheQuestionIsAbout)
+{
+    startGame();
+    Server_Card *leyline = toHand(players[0], "Test Leyline");
+    ASSERT_NE(leyline, nullptr);
+    forgetWhatWasSent();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+
+    ASSERT_EQ(uis[0]->prompts.size(), 1);
+    const ServerInfo_Prompt &own = uis[0]->prompts.first();
+    ASSERT_EQ(own.options_size(), 1);
+    EXPECT_EQ(own.options(0).label(), "Test Leyline");
+    EXPECT_EQ(own.options(0).card_id(), leyline->getId());
+    for (int i : {1, 2}) {
+        ASSERT_EQ(uis[i]->prompts.size(), 1) << "user " << i;
+        expectNeutral(uis[i]->prompts.first(), players[0]->getPlayerId());
+    }
+
+    // A spectator who joins now gets the open question with the game state.
+    ResponseContainer lateRc(1);
+    game->addPlayer(uis[3], lateRc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+    int states = 0;
+    for (const auto &item : lateRc.getPostResponseQueue()) {
+        if (item.first != ServerMessage::GAME_EVENT_CONTAINER) {
+            continue;
+        }
+        for (const GameEvent &event : static_cast<const GameEventContainer *>(item.second)->event_list()) {
+            EXPECT_EQ(event.SerializeAsString().find("Test Leyline"), std::string::npos);
+            if (event.HasExtension(Event_GameStateChanged::ext)) {
+                const Event_GameStateChanged &state = event.GetExtension(Event_GameStateChanged::ext);
+                ASSERT_TRUE(state.has_pending_prompt());
+                expectNeutral(state.pending_prompt(), players[0]->getPlayerId());
+                ++states;
+            }
+        }
+    }
+    EXPECT_GE(states, 1);
+
+    // Keeping it tells nobody what it was.
+    ASSERT_EQ(answer(players[0], {}), Response::RespOk);
+    expectNobodyElseReadANameOf(0);
+}
+
+TEST_F(OpeningHandTest, CancellingTheQuestionTellsNobodyTheCard)
+{
+    startGame();
+    toHand(players[0], "Test Leyline");
+    forgetWhatWasSent();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    GameCommand command;
+    auto *cancel = command.MutableExtension(Command_PromptResponse::ext);
+    cancel->set_prompt_id(open->promptId);
+    cancel->set_cancel(true);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    expectNobodyElseReadANameOf(0);
+}
+
+TEST_F(OpeningHandTest, SeveralCardsAreOneQuestionAndOnlyTheChosenOneIsShown)
+{
+    startGame();
+    toHand(players[0], "Test Leyline");
+    toHand(players[0], "Test Axe");
+    forgetWhatWasSent();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    ASSERT_EQ(uis[0]->prompts.size(), 1);
+    const ServerInfo_Prompt own = uis[0]->prompts.first();
+    ASSERT_EQ(own.options_size(), 2);
+    for (int i : {1, 2}) {
+        ASSERT_EQ(uis[i]->prompts.size(), 1) << "user " << i;
+        expectNeutral(uis[i]->prompts.first(), players[0]->getPlayerId());
+    }
+    expectNobodyElseReadANameOf(0);
+
+    const quint32 leyline = own.options(0).label() == "Test Leyline" ? 0 : 1;
+    ASSERT_EQ(answer(players[0], {leyline}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getName(), QString("Test Leyline"));
+    for (int i : {1, 2}) {
+        EXPECT_EQ(uis[i]->prompts.size(), 1) << "user " << i;
+        EXPECT_TRUE(uis[i]->saw("Test Leyline")) << "user " << i;
+        EXPECT_FALSE(uis[i]->saw("Test Axe")) << "user " << i;
+    }
+}
+
+TEST_F(OpeningHandTest, AllChosenCardsBeginOnTheBattlefield)
+{
+    startGame();
+    toHand(players[0], "Test Leyline");
+    toHand(players[0], "Test Axe");
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    ASSERT_EQ(answer(players[0], {0, 1}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 0);
 }
 
 } // namespace
