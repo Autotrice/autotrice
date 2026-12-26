@@ -373,12 +373,14 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
     return {};
 }
 
-/// The ways a `GainsAbilitiesOf$` static of @p grantor lets mana be spent on the abilities it gives (`ManaConversion$`).
+/// The ways a `GainsAbilitiesOf$` static of @p grantor lets mana be spent on the abilities it gives
+/// (`ManaConversion$`).
 rules::ManaConversion grantedAbilityConversion(const rules::CardScriptLibrary &library, const Server_Card *grantor)
 {
     rules::ManaConversion conversion;
-    const rules::CardFace *face =
-        grantor && !grantor->getFaceDown() && serverrules::exists(grantor) ? serverrules::faceOf(library, grantor) : nullptr;
+    const rules::CardFace *face = grantor && !grantor->getFaceDown() && serverrules::exists(grantor)
+                                      ? serverrules::faceOf(library, grantor)
+                                      : nullptr;
     if (!face) {
         return conversion;
     }
