@@ -6538,7 +6538,7 @@ Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList 
     closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     if (pending.openingHandExile) {
         // Mandatory: the pick is one card from the hand; an empty answer is not an answer.
-        const QString key = !keys.isEmpty() ? keys.first()
+        const QString key = !keys.isEmpty()                  ? keys.first()
                             : pending.spec.options.isEmpty() ? QString()
                                                              : pending.spec.options.first().key;
         exileFromOpeningHand(pending.casterId, key, ges);
