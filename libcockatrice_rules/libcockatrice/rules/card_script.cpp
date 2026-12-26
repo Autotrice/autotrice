@@ -1709,8 +1709,9 @@ CardScript CardScript::parse(const QString &text)
                 continue;
             }
             base.abilities.append(ScriptAbility::parse(
-                QStringLiteral("AB$ SetState | Cost$ %1 Discard<1/Card.nonColorless> | Defined$ Self | "
-                               "Mode$ Specialize | SorcerySpeed$ True | PrecostDesc$ Specialize")
+                QStringLiteral(
+                    "AB$ SetState | Cost$ %1 Discard<1/Card.nonColorless;Plains;Island;Swamp;Mountain;"
+                    "Forest> | Defined$ Self | Mode$ Specialize | SorcerySpeed$ True | PrecostDesc$ Specialize")
                     .arg(cost)));
             break;
         }

@@ -427,4 +427,55 @@ TEST_F(T8KwSpecializeTest, ColourlessDiscardIsNotOffered)
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 0);
 }
 
+TEST_F(T8KwSpecializeTest, BasicLandDiscardSpecializesToItsColourAndUndoRestores)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spec = put(p, "Test Specialist");
+    ASSERT_NE(spec, nullptr);
+    Server_Card *forest = put(p, "Forest", ZoneNames::HAND);
+    ASSERT_NE(forest, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, spec, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a colourless basic land is a legal discard";
+    GameEventStorage answerEvents;
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(forest->getId())}, answerEvents),
+        Response::RespOk);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(spec->getActiveFace(), QStringLiteral("Test Specialist Green"));
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_TRUE(spec->getActiveFace().isEmpty());
+}
+
+TEST_F(T8KwSpecializeTest, TwoColouredDiscardAsksWhichFace)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spec = put(p, "Test Specialist");
+    ASSERT_NE(spec, nullptr);
+    Server_Card *gold = put(p, "Test Gold Card", ZoneNames::HAND);
+    ASSERT_NE(gold, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, spec, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answerEvents;
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gold->getId())}, answerEvents),
+              Response::RespOk);
+    GameEventStorage resolveEvents;
+    resolve(p, token, resolveEvents);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_TRUE(spec->getActiveFace().isEmpty()) << "nothing changes until the colour is chosen";
+}
+
 } // namespace
