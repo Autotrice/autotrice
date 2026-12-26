@@ -127,6 +127,29 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
 void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
+    // SEARCH-CONTROL: `Affected$ Opponent | ControlOpponentsSearchingLibrary$ You` (Opposition Agent). The server reads
+    // it when a player searches their own library (Server_Game::searchControllerOf); nothing else is on the line.
+    if (ability.has(QStringLiteral("ControlOpponentsSearchingLibrary"))) {
+        const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+        const bool affectedOk = affected == QLatin1String("Opponent") || affected == QLatin1String("Player.Opponent");
+        if (ability.param(QStringLiteral("ControlOpponentsSearchingLibrary")).trimmed() != QLatin1String("You") ||
+            !affectedOk) {
+            reasons.append(QStringLiteral("static-param:Continuous.ControlOpponentsSearchingLibrary"));
+        }
+        static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected",
+                                            "ControlOpponentsSearchingLibrary", "EffectZone"};
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            if (!plain.contains(key) && !isIgnoredParam(key)) {
+                reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        }
+        if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
+            QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("zone:Continuous.EffectZone"));
+        }
+        return;
+    }
     // SEARCH-RESTRICT: LibrarySearchStatic reads the whole line; the server applies it to library searches.
     if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
         reasons.append(search.reasons);

@@ -565,6 +565,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
                      Server_Player *chooser,
                      EffectPlan &out)
 {
+    // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
+    // makes its controller answer the choices; the searcher still shuffles.
+    if (ctx.game && searcher && (!chooser || chooser == searcher)) {
+        if (Server_Player *controller = ctx.game->searchControllerOf(searcher)) {
+            chooser = controller;
+        }
+    }
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
