@@ -2671,8 +2671,9 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
 /// else (an unread player filter, a non-literal amount, another body) is not read.
 static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeGainAmount &out)
 {
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "ReplaceWith", "AILogic",
-                                           "Description", "Prevent",     "CheckSVar",   "SVarCompare", "ValidSource"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",     "ReplaceWith",
+                                           "AILogic",     "Description", "Prevent",         "CheckSVar",
+                                           "SVarCompare", "ValidSource", "SourceController"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GainLife") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
@@ -2691,6 +2692,13 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     }
     // `ValidSource$ SpellAbility` (Rain of Gore): only a gain a spell or ability causes. The server knows the cause
     // of a life change (Server_Game::lifeLossCauseController); only the "loses that much life instead" body reads it.
+    // `SourceController$ True` (the real script) says the cause's controller is the gainer, which is how the server
+    // reads spellAbilityCause; it is only meaningful beside ValidSource$.
+    if (r.has(QStringLiteral("SourceController")) &&
+        (!r.has(QStringLiteral("ValidSource")) ||
+         r.param(QStringLiteral("SourceController")).trimmed() != QLatin1String("True"))) {
+        return false;
+    }
     if (r.has(QStringLiteral("ValidSource"))) {
         if (r.param(QStringLiteral("ValidSource")).trimmed() != QLatin1String("SpellAbility") ||
             r.has(QStringLiteral("Prevent"))) {
@@ -4868,8 +4876,8 @@ bool parseEnchantedDestroySacrifice(const CardFace &face, const ScriptAbility &r
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Destroy")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidCard", "ReplaceWith", "Description",
-                                           "Secondary"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidCard",
+                                           "ReplaceWith", "Description", "Secondary"};
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.EnchantedBy") ||
         (!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
@@ -4882,7 +4890,8 @@ bool parseEnchantedDestroySacrifice(const CardFace &face, const ScriptAbility &r
         !onlyKeys(body, bodyKeys)) {
         return false;
     }
-    const ScriptAbility pump = ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+    const ScriptAbility pump =
+        ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
     static const QSet<QString> pumpKeys = {"Defined", "KW"};
     return pump.isValid() && pump.kind == QLatin1String("DB") && pump.api == QLatin1String("Pump") &&
            onlyKeys(pump, pumpKeys) && pump.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Enchanted") &&

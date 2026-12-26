@@ -10,10 +10,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
-#include "game/server_mutators.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_life_statics.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -104,7 +104,7 @@ public:
 const char *kScripts[][2] = {
     {"rain", "Name:Test Rain\nManaCost:2 B\nTypes:Enchantment\n"
              "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Player | ValidSource$ SpellAbility | "
-             "ReplaceWith$ RLose | Description$ x\n"
+             "SourceController$ True | ReplaceWith$ RLose | Description$ x\n"
              "SVar:RLose:DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer\nSVar:X:ReplaceCount$LifeGained\n"},
     {"gain3", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"give3",
