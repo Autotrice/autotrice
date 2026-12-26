@@ -298,6 +298,7 @@ const char *kScripts[][2] = {
                    "UnlessPayer$ You | SubAbility$ DBCleanup\n"
                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bigbear", "Name:Test Bigbear\nManaCost:3 G\nTypes:Creature Bear\nPT:3/3\n"},
+    {"nocostbear", "Name:Test Nocostbear\nTypes:Creature Bear\nPT:1/1\n"},
     {"freebear", "Name:Test Freebear\nManaCost:no cost\nTypes:Creature Bear\nPT:1/1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -325,7 +326,7 @@ std::string makeDeck()
           "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
           "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
           "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner",
-          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear"}) {
+          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear",   "Test Nocostbear"}) {
         deck.addCard(name, "main");
     }
     // #2351
@@ -942,6 +943,22 @@ TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithNoManaCostCountsAsDeclin
     Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(graveArrowCmd(players[0], spell, bear), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing is owed, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithAnEmptyManaCostCountsAsDeclinedWithoutAsking)
+{
+    // CR 118.6: a script with no `ManaCost:` line (a token, an animated land) has no mana cost, so it can't be paid
+    // for.
+    startGame();
+    Server_Card *land = place(players[0], "Test Nocostbear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, land), Response::RespOk);
     const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing is owed, so nothing is asked";

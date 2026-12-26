@@ -554,13 +554,19 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 }
                 priceCard = named.first().card;
             }
+            if (priceCard && priceCard->getFaceDown() && unpayable) {
+                // CR 708.2a / 118.6: a face-down object has no mana cost, so it can't be paid, and its hidden face
+                // is not read.
+                *unpayable = true;
+                return true;
+            }
             const rules::CardFace *face =
                 priceCard && ctx.library ? serverrules::printedFaceOf(*ctx.library, priceCard) : nullptr;
             if (!face) {
                 return false; // the card that prices the cost is gone or not one card: it can't be read
             }
             const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
-            if (printed.noCost && unpayable) {
+            if ((printed.noCost || printed.isEmpty()) && unpayable) {
                 // CR 118.6: a card with no mana cost has no cost to pay, so the payer can't pay: it counts as declined.
                 *unpayable = true;
                 return true;
@@ -9037,7 +9043,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             QStringList keys;
             if (owedUnpayable) {
                 keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: it can't be paid
-            } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
+            } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty() &&
+                                    !unlessPricesOwnMana(unless))) {
                 keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                 owedFree = true;
             } else if (unless.hasPart &&
