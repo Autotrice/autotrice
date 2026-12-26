@@ -2689,7 +2689,10 @@ public:
                                       destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
-        const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
+        // Mari, the Killing Quill: the dead creature is exiled with counters (LeaveGraveyardEffect keeps them in
+        // exile).
+        const bool triggeredGraveCounters = triggeredGrave && (destination == QLatin1String(ZoneNames::TABLE) ||
+                                                               destination == QLatin1String(ZoneNames::EXILE));
         // B3: the card's own return from a graveyard (`Defined$ Self`), with or without `AttachedTo$`.
         const bool selfGraveCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::GRAVE) &&
