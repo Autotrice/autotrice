@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
@@ -129,6 +130,11 @@ const char *kScripts[][2] = {
              "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
              "Execute$ TrigLife | TriggerDescription$ When CARDNAME dies, you gain 1 life.\n"
              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"unearther", "Name:Test Unearther\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\nK:Unearth:1 B\n"},
+    {"gwatch", "Name:Test Watcher\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+               "TriggerZones$ Graveyard | Execute$ TrigLife | TriggerDescription$ Graveyard watcher.\n"
+               "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -139,6 +145,8 @@ std::string makeDeck()
         deck.addCard("Test Jailer", "main");
         deck.addCard("Test Flasher", "main");
         deck.addCard("Test Dier", "main");
+        deck.addCard("Test Unearther", "main");
+        deck.addCard("Test Watcher", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -351,4 +359,47 @@ TEST_F(JailerTest, ADiesTriggerStillOffersWithTheJailerOut)
     Server_Card *dier = place(players[0], "Test Dier", ZoneNames::TABLE);
     ASSERT_EQ(moveCmd(players[0], dier, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "CR 603.10a: it looks back at the battlefield";
+}
+
+TEST_F(JailerTest, AGraveyardTriggerDoesNotOfferWhileTheJailerStays)
+{
+    startGame();
+    Server_Card *jailer = place(players[0], "Test Jailer", ZoneNames::TABLE);
+    toGrave(players[0], "Test Watcher");
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "no abilities in the graveyard, so no trigger from there";
+    ASSERT_EQ(moveCmd(players[0], jailer, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], bear2, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "Jailer gone: the graveyard trigger works";
+}
+
+TEST_F(JailerTest, UnearthIsRefusedFromTheGraveyardWhileTheJailerStays)
+{
+    startGame();
+    place(players[0], "Test Jailer", ZoneNames::TABLE);
+    Server_Card *card = toGrave(players[0], "Test Unearther");
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(card->getId());
+    cmd->set_zone(ZoneNames::GRAVE);
+    cmd->set_pay_cost(false);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(card->getId()), card) << "it stays in the graveyard";
+}
+
+TEST_F(JailerTest, ASpellCastFromTheGraveyardHasNoPrintedFlashbackUnderTheJailer)
+{
+    startGame();
+    Server_Card *flasher = toGrave(players[0], "Test Flasher");
+    EXPECT_EQ(abilityLossInGraveyardOf(game, server.library, flasher).kind, AbilityLossKind::None);
+    place(players[0], "Test Jailer", ZoneNames::TABLE);
+    EXPECT_EQ(abilityLossInGraveyardOf(game, server.library, flasher).kind, AbilityLossKind::Lost);
+    flasher->setCastInfo(ZoneNames::GRAVE, 0);
+    ASSERT_EQ(moveCmd(players[0], flasher, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
+    flasher->setCastInfo(ZoneNames::GRAVE, 0);
+    EXPECT_EQ(abilityLossInGraveyardOf(game, server.library, flasher).kind, AbilityLossKind::Lost)
+        << "the spell is still judged as the graveyard card it was cast from";
 }

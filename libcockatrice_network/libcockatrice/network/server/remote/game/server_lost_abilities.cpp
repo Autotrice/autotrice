@@ -122,7 +122,8 @@ rules::Match evalRemoverOn(const Remover &r,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *target,
                            bool typesMutable,
-                           bool keywordModifiersPresent)
+                           bool keywordModifiersPresent,
+                           bool asInGraveyard = false)
 {
     const Server_CardZone *targetZone = target ? target->getZone() : nullptr;
     const Server_AbstractPlayer *targetController = targetZone ? targetZone->getPlayer() : nullptr;
@@ -130,7 +131,8 @@ rules::Match evalRemoverOn(const Remover &r,
         return rules::Match::No;
     }
     // AffectedZone$: a line that works in a graveyard (Yixlid Jailer) does nothing to a permanent, and the reverse.
-    if (!r.spec.zones.names(serverrules::affectedZoneWordOf(targetZone->getName()))) {
+    if (!r.spec.zones.names(serverrules::affectedZoneWordOf(asInGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
+                                                                          : targetZone->getName()))) {
         return rules::Match::No;
     }
     if (r.spec.supported() && !r.effect && r.source) {
@@ -202,7 +204,10 @@ bool abilityLossWalkActive()
 namespace
 {
 
-AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+AbilityLoss staticAbilityLossOf(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *card,
+                                bool asInGraveyard = false)
 {
     AbilityLoss result;
     if (!game || !card || !game->getAutomateCardEffects() || card->isOfferedTrigger() || abilityLossWalkActive()) {
@@ -212,7 +217,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
     // A card in a graveyard can lose its abilities too (AffectedZone$ Graveyard); its answer is not cached by card,
     // since the card changes zone.
     const bool onTable = zone && zone->getName() == ZoneNames::TABLE;
-    if (!zone || (!onTable && zone->getName() != ZoneNames::GRAVE) || !serverrules::exists(card)) {
+    if (!zone || (!onTable && !asInGraveyard && zone->getName() != ZoneNames::GRAVE) || !serverrules::exists(card)) {
         return result;
     }
 
@@ -222,7 +227,8 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         if (!cache->anyRemoveAllAbilities) {
             return result;
         }
-        if (const auto it = cache->abilityLosses.constFind(card); onTable && it != cache->abilityLosses.cend()) {
+        if (const auto it = cache->abilityLosses.constFind(card);
+            onTable && !asInGraveyard && it != cache->abilityLosses.cend()) {
             return *it;
         }
     }
@@ -366,7 +372,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
     bool anyUnknown = false;
     for (const Remover &r : cachedRemovers->removers) {
         const rules::Match m = evalRemoverOn(r, players, library, card, cachedRemovers->typesMutable,
-                                             cachedRemovers->keywordModifiersPresent);
+                                             cachedRemovers->keywordModifiersPresent, asInGraveyard);
         if (m == rules::Match::No) {
             continue;
         }
@@ -395,7 +401,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
     }
-    if (cache && onTable) {
+    if (cache && onTable && !asInGraveyard) {
         cache->abilityLosses.insert(card, result);
     }
     return result;
@@ -430,6 +436,20 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
         }
     }
     return result;
+}
+
+AbilityLoss
+abilityLossInGraveyardOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const bool inGrave = zone && zone->getName() == ZoneNames::GRAVE;
+    const bool castFromGrave = zone && zone->getName() == ZoneNames::STACK &&
+                               card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+                               !card->isOfferedAbility() && !card->isOfferedTrigger();
+    if (!inGrave && !castFromGrave) {
+        return {};
+    }
+    return staticAbilityLossOf(game, library, card, true);
 }
 
 GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp, bool sameLineAsRemoval)

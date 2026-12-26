@@ -1113,6 +1113,8 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
             result.keywords.append(keyword);
         }
     };
+    const AbilityLoss graveLoss =
+        game->getAutomateCardEffects() ? abilityLossInGraveyardOf(game, library, card) : AbilityLoss{};
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
@@ -1138,6 +1140,18 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
+        }
+        // Yixlid Jailer: a grant stamped before a removal that covers the graveyard card is removed in layer 6.
+        if (match != rules::Match::No) {
+            switch (grantedSurvives(graveLoss, line.source->getTimestamp())) {
+                case GrantedSurvival::Lost:
+                    return;
+                case GrantedSurvival::Unknown:
+                    match = rules::Match::Unknown;
+                    break;
+                case GrantedSurvival::Survives:
+                    break;
+            }
         }
         if (match == rules::Match::Unknown) {
             result.unknown = true;

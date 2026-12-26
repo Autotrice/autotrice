@@ -904,8 +904,8 @@ void offerTriggers(Server_Game *game,
         watchers.append(watcher);
     }
     // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
-    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
-    // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here:
+    // a graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
@@ -938,6 +938,12 @@ void offerTriggers(Server_Game *game,
                 if (names) {
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
+                    if (zoneName == ZoneNames::GRAVE) {
+                        // Yixlid Jailer: a card in a graveyard with no abilities triggers nothing from there.
+                        const AbilityLoss loss = abilityLossOf(game, *library, card);
+                        watcher.printedLost = (loss.kind == AbilityLossKind::Lost);
+                        watcher.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                    }
                     watchers.append(watcher);
                 }
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone

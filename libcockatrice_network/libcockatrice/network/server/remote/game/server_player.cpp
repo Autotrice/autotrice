@@ -34,6 +34,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_prerelease_deck_validation.h"
@@ -3937,8 +3938,17 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     bool unsupported = true;
     rules::AltCastSpec spec;
     const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    // Yixlid Jailer: a card in a graveyard with no abilities has no Unearth (granted ones are judged below).
+    const AbilityLoss graveLoss = card->getFaceDown() || !game->getAutomateCardEffects()
+                                      ? AbilityLoss{}
+                                      : abilityLossInGraveyardOf(game, *library, card);
     if (card->getFaceDown()) {
         refusal = QStringLiteral("face-down cards are unearthed by hand");
+    } else if (graveLoss.kind == AbilityLossKind::Lost) {
+        refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+        unsupported = false;
+    } else if (graveLoss.kind == AbilityLossKind::Unknown) {
+        refusal = QStringLiteral("%1 may have lost its abilities; unearth it by hand").arg(cardName);
     } else if (!choice.script) {
         refusal = QStringLiteral("no card script for this card");
     } else if (!choice) {
