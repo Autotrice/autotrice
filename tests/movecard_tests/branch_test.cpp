@@ -41,7 +41,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -148,6 +150,22 @@ const char *kScripts[][2] = {
                 "FalseSubAbility$ DBGain\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE1_CHARGE\n"
                 "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
                 "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // t8-1007b: a Branch after a counter whose arm (a TapAll with a gate of its own) canGuardArm refuses but asks
+    // nobody, so expandLink leaves guardedBranch false and branchPausable decides: the plan pauses after the
+    // PutCounter. Test Pauser Skip adds a missing SubAbility after the Branch, which turns pausing off, so the pause is
+    // needed but not allowed.
+    {"pauser", "Name:Test Pauser\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | "
+               "CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+               "BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap\n"
+               "SVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\n"
+               "SVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | "
+               "ConditionSVarCompare$ GE1\n"},
+    {"pauserskip", "Name:Test Pauser Skip\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | "
+                   "CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                   "BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap | "
+                   "SubAbility$ DBMissing\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\n"
+                   "SVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | "
+                   "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
     // A Branch after a Dig: the condition counts what the Dig remembered.
     {"digbranch", "Name:Test Dig Branch\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                   "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
@@ -226,7 +244,7 @@ std::string makeDeck()
                              "Test Wiped",      "Test Pause",       "Test Wurm",          "Test Stadium",
                              "Test Dig Branch", "Test Dig Cleanup", "Test Cleanup Tail",  "Test Cleanup Amount",
                              "Test False Arm",  "Test Scry Arm",    "Test Bounce Branch", "Test Turn Gate",
-                             "Test Svar Gate",  "Test Armgate"}) {
+                             "Test Svar Gate",  "Test Armgate",     "Test Pauser",        "Test Pauser Skip"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -822,3 +840,106 @@ TEST_F(BranchTest, ConditionCheckSVarGateRunsWhenTheCountPasses)
 }
 
 } // namespace
+
+// t8-1007b: Strixhaven Stadium itself stays manual (its LosesGame arm asks a concede question while planning), so
+// these tests use made-up arms that ask nothing. The Branch after a counter is planned after a pause: the resumed
+// segment reads the count on the live board, so it includes the counter the first link put on (CR 608.2c).
+namespace
+{
+QStringList reasonsOfScript(const QString &text)
+{
+    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    QStringList all;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        all.append(ability.reasons);
+    }
+    return all;
+}
+
+const QString kPauserText = QStringLiteral(
+    "Name:Test Pauser\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | "
+    "CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | "
+    "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\n"
+    "SVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | "
+    "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n");
+} // namespace
+
+TEST_F(BranchTest, PauseAfterCounterParserAcceptsAnArmThatAsksNothing)
+{
+    EXPECT_FALSE(reasonsOfScript(kPauserText).contains(QStringLiteral("branch:after-putcounter")))
+        << reasonsOfScript(kPauserText).join(' ').toStdString();
+}
+
+TEST_F(BranchTest, PauseAfterCounterParserStillRefusesALosesGameOrOptionalArm)
+{
+    QString loses = kPauserText;
+    loses.replace(QStringLiteral("DB$ TapAll | ValidCards$ Creature.YouCtrl"),
+                  QStringLiteral("DB$ LosesGame | Defined$ Player.Opponent"));
+    EXPECT_TRUE(reasonsOfScript(loses).contains(QStringLiteral("branch:after-putcounter")))
+        << reasonsOfScript(loses).join(' ').toStdString();
+    QString optional = kPauserText;
+    optional.replace(QStringLiteral("DB$ TapAll | ValidCards$ Creature.YouCtrl"),
+                     QStringLiteral("DB$ TapAll | ValidCards$ Creature.YouCtrl | Optional$ True"));
+    EXPECT_TRUE(reasonsOfScript(optional).contains(QStringLiteral("branch:after-putcounter")))
+        << reasonsOfScript(optional).join(' ').toStdString();
+}
+
+TEST_F(BranchTest, PauseAfterCounterTheCounterThatReachesTheCountRunsTheArm)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("CHARGE"), 1));
+    CAST(spell, "Test Pauser", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString()) << gaps().join('\n').toStdString();
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("CHARGE"))), 2);
+    EXPECT_TRUE(bear->getTapped()) << "the count includes the counter just put on";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(BranchTest, PauseAfterCounterACounterBelowTheCountSkipsTheArm)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test Pauser", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("CHARGE"))), 1);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(BranchTest, PauseAfterCounterUndoTakesBackTheCounterAndTheArm)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("CHARGE"), 1));
+    CAST(spell, "Test Pauser", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(bear->getTapped());
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("CHARGE"))), 1);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// The pause is needed but the plan can't pause (a missing SubAbility turns pausing off): the arms are never planned
+// with the count from before the PutCounter; the resolve is refused with the old branch:after- reason.
+TEST_F(BranchTest, PauseAfterCounterRefusedWhenThePlanCannotPause)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("CHARGE"), 1));
+    CAST(spell, "Test Pauser Skip", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("branch:after-putcounter")), -1)
+        << refusalOf(ges).toStdString() << " / " << gaps().join('\n').toStdString();
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("CHARGE"))), 1);
+}

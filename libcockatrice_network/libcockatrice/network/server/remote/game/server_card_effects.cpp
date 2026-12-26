@@ -3147,6 +3147,25 @@ int playerPassLinks(const rules::CardFace &face,
     return markerFollows(at + taken) ? taken : 0;
 }
 
+/// t8-1007: whether the Branch @p branch, met after the first @p at of @p links, is one the plan pauses before.
+bool branchPausableAt(const rules::CardFace &face,
+                      const rules::ScriptAbility &branch,
+                      const QList<rules::ScriptAbility> &links,
+                      int at)
+{
+    QList<rules::ScriptAbility> after;
+    QString next = branch.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
+        if (!later.isValid()) {
+            break;
+        }
+        after.append(later);
+        next = later.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return rules::branchPausable(branch, links.mid(0, at), face.svars, after);
+}
+
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
@@ -3236,6 +3255,23 @@ bool pausableChain(const rules::CardFace &face,
                            : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
+        } else if (step.isValid() && step.api == QLatin1String("Branch") && i > 0 &&
+                   branchPausableAt(face, step, links, i)) {
+            // t8-1007: a Branch the plan pauses before (branchPausable) stands as its expanded arm links, read in turn.
+            const QList<rules::ScriptAbility> arms = rules::BranchPlan::parse(step, face.svars).links;
+            if (i + arms.size() > links.size()) {
+                return false;
+            }
+            for (int k = 0; k < arms.size(); ++k) {
+                if (links.at(i + k).api != arms.at(k).api ||
+                    (!rules::plainBeforePause(arms.at(k).api) &&
+                     std::any_of(links.cbegin() + i + k + 1, links.cend(), [](const rules::ScriptAbility &after) {
+                         return after.api != QLatin1String("Cleanup");
+                     }))) {
+                    return false;
+                }
+            }
+            i += arms.size() - 1;
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
@@ -5642,6 +5678,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
         // neutral (so a skipped arm leaves nothing built on it).
         bool guardedBranch = false;
+        bool pausableBranch = false;
         bool memoryReadable = false;
         QString earlierApi;
         for (const rules::ScriptAbility &earlier : chain) {
@@ -5682,7 +5719,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                                     rules::linkfacts::Writes::isImprintedRest(later));
                 nextName = later.param(QStringLiteral("SubAbility")).trimmed();
             }
+            // t8-1007: or the plan pauses before the first arm link and measures each arm's own gate on the live
+            // board; the arms stay untagged (no BranchGate) and the plan loop does the pausing.
             if (!guardedBranch) {
+                QList<rules::ScriptAbility> after;
+                QString afterName = link.param(QStringLiteral("SubAbility")).trimmed();
+                for (int hops = 0; hops < 16 && !afterName.isEmpty(); ++hops) {
+                    const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(afterName));
+                    if (!later.isValid()) {
+                        break;
+                    }
+                    after.append(later);
+                    afterName = later.param(QStringLiteral("SubAbility")).trimmed();
+                }
+                QList<rules::ScriptAbility> before;
+                for (const rules::ScriptAbility &earlier : chain) {
+                    before.append(earlier);
+                }
+                pausableBranch = rules::branchPausable(link, before, linkSvars, after);
+            }
+            if (!guardedBranch && !pausableBranch) {
                 halted = true;
                 prompts.refusal =
                     QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by hand")
@@ -12980,6 +13036,40 @@ QString runResolveSegment(SegmentContext &seg,
                       leaving.contains(each)));
             }
         }
+        // t8-1007: the first arm link of a pausable Branch (branchPausable) behind an earlier link of this segment that
+        // changes what the Branch counts. Planned now it would read the count from before that link (a silent wrong
+        // arm, #3941), so the plan pauses here; where it can't (no pausing allowed, a repeat pass, a no-op link), the
+        // Branch stays manual with the old reason.
+        QString branchArmWrittenBy;
+        if (!steps.isEmpty() && link.has(rules::BranchPlan::sideKey()) && !branchTags.contains(linkIndex)) {
+            bool armsBefore = false;
+            rules::linkfacts::Writes written;
+            QString firstWriter;
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                const rules::ScriptAbility &before = supportedLinks.at(earlier);
+                armsBefore = armsBefore || (before.has(rules::BranchPlan::sideKey()) && !branchTags.contains(earlier));
+                if (firstWriter.isEmpty() && !rules::linkfacts::Writes::isNeutral(before.api)) {
+                    firstWriter = before.api;
+                }
+                written.add(before);
+            }
+            if (!armsBefore && written.any) {
+                rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
+                probe.params.append({QStringLiteral("BranchConditionSVar"),
+                                     link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
+                if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, face.svars), written)) {
+                    branchArmWrittenBy = firstWriter.isEmpty() ? QStringLiteral("effect") : firstWriter;
+                }
+            }
+            if (!branchArmWrittenBy.isEmpty() && (!allowPause || isNoOpLink || seg.repeatPass.contains(linkIndex))) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
+                                  QStringLiteral("branch:after-") + branchArmWrittenBy.toLower(),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by "
+                                      "hand")
+                    .arg(branchArmWrittenBy, branchArmWrittenBy.toLower());
+            }
+        }
         // Asked at plan time, the question would name a card no step has shown yet.
         if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksRememberedExileMove(link)) {
             gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
@@ -13038,6 +13128,10 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
+            // t8-1007: the first link of a Branch's arms, behind an earlier link of this segment that changes what the
+            // Branch counts (branchPausable): planned in the resumed segment, so each arm's gate reads the live board.
+            // The refusal above this block covers the case where the pause isn't taken.
+            shouldPause = shouldPause || !branchArmWrittenBy.isEmpty();
             shouldPause = shouldPause || rules::asksRememberedExileMove(link); // ask once the card is shown
             if (api == QLatin1String("WinsGame") && hasGate) {
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
