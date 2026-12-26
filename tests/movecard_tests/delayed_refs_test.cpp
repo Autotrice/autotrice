@@ -170,6 +170,41 @@ const char *kScripts[][2] = {
      "SVar:DBLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBChange\n"
      "SVar:DBChange:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destina"
      "tion$ Hand\n"},
+    // Nine-Lives Familiar: the card's real lines (forge-cards nine_lives_familiar.txt), only renamed.
+    {"nine_lives",
+     "Name:Test Creature Golf\n"
+     "ManaCost:1 B B\n"
+     "Types:Creature Cat\n"
+     "PT:1/1\n"
+     "K:etbCounter:REVIVAL:8:ValidCard$ Card.Self+wasCastByYou:This creature enters with eight revival counters on "
+     "it if you cast it.\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self+counters_GE1_REVIVAL "
+     "| TriggerZones$ Battlefield | Execute$ TrigDelayTrigger | TriggerDescription$ When this creature dies, if it "
+     "had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the "
+     "beginning of the next end step.\n"
+     "SVar:TrigDelayTrigger:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Execute$ "
+     "TrigReturn | RememberObjects$ TriggeredNewCardLKICopy | TriggerDescription$ Return this creature to the "
+     "battlefield with one fewer revival counter on it at the beginning of the next end step.\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
+     "Battlefield | GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
+     "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n"},
+    // Heart-Shaped Herb's sacrifice-and-return, as a spell (the activation's cost and Optional$ prompt are not what is
+    // under test). The ChangeZone link is the card's own line.
+    {"herb_grave",
+     "Name:Test Herb Grave\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Sacrifice | Defined$ You | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBChangeZone\n"
+     "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | GainControl$ True | "
+     "Defined$ Remembered | WithCountersType$ P1P1 | WithCountersAmount$ 3 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // The same, with the sacrificed card sent on to exile first, so the Herb finds it there.
+    {"herb_exile",
+     "Name:Test Herb Exile\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Sacrifice | Defined$ You | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBExile\n"
+     "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Exile | SubAbility$ "
+     "DBChangeZone\n"
+     "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | GainControl$ True | "
+     "Defined$ Remembered | WithCountersType$ P1P1 | WithCountersAmount$ 3 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Reach\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:2/9\nK:Reach\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -179,7 +214,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie",
-                             "Test Creature Delta", "Test Artifact Echo", "Test Creature Foxtrot", "Test Ogre"}) {
+                             "Test Creature Delta", "Test Artifact Echo", "Test Creature Foxtrot", "Test Creature Golf",
+                             "Test Ogre", "Test Herb Grave", "Test Herb Exile"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -642,6 +678,86 @@ TEST_F(DelayedRefsTest, ACardThatLeftTheGraveyardAndCameBackStaysThere)
         EXPECT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
     EXPECT_EQ(where(god), QString(ZoneNames::GRAVE)) << "rule 400.7: a new object";
+}
+
+// t8-926: Nine-Lives Familiar returns with one fewer revival counter than it died with.
+TEST_F(DelayedRefsTest, NineLivesFamiliarReturnsWithOneFewerRevivalCounter)
+{
+    startGame();
+    Server_Card *cat = place(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    ASSERT_TRUE(cat->setCounterByType(QStringLiteral("REVIVAL"), 3));
+    moveAndOffer(players[0], ZoneNames::TABLE, cat, players[0], ZoneNames::GRAVE);
+    resolveOnly(players[0]);
+    ASSERT_EQ(delayedCount(), 1);
+    game->setActivePhase(kEndStep);
+    resolveOnly(players[0]);
+    EXPECT_EQ(where(cat), QString(ZoneNames::TABLE));
+    EXPECT_EQ(cat->getCounter(cat->counterIdForType(QStringLiteral("REVIVAL"))), 2);
+}
+
+TEST_F(DelayedRefsTest, NineLivesFamiliarWithOneCounterReturnsWithNone)
+{
+    startGame();
+    Server_Card *cat = place(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    ASSERT_TRUE(cat->setCounterByType(QStringLiteral("REVIVAL"), 1));
+    moveAndOffer(players[0], ZoneNames::TABLE, cat, players[0], ZoneNames::GRAVE);
+    resolveOnly(players[0]);
+    game->setActivePhase(kEndStep);
+    resolveOnly(players[0]);
+    EXPECT_EQ(where(cat), QString(ZoneNames::TABLE));
+    EXPECT_EQ(cat->getCounter(cat->counterIdForType(QStringLiteral("REVIVAL"))), 0);
+}
+
+TEST_F(DelayedRefsTest, NineLivesFamiliarWithNoCountersDoesNotReturn)
+{
+    startGame();
+    Server_Card *cat = place(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    moveAndOffer(players[0], ZoneNames::TABLE, cat, players[0], ZoneNames::GRAVE);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(delayedCount(), 0);
+    EXPECT_EQ(where(cat), QString(ZoneNames::GRAVE));
+}
+
+// t8-926: Heart-Shaped Herb's return finds the sacrificed creature in the graveyard or in exile.
+TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromTheGraveyardWithThreeCounters)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Herb Grave", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 3);
+}
+
+TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromExileWithThreeCounters)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Herb Exile", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 3);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+// t8-926: the Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature to
+// the Herb's controller: the server leaves it to the players (the sacrifice is not undone silently, nothing returns).
+TEST_F(DelayedRefsTest, HeartShapedHerbLeavesAStolenCreatureToThePlayers)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setAnnotation(QStringLiteral("Owner: %1").arg(QString::fromStdString(players[1]->getUserInfo()->name())));
+    Server_Card *spell = place(players[0], "Test Herb Grave", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_NE(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 
 TEST_F(DelayedRefsTest, LifelineReturnsEachPlayersCreatureToItsOwner)

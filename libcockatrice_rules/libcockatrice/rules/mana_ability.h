@@ -136,6 +136,10 @@ struct ManaAbility
     /// `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$ UntilTheEndOfYourNextUntap`:
     /// the permanent skips its controller's next untap step, like Exert without being a cost.
     bool doesntUntap = false;
+    /// `DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your permanents, return <name>
+    /// to its owner's hand.` (Undiscovered Paradise): the tap marks the permanent, and its controller's next untap step
+    /// returns it to its owner's hand instead of untapping it.
+    bool returnsAtUntap = false;
     bool exhaust = false; ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.

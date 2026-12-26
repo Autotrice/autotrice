@@ -135,6 +135,31 @@ bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &c
     if (spec.withCountersAmountExpr.isEmpty()) {
         return true;
     }
+    // t8-926: `Spawner>TriggeredCard$CardCounters.TYPE[/Minus.N]` inside a delayed trigger's chain: the counters the
+    // card that set off the spawning trigger had (its last-known information), less N, never below 0 (Nine-Lives
+    // Familiar). The delayed trigger's own event has no card, so evalAmount can't read it.
+    if (ctx.spell && ctx.spell->hasSpawnerEvent() && ctx.spell->getSpawnerEvent().cardLki) {
+        const QString text = spec.withCountersAmountExpr.trimmed();
+        const rules::CardFace *spellFace = ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
+        static const QRegularExpression shape(
+            QStringLiteral("^Spawner>TriggeredCard\\$CardCounters\\.(\\w+)(?:/(Minus|Plus)\\.(\\d+))?$"));
+        const QRegularExpressionMatch match = shape.match(body);
+        if (match.hasMatch()) {
+            const rules::CardFacts &lki = *ctx.spell->getSpawnerEvent().cardLki;
+            if (!lki.countersKnown) {
+                return false;
+            }
+            int value = lki.counters.value(match.captured(1), 0);
+            if (!match.captured(2).isEmpty()) {
+                const int delta = match.captured(3).toInt();
+                value += match.captured(2) == QLatin1String("Minus") ? -delta : delta;
+            }
+            amount = std::max(value, 0);
+            return true;
+        }
+    }
     if (!effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &amount)) {
         return false;
     }
@@ -4578,8 +4603,8 @@ private:
         const QStringList each = rules::eachChangeTypes(valid);
         if (!each.isEmpty() &&
             ((fromHand && destination != QLatin1String(ZoneNames::TABLE)) || fromSideboard ||
-             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
-             spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
+             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl || spec.atRandom ||
+             spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
         QList<rules::ValidSelector> selectors;
@@ -5995,6 +6020,10 @@ private:
             // of this resolve is about to put it in) stands in for the origin of the checks below; the move looks for
             // it when it runs.
             QString origin = originArg;
+            // t8-926: a card an earlier link of this resolve is still about to move off the battlefield (Heart-Shaped
+            // Herb's sacrificed creature, `Origin$ Graveyard,Exile`) is looked for in the graveyard and exile when the
+            // move runs, like `Origin$ All`.
+            bool cardAnyOrigin = anyOrigin;
             if (anyOrigin) {
                 const QString here = card->getZone() ? card->getZone()->getName() : QString();
                 if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE)) {
@@ -6010,6 +6039,11 @@ private:
                 if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE) ||
                     here == QLatin1String(ZoneNames::HAND)) {
                     origin = here;
+                } else if (here == QLatin1String(ZoneNames::TABLE) &&
+                           spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                           spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile)) {
+                    origin = ZoneNames::GRAVE;
+                    cardAnyOrigin = true;
                 } else {
                     return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
@@ -6031,6 +6065,14 @@ private:
             if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
                 if (const QString reason = findOwner(ctx.game, card, holder, owner); !reason.isEmpty()) {
                     return reason;
+                }
+                // t8-926: Heart-Shaped Herb returns the creature under its OWNER's control, but GainControl$ True
+                // gives it to the caster. A creature the caster sacrificed that they only controlled (stolen) is
+                // not theirs to get back: leave it to the player.
+                if (!anyOrigin && cardAnyOrigin && spec.gainControl && owner != holder) {
+                    return QStringLiteral("%1 is controlled by someone other than its owner, so it must return under "
+                                          "its owner's control; resolve it by hand")
+                        .arg(nameOf(card));
                 }
             } else {
                 owner = holder;
@@ -6126,7 +6168,7 @@ private:
                 ctx.markExiledFromGrave(card);
             }
             auto leave = std::make_shared<LeaveRememberedEffect>(
-                ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
+                ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, cardAnyOrigin, taker,
                 spec.withCountersType, rememberedCounterAmount, attachHost, attachHostController, attachPlayer);
             leave->setMovedLog(movedLog);
             out.effects.append(leave);
@@ -6603,10 +6645,12 @@ static void offerReturnTrigger(Server_Game *game,
             return;
         }
     }
-    Server_Card *offer = player->createTokenCard(
-        stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0, entry.returnText, true, ges,
-        false, QString(), QString(),
-        AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1, rules::kImmediateTriggerOffer});
+    // The host as it was: it has left since, and may be a face-down card by now.
+    Server_Card *offer =
+        player->createTokenCard(stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0,
+                                entry.returnText, true, ges, false, QString(), QString(),
+                                AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1,
+                                                 rules::kImmediateTriggerOffer, nullptr, entry.sourceZoneChanges});
     if (!offer) {
         return;
     }

@@ -417,7 +417,11 @@ TEST_F(HandPlayersTest, CoverageNoLongerReportsChoiceZone)
 // Regression: an encoding slip once replaced the em-dash in the modal ModeCost prompt labels with U+0097.
 TEST(T8_951_ManifestTargetedHandSource, ModeCostLabelsKeepEmDash)
 {
+#ifdef COCKATRICE_SOURCE_DIR
+    QDir dir(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
+#else
     QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir();
+#endif
     QString path;
     for (int i = 0; i < 4 && path.isEmpty(); ++i) {
         const QString cand = dir.absoluteFilePath(

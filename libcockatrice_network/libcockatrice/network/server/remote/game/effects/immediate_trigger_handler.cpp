@@ -31,6 +31,23 @@ namespace
 const QString kFamily = QStringLiteral("ImmediateTrigger");
 constexpr int kMaxAnnotationLength = 500;
 
+/// The zone-change count of the object whose ability is making a reflexive trigger: the chain may already have moved
+/// that card, and then it is another object. -1: unknown.
+int sourceCountOf(const EffectPlanContext &ctx)
+{
+    const Server_Card *source = ctx.sourcePermanent;
+    if (!source) {
+        return -1;
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedTriggerSource() == source) {
+        const int count = ctx.spell->getOfferedSourceZoneChanges();
+        if (count >= 0 || source->getFaceDown()) {
+            return count;
+        }
+    }
+    return source->getZoneChanges();
+}
+
 bool compareCount(const QString &cmp, int count, bool &out)
 {
     static const QRegularExpression shape(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)([0-9]+)$"));
@@ -78,6 +95,7 @@ public:
                            QString _providerId,
                            QString _activeFace,
                            Server_Card *_sourcePermanent,
+                           int _sourceZoneChanges,
                            QString _executeSvar,
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
@@ -89,11 +107,11 @@ public:
                            QList<QPointer<Server_ArrowTarget>> _carriedChosen,
                            TriggerEventRecord _spawnerEvent)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
-          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
-          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), eventAmount(_eventAmount),
-          rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)), carried(std::move(_carried)),
-          carriedPlayers(std::move(_carriedPlayers)), carriedChosen(std::move(_carriedChosen)),
-          spawnerEvent(std::move(_spawnerEvent))
+          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), sourceZoneChanges(_sourceZoneChanges),
+          executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
+          eventAmount(_eventAmount), rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)),
+          carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
+          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent))
     {
     }
 
@@ -105,7 +123,8 @@ public:
         }
         Server_Card *offer = caster->createTokenCard(
             stack, {name, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(), QString(),
-            AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer});
+            AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer,
+                             nullptr, sourceZoneChanges});
         if (!activeFace.isEmpty()) {
             offer->setActiveFace(activeFace);
         }
@@ -162,6 +181,7 @@ private:
     QString providerId;
     QString activeFace;
     QPointer<Server_ArrowTarget> sourcePermanent;
+    int sourceZoneChanges; ///< see sourceCountOf
     QString executeSvar;
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
@@ -799,8 +819,8 @@ public:
                                     const QList<QPointer<Server_ArrowTarget>> &chosen, bool known) {
             auto effect = std::make_shared<ImmediateTriggerEffect>(
                 ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-                execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
-                cards, playerIds, chosen,
+                sourceCountOf(ctx), execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount,
+                rememberedAmount, annotation, cards, playerIds, chosen,
                 ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
             effect->carriedKnown = known;
             effect->tokenGroups = carriedGroups;
