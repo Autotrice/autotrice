@@ -8006,10 +8006,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                !triggerScope.hasTriggeredNewCard &&
                                (triggerScope.hasTriggeredCardController || triggerScope.hasTriggeredActivator) &&
                                !linkGate.stateDependent;
+    // A spell-cast trigger's TriggeredCard is the spell on the stack (the server's defined resolver reads it there):
+    // "if that spell is still on the stack" (Goliath Daydreamer's `ConditionPresent$ Card.inZoneStack`).
+    const bool castSpellGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredSpell &&
+                               triggerScope.hasTriggeredCardFacts;
     if (linkGate.present && !linkGate.onBattlefield) {
         const DefinedSpec &named = linkGate.defined;
-        const bool missingCard =
-            named.usesTriggered() && !triggerScope.hasTriggeredCard && !leftCardGate && !lastKnownGate;
+        const bool missingCard = named.usesTriggered() && !triggerScope.hasTriggeredCard && !leftCardGate &&
+                                 !lastKnownGate && !castSpellGate;
         // LKI-TRIGGERED: the other triggered objects come from the same offer record; the event must fill each one.
         // A plural spelling reads the event's whole list, which has its own flag.
         const bool missingOther =

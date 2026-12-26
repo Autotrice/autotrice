@@ -4164,10 +4164,57 @@ void moveSpellOffStack(Server_Game *game,
         }
     } else if (spellVerdict.redirector) {
         const QString name = nameOf(card);
-        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone),
+        Server_CardZone *landing = spellOwner->getZones().value(spellVerdict.zone);
+        const QList<Server_Card *> landedBefore = landing->getCards();
+        moveCards(ges, caster, stack, {card}, landing,
                   spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.libraryPosition : 0);
         record.spellMovedCardId = card->getId();
         record.spellZone = spellVerdict.zone;
+        // `ExiledWithEffectSource$ True`: the exiled spell is recorded as exiled with the Effect's source (Rod of
+        // Absorption, River Song's Diary read it back as `ExiledWith`). Undo drops the record before the move.
+        if (spellVerdict.exiledWithEffect && spellVerdict.zone == QLatin1String(ZoneNames::EXILE)) {
+            Server_Card *exiled = nullptr;
+            for (Server_Card *candidate : landing->getCards()) {
+                if (!landedBefore.contains(candidate)) {
+                    exiled = candidate;
+                }
+            }
+            const Server_Card *host = spellVerdict.redirector;
+            if (exiled && host) {
+                EffectStatic entry;
+                entry.controllerId = caster->getPlayerId();
+                entry.sourcePlayerId = host->getZone() && host->getZone()->getPlayer()
+                                           ? host->getZone()->getPlayer()->getPlayerId()
+                                           : caster->getPlayerId();
+                entry.sourceCardId = host->getId();
+                entry.sourceCard = host;
+                entry.exiledWith = true;
+                // The host as the Effect found it, not as it is now: a host that left and came back while the spell was
+                // on the stack is a new object that exiled nothing (CR 400.7, 607.2a).
+                entry.sourceZoneChanges = host->getZoneChanges();
+                for (const EffectStatic &held : game->getEffectStatics()) {
+                    if (held.id == spellVerdict.effectId) {
+                        entry.sourceZoneChanges = held.sourceZoneChanges;
+                        break;
+                    }
+                }
+                entry.duration = serverrules::Duration::permanent();
+                entry.remembered.append({exiled, exiled->getId(), ZoneNames::EXILE});
+                ResolveUndoStep linkStep;
+                linkStep.kind = ResolveUndoStep::Handler;
+                linkStep.handler = QStringLiteral("ChangeZone");
+                linkStep.playerId = caster->getPlayerId();
+                linkStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
+                record.steps.append(linkStep);
+            }
+        }
+        // A once-only Effect line (`RetiresEffect`, the self-exile tail) is used up by the one spell it replaced.
+        if (spellVerdict.retiresEffect && spellVerdict.effectId >= 0) {
+            ResolveUndoStep retireStep;
+            if (effectsupport::retireEffectStatic(game, spellVerdict.effectId, retireStep)) {
+                record.steps.append(retireStep);
+            }
+        }
         QList<ResolveSnapshotCard> named{record.spellSnapshot};
         named.first().name = name;
         ges.enqueueGameEvent(redirectNotice(spellVerdict.redirector, spellVerdict.zone, named), caster->getPlayerId());
@@ -15034,7 +15081,7 @@ QString runResolveSegment(SegmentContext &seg,
                     // manual.
                     const effectsupport::MoveVerdict counterVerdict =
                         moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
-                                    forgeZone(step.destination));
+                                    forgeZone(step.destination), effectsupport::DiscardCause::Countered);
                     if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                                       : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                           ? counterVerdict.redirector
@@ -17033,7 +17080,9 @@ QString runResolveSegment(SegmentContext &seg,
         };
         spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
-                                   effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
+                                   fizzled ? effectsupport::DiscardCause::Countered
+                                           : effectsupport::DiscardCause::Unknown,
+                                   false, planSpellFollowUp);
         // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
                                           : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
@@ -18634,9 +18683,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict =
-            moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
-                        QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
+        spellVerdict = moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
+                                   QStringLiteral("Graveyard"),
+                                   fizzled ? effectsupport::DiscardCause::Countered
+                                           : effectsupport::DiscardCause::Unknown,
+                                   false, planSpellFollowUp);
         // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool printedLostInGrave =
             spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && game->getAutomateCardEffects() &&
