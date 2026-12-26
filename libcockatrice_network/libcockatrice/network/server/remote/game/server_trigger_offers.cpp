@@ -947,6 +947,12 @@ void offerTriggers(Server_Game *game,
                 if (names) {
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
+                    if (zoneName == ZoneNames::GRAVE) {
+                        // Yixlid Jailer: a card in a graveyard with no abilities triggers nothing from there.
+                        const AbilityLoss loss = abilityLossOf(game, *library, card);
+                        watcher.printedLost = (loss.kind == AbilityLossKind::Lost);
+                        watcher.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                    }
                     watchers.append(watcher);
                 }
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
