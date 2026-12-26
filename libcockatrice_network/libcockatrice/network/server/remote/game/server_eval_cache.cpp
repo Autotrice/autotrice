@@ -182,7 +182,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 continue;
             }
             BoardEvalCache::StaticCardRef ref{player, card, printed};
+            bool hasNameStatic = false;
             for (const rules::ScriptAbility &ability : statics) {
+                hasNameStatic = hasNameStatic || ability.has(QStringLiteral("SetName"));
                 if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
@@ -221,6 +223,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
             }
             cache.cardsWithStatics.append(ref);
+            if (hasNameStatic) {
+                cache.nameStaticCards.append(ref);
+            }
             if (ref.hasTypeGrant) {
                 cache.typeGrantCards.append(ref);
             }

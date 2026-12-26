@@ -235,6 +235,10 @@ bool isChosenTypeLandwalk(const QString &keyword);
 /// `Landwalk:YourBasic`: resolved to `Landwalk:<basic>` for each basic land type the grantor's controller controls.
 bool isYourBasicLandwalk(const QString &keyword);
 
+/// KEYWORD-DEFINED: whether @p keyword is `Protection from EachCMCAmongDefined` on a line whose `KeywordDefined$`
+/// selector is readable (Rebbec): the server grants protection from each mana value among the permanents it names.
+bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword);
+
 /// `Ward:<SVar>` where @p svars defines `<SVar>` as a measurable CountExpr.
 bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars, QString *varName = nullptr);
 
