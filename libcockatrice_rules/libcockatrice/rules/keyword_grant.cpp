@@ -418,8 +418,14 @@ SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
     ScriptAbility zoneLine;
     zoneLine.params.append({QStringLiteral("AffectedZone"), ability.param(QStringLiteral("SharedKeywordsZone"))});
     const AffectedZones zones = AffectedZones::parse(zoneLine);
-    // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
-    if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
+    // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck. SHARED-
+    // KEYWORDS-PINNED: a pump or counter whose restriction names one card (`Card.TriggeredCard` for the creature that
+    // entered, `Card.IsRemembered` for the cards a PeekAndReveal looked at) reads nothing else, so the library may be
+    // listed there (Mutable Pupa, Priest of Possibility). A static keeps refusing it.
+    static const QRegularExpression pinned(QStringLiteral("^(Card|Creature)\\.(TriggeredCard|IsRemembered)$"));
+    const bool onePinnedCard = ability.api != QLatin1String("Continuous") &&
+                               pinned.match(ability.param(QStringLiteral("SharedRestrictions")).trimmed()).hasMatch();
+    if (!zones.isSupported() || (zones.names(QStringLiteral("Library")) && !onePinnedCard)) {
         result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
     } else if (zones.all) {
         result.zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
