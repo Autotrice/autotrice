@@ -2281,10 +2281,16 @@ public:
         // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
         // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
         // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
-        // A library search makes the same choice itself (planLibrarySearch).
-        const bool searchesLibrary =
-            spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
-        if (!searchesLibrary && !spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // T8-131: a library search (the caster's, or a targeted player's) keeps it: planLibrarySearch reads it. A
+        // Defined$ library move does not, so it is refused here.
+        const rules::TargetSpec searchAim = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true);
+        const bool librarySearch = spec.origins.size() == 1 &&
+                                   spec.origins.first() == rules::ZoneMoveSpec::Zone::Library &&
+                                   spec.defined.isEmpty() &&
+                                   (!ctx.targeted || (!effecthandlers::targetedPlayers(ctx).isEmpty() &&
+                                                      searchAim.players != rules::TargetSpec::None &&
+                                                      !searchAim.hasCards));
+        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination && !librarySearch) {
             if (!ctx.targeted || spec.origins.size() != 1 ||
                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
                 return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
