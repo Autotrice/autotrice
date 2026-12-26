@@ -1,6 +1,6 @@
 /** @file t8_809c_pending_restart_epilogue_test.cpp
- *  @brief A restart asked for during a command runs only in the epilogue, after the stack is empty and the resolve
- *         is finished; it clears the undo history and runs once.
+ *  @brief A restart asked for during a command runs only in the epilogue, whatever is left on the stack or asked; it
+ *         clears the undo history and runs once.
  *  @ingroup Tests
  */
 
@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_restart.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -23,7 +24,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -66,9 +69,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_PromptClosed::ext)) {
+                closedPrompts.append(static_cast<int>(event.GetExtension(Event_PromptClosed::ext).prompt_id()));
+            }
+        }
     }
+    QList<int> closedPrompts;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -186,18 +195,11 @@ protected:
         return z ? z->getCards().size() : -1;
     }
 
-    Server_Card *putOnStack(Server_Player *player)
+    void putOnStack(Server_Player *player)
     {
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
         auto *card = new Server_Card(CardRef{QStringLiteral("Forest"), QString()}, 9999, 0, 0, stack);
         stack->insertCard(card, 0, 0);
-        return card;
-    }
-
-    void takeOffStack(Server_Player *player, Server_Card *card)
-    {
-        player->getZones().value(ZoneNames::STACK)->removeCard(card);
-        delete card;
     }
 
     void epilogue()
@@ -231,24 +233,45 @@ TEST_F(PendingRestartTest, NothingHappensWithoutARequest)
     EXPECT_TRUE(game->hasResolveHistory());
 }
 
-TEST_F(PendingRestartTest, RequestWaitsWhileTheStackHoldsAnObject)
+// CR 727.1: the game restarts right away; what is left on the stack never resolves.
+TEST_F(PendingRestartTest, AnObjectLeftOnTheStackGoesWithTheOldGame)
 {
     pushRecord(game);
-    Server_Card *onStack = putOnStack(players[1]);
+    putOnStack(players[1]);
     game->requestRestart(request(2));
 
     epilogue();
 
-    EXPECT_TRUE(game->hasResolveHistory()) << "restarted with an object still on the stack";
-    EXPECT_TRUE(game->hasPendingRestart());
-
-    takeOffStack(players[1], onStack);
-    epilogue();
-
     EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_EQ(cardsIn(players[1], "stack"), 0);
     EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_EQ(game->getActivePlayer(), 2);
     EXPECT_EQ(game->getTurnNumber(), 1);
+}
+
+// An open question neither holds the restart up nor is still there in the new game; the clients are told it is closed.
+TEST_F(PendingRestartTest, AnOpenQuestionGoesWithTheOldGame)
+{
+    PendingResolve question;
+    question.promptId = game->newPromptId();
+    question.casterId = players[1]->getPlayerId();
+    question.responderId = players[1]->getPlayerId();
+    question.cardId = 55;
+    question.cardName = QStringLiteral("Relic");
+    question.deadline = game->promptDeadline();
+    GameEventStorage ges;
+    game->openPrompt(question, ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    game->requestRestart(request(2));
+
+    epilogue();
+
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getActivePlayer(), 2);
+    for (const auto *ui : uis) {
+        EXPECT_EQ(ui->closedPrompts, QList<int>{question.promptId});
+    }
 }
 
 TEST_F(PendingRestartTest, RestartRunsOnceAndRebuildsTheBoard)
