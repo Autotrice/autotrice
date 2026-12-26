@@ -95,13 +95,15 @@ const char *kScripts[][2] = {
                 "S:Mode$ WitherDamage | Description$ All damage is dealt as though its source had wither.\n"},
     {"tormentwho", "Name:Test Torment Who\nManaCost:2 B\nTypes:Enchantment\n"
                    "S:Mode$ WitherDamage | ValidSource$ Creature | Description$ Only creatures' damage.\n"},
+    {"duel", "Name:Test Duel\nManaCost:1 G\nTypes:Instant\n"
+             "A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bolt", "Test Torment", "Test Torment Who"}) {
+    for (const char *name : {"Test Bear", "Test Bolt", "Test Torment", "Test Torment Who", "Test Duel"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -275,6 +277,27 @@ protected:
         return {};
     }
 
+    /// Casts Test Duel with arrows to both creatures and resolves it.
+    QString fight(Server_Card *a, Server_Card *b)
+    {
+        Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
+        for (Server_Card *target : {a, b}) {
+            Command_CreateArrow cmd;
+            cmd.set_start_player_id(players[0]->getPlayerId());
+            cmd.set_start_zone(ZoneNames::STACK);
+            cmd.set_start_card_id(spell->getId());
+            cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(target->getZone()->getName().toStdString());
+            cmd.set_target_card_id(target->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+        }
+        GameEventStorage ges;
+        (void)resolve(spell, ges);
+        return refusalOf(ges);
+    }
+
     Response::ResponseCode undoResolve()
     {
         Command_UndoResolve cmd;
@@ -348,6 +371,37 @@ TEST_F(T8_848Test, ARestrictedWitherDamageLineIsNotRunAsIfItWereGlobal)
     ASSERT_NE(bear, nullptr);
     (void)castAndResolve("Test Bolt", bear);
     EXPECT_EQ(countersOf(bear, "M1M1"), 0) << "a line with a ValidSource is not read";
+}
+
+TEST_F(T8_848Test, WithoutTheStaticFightDamageIsMarked)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE, "3/3");
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(fight(a, b), QString());
+    EXPECT_EQ(countersOf(a, "M1M1"), 0);
+    EXPECT_EQ(countersOf(b, "M1M1"), 0);
+}
+
+TEST_F(T8_848Test, WitherDamageStaticMakesFightDamageMinusCounters)
+{
+    startGame();
+    put(players[0], "Test Torment");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE, "3/3");
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(fight(a, b), QString());
+    EXPECT_EQ(countersOf(a, "M1M1"), 3);
+    EXPECT_EQ(countersOf(b, "M1M1"), 3);
+    EXPECT_EQ(a->getDamage(), 0);
+    EXPECT_EQ(b->getDamage(), 0);
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_EQ(countersOf(a, "M1M1"), 0);
+    EXPECT_EQ(countersOf(b, "M1M1"), 0);
 }
 
 TEST(T8_848Support, OnlyABareWitherDamageStaticIsRead)
