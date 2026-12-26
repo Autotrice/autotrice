@@ -4,6 +4,8 @@
 // source that still sit in exile) by identity; execute logs the restart and asks the game for it with
 // Server_Game::requestRestart. The game runs the restart once the command is over and the stack is empty
 // (runPendingRestart), so the resolver never walks cards the restart deletes. Undo drops a request that has not run.
+// The SubAbility (the return from exile) is not run: the kept cards enter the new game, and running it in the old
+// one would trip that game's replacement effects (CR 727.1 clears it first). The plan ends the chain instead.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -75,7 +77,8 @@ public:
             return QStringLiteral("the game can't be restarted from here; restart it by hand");
         }
         QSet<const Server_Card *> exiledWithSource;
-        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource); !reason.isEmpty()) {
+        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource, true);
+            !reason.isEmpty()) {
             return reason;
         }
         RestartRequest request;
@@ -108,6 +111,7 @@ public:
         }
         const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
         out.effects.append(std::make_shared<RestartGameEffect>(ctx.game, request, source->getName(), everyone));
+        out.endsChain = true; // the return from exile is the restart's keep list: it never runs in the old game
         return {};
     }
 

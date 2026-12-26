@@ -6521,7 +6521,9 @@ static bool exilesUnrecorded(const rules::CardFace *face)
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
 }
 
-QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out)
+QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx,
+                                              QSet<const Server_Card *> &out,
+                                              bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
@@ -6539,7 +6541,7 @@ QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet
     if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")),
                                                              ctx, ZoneNames::EXILE, named);
         !reason.isEmpty()) {
-        return reason;
+        return noneIsFine && reason == definedresolver::kNoExiledWithRecord ? QString() : reason;
     }
     for (const EffectTarget &each : named) {
         out.insert(each.card);

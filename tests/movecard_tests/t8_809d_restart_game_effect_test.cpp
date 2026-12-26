@@ -100,6 +100,7 @@ std::string makeDeck()
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Aura", "main");
+    deck.addCard("Test Priest", "main");
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -121,6 +122,12 @@ const QString kKarnLines =
     "SVar:ReturnFromExile:DB$ ChangeZoneAll | ChangeType$ Permanent.nonAura+ExiledWithSource | Origin$ Exile | "
     "Destination$ Battlefield | GainControl$ True\n";
 
+const QString kPriestLines =
+    "Name:Test Priest\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+    "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.nonToken | Destination$ Battlefield | "
+    "ReplaceWith$ Exiled\n"
+    "SVar:Exiled:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile\n";
+
 class RestartGameEffectTest : public ::testing::Test
 {
 protected:
@@ -139,6 +146,7 @@ protected:
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("aura", "Name:Test Aura\nManaCost:1 G\nTypes:Enchantment Aura\n");
         server.library.addScript("karn", kKarnLines);
+        server.library.addScript("priest", kPriestLines);
         for (int i = 0; i < kPlayers; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -327,6 +335,32 @@ TEST_F(RestartGameEffectTest, KarnKeepsNonAuraPermanentsExiledWithItAndRestarts)
     EXPECT_EQ(count0(players[0], ZoneNames::EXILE), 0);
     EXPECT_EQ(count0(players[0], "stack"), 0);
     EXPECT_FALSE(game->hasResolveHistory()) << "a restart can't be undone";
+}
+
+TEST_F(RestartGameEffectTest, KarnRestartsWithNothingExiledWithIt)
+{
+    Server_Card *karn = enter(players[0], "Test Karn");
+    ASSERT_NE(karn, nullptr);
+    activateAndResolve(players[0], karn, 1);
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(count(players[0], "table", "Test Karn"), 0);
+    EXPECT_EQ(total(players[0], "Test Karn"), 1);
+}
+
+TEST_F(RestartGameEffectTest, OldBattlefieldReplacementDoesNotBlockTheRestart)
+{
+    Server_Card *karn = enter(players[0], "Test Karn");
+    ASSERT_NE(karn, nullptr);
+    ASSERT_NE(enter(players[0], "Test Bear"), nullptr);
+    activateAndResolve(players[0], karn, 0);
+    ASSERT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    ASSERT_NE(enter(players[1], "Test Priest"), nullptr); // a Moved replacement on the old battlefield
+    activateAndResolve(players[0], karn, 1);
+    EXPECT_FALSE(game->hasPendingRestart()) << refusalOf(lastGes);
+    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(count(players[0], "table", "Test Bear"), 1) << "the kept bear enters the new game";
+    EXPECT_EQ(count(players[1], "table", "Test Priest"), 0);
 }
 
 TEST_F(RestartGameEffectTest, UndoOfTheEffectDropsAPendingRestart)

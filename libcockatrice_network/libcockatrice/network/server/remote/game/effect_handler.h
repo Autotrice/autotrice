@@ -394,6 +394,9 @@ struct EffectPlan
     /// Why the resolve is refused when it cannot pause before the continuation (a chain that is not a plain list, a
     /// warning, a branch). Used only when `continuation` is set.
     QString continuationRefusal;
+    /// Nothing after this link runs in this game (RestartGame: the rest of the chain is the new game's start). The
+    /// resolver drops the links that follow.
+    bool endsChain = false;
 };
 
 class EffectHandler

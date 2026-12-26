@@ -13570,6 +13570,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.placesSpell) {
                 spellPlaced = true;
             }
+            if (plan.endsChain) {
+                break;
+            }
             if (!plan.continuation.isEmpty()) {
                 // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
                 // again, so the list may move.

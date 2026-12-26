@@ -930,7 +930,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
             }
             if (out.isEmpty()) {
-                return QStringLiteral("the server has no record of a card exiled with this; resolve it by hand");
+                return kNoExiledWithRecord;
             }
             return {};
         }
