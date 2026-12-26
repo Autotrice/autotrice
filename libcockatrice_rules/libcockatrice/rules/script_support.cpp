@@ -9234,6 +9234,11 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         return true;
     }
+    // Ogre Enforcer: the lethal-damage pass destroys it only when one source marked lethal damage (applyLethal).
+    if (text == QLatin1String("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single "
+                              "source is marked on it.")) {
+        return true;
+    }
     return false;
 }
 

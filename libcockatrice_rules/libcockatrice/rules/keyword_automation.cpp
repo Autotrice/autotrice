@@ -62,6 +62,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Protection from white)", K::Read);
     add(R"(Mutate)", K::Read);
     add(R"(Entwine)", K::Read);
+    add(R"(CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.)",
+        K::Read);
     add(R"(Plot)", K::Read);
     add(R"(MayEffectFromOpeningHand)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Disturb)", K::Read);
