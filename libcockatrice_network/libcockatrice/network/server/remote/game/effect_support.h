@@ -526,6 +526,12 @@ struct MoveChoice
     QString label;           ///< what the player sees ("Exile it")
     bool reveal = false;     ///< the card is revealed as it is redirected
     MoveFollowUp followUp;   ///< the links that run after the move (empty otherwise)
+    /// An Effect-held line: the EffectStatic it came from (-1 for a permanent's line), whether it is once-only
+    /// (`RetiresEffect`: the Effect is used up by the move) and whether it tags the card as exiled with the Effect's
+    /// source (`ExiledWithEffectSource$ True`).
+    int effectId = -1;
+    bool retiresEffect = false;
+    bool exiledWithEffect = false;
 };
 
 /// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
@@ -534,7 +540,7 @@ enum class DiscardCause
 {
     Unknown,
     Effect,    ///< an effect makes the player discard
-    Countered, ///< a spell leaves the stack because it was countered (not because it finished resolving)
+    Countered, ///< a spell leaves the stack countered or fizzled (not because it finished resolving)
 };
 
 /// What the replacement layer says about one automated move of @p affected.
@@ -560,6 +566,10 @@ struct MoveVerdict
     /// S2a1: the links to run after the move (only when the applied redirect's body has a follow-up). A caller that
     /// cannot run them gets a `blocker` instead.
     MoveFollowUp followUp;
+    /// The applied line is an Effect's: see MoveChoice::effectId / retiresEffect / exiledWithEffect.
+    int effectId = -1;
+    bool retiresEffect = false;
+    bool exiledWithEffect = false;
 };
 
 /// S2a1: plans the follow-up links of a Moved replacement body. Returns the refusal, or an empty string with the

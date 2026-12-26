@@ -1716,7 +1716,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         if (r.param(QStringLiteral("Fizzle")).trimmed() != QLatin1String("False") ||
             r.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Stack") ||
             r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Graveyard") ||
-            r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.IsRemembered")) {
+            (r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.IsRemembered") &&
+             r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.IsRemembered+YouOwn"))) {
             return false;
         }
         out.notFizzled = true;
@@ -1769,10 +1770,14 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
         return false;
     }
-    // ExiledWithEffectSource$ True: only tags the exiled card with the Effect; nothing here reads that link.
-    if (change.has(QStringLiteral("ExiledWithEffectSource")) &&
-        change.param(QStringLiteral("ExiledWithEffectSource")).trimmed() != QLatin1String("True")) {
-        return false;
+    // ExiledWithEffectSource$ True: the exiled card is recorded as exiled with the Effect's source (the server writes
+    // the link where the spell leaves the stack), and only for the spell leaving the stack to exile as it resolves.
+    if (change.has(QStringLiteral("ExiledWithEffectSource"))) {
+        if (change.param(QStringLiteral("ExiledWithEffectSource")).trimmed() != QLatin1String("True") ||
+            change.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") || !out.notFizzled) {
+            return false; // only the resolve path (`Fizzle$ False`) writes the link
+        }
+        out.exiledWithEffectSource = true;
     }
     // RememberChanged$: the moved card is the chain's Remembered card. Only meaningful with a follow-up link.
     if (change.has(QStringLiteral("RememberChanged"))) {

@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -168,8 +169,8 @@ const char *kScripts[][2] = {
     {"dreamer", "Name:Test Dreamer\nManaCost:U\nTypes:Instant\n"
                 "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ ReMoved | "
                 "RememberObjects$ Targeted\n"
-                "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | "
-                "Fizzle$ False | ReplaceWith$ DBExile\n"
+                "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered+YouOwn | Origin$ Stack | "
+                "Destination$ Graveyard | Fizzle$ False | ReplaceWith$ DBExile\n"
                 "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
                 "WithCountersType$ DREAM | ExiledWithEffectSource$ True | SubAbility$ ExileSelf\n"
                 "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
@@ -630,6 +631,16 @@ TEST_F(MovedRunchainTest, ARodExilesTheResolvingSpellAndTheEffectLeaves)
     ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    // The exiled spell is recorded as exiled with the Effect's source, and the Effect itself is gone.
+    int exiledWithLinks = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_TRUE(entry.exiledWith) << "the once-only Effect is retired";
+        if (entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId()) {
+            ++exiledWithLinks;
+            EXPECT_EQ(entry.remembered.first().card->getName(), QString("Test Cantrip"));
+        }
+    }
+    EXPECT_EQ(exiledWithLinks, 1);
     // The Effect is used up: the next spell of that name goes to the graveyard.
     Server_Card *again = put(players[0], "Test Cantrip", ZoneNames::STACK);
     ASSERT_NE(again, nullptr);
@@ -641,7 +652,7 @@ TEST_F(MovedRunchainTest, ARodExilesTheResolvingSpellAndTheEffectLeaves)
 TEST_F(MovedRunchainTest, TheSpellExiledByADaydreamerCarriesADreamCounter)
 {
     startGame();
-    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
     Server_Card *dreamer = put(players[0], "Test Dreamer", ZoneNames::STACK);
     ASSERT_NE(cantrip, nullptr);
     ASSERT_NE(dreamer, nullptr);
@@ -649,10 +660,10 @@ TEST_F(MovedRunchainTest, TheSpellExiledByADaydreamerCarriesADreamCounter)
     GameEventStorage first;
     ASSERT_EQ(resolve(players[0], dreamer, first), Response::RespOk) << noticeText(first).toStdString();
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
-    ASSERT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
     Server_Card *exiled = nullptr;
-    for (Server_Card *card : zone(players[1], ZoneNames::EXILE)->getCards()) {
+    for (Server_Card *card : zone(players[0], ZoneNames::EXILE)->getCards()) {
         exiled = card->getName() == "Test Cantrip" ? card : exiled;
     }
     ASSERT_NE(exiled, nullptr);
@@ -683,4 +694,65 @@ TEST_F(MovedRunchainTest, ACounteredSpellIsNotRedirectedByTheRod)
     ASSERT_EQ(resolve(players[2], negate, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 1) << "a countered spell is not redirected";
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 0);
+}
+
+// The cards' real Forge scripts (not stand-ins): each must be read as supported.
+TEST(MovedRealScripts, RodRiverSongAndGoliathAreSupported)
+{
+    const char *scripts[] = {
+        "Name:Goliath Daydreamer\nManaCost:2 R R\nTypes:Creature Giant Wizard\nPT:4/4\n"
+        "T:Mode$ SpellCast | ValidCard$ Instant.YouCtrl+wasCastFromYourHandByYou,Sorcery.YouCtrl+wasCastFromYourHandByYou"
+        " | Execute$ DreamCounters | TriggerZones$ Battlefield | TriggerDescription$ d\n"
+        "SVar:DreamCounters:DB$ Effect | ReplacementEffects$ MoveToExileReplace | RememberObjects$ TriggeredCard | "
+        "ConditionDefined$ TriggeredCard | ConditionPresent$ Card.inZoneStack | ExileOnMoved$ Stack\n"
+        "SVar:MoveToExileReplace:Event$ Moved | ValidCard$ Card.IsRemembered+YouOwn | Origin$ Stack | "
+        "Destination$ Graveyard | Fizzle$ False | ReplaceWith$ ReplaceExile | Description$ d\n"
+        "SVar:ReplaceExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+        "WithCountersType$ DREAM\n",
+        "Name:Rod of Absorption\nManaCost:2 U\nTypes:Artifact\n"
+        "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | Execute$ TrigEffect | TriggerZones$ Battlefield | "
+        "TriggerDescription$ d\n"
+        "SVar:TrigEffect:DB$ Effect | ReplacementEffects$ ReMoved | RememberObjects$ TriggeredCard\n"
+        "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | "
+        "Fizzle$ False | ReplaceWith$ DBExile | Description$ d\n"
+        "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+        "ExiledWithEffectSource$ True | SubAbility$ ExileSelf\n"
+        "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"};
+    for (const char *text : scripts) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        for (const auto &ability : support.abilities) {
+            if (!ability.supported) {
+                ADD_FAILURE() << "error: " << script.faces[0].name.toStdString() << " unsupported: "
+                              << ability.reasons.join(",").toStdString();
+            }
+        }
+        EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(",").toStdString();
+    }
+}
+
+TEST_F(MovedRunchainTest, AFizzledSpellGoesToTheGraveyardNotTheRodsExile)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *negate = put(players[2], "Test Negate", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(negate, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[2], negate, cantrip), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], rod, negate), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    // The Negate's target leaves the stack, so the Negate fizzles when it resolves (CR 608.2b).
+    CardToMove away;
+    away.set_card_id(cantrip->getId());
+    GameEventStorage moveEvents;
+    ASSERT_EQ(players[1]->moveCard(moveEvents, zone(players[1], ZoneNames::STACK), {&away},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[2], negate, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Negate"), 1) << "a fizzled spell is not exiled by the Rod";
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE, "Test Negate"), 0);
 }

@@ -407,6 +407,8 @@ struct ReplacementSpec
         bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
         bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
         bool notFizzled = false; ///< `Fizzle$ False`: the line skips a spell that was countered or fizzled
+        /// `ExiledWithEffectSource$ True` on the body: the exiled card is recorded as exiled with the Effect's source.
+        bool exiledWithEffectSource = false;
         QString fromZone;        ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
