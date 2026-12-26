@@ -453,7 +453,10 @@ bool readsExiledWith(const rules::CardFace *face)
         return false;
     }
     const auto reads = [](const rules::ScriptAbility &line) {
+        // T8-815: a Manifest/Cloak whose players are named by what the source exiled (`DefinedPlayer$ Player.
+        // HasCardsInExile_Card.ExiledWithSource_GE1`).
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               line.param(QStringLiteral("DefinedPlayer")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
                // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
                (line.api == QLatin1String("ManaReflected") &&
@@ -2794,11 +2797,15 @@ public:
         // for remembered, imprinted or chosen cards returned from a graveyard.
         if (!spec.staticEffect.isEmpty() &&
             (anyOrigin || handSelf || stackLink || spec.transformed || destination != QLatin1String(ZoneNames::TABLE) ||
-             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
-             (!ctx.targeted && (spec.defined.isEmpty() || ((spec.defined == QLatin1String("Remembered") ||
-                                                            spec.defined == QLatin1String("Imprinted") ||
-                                                            spec.defined == QLatin1String("ChosenCard")) &&
-                                                           origin != QLatin1String(ZoneNames::GRAVE)))))) {
+             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) &&
+              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted &&
+                (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")))) ||
+             (!ctx.targeted &&
+              (spec.defined.isEmpty() ||
+               ((spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")) &&
+                origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::EXILE)))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
         if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {

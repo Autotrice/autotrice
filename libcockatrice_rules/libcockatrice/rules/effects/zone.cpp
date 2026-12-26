@@ -1662,10 +1662,14 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     const bool namedCards = defined == QLatin1String("Remembered") || defined == QLatin1String("Imprinted") ||
                             defined == QLatin1String("ChosenCard");
+    // T8-815: a chosen / remembered card may also come out of exile (Ashiok, Nightmare Weaver's Nightmare).
+    const bool namedOriginOk = origin == QLatin1String("Graveyard") ||
+                               (origin == QLatin1String("Exile") && !ability.has(QStringLiteral("ValidTgts")));
     if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
-        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
+        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+         !(origin == QLatin1String("Exile") && namedCards)) ||
         ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
-        (!targeted && defined.isEmpty()) || (!targeted && namedCards && origin != QLatin1String("Graveyard"))) {
+        (!targeted && defined.isEmpty()) || (!targeted && namedCards && !namedOriginOk)) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
     }
     reasons.removeDuplicates();
