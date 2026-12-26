@@ -1,5 +1,5 @@
 /** @file t8_kw_combat_damage_division_test.cpp
- *  @brief T8 Banding p2: the damage of a banded fight is divided by the banding side (CR 702.22j/k)
+ *  @brief T8 keyword combat-damage division: Butcher Orgg's free split and Cunning Giant's redirect
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -399,6 +399,23 @@ TEST_F(DivisionTest, TheDivisionUndoesWithTheCombatDamage)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(DivisionTest, ButcherOrggBlockedByACreatureThatLeftPlayMayStillHitThePlayer)
+{
+    startGame();
+    Server_Card *orgg = put(players[0], "Test Orgg");
+    Server_Card *spider = put(players[1], "Test Spider");
+    fight(game, players, {orgg}, {{spider, orgg}});
+    // The only creature the defender controls leaves the battlefield before combat damage.
+    CardToMove move;
+    move.set_card_id(spider->getId());
+    GameEventStorage moveEvents;
+    ASSERT_EQ(players[1]->moveCard(moveEvents, zone(players[1], ZoneNames::TABLE), {&move},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 6) << "a blocked Orgg may assign all its damage to the player";
 }
 
 } // namespace

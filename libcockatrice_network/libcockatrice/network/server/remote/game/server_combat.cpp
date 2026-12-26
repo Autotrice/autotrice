@@ -2643,7 +2643,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const bool kwDivided = power > 0 && !kwAmounts.isEmpty() && attack.defenderCardId == -1;
         const bool asUnblocked = attack.blocked && power > 0 &&
                                  (combatAssignsAsUnblocked(game, library, card, pid) ||
-                                  unblockedChosen.contains(QPair<int, int>(pid, cid)) || kwDivided);
+                                  unblockedChosen.contains(QPair<int, int>(pid, cid)) || kwDivided ||
+                                  // Blockers all gone: a "divided as you choose" attacker may still hit the player.
+                                  (blockers.isEmpty() && attack.defenderCardId == -1 &&
+                                   keywords.contains(kDivideAnyKeyword)));
         if (kwDivided) {
             int total = 0;
             for (int n : kwAmounts) {
@@ -2657,6 +2660,16 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 refuse(QStringLiteral("the chosen division for %1 no longer fits; send the damage by hand")
                            .arg(nameOf(card)),
                        pid, cid);
+                continue;
+            }
+            bool damageOk = true;
+            for (int i = 0; i < kwTargets.size(); ++i) {
+                if (kwAmounts[i + 1] > 0) {
+                    damageOk &= creatureDamageOk(pid, card, keywords, kwTargets[i].first,
+                                                 tableCard(game, kwTargets[i].first, kwTargets[i].second));
+                }
+            }
+            if (!damageOk) {
                 continue;
             }
             for (int i = 0; i < kwTargets.size(); ++i) {
@@ -3384,6 +3397,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
         const bool banded = card && attack.blocked && attack.blockers.size() >= 2 &&
+                            !combatKeywordsOf(library, card).contains(kDivideAnyKeyword) &&
                             groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers));
         if (banded) {
             // BANDING (CR 702.22j): the attacker is blocked by a creature with banding, so the defending player
