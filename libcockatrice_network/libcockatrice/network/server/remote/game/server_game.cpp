@@ -5867,7 +5867,8 @@ void Server_Game::holdUntapRestricted()
                 continue;
             }
             const rules::CardFace *printed = serverrules::printedFaceOf(*library, card);
-            if (!printed || !printed->keywords.contains(QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
+            if (!printed || !printed->keywords.contains(
+                                QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
                 continue;
             }
             active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
