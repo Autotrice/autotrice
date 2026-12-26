@@ -5618,6 +5618,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
             }
+            if (card->getTeamwork() == 0 && card->getExtraCostChoice() == 0) {
+                // KW-TEAMWORK: the modes were chosen for a cost that the caster now says wasn't paid. Their number is
+                // judged again; which mode to drop is the players' choice, so too many are not resolved.
+                EffectPlanContext numberContext;
+                numberContext.game = game;
+                numberContext.caster = caster;
+                numberContext.library = &library;
+                numberContext.spell = card;
+                numberContext.svars = &expandedSvars;
+                numberContext.players = players;
+                int allowed = 1;
+                if (!effectsupport::amountOf(link, QStringLiteral("CharmNum"), numberContext, &allowed,
+                                             QStringLiteral("1")) ||
+                    chosen.size() > allowed) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("more modes were chosen than this spell takes without its "
+                                                     "teamwork cost; resolve it by hand");
+                    return;
+                }
+            }
             if (chosen.isEmpty()) {
                 choiceResolvedToNoOp = true;
             }
@@ -8014,19 +8034,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
     // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
     const int bargainedBefore = card->getBargained();
+    const int teamworkBefore = card->getTeamwork();
     bool bargainedCommitted = false;
     struct BargainedGuard
     {
         QPointer<Server_Card> card;
         int before;
+        int teamworkBefore;
         bool *committed;
         ~BargainedGuard()
         {
-            if (card && !*committed && card->getBargained() != before) {
+            if (card && !*committed) {
                 card->setBargained(before);
+                card->setTeamwork(teamworkBefore);
             }
         }
-    } bargainedGuard{card, bargainedBefore, &bargainedCommitted};
+    } bargainedGuard{card, bargainedBefore, teamworkBefore, &bargainedCommitted};
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     if (card->getFaceDown()) {
@@ -8765,21 +8788,29 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
         }
-        // KW-BARGAIN: the bargain additional cost (sacrifice an artifact, enchantment or token) is paid by hand, so
-        // the server asks whether it was as the spell resolves; the links read the answer (Condition$ Bargain,
-        // Count$Bargained).
-        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe && card->getBargained() < 0 &&
-            rules::readsBargainedState(face)) {
+        // KW-BARGAIN / KW-TEAMWORK: when the server didn't take the additional cost itself (it was paid by hand, or
+        // not at all), it asks whether it was paid as the spell resolves; the links read the answer (Condition$
+        // Bargain, Count$Bargained, Count$Teamwork).
+        const bool askBargain = card->getBargained() < 0 && rules::readsBargainedState(face);
+        const bool askTeamwork = !rules::teamworkPaid(face.keywords, card->getTeamwork()).has_value();
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+            (askBargain || askTeamwork)) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Was the bargain cost of %1 paid?").arg(nameOf(card));
+            spec.text = QStringLiteral("Was the %1 cost of %2 paid?")
+                            .arg(askBargain ? QStringLiteral("bargain") : QStringLiteral("teamwork"), nameOf(card));
             spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
                             {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
             }
-            card->setBargained(keys.first() == QLatin1String("paid") ? 1 : 0);
+            const int paid = keys.first() == QLatin1String("paid") ? 1 : 0;
+            if (askBargain) {
+                card->setBargained(paid);
+            } else {
+                card->setTeamwork(paid);
+            }
         }
         // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
         // and the spell's own links read the answer through their gift gates (rules::giftGateOf).
@@ -10224,6 +10255,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.retireOfferedEffect = retireOfferedEffect;
     seg.splicedSvars = splicedSvars;
     seg.bargainedBefore = bargainedBefore;
+    seg.teamworkBefore = teamworkBefore;
     evalScope.reset();
     const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
     bargainedCommitted = seg.bargainedCommitted;
@@ -17030,8 +17062,9 @@ QString runResolveSegment(SegmentContext &seg,
         record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-        // Restore the pre-resolve bargain state on undo (keeps a cast-time answer, clears a resolve-time one).
+        // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
         record.spellSnapshot.rules.bargained = seg.bargainedBefore;
+        record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();

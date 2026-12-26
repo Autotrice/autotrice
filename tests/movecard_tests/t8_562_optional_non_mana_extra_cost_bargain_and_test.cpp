@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -101,6 +102,8 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
+    {"treasure", "Name:Test Treasure\nManaCost:1\nTypes:Artifact Treasure\n"
+                 "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ B | SpellDescription$ Add {B}.\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"grim_search", "Name:Test Grim Search\nManaCost:B\nTypes:Instant\nK:Bargain\n"
@@ -111,7 +114,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grim Search", "Test Trinket"}) {
+    for (const char *name : {"Test Grim Search", "Test Trinket", "Test Treasure"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -426,6 +429,27 @@ protected:
         }
     }
 
+    /// The "was the ... cost paid" question @p spell asks as it resolves is open with these two answers.
+    void expectPaidQuestion(Server_Player *player, Server_Card *spell, const char *kind)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(player, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "asks whether the cost was paid";
+        EXPECT_TRUE(pending->spec.text.contains(QLatin1String(kind))) << pending->spec.text.toStdString();
+        ASSERT_EQ(pending->spec.options.size(), 2);
+        EXPECT_EQ(pending->spec.options[0].key, "paid");
+    }
+
+    static void discardFromTable(Server_Player *player, const Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -451,7 +475,7 @@ TEST_F(T8562BargainTest, BargainSacrificeIsChargedRecordedAndResolveDoesNotAskAg
     EXPECT_EQ(spell->getBargained(), -1);
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
-    EXPECT_EQ(spell->getBargained(), 1);
+    EXPECT_EQ(spell->getBargained(), -1) << "nothing is sacrificed yet";
 
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
@@ -463,6 +487,7 @@ TEST_F(T8562BargainTest, BargainSacrificeIsChargedRecordedAndResolveDoesNotAskAg
     ASSERT_EQ(answerOpen(p, {unsigned(index)}), Response::RespOk);
     EXPECT_EQ(pool(p, "b"), 0);
     EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(trinketId), nullptr);
+    EXPECT_EQ(spell->getBargained(), 1) << "the sacrifice is made";
 
     const int life = p->getLifeTotal();
     GameEventStorage resGes;
@@ -492,6 +517,167 @@ TEST_F(T8562BargainTest, BargainUndoReturnsTheSacrificeAsOneUnit)
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
     EXPECT_EQ(pool(p, "b"), 1);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(trinketId), nullptr);
+    EXPECT_EQ(spell->getBargained(), -1) << "the sacrifice went back";
+
+    // Resolved without paying again, it asks instead of counting as bargained.
+    const int life = p->getLifeTotal();
+    expectPaidQuestion(p, spell, "bargain");
+    ASSERT_EQ(answerOpen(p, {1}), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+// Undone and paid again: the sacrifice is asked for again, and the spell is bargained.
+TEST_F(T8562BargainTest, PayingAgainAfterUndoAsksForTheSacrificeAgain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    const int trinketId = trinket->getId();
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 1, 0, 0);
+    for (int round = 0; round < 2; ++round) {
+        GameEventStorage payGes;
+        pay(p, spell, payGes);
+        const int index = optionOfCard(trinketId);
+        ASSERT_GE(index, 0) << "round " << round;
+        ASSERT_EQ(answerOpen(p, {unsigned(index)}), Response::RespOk);
+        EXPECT_EQ(spell->getBargained(), 1);
+        if (round == 0) {
+            GameEventStorage undoGes;
+            ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+        }
+    }
+}
+
+// #4011: the only Treasure is spent for mana after answering "sacrifice". The payment asks the question again instead
+// of leaving a bargained spell nobody sacrificed anything for.
+TEST_F(T8562BargainTest, SpendingTheOnlyTreasureForManaAsksTheQuestionAgain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *treasure = put(p, "Test Treasure", ZoneNames::TABLE);
+    ASSERT_NE(treasure, nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+
+    Command_TapForMana tap;
+    tap.set_card_id(treasure->getId());
+    ResponseContainer rc(0);
+    GameEventStorage tapGes;
+    ASSERT_EQ(p->cmdTapForMana(tap, rc, tapGes), Response::RespOk);
+    ASSERT_EQ(pool(p, "b"), 1);
+
+    GameEventStorage payGes;
+    const Paid refused = pay(p, spell, payGes);
+    ASSERT_TRUE(refused.hasResponse);
+    EXPECT_FALSE(refused.response.paid());
+    EXPECT_TRUE(refused.hasIssueContaining("isn't there to pay with"));
+    EXPECT_EQ(pool(p, "b"), 1) << "nothing is spent";
+    EXPECT_EQ(spell->getBargained(), -1);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the question is open again";
+    EXPECT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastExtraCost);
+    ASSERT_EQ(answerOpen(p, {1}), Response::RespOk);
+
+    GameEventStorage againGes;
+    const Paid paid = pay(p, spell, againGes);
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    const int life = p->getLifeTotal();
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), life) << "not bargained";
+}
+
+// Paying a second time, with nothing left to sacrifice, is refused and doesn't take the bargain back.
+TEST_F(T8562BargainTest, PayingTwiceKeepsTheBargain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    const int trinketId = trinket->getId();
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 2, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    ASSERT_EQ(answerOpen(p, {unsigned(optionOfCard(trinketId))}), Response::RespOk);
+    ASSERT_EQ(spell->getBargained(), 1);
+
+    GameEventStorage againGes;
+    EXPECT_FALSE(pay(p, spell, againGes).response.paid());
+    EXPECT_EQ(spell->getBargained(), 1);
+    EXPECT_EQ(spell->getExtraCostChoice(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+// The permanent leaves while the server asks what to sacrifice: the answer is refused, and the question comes back.
+TEST_F(T8562BargainTest, ThePermanentLeavingBeforeThePickIsAnsweredAsksAgain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    const int index = optionOfCard(trinket->getId());
+    ASSERT_GE(index, 0);
+    discardFromTable(p, trinket);
+    answerOpen(p, {unsigned(index)});
+    EXPECT_EQ(pool(p, "b"), 1) << "nothing is paid";
+    EXPECT_EQ(spell->getBargained(), -1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastExtraCost);
+}
+
+// Cancelling the pick pays nothing. A sacrifice made by hand still counts: the resolve asks, and undoing the resolve
+// forgets that answer.
+TEST_F(T8562BargainTest, ACancelledPickIsAskedAboutAtResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Trinket", ZoneNames::TABLE), nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage cancelGes;
+    ASSERT_EQ(cancelPrompt(p, game->getPendingResolve()->promptId, cancelGes), Response::RespOk);
+    EXPECT_EQ(spell->getBargained(), -1);
+
+    const int life = p->getLifeTotal();
+    expectPaidQuestion(p, spell, "bargain");
+    ASSERT_EQ(answerOpen(p, {0}), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life + 3);
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(p->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().first()->getBargained(), -1);
 }
 
 // Declining: nothing is sacrificed, the spell is not bargained, and resolve asks nothing.
@@ -558,7 +744,8 @@ TEST_F(T8562BargainTest, UnansweredBargainPaysNormalCostAndLeavesBargainedUnknow
     EXPECT_EQ(p->getLifeTotal(), life);
 }
 
-// #3134: undoing a resolved Bargain spell keeps the cast-time Bargain answer, so re-resolving still skips the question.
+// #3134: undoing a resolved Bargain spell keeps the sacrifice its payment recorded, so re-resolving still skips the
+// question.
 TEST_F(T8562BargainTest, UndoResolvePreservesCastTimeBargainAnswer)
 {
     startGame();
@@ -572,7 +759,7 @@ TEST_F(T8562BargainTest, UndoResolvePreservesCastTimeBargainAnswer)
     ASSERT_NE(spell, nullptr);
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
-    ASSERT_EQ(spell->getBargained(), 1);
+    ASSERT_EQ(spell->getBargained(), -1);
 
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
@@ -590,7 +777,7 @@ TEST_F(T8562BargainTest, UndoResolvePreservesCastTimeBargainAnswer)
     GameEventStorage undoGes;
     ASSERT_EQ(p->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
     EXPECT_EQ(p->getLifeTotal(), life);
-    EXPECT_EQ(spell->getBargained(), 1) << "cast-time answer survives undo";
+    EXPECT_EQ(spell->getBargained(), 1) << "what the payment recorded survives undo";
 
     GameEventStorage reResGes;
     ASSERT_EQ(resolve(p, spell, reResGes), Response::RespOk) << refusalOf(reResGes).toStdString();

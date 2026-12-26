@@ -498,7 +498,26 @@ TEST_F(T8KwCasualtyTest, UndoingThePaymentClearsTheSacrificeRecord)
     GameEventStorage undoGes;
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bearId), nullptr) << "the creature is back";
-    EXPECT_EQ(spell->getBargained(), 0) << "no sacrifice, no copy";
+    EXPECT_EQ(spell->getBargained(), -1) << "a sacrifice by hand is still possible";
+}
+
+// #4014: paid by hand after answering "sacrifice". The trigger can't tell, so it refuses instead of making no copy.
+TEST_F(T8KwCasualtyTest, ASacrificeByHandIsNotTakenForDeclined)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::TABLE), nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Casualty Gain", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    game->offerTriggers(ansGes);
+    const QList<Server_Card *> mine = offers(p);
+    ASSERT_EQ(mine.size(), 1);
+    GameEventStorage trigGes;
+    resolve(p, mine[0], trigGes);
+    EXPECT_FALSE(refusalOf(trigGes).isEmpty()) << "copy by hand";
 }
 
 // A refused payment (no creature with enough power) records no sacrifice.
@@ -515,6 +534,10 @@ TEST_F(T8KwCasualtyTest, ARefusedPaymentRecordsNoSacrifice)
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
     pay(p, spell, payGes);
+    EXPECT_EQ(spell->getBargained(), -1);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the question is asked again";
+    EXPECT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastExtraCost);
+    ASSERT_EQ(answerOpen(p, {1}), Response::RespOk);
     EXPECT_EQ(spell->getBargained(), 0);
 }
 
@@ -538,7 +561,7 @@ TEST_F(T8KwCasualtyTest, SacrificeAFatEnoughCreatureAndTheSpellIsCopied)
     EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "Don't pay");
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
-    EXPECT_EQ(spell->getBargained(), 0) << "nothing is sacrificed yet";
+    EXPECT_EQ(spell->getBargained(), -1) << "nothing is sacrificed yet";
 
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
@@ -546,7 +569,7 @@ TEST_F(T8KwCasualtyTest, SacrificeAFatEnoughCreatureAndTheSpellIsCopied)
     ASSERT_TRUE(notYet.hasResponse);
     EXPECT_FALSE(notYet.response.paid());
     EXPECT_EQ(optionOfCard(mouseId), -1) << "power 1 is too small to sacrifice";
-    EXPECT_EQ(spell->getBargained(), 0);
+    EXPECT_EQ(spell->getBargained(), -1);
     const int index = optionOfCard(bearId);
     ASSERT_GE(index, 0) << "the power-2 creature is offered";
     ASSERT_EQ(answerOpen(p, {unsigned(index)}), Response::RespOk);
