@@ -3689,8 +3689,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
     // t8-904: an Effect's redirect to the damage source's controller may name no victim (Reverberation: damage from
     // the remembered source to anything); the source is what it filters.
-    const bool victimless = effectHost && f.anyTarget && redirectToSourceController &&
-                            r.has(QStringLiteral("ValidSource")) && !hasVictim;
+    const bool victimless =
+        effectHost && f.anyTarget && redirectToSourceController && r.has(QStringLiteral("ValidSource")) && !hasVictim;
     const bool redirectToVictimController = redirect == QLatin1String("ReplacedTargetController");
     if ((!victimless && (f.anyTarget || !hasVictim)) || (f.hasTargetCard && redirect.isEmpty()) ||
         (redirectToVictimController && (!f.hasTargetCard || effectHost)) ||

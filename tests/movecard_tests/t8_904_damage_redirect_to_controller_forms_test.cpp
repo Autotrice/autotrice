@@ -5,12 +5,11 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-
-#include <libcockatrice/rng/rng_abstract.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -58,10 +57,10 @@ TEST(T8_904DamageRedirectToControllerForms, VictimlessRedirectOnAPermanentStaysM
 // Treacherous Link: damage to the enchanted creature goes to the creature's controller.
 TEST(T8_904DamageRedirectToControllerForms, RedirectToTheDamagedCardsControllerIsRead)
 {
-    const ReplacementSpec spec = parseAura(
-        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.EnchantedBy | "
-                       "ReplaceWith$ Body | DamageTarget$ ReplacedTargetController"),
-        kTargetBody);
+    const ReplacementSpec spec =
+        parseAura(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.EnchantedBy | "
+                                 "ReplaceWith$ Body | DamageTarget$ ReplacedTargetController"),
+                  kTargetBody);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine) << spec.reason().toStdString();
     EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::VictimController);
