@@ -140,6 +140,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TargetMin",
           "TargetMax",
           "DividedAsYouChoose",
+          "DividerOnResolution",
           "DivideEvenly",
           "RelativeTarget",
           "DamageSource",
@@ -2341,6 +2342,21 @@ bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const 
 
 static bool costRecordsSacrifice(const ScriptAbility &ability);
 
+/// DIVIDER-ON-RESOLUTION: `DealDamage | Defined$ Remembered | DividerOnResolution$ ParentTargetedController` with the
+/// same player as OptionalDecider$ (Master of the Wild Hunt). The damage is divided by the controller of the one
+/// target an earlier link took, so a chain without such a target stays manual. The "may" and the division are both
+/// asked as the link resolves.
+static bool dividerOnResolutionForm(const ScriptAbility &ability, bool hasTarget, bool loneParentTarget)
+{
+    const QString who = QStringLiteral("ParentTargetedController");
+    return ability.api == QLatin1String("DealDamage") && hasTarget && loneParentTarget &&
+           !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
+           !ability.has(QStringLiteral("DividedAsYouChoose")) && !ability.has(QStringLiteral("DamageMap")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+           ability.param(QStringLiteral("DividerOnResolution")).trimmed() == who &&
+           ability.param(QStringLiteral("OptionalDecider")).trimmed() == who;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -2806,7 +2822,8 @@ void checkParams(const ScriptAbility &ability,
              (!ability.param(QStringLiteral("Defined")).trimmed().isEmpty() &&
               value.trimmed() == ability.param(QStringLiteral("Defined")).trimmed()));
         if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You") && !drawDecider &&
-            !dealDamageTargetControllerDecider(ability)) {
+            !dealDamageTargetControllerDecider(ability) &&
+            !(ability.api == QLatin1String("DealDamage") && dividerOnResolutionForm(ability, hasTarget, loneParentTarget))) {
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
             continue;
         }
@@ -3811,6 +3828,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DivideEvenly") && allowed.contains(key)) {
             if (value.trimmed() != QLatin1String("RoundedDown") || !ability.has(QStringLiteral("ValidTgts")) ||
                 ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DividedAsYouChoose"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        // DIVIDER-ON-RESOLUTION: the parent target's controller divides the damage among the remembered cards.
+        if (key == QLatin1String("DividerOnResolution") && allowed.contains(key)) {
+            if (!dividerOnResolutionForm(ability, hasTarget, loneParentTarget)) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
