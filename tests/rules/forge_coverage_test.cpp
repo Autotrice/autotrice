@@ -4,6 +4,8 @@
 // sole-blocker ranking as Markdown (docs/forge-coverage.md). FORGE_COVERAGE_NAMES=path (one card name per
 // line, kept outside the repo) adds a per-name support section to the plain-text report only.
 
+#include "keyword_docs_rows.h"
+
 #include <QDate>
 #include <QFile>
 #include <QHash>
@@ -20,7 +22,6 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include "keyword_docs_rows.h"
 
 using namespace rules;
 

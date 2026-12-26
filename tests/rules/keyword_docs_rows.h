@@ -13,9 +13,9 @@ namespace keyword_docs
 
 struct TableOnlyRow
 {
-    QString family;       // the K: family as written in the script
-    QString tableFamily;  // the keywordAutomationTable() row it belongs to
-    QString level;        // Read / Partly / Manual / Ignored
+    QString family;      // the K: family as written in the script
+    QString tableFamily; // the keywordAutomationTable() row it belongs to
+    QString level;       // Read / Partly / Manual / Ignored
     int lines = 0;
 };
 

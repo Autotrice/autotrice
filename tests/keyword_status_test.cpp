@@ -329,10 +329,10 @@ TEST_F(KeywordStatusTest, KnownProblemRowsAreWellFormed)
 TEST(KeywordDocsRows, TableOnlyFamiliesShowTableStatus)
 {
     QHash<QString, int> lines;
-    lines["Flying"] = 100;                 // table row, no parser
-    lines["Protection:Card.Red:Red"] = 5;  // not in table by exact name, no space
-    lines["Specialize"] = 3;               // has a parser row
-    lines["Glorp"] = 2;                    // no row anywhere
+    lines["Flying"] = 100;                // table row, no parser
+    lines["Protection:Card.Red:Red"] = 5; // not in table by exact name, no space
+    lines["Specialize"] = 3;              // has a parser row
+    lines["Glorp"] = 2;                   // no row anywhere
     const QSet<QString> parser{"Specialize"};
     const auto rows = keyword_docs::tableOnlyRows(lines, parser);
     QStringList names;
