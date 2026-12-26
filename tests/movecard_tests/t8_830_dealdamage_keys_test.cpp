@@ -17,6 +17,7 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
+
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
@@ -76,7 +77,6 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -396,9 +396,18 @@ TEST_F(T8830Fixture, DelayTriggerRememberedSourceReadsTheCarriedCard)
         "SVar:X:TriggerRemembered$CardPower\n")));
 }
 
-TEST(T8830, FlayerOfTheHatebound) { expectNoReason("f/flayer_of_the_hatebound.txt", "DamageSource"); }
-TEST(T8830, PrimitiveJustice) { expectNoReason("p/primitive_justice.txt", "Announce"); }
-TEST(T8830, SelfDestruct) { expectNoReason("s/self_destruct.txt", "DamageSource"); }
+TEST(T8830, FlayerOfTheHatebound)
+{
+    expectNoReason("f/flayer_of_the_hatebound.txt", "DamageSource");
+}
+TEST(T8830, PrimitiveJustice)
+{
+    expectNoReason("p/primitive_justice.txt", "Announce");
+}
+TEST(T8830, SelfDestruct)
+{
+    expectNoReason("s/self_destruct.txt", "DamageSource");
+}
 
 // Still manual: a reflexive trigger's `Spawner>TriggeredCardLKICopy` and a dying creature's last-known copy (the server
 // keeps no last-known information, so it could only ever refuse at resolve).
@@ -412,6 +421,15 @@ TEST(T8830, HalanaAndStalkingVengeanceStayRefused)
         EXPECT_TRUE(reasonsOfText(text).join(QLatin1Char(' ')).contains(QLatin1String("DamageSource"))) << file;
     }
 }
-TEST(T8830, ThorinMountainKing) { expectNoReason("t/thorin_mountain_king.txt", "DamageSource"); }
-TEST(T8830, ViviensInvocation) { expectNoReason("v/viviens_invocation.txt", "DamageSource"); }
-TEST(T8830, LiquidFire) { expectNoReason("l/liquid_fire.txt", "Announce"); }
+TEST(T8830, ThorinMountainKing)
+{
+    expectNoReason("t/thorin_mountain_king.txt", "DamageSource");
+}
+TEST(T8830, ViviensInvocation)
+{
+    expectNoReason("v/viviens_invocation.txt", "DamageSource");
+}
+TEST(T8830, LiquidFire)
+{
+    expectNoReason("l/liquid_fire.txt", "Announce");
+}

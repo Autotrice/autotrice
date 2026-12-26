@@ -13531,10 +13531,10 @@ QString runResolveSegment(SegmentContext &seg,
             const bool relativeSources =
                 link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
             // ThisTargetedCard is Forge's word for the link's own Targeted card.
-            if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed() ==
-                                             QLatin1String("ThisTargetedCard")
-                                         ? QStringLiteral("Targeted")
-                                         : link.param(QStringLiteral("DamageSource")).trimmed();
+            if (const QString from =
+                    link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("ThisTargetedCard")
+                        ? QStringLiteral("Targeted")
+                        : link.param(QStringLiteral("DamageSource")).trimmed();
                 from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
                 Server_Card *entered = handlerContext.triggeredCard;
                 Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;

@@ -1438,7 +1438,8 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     }
     // ZONE-CHANGE-ENTERED: a zone move whose only destination is the battlefield (a return from the graveyard) is an
     // entry: the card that moved is on the battlefield and is the triggered card, as for Entered.
-    if (spec.event == TriggerSpec::Event::ZoneChanged && spec.destinationZones == QStringList{QStringLiteral("table")}) {
+    if (spec.event == TriggerSpec::Event::ZoneChanged &&
+        spec.destinationZones == QStringList{QStringLiteral("table")}) {
         scope.hasTriggeredCard = true;
     }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
@@ -3705,8 +3706,8 @@ void checkParams(const ScriptAbility &ability,
             // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
             // card an earlier link remembered, chose or imprinted. Any other form stays manual.
             // ThisTargetedCard is Forge's word for the link's own Targeted card; it reads as Targeted.
-            const QString who = value.trimmed() == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted")
-                                                                                      : value.trimmed();
+            const QString who =
+                value.trimmed() == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
