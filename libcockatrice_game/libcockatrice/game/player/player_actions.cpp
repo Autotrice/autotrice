@@ -22,6 +22,7 @@
 #include "libcockatrice/utility/clamped_arithmetic.h"
 #include "player_info.h"
 #include "player_logic.h"
+#include "unlock_door_command.h"
 
 #include <QAction>
 #include <QChar>
@@ -1759,6 +1760,28 @@ void PlayerActions::actTurnFaceUpPaid(QList<CardState *> selectedCards)
         }
         sendGameCommand(cmd);
     }
+}
+
+void PlayerActions::actUnlockDoorPaid(QList<CardState *> selectedCards)
+{
+    for (auto &card : selectedCards) {
+        if (!card || card->getZone()->getName() != ZoneNames::TABLE || !isRoomWithLockedDoor(card)) {
+            continue;
+        }
+        sendGameCommand(unlock_door::makeCommand(card->getId(),
+                                                 unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors())));
+    }
+}
+
+bool PlayerActions::isRoomWithLockedDoor(const CardState *card)
+{
+    if (!card || !card->getCard() || !card->getZone() || !card->getZone()->getPlayer()) {
+        return false;
+    }
+    // The server refuses an unlock out of sorcery timing (main phase, empty stack, your turn); the menu leaves that
+    // check to it and only checks what the client can see.
+    return unlock_door::canOffer(card->getCardInfo().getCardType(), card->getName(), card->getUnlockedDoors(),
+                                 card->getFaceDown(), card->getZone()->getPlayer()->isControllable());
 }
 
 void PlayerActions::actHide(QList<CardState *> selectedCards)

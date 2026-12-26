@@ -280,6 +280,11 @@ void CardItem::processCardInfo(const ServerInfo_Card &_info)
     setTapped(_info.tapped());
     setDestroyOnZoneChange(_info.destroy_on_zone_change());
     setDoesntUntap(_info.doesnt_untap());
+    QStringList doors;
+    for (const std::string &door : _info.unlocked_doors()) {
+        doors.append(QString::fromStdString(door));
+    }
+    state->setUnlockedDoors(doors);
 }
 
 CardDragItem *CardItem::createDragItem(int _id, const QPointF &_pos, const QPointF &_scenePos, bool forceFaceDown)
