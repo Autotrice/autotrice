@@ -175,7 +175,7 @@ struct CascadeResult
     int foundId = -1;
     QString foundName;
     QString landName;
-    int landId = -1; ///< the land put onto the battlefield tapped (a CascadeLandLine); not bottomed
+    int landId = -1;   ///< the land put onto the battlefield tapped (a CascadeLandLine); not bottomed
     bool cast = false; ///< the found card is cast (onto the stack) rather than put on the bottom
 };
 
@@ -227,9 +227,9 @@ public:
                 CardToMove move;
                 move.set_card_id(result.landId);
                 move.set_tapped(true);
-                landPlaced = mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) ==
-                                 Response::RespOk &&
-                             table->getCard(result.landId) != nullptr;
+                landPlaced =
+                    mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) == Response::RespOk &&
+                    table->getCard(result.landId) != nullptr;
             }
             if (!landPlaced) {
                 rest.append(result.landId); // it stays among the cards that go to the bottom
@@ -385,7 +385,8 @@ public:
             spec.responderId = player->getPlayerId();
             spec.min = 1;
             spec.max = 1;
-            spec.text = QStringLiteral("Cascade: put a land card from among the exiled cards onto the battlefield tapped?");
+            spec.text =
+                QStringLiteral("Cascade: put a land card from among the exiled cards onto the battlefield tapped?");
             QMap<QString, const Server_Card *> landByKey;
             for (const Server_Card *card : revealed) {
                 const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);

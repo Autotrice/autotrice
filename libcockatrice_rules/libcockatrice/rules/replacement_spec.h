@@ -239,8 +239,8 @@ struct ReplacementSpec
         /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
         /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
         RepeatEventLine,
-        /// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone |
-        /// Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | Destination$
+        /// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone
+        /// | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | Destination$
         /// Battlefield | Tapped$ True>` (Averna, the Chaos Bloom): as its holder's controller cascades, they may put a
         /// land among the exiled cards onto the battlefield tapped, before the cast question. The cascade handler asks.
         CascadeLandLine,

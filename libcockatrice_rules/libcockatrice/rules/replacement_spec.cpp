@@ -2957,10 +2957,9 @@ static bool parseCascadeLand(const CardFace &face, const ScriptAbility &r)
         return false;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Hidden", "Origin", "ChooseFromDefined", "ChangeNum", "Destination", "Tapped"};
-    const auto is = [&](const QString &key, const QString &value) {
-        return body.param(key).trimmed() == value;
-    };
+    static const QSet<QString> bodyKeys = {"Hidden",    "Origin",      "ChooseFromDefined",
+                                           "ChangeNum", "Destination", "Tapped"};
+    const auto is = [&](const QString &key, const QString &value) { return body.param(key).trimmed() == value; };
     return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
            onlyKeys(body, bodyKeys) && is(QStringLiteral("Hidden"), QStringLiteral("True")) &&
            is(QStringLiteral("Origin"), QStringLiteral("Exile")) &&

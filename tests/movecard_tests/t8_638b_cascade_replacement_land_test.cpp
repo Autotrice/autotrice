@@ -1,7 +1,7 @@
 /** @file t8_638b_cascade_replacement_land_test.cpp
  *  @brief t8-638b: a cascade replacement line (Averna, the Chaos Bloom style: "as you cascade, you may put a land
- *         card from among the exiled cards onto the battlefield tapped") is read, and the cascade handler offers the land
- *         pick before the cast question. No land among the exiled cards means no land question.
+ *         card from among the exiled cards onto the battlefield tapped") is read, and the cascade handler offers the
+ * land pick before the cast question. No land among the exiled cards means no land question.
  *  @ingroup Tests
  */
 
@@ -17,27 +17,27 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -97,11 +97,12 @@ public:
 const char *kScripts[][2] = {
     {"cascader", "Name:Test Cascader\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Cascade\n"},
     {"cascader2", "Name:Test Double Cascader\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Cascade\nK:Cascade\n"},
-    {"averna",
-     "Name:Test Averna\nManaCost:G U R\nTypes:Legendary Creature Elemental Shaman\nPT:4/2\n"
-     "R:Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ DBLand | ReplacementResult$ Updated\n"
-     "SVar:DBLand:DB$ ChangeZone | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | "
-     "Destination$ Battlefield | Tapped$ True\n"},
+    {"averna", "Name:Test Averna\nManaCost:G U R\nTypes:Legendary Creature Elemental Shaman\nPT:4/2\n"
+               "R:Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ DBLand | "
+               "ReplacementResult$ Updated\n"
+               "SVar:DBLand:DB$ ChangeZone | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | "
+               "ChangeNum$ 1 | "
+               "Destination$ Battlefield | Tapped$ True\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:4 G G\nTypes:Creature Wurm\nPT:6/6\n"},
@@ -339,10 +340,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -472,7 +471,8 @@ TEST_F(CascadeLandTest, NoLandAmongTheExiledCardsAsksNoLandQuestion)
     ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_TRUE(ask.has_prompt());
-    EXPECT_EQ(ask.prompt().options(0).label(), "Cast it without paying its mana cost") << "the first question is the cast one";
+    EXPECT_EQ(ask.prompt().options(0).label(), "Cast it without paying its mana cost")
+        << "the first question is the cast one";
 }
 
 TEST_F(CascadeLandTest, WithoutAvernaThereIsNoLandQuestion)
