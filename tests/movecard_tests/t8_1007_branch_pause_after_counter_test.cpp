@@ -74,7 +74,8 @@ TEST(T8_1007BranchPauseAfterCounter, ABranchAfterAnEarlierNonCounterWriteStaysMa
     other.replace(QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ POINT | CounterNum$ 1"),
                   QStringLiteral("DB$ Draw | NumCards$ 1"));
     other.replace(QStringLiteral("Count$CardCounters.POINT"), QStringLiteral("Count$ValidHand Card.YouCtrl"));
-    EXPECT_TRUE(reasonsOf(other).contains(QStringLiteral("branch:after-draw"))) << reasonsOf(other).join(' ').toStdString();
+    EXPECT_TRUE(reasonsOf(other).contains(QStringLiteral("branch:after-draw")))
+        << reasonsOf(other).join(' ').toStdString();
 }
 
 namespace

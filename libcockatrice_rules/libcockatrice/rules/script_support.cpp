@@ -4621,7 +4621,7 @@ struct ChainFlow
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
-    linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
+    linkfacts::Writes writes;   ///< what the earlier links write; a condition that reads none of it stands
     QList<ScriptAbility> links; ///< the earlier links themselves (t8-1007: branchPausable reads them)
     /// T8-643: what the earlier links write apart from a Destroy of the chain's own target, and how many such
     /// Destroys ran. A gate on the target is planned before the Destroy runs, so it reads the target as it was.

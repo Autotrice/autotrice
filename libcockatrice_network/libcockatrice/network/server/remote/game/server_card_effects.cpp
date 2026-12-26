@@ -12985,7 +12985,8 @@ QString runResolveSegment(SegmentContext &seg,
                     rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
                     probe.params.append({QStringLiteral("BranchConditionSVar"),
                                          link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
-                    shouldPause = rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, face.svars), written);
+                    shouldPause =
+                        rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, face.svars), written);
                 }
             }
             shouldPause = shouldPause || rules::asksRememberedExileMove(link); // ask once the card is shown
@@ -17236,11 +17237,11 @@ QString runResolveSegment(SegmentContext &seg,
             return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
-                                   fizzled ? effectsupport::DiscardCause::Countered
-                                           : effectsupport::DiscardCause::Unknown,
-                                   false, planSpellFollowUp);
+        spellVerdict =
+            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
+                        spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                        fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
+                        planSpellFollowUp);
         // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
                                           : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
@@ -18844,11 +18845,10 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
-                                   QStringLiteral("Graveyard"),
-                                   fizzled ? effectsupport::DiscardCause::Countered
-                                           : effectsupport::DiscardCause::Unknown,
-                                   false, planSpellFollowUp);
+        spellVerdict = moveVerdict(
+            *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"),
+            fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
+            planSpellFollowUp);
         // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool printedLostInGrave =
             spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && game->getAutomateCardEffects() &&

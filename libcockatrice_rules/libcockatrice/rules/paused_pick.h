@@ -170,10 +170,10 @@ inline bool optionalHandDiscardEach(const ScriptAbility &link)
 /// read this one predicate.
 inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &svars)
 {
-    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) ||
-        !repeat.has(QStringLiteral("MaxRepeat")) || repeat.has(QStringLiteral("ValidTgts")) ||
-        repeat.has(QStringLiteral("RepeatCheckSVar")) || repeat.has(QStringLiteral("RepeatDefined")) ||
-        repeat.has(QStringLiteral("RepeatPresent")) || repeat.has(QStringLiteral("RepeatOptional"))) {
+    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) || !repeat.has(QStringLiteral("MaxRepeat")) ||
+        repeat.has(QStringLiteral("ValidTgts")) || repeat.has(QStringLiteral("RepeatCheckSVar")) ||
+        repeat.has(QStringLiteral("RepeatDefined")) || repeat.has(QStringLiteral("RepeatPresent")) ||
+        repeat.has(QStringLiteral("RepeatOptional"))) {
         return false;
     }
     bool asks = false;
@@ -438,8 +438,9 @@ inline bool branchPausable(const ScriptAbility &branch,
     for (int i = 0; i < after.size(); ++i) {
         const ScriptAbility &link = after.at(i);
         if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
-            link.has(QStringLiteral("ValidTgts"))) {
-            return false;
+            link.has(QStringLiteral("ValidTgts")) || link.api == QLatin1String("Scry") ||
+            link.api == QLatin1String("Surveil") || pausedPick(link, &svars)) {
+            return false; // an arm that asks pauses on its own
         }
         if (i != last && link.api != QLatin1String("Cleanup") && !plainBeforePause(link.api)) {
             return false;
