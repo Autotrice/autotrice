@@ -367,24 +367,24 @@ TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript
 }
 
 /// Resolves Predation against one opposing creature with `extra` already on the board; true when it resolved.
-#define REFUSAL_CASE(Name, ownCard, oppCard, resolves)                                                                \
-    TEST_F(T8607Test, Name)                                                                                           \
-    {                                                                                                                 \
-        startGame();                                                                                                  \
-        if (qstrlen(ownCard) > 0) {                                                                                   \
-            put(players[0], ownCard);                                                                                 \
-        }                                                                                                             \
-        Server_Card *victim = put(players[1], oppCard);                                                               \
-        Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);                                     \
-        ASSERT_NE(spell, nullptr);                                                                                    \
-        GameEventStorage ges;                                                                                         \
-        const bool ok = resolve(players[0], spell, ges) == Response::RespOk;                                          \
-        EXPECT_EQ(ok, resolves);                                                                                      \
-        if (!ok) {                                                                                                    \
-            EXPECT_EQ(beasts(players[0]).size(), 0);                                                                  \
-            EXPECT_EQ(victim->getDamage(), 0);                                                                        \
-            EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                      \
-        }                                                                                                             \
+#define REFUSAL_CASE(Name, ownCard, oppCard, resolves)                                                                 \
+    TEST_F(T8607Test, Name)                                                                                            \
+    {                                                                                                                  \
+        startGame();                                                                                                   \
+        if (qstrlen(ownCard) > 0) {                                                                                    \
+            put(players[0], ownCard);                                                                                  \
+        }                                                                                                              \
+        Server_Card *victim = put(players[1], oppCard);                                                                \
+        Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);                                      \
+        ASSERT_NE(spell, nullptr);                                                                                     \
+        GameEventStorage ges;                                                                                          \
+        const bool ok = resolve(players[0], spell, ges) == Response::RespOk;                                           \
+        EXPECT_EQ(ok, resolves);                                                                                       \
+        if (!ok) {                                                                                                     \
+            EXPECT_EQ(beasts(players[0]).size(), 0);                                                                   \
+            EXPECT_EQ(victim->getDamage(), 0);                                                                         \
+            EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                       \
+        }                                                                                                              \
     }
 
 REFUSAL_CASE(ControlWithNothingInTheWayTheFightResolves, "", "Test Wall", true)
