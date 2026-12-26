@@ -3,9 +3,12 @@
 #ifndef PAUSED_PICK_H
 #define PAUSED_PICK_H
 
+#include "branch_spec.h"
 #include "card_script.h"
 #include "count_expr.h"
 #include "link_condition.h"
+#include "link_facts.h"
+#include "memory_spec.h"
 #include "player_spec.h"
 #include "repeat_each.h"
 #include "target_spec.h"
@@ -388,6 +391,61 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));
+}
+
+/// t8-1007: whether a Branch whose count an earlier link changes can be planned after a pause. @p earlier are the links
+/// ahead of it, @p later the links after it along its SubAbility$. Every earlier link that writes is a plain
+/// PutCounter / RemoveCounter, the condition reads no chain state, and the arms and the links after them run straight
+/// through (only the last may be a link the resolver can't pause before), so the resolver pauses before the first arm
+/// link and plans each arm link's own gate on the live board (CR 608.2c) instead of building a BranchGate.
+inline bool branchPausable(const ScriptAbility &branch,
+                           const QList<ScriptAbility> &earlier,
+                           const QMap<QString, QString> &svars,
+                           const QList<ScriptAbility> &later)
+{
+    linkfacts::Writes writes;
+    bool wrote = false;
+    for (const ScriptAbility &link : earlier) {
+        if (linkfacts::Writes::isNeutral(link.api)) {
+            continue;
+        }
+        if ((link.api != QLatin1String("PutCounter") && link.api != QLatin1String("RemoveCounter")) ||
+            link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"))) {
+            return false;
+        }
+        writes.add(link);
+        wrote = true;
+    }
+    if (!wrote || !linkfacts::conflicts(linkfacts::branchReads(branch, svars), writes)) {
+        return false;
+    }
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    if (svarReadsChainState(svars.value(name, name), svars, false)) {
+        return false;
+    }
+    const BranchPlan plan = BranchPlan::parse(branch, svars);
+    if (!plan.reasons.isEmpty() || plan.links.isEmpty()) {
+        return false;
+    }
+    QList<ScriptAbility> after = plan.links;
+    after.append(later);
+    int last = -1;
+    for (int i = 0; i < after.size(); ++i) {
+        if (after.at(i).api != QLatin1String("Cleanup")) {
+            last = i;
+        }
+    }
+    for (int i = 0; i < after.size(); ++i) {
+        const ScriptAbility &link = after.at(i);
+        if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
+            link.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
+        if (i != last && link.api != QLatin1String("Cleanup") && !plainBeforePause(link.api)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace rules
