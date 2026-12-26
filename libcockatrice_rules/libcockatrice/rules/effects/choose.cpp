@@ -1029,6 +1029,11 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         out.present = true;
         out.svar = spec.enterPrompt.svar;
         out.link = ScriptAbility::parse(face.svars.value(out.svar));
+        if (spec.enterPrompt.choosePlayer) {
+            // The same pick `K:ETBReplacement` asks: the opponents (or everyone) answer to the controller.
+            out.playerChoice = true;
+            out.opponentsOnly = out.link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+        }
         out.branchSvars = spec.enterPrompt.choices;
         out.coinFlip = spec.enterPrompt.coinFlip;
         out.sacrificeAll = spec.enterPrompt.sacrificeAll;
