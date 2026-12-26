@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_SERVER_UNLESS_COST_H
 #define COCKATRICE_SERVER_UNLESS_COST_H
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
