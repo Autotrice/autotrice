@@ -45,6 +45,25 @@ int rememberedPlayerId(const QString &defined)
     return ok ? id : -1;
 }
 
+bool isPerPassOpponentPick(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("ChoosePlayer")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {"Defined", "Choices", "ChoiceTitle", "RememberChosen", "SubAbility"};
+    for (const auto &pair : link.params) {
+        if (!allowed.contains(pair.first)) {
+            return false;
+        }
+    }
+    const QString who = link.param(QStringLiteral("Defined")).trimmed();
+    const QString choices = link.param(QStringLiteral("Choices")).trimmed();
+    return (who.isEmpty() || who == QLatin1String("You")) &&
+           (choices == QLatin1String("Opponent.!IsRemembered") ||
+            choices == QLatin1String("Player.Opponent+!IsRemembered")) &&
+           link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+}
+
 bool trailingSubAbilityIsLoopBody(const ScriptAbility &link)
 {
     if (link.api != QLatin1String("RepeatEach")) {
@@ -1883,10 +1902,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.chain.append(sub);
     }
     if (plan.fromImprinted) {
-        // A ChoosePlayer is asked while the chain is expanded, before the passes of a pool read after a pause exist,
-        // so the server can't ask it once per card there yet (Dack Fayden, Helping Hand): the loop stays manual.
+        // A ChoosePlayer is asked while the chain is expanded, before the passes of a pool read after a pause exist.
+        // Only the opponent pick of Dack Fayden, Helping Hand is asked once per card from the pass loop; any other
+        // shape keeps the loop manual.
         for (const ScriptAbility &sub : std::as_const(plan.chain)) {
-            if (sub.api == QLatin1String("ChoosePlayer")) {
+            if (sub.api == QLatin1String("ChoosePlayer") && !isPerPassOpponentPick(sub)) {
                 r << QStringLiteral("param:RepeatEach.RepeatCards:imprinted-choose-player");
                 plan.fromImprinted = false;
                 plan.deferred = false;

@@ -433,17 +433,14 @@ TEST(DackParser, NoProducerAtAllStaysMemory)
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
 }
 
-TEST(DackParser, TheRealCardNoLongerGivesMemoryButItsChoosePlayerBodyStaysManual)
+TEST(DackParser, TheRealCardNoLongerGivesMemoryAndItsPerCardOpponentPickIsSupported)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kDack));
     const QMap<QString, QString> &svars = script.faces[0].svars;
     const auto plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(svars.value("DBRepeat")), svars);
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_FALSE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")))
-        << plan.reasons.join(",").toStdString();
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:imprinted-choose-player")))
-        << plan.reasons.join(",").toStdString();
-    EXPECT_FALSE(plan.fromImprinted);
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_FALSE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
+    EXPECT_TRUE(plan.fromImprinted);
 }
 
 TEST_F(DackTest, TwoOpponentsOneCreatureEachIsFoundGoadedAndPassedOver)

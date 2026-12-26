@@ -12372,6 +12372,12 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            // `ChoosePlayer | Choices$ Opponent.!IsRemembered` inside an imprinted-card loop (Dack Fayden, Helping
+            // Hand): the caster is asked once per card, each time without the opponents picked for earlier cards; when
+            // every opponent has been picked a new round starts with all of them. The pick is written into that pass's
+            // links.
+            QList<Server_Player *> pickedOpponents;
+            bool pickPending = false; // a question is open or the answers ran out: plan again with them
             for (Server_Card *each : subjects) {
                 // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
                 const rules::CardFacts eachFacts =
@@ -12391,8 +12397,82 @@ QString runResolveSegment(SegmentContext &seg,
                     spliced.append(eachLink);
                     passOf.append(pass);
                 }
+                if (plan.fromImprinted) {
+                    int pickAt = -1;
+                    for (int at = int(spliced.size()) - 1; at >= 0 && passOf.at(at) == pass; --at) {
+                        if (rules::isPerPassOpponentPick(spliced.at(at))) {
+                            pickAt = at;
+                        }
+                    }
+                    if (pickAt >= 0) {
+                        const rules::ScriptAbility pickLink = spliced.at(pickAt);
+                        const auto choosable = [&]() {
+                            QList<Server_Player *> out;
+                            for (Server_Player *p : players) {
+                                if (p != caster && !p->getConceded() && !pickedOpponents.contains(p)) {
+                                    out.append(p);
+                                }
+                            }
+                            return out;
+                        };
+                        QList<Server_Player *> open = choosable();
+                        if (open.isEmpty()) {
+                            pickedOpponents.clear(); // every opponent has been picked: a new round
+                            open = choosable();
+                        }
+                        if (open.isEmpty()) {
+                            return refuseRepeat(QStringLiteral("repeat:RepeatEach.choose-player-none"),
+                                                QStringLiteral("there is no player to choose"));
+                        }
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickPlayer;
+                        spec.text = pickLink.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
+                        const Server_Player *about = each->getZone()->getPlayer() == caster ? caster : nullptr;
+                        if (about) {
+                            spec.text += QStringLiteral(" (for %1)").arg(nameOf(each));
+                        }
+                        for (Server_Player *p : std::as_const(open)) {
+                            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                        }
+                        QStringList keys;
+                        if (!handlerContext.ask(spec, keys)) {
+                            pickPending = true;
+                            break;
+                        }
+                        Server_Player *picked = findLivePlayer(game, keys.value(0).mid(1).toInt());
+                        if (!picked || !open.contains(picked)) {
+                            return refuseRepeat(QStringLiteral("repeat:RepeatEach.choose-player-answer"),
+                                                QStringLiteral("that isn't a player this can choose; resolve it by "
+                                                               "hand"));
+                        }
+                        pickedOpponents.append(picked);
+                        spliced.removeAt(pickAt);
+                        passOf.removeAt(pickAt);
+                        for (int at = 0; at < spliced.size(); ++at) {
+                            if (passOf.at(at) != pass) {
+                                continue;
+                            }
+                            for (auto &pair : spliced[at].params) {
+                                const QString word = pair.second.trimmed();
+                                if (word == QLatin1String("ChosenPlayer") || word == QLatin1String("Player.Chosen")) {
+                                    pair.second = QStringLiteral("%1:%2")
+                                                      .arg(QLatin1String(rules::kRememberedPlayer))
+                                                      .arg(picked->getPlayerId());
+                                }
+                            }
+                        }
+                    }
+                }
                 passCards.append(each);
                 ++pass;
+            }
+            if (pickPending) {
+                if (prompts.truncated) {
+                    break;
+                }
+                // An open question pauses the resolve; a refused ask (a stale choice, no cursor) must surface.
+                return prompts.needed.valid ? QString() : prompts.refusal;
             }
             // UnlessCost$ on a pass body: the links were spliced after the expansion's unless step ran, so each pass
             // asks its payer here, the same question and the same payment links, and the link reaches its handler
