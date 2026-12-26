@@ -479,8 +479,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue;
         } else if (loseAbilities.supported() && !pt.defining &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
-                    key == QLatin1String("Secondary") ||
-                    (loseAbilities.graveyard && key == QLatin1String("AffectedZone")))) {
+                    key == QLatin1String("Secondary"))) {
             continue; // LoseAbilitiesStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
@@ -569,6 +568,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 bool everyZone = crossZoneType; // the cross-zone type reader works on a card in any named zone
                 // The default zone is never the blocker: a line is applied on the battlefield by its readers.
                 QSet<QString> claimed = {QStringLiteral("Battlefield")};
+                if (loseAbilities.present && loseAbilities.graveyard) {
+                    claimed.insert(QStringLiteral("Graveyard")); // the removal reader walks its own graveyard line
+                }
                 if (zoneGrant.present) {
                     // The zone keyword reader takes Hand / Stack / Graveyard lines; a keyword it cannot run is
                     // already its own `zone-keyword:<K>` reason.

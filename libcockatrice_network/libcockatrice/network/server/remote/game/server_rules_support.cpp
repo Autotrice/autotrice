@@ -988,7 +988,9 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
     return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
 }
 
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
                                                     const QList<std::pair<quintptr, int>> &sameEvent)
 {
     if (!game || !cardKey || zoneChangesThen < 0) {
@@ -1053,12 +1055,21 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         return printed;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() || !exists(card)) {
+    if (!zone || !zone->getPlayer() || !exists(card)) {
+        return printed;
+    }
+    // A graveyard card loses its abilities to an `AffectedZone$ Graveyard` removal (Yixlid Jailer); nothing else here
+    // changes a card outside the battlefield.
+    const bool inGrave = zone->getName() == ZoneNames::GRAVE;
+    if (zone->getName() != ZoneNames::TABLE && !inGrave) {
         return printed;
     }
     Server_Game *game = zone->getPlayer()->getGame();
     if (!game || !game->getAutomateCardEffects()) {
         return printed;
+    }
+    if (inGrave) {
+        return abilityLossOf(game, library, card).kind == AbilityLossKind::Lost ? strippedFaceFor(printed) : printed;
     }
     if (abilityLossOf(game, library, card).kind == AbilityLossKind::Lost) {
         return strippedFaceFor(printed);

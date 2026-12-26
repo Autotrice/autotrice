@@ -4004,6 +4004,9 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         refusal = QStringLiteral("no card script for this card");
     } else if (!choice) {
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
+    } else if (game->getAutomateCardEffects() && abilityLossOf(game, *library, card).kind == AbilityLossKind::Lost) {
+        refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+        unsupported = false;
     } else {
         spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
         if (spec.kind == rules::AltCastSpec::None) {

@@ -945,6 +945,12 @@ void offerTriggers(Server_Game *game,
                 if (names) {
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
+                    if (watcher.zone == QLatin1String(ZoneNames::GRAVE)) {
+                        // A graveyard removal (Yixlid Jailer) takes the printed trigger away like a battlefield one.
+                        const AbilityLoss loss = abilityLossOf(game, *library, card);
+                        watcher.printedLost = (loss.kind == AbilityLossKind::Lost);
+                        watcher.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                    }
                     watchers.append(watcher);
                 }
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
@@ -1155,9 +1161,8 @@ void offerTriggers(Server_Game *game,
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
                 }
-                if (const rules::CardFace *swapped =
-                        serverrules::departedSwappedTextBoxFaceOf(game, quintptr(left), event.subjectZoneChanges,
-                                                                  leaversTogether)) {
+                if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
+                        game, quintptr(left), event.subjectZoneChanges, leaversTogether)) {
                     leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();

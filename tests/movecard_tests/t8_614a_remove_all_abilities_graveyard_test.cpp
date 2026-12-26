@@ -5,11 +5,15 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_lost_abilities.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -19,10 +23,12 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -95,6 +101,13 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Card | AffectedZone$ Graveyard | RemoveAllAbilities$ True\n"},
     {"healer", "Name:Test Healer\nManaCost:1 W\nTypes:Creature Cleric\nPT:1/1\n"
                "A:AB$ GainLife | Cost$ 0 | ActivationZone$ Graveyard | LifeAmount$ 3\n"},
+    {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\nK:Dredge:2\n"},
+    {"unearther", "Name:Test Unearther\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:R\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:W\nTypes:Enchantment\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                "TriggerZones$ Graveyard | Execute$ TrigGain\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -105,6 +118,9 @@ std::string makeDeck()
     }
     deck.addCard("Test Jailer", "main");
     deck.addCard("Test Healer", "main");
+    deck.addCard("Test Phoenix", "main");
+    deck.addCard("Test Unearther", "main");
+    deck.addCard("Test Watcher", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -208,6 +224,32 @@ protected:
         return nullptr;
     }
 
+    int watcherOffersAfterBearEnters()
+    {
+        put(players[0], "Test Watcher", ZoneNames::GRAVE);
+        Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+        if (!bear) {
+            return -1;
+        }
+        CommandContainer container;
+        container.set_game_id(1);
+        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        int offers = 0;
+        for (const Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
+            offers += offer->isOfferedTrigger() && offer->getName() == QLatin1String("Test Watcher");
+        }
+        return offers;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -278,6 +320,107 @@ TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, AutomationOffLeavesGraveyardAlone)
     Server_Card *healer = put(players[1], "Test Healer", ZoneNames::GRAVE);
     put(players[0], "Test Jailer");
     EXPECT_EQ(abilityLossOf(game, server.library, healer).kind, AbilityLossKind::None);
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardActivationIsRefusedWhileJailerStands)
+{
+    startGame();
+    Server_Card *healer = put(players[1], "Test Healer", ZoneNames::GRAVE);
+    ASSERT_NE(healer, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(serverrules::faceOf(server.library, healer), nullptr);
+    Server_Card *jailer = put(players[0], "Test Jailer");
+    ASSERT_NE(jailer, nullptr);
+    const AbilityActivation refused = activateAbility(players[1], server.library, healer, 0, ges);
+    EXPECT_EQ(refused.token, nullptr);
+    EXPECT_TRUE(refused.reason.contains("lost all abilities")) << refused.reason.toStdString();
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, FaceOfIsStrippedInTheGraveyardAndRestoredWhenJailerLeaves)
+{
+    startGame();
+    Server_Card *phoenix = put(players[1], "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    ASSERT_FALSE(serverrules::faceOf(server.library, phoenix)->keywords.isEmpty());
+    Server_Card *jailer = put(players[0], "Test Jailer");
+    EXPECT_TRUE(serverrules::faceOf(server.library, phoenix)->keywords.isEmpty());
+    CardToMove move;
+    move.set_card_id(jailer->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_FALSE(serverrules::faceOf(server.library, phoenix)->keywords.isEmpty());
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, UnearthIsRefusedWhileJailerStands)
+{
+    startGame();
+    Server_Card *phoenix = put(players[1], "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    for (Server_Counter *c : players[1]->getCounters()) {
+        if (c->getName() == QLatin1String("r")) {
+            (void)c->setCount(1);
+        }
+    }
+    put(players[0], "Test Jailer");
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(phoenix->getId());
+    cmd.set_zone("grave");
+    cmd.set_unearth(true);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[1]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GrantedGraveyardKeywordFollowsTimestamps)
+{
+    startGame();
+    Server_Card *phoenix = put(players[0], "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    // The grant is older than the jailer: it is removed (CR 613.7).
+    put(players[0], "Test Unearther");
+    Server_Card *jailer = put(players[0], "Test Jailer");
+    EXPECT_FALSE(grantedGraveyardKeywordsOf(game, server.library, phoenix).keywords.contains("Unearth:R"));
+    // A grant made after the jailer entered survives it.
+    CardToMove move;
+    move.set_card_id(jailer->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
+    EXPECT_TRUE(grantedGraveyardKeywordsOf(game, server.library, phoenix).keywords.contains("Unearth:R"));
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardTriggerWatcherOffersWithoutJailer)
+{
+    startGame();
+    EXPECT_EQ(watcherOffersAfterBearEnters(), 1);
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardTriggerWatcherIsSilencedByJailer)
+{
+    startGame();
+    put(players[0], "Test Jailer");
+    EXPECT_EQ(watcherOffersAfterBearEnters(), 0);
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardZoneIsClaimedByTheRemovalReader)
+{
+    using namespace rules;
+    CardFace face;
+    QStringList out;
+    statics::checkContinuous(
+        face,
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card | "
+                                            "AffectedZone$ Graveyard | RemoveAllAbilities$ False")),
+        out);
+    EXPECT_FALSE(out.isEmpty());
+    for (const QString &why : out) {
+        EXPECT_FALSE(why.startsWith(QLatin1String("zone:Continuous.AffectedZone"))) << why.toStdString();
+    }
 }
 
 } // namespace

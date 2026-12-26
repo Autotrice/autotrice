@@ -1121,11 +1121,23 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
             result.keywords.append(keyword);
         }
     };
+    // CR 613.7: a graveyard removal (Yixlid Jailer) takes away the grants that are older than it.
+    const AbilityLoss loss = inGrave ? abilityLossOf(game, library, card) : AbilityLoss{};
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
         if (!grant.supported() || !grant.graveyard) {
             return;
+        }
+        if (loss.kind != AbilityLossKind::None) {
+            const GrantedSurvival survival = grantedSurvives(loss, line.timestamp);
+            if (survival == GrantedSurvival::Lost) {
+                return;
+            }
+            if (survival == GrantedSurvival::Unknown) {
+                result.unknown = true;
+                return;
+            }
         }
         if (grant.condition.conditional) {
             const rules::Match gate = walk.gate(line, grant.condition);
@@ -1167,6 +1179,10 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
         const int expected = inGrave ? cast.zoneChanges : cast.zoneChanges + 1;
         if (cast.zoneChanges < 0 || card->getZoneChanges() != expected) {
             continue; // it left and came back: a new object (CR 400.7)
+        }
+        if (loss.kind != AbilityLossKind::None) {
+            result.unknown = true; // a one-shot grant carries no timestamp to compare with the removal
+            continue;
         }
         addKeyword(cast.keyword);
     }

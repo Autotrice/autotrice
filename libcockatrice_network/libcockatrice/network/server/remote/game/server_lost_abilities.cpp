@@ -263,6 +263,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     continue;
                 }
                 rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(ability, face->svars);
+                if (!spec.present) {
+                    spec = rules::LoseAbilitiesStatic::parseGraveyard(ability, face->svars);
+                }
                 if (spec.present) {
                     removers.append({player, source, face, &ability, nullptr, 0, std::move(spec), false});
                 }
@@ -315,6 +318,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                 continue;
             }
             rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
+            if (!spec.present) {
+                spec = rules::LoseAbilitiesStatic::parseGraveyard(effect.ability, effect.face->svars);
+            }
             if (spec.present) {
                 removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect,
                                  effect.timestamp, std::move(spec), false});
