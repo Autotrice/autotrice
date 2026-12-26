@@ -766,13 +766,19 @@ struct LinkGate
             // The moved card can no longer answer such a selector: it needs the facts a `Destroy | RememberLKI$`
             // recorded (the caller checks that one runs first; the resolver refuses a card without them).
             out.lkiNeedsFacts = out.lki && !lkiSelectorReadable(present);
-            if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
+            // TopOfLibrary is read by the generic gate only (linkgate::definedCards names the caster's top card); the
+            // other readers of definedForm() have no library to look in.
+            const bool topOfLibrary = out.defined.kind == DefinedSpec::Kind::TopOfLibrary;
+            if (!out.parentTarget && !out.sacrificed && !out.returned && !topOfLibrary && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
         if (!out.sacrificed && !out.returned &&
             !out.discarded) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
+        }
+        if (out.defined.kind == DefinedSpec::Kind::TopOfLibrary) {
+            out.reads.facts.bits |= linkfacts::Library; // the top card changes when an earlier link moves a card
         }
         if (out.onBattlefield) {
             out.reads.facts.bits |= linkfacts::Members; // counts the permanents on the battlefield

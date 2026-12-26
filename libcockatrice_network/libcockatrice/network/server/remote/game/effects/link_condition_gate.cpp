@@ -186,6 +186,17 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return {};
         }
+        case Kind::TopOfLibrary: {
+            // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
+            Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return manual;
+            }
+            if (!deck->getCards().isEmpty()) {
+                out.append(deck->getCards().first());
+            }
+            return {};
+        }
         default:
             return manual;
     }
