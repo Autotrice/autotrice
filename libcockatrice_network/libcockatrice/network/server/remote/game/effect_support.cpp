@@ -5048,7 +5048,8 @@ DamageRedirect damageRedirect(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            if (spec.prevention.redirectTo.isEmpty() || !spec.prevention.supported() ||
+            // t8-831: a chosen-source line is a shield (ChosenSourceShieldEffect), applied by usePreventShields.
+            if (spec.prevention.redirectTo.isEmpty() || spec.prevention.chosenSource || !spec.prevention.supported() ||
                 spent.contains(entry.effectId)) {
                 continue;
             }
