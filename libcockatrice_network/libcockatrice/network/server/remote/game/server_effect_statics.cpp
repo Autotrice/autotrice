@@ -560,6 +560,12 @@ const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, cons
                     return &face;
                 }
             }
+            // KW-FUSE: an effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
+            if (lookup.script->isSplit() && entry.faceName == lookup.script->cockatriceName()) {
+                if (const auto fused = fusedScriptOf(lookup.script)) {
+                    return &fused->faces[0];
+                }
+            }
         }
     }
     return printedFaceOf(library, card);
@@ -586,6 +592,11 @@ const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, c
         for (const rules::CardFace &face : lookup.script->faces) {
             if (face.name == entry.sourceActiveFace) {
                 return &face;
+            }
+        }
+        if (lookup.script->isSplit() && entry.sourceActiveFace == lookup.script->cockatriceName()) {
+            if (const auto fused = fusedScriptOf(lookup.script)) {
+                return &fused->faces[0];
             }
         }
     }

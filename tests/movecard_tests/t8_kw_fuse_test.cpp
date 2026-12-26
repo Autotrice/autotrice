@@ -7,10 +7,12 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -493,6 +495,48 @@ TEST_F(T8KwFuseTest, ACardWithoutFuseIsNotRunAsBothHalves)
     Server_Card *spell = castAs(players[0], card, "Test Plain // Test Other");
     ASSERT_NE(spell, nullptr);
     expectNotRunAsBothHalves(*this, players[0], spell, lifeOf(players[0]));
+}
+
+const QString kWhole = QStringLiteral("Test Fire // Test Ice");
+
+TEST_F(T8KwFuseTest, TheFusedFaceIsKeptByACopyAnOfferAndAHandCostPreview)
+{
+    startGame();
+    // Hand cost preview: the active face alone names the whole card (no face name in the command).
+    Server_Card *card = moveTo(players[0], kWhole, ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    card->setActiveFace(kWhole);
+    auto choice = serverrules::chooseFace(server.library, card);
+    ASSERT_TRUE(choice);
+    EXPECT_EQ(choice.script->faces[choice.face].name, kWhole);
+    card->setActiveFace(QString());
+    choice = serverrules::chooseFace(server.library, card);
+    EXPECT_FALSE(choice); // a split card with no face named is ambiguous: not fused without the whole name
+
+    // A spell copy or offered token is on the stack with the fused active face and no cast-from zone (707.10).
+    Server_Card *spell = castAs(players[0], card, "Test Fire // Test Ice");
+    ASSERT_NE(spell, nullptr);
+    spell->setCastInfo(QString(), 0);
+    spell->setDestroyOnZoneChange(true); // a spell copy is a token
+    choice = serverrules::chooseFace(server.library, spell);
+    ASSERT_TRUE(choice);
+    EXPECT_EQ(choice.script->faces[choice.face].name, kWhole);
+}
+
+TEST_F(T8KwFuseTest, AnEffectEntryOfAFusedSpellFindsTheFusedFace)
+{
+    startGame();
+    Server_Card *card = moveTo(players[0], kWhole, ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    const auto lookup = server.library.find(kWhole);
+    ASSERT_TRUE(lookup);
+    EffectStatic entry;
+    entry.faceScript = kWhole;
+    entry.faceName = kWhole;
+    const rules::CardFace *face = serverrules::entryFaceOf(server.library, card, entry);
+    ASSERT_NE(face, nullptr);
+    EXPECT_EQ(face->name, kWhole);
+    EXPECT_EQ(face->manaCost, QStringLiteral("R B"));
 }
 
 } // namespace

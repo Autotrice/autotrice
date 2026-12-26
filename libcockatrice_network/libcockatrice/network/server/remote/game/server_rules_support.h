@@ -73,6 +73,10 @@ struct FaceChoice
     }
 };
 
+/// KW-FUSE: the one-face script of @p script's fused cast (both halves as one spell), kept alive for the thread; null
+/// when @p script is not a split card with a usable Fuse. Its only face is named by the card's whole name ("A // B").
+std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<const rules::CardScript> &script);
+
 /// Which face of the card's script it is: @p faceName if it names one of the script's faces, else the card's
 /// active face, else the face its own name is, else the front face of a card that is not split. A split card
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.

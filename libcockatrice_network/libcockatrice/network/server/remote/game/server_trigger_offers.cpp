@@ -681,6 +681,13 @@ void offerTriggers(Server_Game *game,
                     break;
                 }
             }
+            // KW-FUSE: a fused spell's trigger names the whole card, a face of its fused script.
+            if (lookup.script->isSplit() && activeFace == lookup.script->cockatriceName()) {
+                if (const auto fused = serverrules::fusedScriptOf(lookup.script)) {
+                    lookup.script = fused;
+                    lookup.face = 0;
+                }
+            }
         }
         // No script, or a split card, where the server doesn't know which half it was.
         if (lookup && lookup.face >= 0) {
