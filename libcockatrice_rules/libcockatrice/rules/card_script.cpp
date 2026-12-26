@@ -2250,8 +2250,8 @@ CardScript CardScript::parse(const QString &text)
                                                 "TriggerDescription$ Casualty")));
     }
     // CONSPIRE (CR 702.78): "as you cast this spell, you may tap two untapped creatures you control that share a color
-    // with it. When you do, copy this spell." The optional tap is the cast's additional-cost question (ExtraCostChoice);
-    // the copy trigger reads whether it was paid, the copy's targets chosen anew.
+    // with it. When you do, copy this spell." The optional tap is the cast's additional-cost question
+    // (ExtraCostChoice); the copy trigger reads whether it was paid, the copy's targets chosen anew.
     for (CardFace &face : script.faces) {
         if (face.svars.contains(QStringLiteral("ConspireCopy"))) {
             continue;
