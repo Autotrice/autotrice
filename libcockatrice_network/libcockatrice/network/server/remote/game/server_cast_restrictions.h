@@ -83,6 +83,15 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
                            int xValue = -1,
                            bool payingAltCost = false);
 
+/// KW-MAYFLASHSAC: as mayFlashKeywordIsUsed, for `K:MayFlashSac`: the cast used the keyword's flash, so the permanent
+/// it becomes is sacrificed at the end of the turn.
+bool mayFlashSacIsUsed(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       int casterId,
+                       const Server_Card *spell,
+                       int xValue = -1,
+                       bool payingAltCost = false);
+
 } // namespace serverrules
 
 #endif

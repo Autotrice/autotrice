@@ -1520,6 +1520,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
     out.reveal = reveal;
+    // DISCARD-BATTLEFIELD (Dodecapod, Loxodon Smiter): the card itself, in the hand, enters the battlefield instead.
+    out.activeInHand = r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Hand");
 
     static const QSet<QString> lineKeys = {"Event",      "ValidCard",   "ValidLKI",          "Destination",
                                            "Origin",     "ReplaceWith", "ReplacementResult", "Discard",
@@ -1527,6 +1529,9 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
+        }
+        if (key == QLatin1String("ActiveZones") && out.activeInHand) {
+            continue; // judged with the Battlefield destination below
         }
         if (!lineKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("param.") + key);
@@ -1537,12 +1542,39 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     }
     static const QSet<QString> bodyKeys = {"Defined", "Destination",     "Origin",
                                            "Hidden",  "LibraryPosition", "NoShuffle"};
+    const bool toBattlefield = dest == QLatin1String("Battlefield");
     for (const auto &[key, value] : change.params) {
+        if (toBattlefield && (key == QLatin1String("WithCountersType") || key == QLatin1String("WithCountersAmount"))) {
+            continue; // read below
+        }
         if (!bodyKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("body.") + key);
         }
     }
-    if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
+    if (toBattlefield) {
+        // Only the card's own hand line against an opponent's effect discard (checked once the subject is read).
+        out.enterBattlefield = true;
+        const QString counterType = change.param(QStringLiteral("WithCountersType")).trimmed();
+        const QString counterAmount = change.param(QStringLiteral("WithCountersAmount")).trimmed();
+        if (counterType.isEmpty()) {
+            if (!counterAmount.isEmpty()) {
+                out.reasons.append(QStringLiteral("body.WithCountersAmount"));
+            }
+        } else {
+            bool amountOk = true;
+            int amount = 1;
+            if (!counterAmount.isEmpty()) {
+                amount = counterAmount.toInt(&amountOk);
+            }
+            if (counterType.contains(QLatin1Char(',')) || counterType.contains(QLatin1Char('$')) ||
+                counterType.contains(QLatin1Char(' ')) || !amountOk || amount < 1) {
+                out.reasons.append(QStringLiteral("body.WithCounters"));
+            } else {
+                out.counterType = counterType;
+                out.counterAmount = amount;
+            }
+        }
+    } else if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
         out.reasons.append(QStringLiteral("destination.") + dest);
     }
     if (change.has(QStringLiteral("NoShuffle")) &&
@@ -1576,8 +1608,10 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     } else if (change.has(QStringLiteral("LibraryPosition"))) {
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
     }
-    if (out.optional != out.effectDiscardOnly ||
-        (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
+    // Optional: only Library of Leng's shape. A mandatory effect-only discard line is read only when it enters the
+    // card.
+    if (out.optional ? (!out.effectDiscardOnly || dest != QLatin1String("Library") || out.libraryPosition != 0)
+                     : (out.effectDiscardOnly && !out.enterBattlefield)) {
         out.reasons.append(QStringLiteral("param.Optional")); // other optional lines: the player's choice is not asked
     }
 
@@ -1600,6 +1634,11 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
                      castMayPlay);
     if (castMayPlay) {
         out.reasons.append(QStringLiteral("valid:MayPlaySource")); // the redirect never reads a cast's permission
+    }
+    if (out.enterBattlefield != out.activeInHand ||
+        (out.enterBattlefield &&
+         (!out.selfOnly || !out.effectDiscardOnly || !out.opponentCauseOnly || out.optional || out.reveal))) {
+        out.reasons.append(QStringLiteral("destination.Battlefield")); // only the card's own hand line is read
     }
     return out;
 }
@@ -2009,8 +2048,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     // t8-438b: `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` is a copy of the one permanent the
-    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read too
-    // (t8-438c: the server asks which one).
+    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read
+    // too (t8-438c: the server asks which one).
     const QString validChoices = replace.param(QStringLiteral("ValidChoices")).trimmed();
     const bool copyChosen = !choice && type == QLatin1String("ReplaceToken") &&
                             replace.param(QStringLiteral("TokenScript")).trimmed() == QLatin1String("Chosen");
@@ -2068,8 +2107,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.addAmount = n;
     } else if (type == QLatin1String("ReplaceToken")) {
         // "instead create one of each": every matching token becomes one of these scripts (Divine Visitation, Academy
-        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is asked
-        // (t8-438c).
+        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is
+        // asked (t8-438c).
         if (!amount.isEmpty()) {
             return false;
         }
@@ -2983,6 +3022,31 @@ static bool parseCascadeLand(const CardFace &face, const ScriptAbility &r)
            is(QStringLiteral("ChangeNum"), QStringLiteral("1")) &&
            is(QStringLiteral("Destination"), QStringLiteral("Battlefield")) &&
            is(QStringLiteral("Tapped"), QStringLiteral("True"));
+}
+
+/// t8-638c: `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar> |
+/// IsPresent$ Card.Self | PresentZone$ Graveyard` whose body returns the card itself from the graveyard to the
+/// battlefield (Retriever Phoenix). Any other body, recipient or zone is not read.
+static bool parseLearnReturn(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "Optional",
+                                           "ReplaceWith", "IsPresent",   "PresentZone", "Description"};
+    const auto lineIs = [&](const QString &key, const QString &value) { return r.param(key).trimmed() == value; };
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Learn") || !onlyKeys(r, lineKeys) ||
+        !lineIs(QStringLiteral("ActiveZones"), QStringLiteral("Graveyard")) ||
+        !lineIs(QStringLiteral("ValidPlayer"), QStringLiteral("You")) ||
+        !lineIs(QStringLiteral("Optional"), QStringLiteral("True")) ||
+        (r.has(QStringLiteral("IsPresent")) && !lineIs(QStringLiteral("IsPresent"), QStringLiteral("Card.Self"))) ||
+        (r.has(QStringLiteral("PresentZone")) && !lineIs(QStringLiteral("PresentZone"), QStringLiteral("Graveyard")))) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
+    const auto is = [&](const QString &key, const QString &value) { return body.param(key).trimmed() == value; };
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           onlyKeys(body, bodyKeys) && is(QStringLiteral("Defined"), QStringLiteral("Self")) &&
+           is(QStringLiteral("Origin"), QStringLiteral("Graveyard")) &&
+           is(QStringLiteral("Destination"), QStringLiteral("Battlefield"));
 }
 
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
@@ -5169,6 +5233,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Proliferate", ProliferateEvent},
         {"Explore", ExploreEvent},
         {"Cascade", CascadeEvent},
+        {"Learn", LearnEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -5383,6 +5448,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseCascadeLand(face, line)) {
         spec.kind = CascadeLandLine;
+        return spec;
+    }
+
+    if (parseLearnReturn(face, line)) {
+        spec.kind = LearnReturnLine;
         return spec;
     }
 

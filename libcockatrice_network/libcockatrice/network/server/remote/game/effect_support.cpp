@@ -1375,6 +1375,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (cast && cast->getTimesReplicated() >= 0) {
             board.triggeredSpellReplicated = cast->getTimesReplicated();
         }
+        // CASUALTY: the caster's answer to the optional sacrifice, asked as the spell was cast.
+        if (cast && cast->getBargained() >= 0) {
+            board.triggeredSpellBargained = cast->getBargained() > 0 ? 1 : 0;
+        }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
     const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
@@ -3606,6 +3610,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if ((!graveyard && !body) || !spec.matchesMove(origin, destination)) {
             return false;
         }
+        if (graveyard && spec.redirect.activeInHand) {
+            return false; // the card's own hand line: read from the hand below, never from the battlefield
+        }
         // The two redirect shapes read the same fields; a Moved body also says where it sends the card and how.
         const bool selfOnly = graveyard ? spec.redirect.selfOnly : spec.moveBody.selfOnly;
         const bool excludeHolder = graveyard ? spec.redirect.excludeHolder : spec.moveBody.excludeHolder;
@@ -3787,6 +3794,26 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             if (consider(const_cast<Server_Player *>(affectedController), affected, *face, r, false)) {
                 return verdict;
             }
+        }
+    }
+    // DISCARD-BATTLEFIELD (Dodecapod): "if a spell or ability an opponent controls causes you to discard CARDNAME, put
+    // it onto the battlefield instead". Only an effect discard by the card's opponent replaces; a cost, a cleanup or
+    // cycling discard, or the owner's own effect, does not. The server can't enter the card from a discard step yet,
+    // so a discard that does match is refused (by hand) rather than sent to the graveyard.
+    if (toGraveyard && affected && origin == QLatin1String("Hand") && !affected->getFaceDown() &&
+        cause == DiscardCause::Effect) {
+        const rules::CardFace *ownFace = faceOf(library, affected);
+        for (const rules::ScriptAbility &r : ownFace ? ownFace->replacements : QList<rules::ScriptAbility>()) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*ownFace, r);
+            if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.redirect.activeInHand ||
+                !spec.redirect.enterBattlefield) {
+                continue;
+            }
+            if (causeControllerId >= 0 && affectedOwner && causeControllerId == affectedOwner->getPlayerId()) {
+                continue; // the owner's own spell or ability
+            }
+            verdict.blocker = affected;
+            return verdict;
         }
     }
     if (toGraveyard) {

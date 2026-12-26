@@ -2987,8 +2987,10 @@ public:
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {
-                const effectsupport::MoveVerdict verdict = moveVerdict(
-                    *library, livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                const effectsupport::MoveVerdict verdict =
+                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
+                                noticePlayerId); // the caster controls the spell or ability that discards
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (verdict.blocker || (verdict.redirector && !madness)) {
                     skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
@@ -2998,6 +3000,7 @@ public:
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
                 step.discarded = chosen;
+                step.causeControllerId = noticePlayerId; // the caster controls the spell or ability that discards
                 discards.append(step);
             }
         }
@@ -5449,8 +5452,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // each later pass the same way instead of splicing the raw SVars. An optional loop does it once the
             // player has said yes (t8-818d), so the next coin is not flipped before the answer.
             bool late = false;
-            if ((!same || askingPass) && !rules::isOptionalRepeat(link)) {
-                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then).
+            const bool optionalLoop = rules::isOptionalRepeat(link);
+            if (!same || (askingPass && !optionalLoop)) {
+                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then), but not in
+                // an optional loop: there such a link stays by hand.
                 late = std::any_of(raw.cbegin(), raw.cend(),
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
@@ -5460,11 +5465,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               one.has(QStringLiteral("UnlessCost")) ||
                                               one.api == QLatin1String("RepeatEach");
                                    }) &&
-                       std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
-                           QSet<QString> seenBranches;
-                           return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
-                                  one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
-                       });
+                       std::none_of(raw.cbegin(), raw.cend(),
+                                    [&expandedSvars, optionalLoop](const rules::ScriptAbility &one) {
+                                        QSet<QString> seenBranches;
+                                        return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
+                                               (optionalLoop && (one.has(QStringLiteral("Optional")) ||
+                                                                 one.has(QStringLiteral("UnlessCost")))) ||
+                                               one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
+                                    });
             }
             if (!same && !late) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -16650,7 +16658,10 @@ QString runResolveSegment(SegmentContext &seg,
                     continue;
                 }
                 const effectsupport::MoveVerdict verdict = moveVerdict(
-                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                    step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
+                                                : effectsupport::DiscardCause::Unknown,
+                    false, {}, step.causeControllerId);
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (!verdict.blocker && verdict.redirector && !madness &&
                     verdict.zone == QLatin1String(ZoneNames::EXILE)) {
@@ -16929,8 +16940,8 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
     // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
     // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
-                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !adventureExile &&
+                             !omenToLibrary && !fizzled && !card->getFaceDown() &&
                              face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&

@@ -7362,7 +7362,10 @@ void checkTrigger(const CardFace &face,
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
-    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers &&
+    const bool rememberedPlayerFilter = spec.player == TriggerSpec::PlayerFilter::Remembered ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
+    if (spec.event == TriggerSpec::Event::Phase && rememberedPlayerFilter && !remembers &&
         trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("trigger:remembered"));
     }
@@ -10254,6 +10257,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // manual.
             entry.recognised = true;
             prefixed(ExtraCostChoice::forFace(face).reasons);
+        } else if (entry.family == QLatin1String("MayFlashSac")) {
+            // KW-MAYFLASHSAC: the server allows the early cast and sacrifices the permanent at the end step.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("MayFlashCost")) {
             // FLASH-FOR-A-PRICE: the server allows the early cast and charges the generic amount; any other cost
             // (tapping creatures, beholding) is not read and grants nothing.
@@ -10290,6 +10296,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+            }
+        } else if (entry.family == QLatin1String("Casualty")) {
+            // CASUALTY (CR 702.153): the optional sacrifice is asked as the spell is cast (ExtraCostChoice); the
+            // copy trigger is written by CardScript::parse.
+            entry.recognised = true;
+            if (!ExtraCostChoice::forFace(face).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Casualty.shape"));
             }
         } else if (entry.family == QLatin1String("Teamwork")) {
             // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast

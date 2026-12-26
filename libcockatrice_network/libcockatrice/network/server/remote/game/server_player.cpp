@@ -1912,6 +1912,7 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
     if (!library || !card) {
         return {};
     }
+    const serverrules::BoardEvalScope evalScope(game, *library); // #3911: only reads, so the board is worked out once
     // A split card in hand has no single face (CR 709.4), but a static can still give it miracle.
     const rules::CardFace *face = serverrules::faceOf(*library, card);
     for (const QString &line : face ? face->keywords : QStringList()) {
@@ -3298,7 +3299,8 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
             if (answered.teamworkPower > 0) {
                 spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
             } else if (answered.optional) {
-                spell->setBargained(index == 0 ? 1 : 0);
+                // Casualty: the copy needs the sacrifice itself, so it is recorded when the payment makes it.
+                spell->setBargained(index == 0 && !answered.casualty ? 1 : 0);
             }
         }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");

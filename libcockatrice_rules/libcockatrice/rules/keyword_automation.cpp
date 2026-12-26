@@ -122,7 +122,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Hideaway)", K::Read);
     add(R"(Embalm)", K::Read);
     add(R"(Cipher)", K::Read);
-    add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Casualty)", K::Read);
     add(R"(Unleash)", K::Read);
     add(R"(Transmute)", K::Read);
     add(R"(Skulk)", K::Read);
@@ -151,13 +151,13 @@ QList<KeywordAutomation> buildTable()
     add(R"(Jump-start)", K::Read);
     add(R"(Freerunning)", K::Read);
     add(R"(Enlist)", K::Read);
-    add(R"(Conspire)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Conspire)", K::Read);
     add(R"(Champion)", K::Read);
     add(R"(All creatures able to block CARDNAME do so.)", K::Read);
     add(R"(Surge)", K::Read);
     add(R"(Read ahead)", K::Read);
     add(R"(Ravenous)", K::Read);
-    add(R"(MayFlashSac)", K::Manual, R"(work around the refusal; pay the extra mana or sacrifice at clean-up)");
+    add(R"(MayFlashSac)", K::Read);
     add(R"(Haunt)", K::Read);
     add(R"(Companion)", K::Read);
     add(R"(Beam me up)", K::Read);
@@ -196,7 +196,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Prevent all combat damage that would be dealt to and dealt by CARDNAME.)", K::Read);
     add(R"(MayEffectFromOpeningDeck)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Fortify)", K::Read);
-    add(R"(Double agenda)", K::Partly, R"(the server picks the secret names; only the first is read by NamedCard)");
+    add(R"(Double agenda)", K::Partly, R"(the server picks the two secret names; turn it face up by hand)");
     add(R"(Decayed)", K::Read);
     add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
     add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);

@@ -445,6 +445,58 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         out.texts.append(QStringLiteral("Don't pay"));
         return out;
     }
+    // CR 702.153 Casualty N: "as you cast this spell, you may sacrifice a creature with power N or greater". An
+    // optional additional cost: the sacrifice, or "Don't pay"; the answer is recorded (as the bargained state) for the
+    // copy trigger CardScript::parse writes.
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("Casualty") || out.has) {
+            continue;
+        }
+        out.has = true;
+        out.optional = true;
+        out.casualty = true;
+        bool numeric = false;
+        const int power = fields.size() == 2 ? fields.at(1).trimmed().toInt(&numeric) : 0;
+        if (!numeric || power < 1 || power > 100) {
+            out.reasons.append(QStringLiteral("keyword:Casualty.shape"));
+            continue;
+        }
+        const QString text = QStringLiteral("Sac<1/Creature.powerGE%1/creature with power %1 or greater>").arg(power);
+        const Cost cost = Cost::parse(text);
+        out.options.append(cost);
+        out.texts.append(extraCostLabel(cost, text));
+        out.reasons.append(extraCostOptionProblems(cost));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+    }
+    // CR 702.78 Conspire: "as you cast this spell, you may tap two untapped creatures you control that share a color
+    // with it. When you do, copy it". An optional additional cost: the two-creature tap, or "Don't pay"; like Casualty,
+    // the copy needs the payment itself, so it is recorded when the tap is made.
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("Conspire") || out.has) {
+            continue;
+        }
+        out.has = true;
+        out.optional = true;
+        out.casualty = true;
+        if (fields.size() != 1) {
+            out.reasons.append(QStringLiteral("keyword:Conspire.shape"));
+            continue;
+        }
+        const QString text = QStringLiteral(
+            "tapXType<2/Creature.SharesColorWith Self/untapped creatures you control that share a color with it>");
+        const Cost cost = Cost::parse(text);
+        out.options.append(cost);
+        out.texts.append(QStringLiteral("Tap two untapped creatures you control that share a color with this spell"));
+        out.reasons.append(extraCostOptionProblems(cost));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+    }
+    if (out.has) {
+        return out;
+    }
     // CR 702.194 Teamwork N: "as an additional cost to cast this spell, you may tap any number of untapped creatures
     // you control with total power N or more". Optional: the tap, or "Don't pay"; the answer records the teamwork
     // state.

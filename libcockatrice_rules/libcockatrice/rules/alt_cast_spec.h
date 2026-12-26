@@ -172,6 +172,7 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
 struct ExtraCostChoice
 {
     bool has = false;      ///< the face has the keyword
+    bool casualty = false; ///< `K:Casualty:N`: option 0 is the sacrifice; the server records it once it is paid
     bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
     /// `K:Teamwork:N` (CR 702.194): optional too; option 0 taps any number of creatures (the cost holds a one-creature
     /// tap pick that the payment widens) whose total power is at least this. Zero for every other choice.
@@ -352,8 +353,8 @@ struct AlternativeCostStatic
     /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
     /// spell impended, which its time counters and loss of creature type read
     bool impending = false;
-    /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell bestowed,
-    /// which makes it an Aura spell with enchant creature
+    /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell
+    /// bestowed, which makes it an Aura spell with enchant creature
     bool bestow = false;
     /// `Warp$ True`: made by CardScript::parse from `K:Warp:<cost>` (CR 702.185); paying it marks the spell warped,
     /// which its end-step exile rider reads

@@ -696,7 +696,8 @@ bool finishPayBefore(Server_Game *game,
         for (Server_Card *c : chosen) {
             const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
                 library, serverrules::livePlayers(game), c, controller, controller, QStringLiteral("Hand"),
-                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
+                controller->getPlayerId()); // the entering card's controller pays its own discard
             if (exile && !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 toExile.append(c);
             } else {
@@ -719,7 +720,7 @@ bool finishPayBefore(Server_Game *game,
             }
             for (const Server_Card *c : toExile) {
                 if (Server_Card *gone = exile ? exile->getCard(c->getId()) : nullptr) {
-                    step.discardedCardIds.append(gone->getId()); // undo brings it back from exile
+                    step.discardedCardIds.append(gone->getId());        // undo brings it back from exile
                     game->noteDiscard(gone, controller->getPlayerId()); // still discarded (CR 701.9c), but exiled
                 }
             }
@@ -1733,7 +1734,8 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
         for (const Server_Card *candidate : candidates) {
             const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
                 library, serverrules::livePlayers(game), candidate, controller, controller, QStringLiteral("Hand"),
-                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
+                controller->getPlayerId()); // the entering card's controller pays its own discard
             const bool toExile = verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE) &&
                                  !verdict.shuffle && !verdict.madness && !verdict.reveal;
             if (verdict.blocker || (verdict.redirector && !toExile)) {

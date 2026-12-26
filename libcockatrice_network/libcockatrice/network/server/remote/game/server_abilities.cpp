@@ -1159,6 +1159,10 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
         check.unsupported = true;
         return check;
     }
+    // #3911: only reads, so the board is worked out once for the card's own face and what it is granted.
+    const Server_CardZone *checkedZone = card->getZone();
+    const serverrules::BoardEvalScope evalScope(
+        checkedZone && checkedZone->getPlayer() ? checkedZone->getPlayer()->getGame() : nullptr, library);
     const serverrules::FaceChoice choice = serverrules::chooseFace(library, card);
     if (!choice.script) {
         check.reason = QStringLiteral("no card script for this card");

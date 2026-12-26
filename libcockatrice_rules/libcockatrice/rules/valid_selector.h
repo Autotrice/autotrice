@@ -474,6 +474,8 @@ struct CardFacts
     /// E7: the card name the source stored (NameCard, `Server_Card::chosenName`), for `NamedCard`. Read with
     /// sourceChosenKnown; an empty name (nothing named yet) matches nothing.
     QString sourceChosenName;
+    /// Double agenda: every name the source stored; `NamedCard` matches any of them. Empty: only sourceChosenName.
+    QStringList sourceChosenNames;
     /// E3: `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
     /// sourceChosenModeKnown is false when the facts were built without a source.
     bool sourceChosenModeKnown = false;
