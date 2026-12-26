@@ -93,7 +93,7 @@ public:
 };
 
 const char *kPassageHead =
-    "Name:%1\nManaCost:no cost\nTypes:Land\n"
+    "Name:%1\nManaCost:no cost\nTypes:Land Forest\n"
     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseBasic | "
     "ReplacementResult$ Updated\n"
     "SVar:DBChooseBasic:DB$ ChooseType | ETB$ True | Type$ Basic Land | SubAbility$ DBTap\n";
@@ -358,6 +358,7 @@ TEST_F(T81038MultiversalPassageTest, TheRealMultiversalPassageIsSupported)
     const rules::FaceSupport support = rules::checkSupport(face);
     EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(' ').toStdString();
     EXPECT_FALSE(support.etbVetoed) << support.vetoReasons.join(' ').toStdString();
+    EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(' ').toStdString();
 }
 
 TEST_F(T81038MultiversalPassageTest, ATapFollowUpWithoutAPayLifeCostStaysManual)
@@ -365,7 +366,10 @@ TEST_F(T81038MultiversalPassageTest, ATapFollowUpWithoutAPayLifeCostStaysManual)
     for (const char *name : {"Test Passage Plain", "Test Passage Mana", "Test Passage Reveal", "Test Passage Opp"}) {
         const rules::CardFace &face = faceOf(game, server, name);
         EXPECT_FALSE(rules::EtbChooseSpec::parse(face).isReadable()) << name;
-        EXPECT_TRUE(rules::checkSupport(face).vetoed) << name;
+        const rules::FaceSupport support = rules::checkSupport(face);
+        EXPECT_TRUE(support.vetoed) << name;
+        EXPECT_TRUE(rules::EtbChooseSpec::parse(face).unsupported.contains(QStringLiteral("etbchoose:subability")))
+            << name;
     }
 }
 
@@ -387,6 +391,7 @@ TEST_F(T81038MultiversalPassageTest, PayingTheLifeLeavesItUntappedAndTheLandIsTh
     ASSERT_EQ(tapForMana(land, tapGes), Response::RespOk);
     EXPECT_TRUE(land->getTapped());
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
+    EXPECT_LE(pool(players[0], QStringLiteral("g")), 0) << "the printed Forest type was lost (CR 305.7)";
 }
 
 TEST_F(T81038MultiversalPassageTest, DecliningTheLifeEntersTapped)

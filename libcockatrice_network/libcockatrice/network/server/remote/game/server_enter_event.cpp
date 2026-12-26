@@ -2308,8 +2308,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
             // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
-            // the land is the chosen type because of the choice its as-enters replacement makes, so that line does not
-            // take the replacement itself away (its mana abilities are read by the mana code, CR 305.7).
+            // the land is the chosen type because of the choice its as-enters replacement makes, so any self-affecting
+            // chosen-type grant is kept out of the later steps that gate the replacement itself, so it does not
+            // take the replacement away (its mana abilities are read by the mana code, CR 305.7).
             if (!(ts.isSelf && grant.chosenType)) {
                 otherSteps.append(grantSteps.last());
             }
