@@ -75,6 +75,5 @@
         "offers": []
       }
     }
-  ],
-  "xfail": "#2970: the pick from exile is reported supported but the server refuses the last step (a ChangeZone without a target is not resolved by the server yet)"
+  ]
 }
