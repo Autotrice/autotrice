@@ -324,6 +324,8 @@ public:
         }
         if (emblem && !entry.abilities.isEmpty()) {
             entry.emblemCardId = emblem->getId();
+            entry.emblemName = emblemName;
+            entry.emblemText = emblemText;
             if (entry.remembers || entry.remembersPlayer) {
                 // The carried abilities read the effect's memory as their own (`Defined$ Remembered`): the card keeps
                 // the same set, by object identity.

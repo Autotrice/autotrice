@@ -3414,7 +3414,9 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     for (int i = rules->abilityEmblems.size() - 1; i >= 0; --i) {
         const QPair<int, int> shown = rules->abilityEmblems.at(i);
         const bool live = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
-                                      [&](const EffectStatic &e) { return e.emblemCardId == shown.second; });
+                                      [&](const EffectStatic &e) {
+                                          return e.emblemCardId == shown.second && e.controllerId == shown.first;
+                                      });
         if (live) {
             continue;
         }
@@ -10174,7 +10176,7 @@ bool Server_Game::lapsedSince(EffectStatic &effect, int from) const
     return false;
 }
 
-void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack)
+void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack, GameEventStorage &ges)
 {
     // Points @p object at its card again when that is back in the zone it was watched in.
     const auto cameBack = [&](RememberedObject &object) {
@@ -10217,7 +10219,35 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
         const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
                                          [&entry](const EffectStatic &other) { return other.id == entry.id; });
         if (whole && !running) {
+            // T8-834: pruneEffectStatics took the command-zone card of an ability-carrying effect away when it ended;
+            // make it again (with the id it had when that is free) so the carried abilities are offered once more.
+            if (entry.emblemCardId >= 0 && !entry.isPermanent() && !entry.emblemName.isEmpty()) {
+                auto *owner = qobject_cast<Server_Player *>(getPlayers().value(entry.controllerId, nullptr));
+                Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+                if (command && !command->getCard(entry.emblemCardId)) {
+                    owner->setNextTokenId(entry.emblemCardId);
+                    Server_Card *emblem = owner->createTokenCard(command, {entry.emblemName, QString()},
+                                                                 int(command->getCards().size()), 0, entry.emblemText,
+                                                                 true, ges, false);
+                    entry.emblemCardId = emblem ? emblem->getId() : -1;
+                    if (emblem && (entry.remembers || entry.remembersPlayer)) {
+                        QList<Server_Card *> rememberedCards;
+                        for (const RememberedObject &object : entry.remembered) {
+                            if (Server_Card *found = serverrules::rememberedCard(this, object)) {
+                                rememberedCards.append(found);
+                            }
+                        }
+                        emblem->setRemembered(rememberedCards, entry.rememberedPlayers, true);
+                    }
+                }
+            }
             rules->effectStatics.append(entry);
+            if (entry.emblemCardId >= 0 && !entry.isPermanent()) {
+                const QPair<int, int> shown{entry.controllerId, entry.emblemCardId};
+                if (!rules->abilityEmblems.contains(shown)) {
+                    rules->abilityEmblems.append(shown);
+                }
+            }
         }
     }
     // Newest first, so that every index is the place the card had. An effect that has ended since stays ended.

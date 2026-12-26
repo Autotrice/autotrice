@@ -45,6 +45,8 @@ struct EffectStatic
     /// offered on @ref emblemCardId, the display card in its controller's command zone, like a permanent's.
     QStringList abilities;
     int emblemCardId = -1; ///< the command-zone card carrying @ref abilities, -1 when there is none
+    QString emblemName;    ///< that card's name and text, kept so an undo can make it again after it ended
+    QString emblemText;
     /// How long it lasts (D2 DURATION-EFFECTS). EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
     /// (`UntilYourNextTurn`) when its controller's next turn begins; permanent() (an emblem, FX-S3) is kept past the
     /// end of the turn; endOfCombat() (`UntilEndOfCombat`) see serverrules::expireEndOfCombatEffects. A delayed trigger

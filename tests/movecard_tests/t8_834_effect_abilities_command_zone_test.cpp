@@ -362,3 +362,33 @@ TEST_F(Fixture, EmblemOfAnEndOfTurnEffectLeavesTheCommandZoneWhenTheEffectEnds)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(command->getCards().size(), 0);
 }
+
+TEST_F(Fixture, EmblemCleanupMatchesTheControllerWhenTwoPlayersShareACardId)
+{
+    startGame(true);
+    GameEventStorage ges;
+    Server_Card *first = put(players[0], "Test Short Idol", ZoneNames::STACK);
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
+    Server_Card *second = put(players[1], "Test Short Idol", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(resolve(players[1], second, ges), Response::RespOk);
+    Server_CardZone *command0 = zone(players[0], ZoneNames::COMMAND);
+    Server_CardZone *command1 = zone(players[1], ZoneNames::COMMAND);
+    ASSERT_EQ(command0->getCards().size(), 1);
+    ASSERT_EQ(command1->getCards().size(), 1);
+    // Card ids count from 0 for each player, so the two emblems carry the same id.
+    EXPECT_EQ(command0->getCards().first()->getId(), command1->getCards().first()->getId());
+
+    const QList<EffectStatic> effects = game->getEffectStatics();
+    ASSERT_EQ(effects.size(), 2);
+    for (const EffectStatic &effect : effects) {
+        if (effect.controllerId == players[0]->getPlayerId()) {
+            game->removeEffectStatic(effect);
+        }
+    }
+    GameEventStorage pruneGes;
+    game->pruneEffectStatics(pruneGes);
+    EXPECT_EQ(command0->getCards().size(), 0);
+    EXPECT_EQ(command1->getCards().size(), 1);
+}
