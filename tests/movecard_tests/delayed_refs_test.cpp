@@ -744,6 +744,22 @@ TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromExileWithThreeCount
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }
 
+// t8-926: the Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature to
+// the Herb's controller: the server leaves it to the players (the sacrifice is not undone silently, nothing returns).
+TEST_F(DelayedRefsTest, HeartShapedHerbLeavesAStolenCreatureToThePlayers)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setAnnotation(QStringLiteral("Owner: %1").arg(QString::fromStdString(players[1]->getUserInfo()->name())));
+    Server_Card *spell = place(players[0], "Test Herb Grave", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_NE(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
 TEST_F(DelayedRefsTest, LifelineReturnsEachPlayersCreatureToItsOwner)
 {
     startGame();

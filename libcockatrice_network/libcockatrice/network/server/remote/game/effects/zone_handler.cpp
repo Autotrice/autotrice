@@ -6066,6 +6066,14 @@ private:
                 if (const QString reason = findOwner(ctx.game, card, holder, owner); !reason.isEmpty()) {
                     return reason;
                 }
+                // t8-926: Heart-Shaped Herb returns the creature under its OWNER's control, but GainControl$ True
+                // gives it to the caster. A creature the caster sacrificed that they only controlled (stolen) is
+                // not theirs to get back: leave it to the player.
+                if (!anyOrigin && cardAnyOrigin && spec.gainControl && owner != holder) {
+                    return QStringLiteral("%1 is controlled by someone other than its owner, so it must return under "
+                                          "its owner's control; resolve it by hand")
+                        .arg(nameOf(card));
+                }
             } else {
                 owner = holder;
             }
