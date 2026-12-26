@@ -3463,16 +3463,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.colors.clear();
             }
             facts.cmcKnown = true;
-            facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+            facts.cmc = card->getCopyMods().noManaCost ? 0 : rules::ManaCost::parse(face->manaCost).manaValue();
             // CR 712.8e: a transforming card's back face (a Disturb spell, a transformed permanent) has the mana value
             // of the front face's mana cost, not its own "no cost".
             if (const auto lookup = library.find(card->getName());
-                lookup && lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
-                lookup.script->faces.size() > 1 && face == &lookup.script->faces[1]) {
+                lookup && !card->getCopyMods().noManaCost &&
+                lookup.script->alternateMode == QLatin1String("DoubleFaced") && lookup.script->faces.size() > 1 &&
+                face == &lookup.script->faces[1]) {
                 facts.cmc = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
             }
             facts.manaCostKnown = true;
-            facts.manaCost = face->manaCost;
+            facts.manaCost = card->getCopyMods().noManaCost ? QString() : face->manaCost;
             if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
                 applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
             }
