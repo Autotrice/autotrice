@@ -232,7 +232,7 @@ TEST(T5EffectStaticContinuous, AContinuousLineWithNothingToRunIsANoOp)
         parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | Description$ You get 20% cooler."));
     EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
     // An unknown key is never a no-op.
-    const EffectStaticSpec unknown = parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | ControlVote$ True"));
+    const EffectStaticSpec unknown = parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | NoSuchKey$ True"));
     EXPECT_FALSE(unknown.supported());
     EXPECT_TRUE(unknown.reasons.contains(QStringLiteral("static:mode.Continuous"))) << joined(unknown).toStdString();
 }

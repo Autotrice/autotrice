@@ -6790,6 +6790,10 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // Only an Effect remembers the players this gate counts.
+    if (spec.designation == TriggerSpec::DesignationCondition::RememberedPlayerCounters && !effectHosted) {
+        reasons.append(QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".CheckDefinedPlayer"));
+    }
     // A printed SpellCast trigger fills them from the board when the cast is judged (bindSpellX).
     const bool spellCastFillsRefs =
         !effectHosted && !delayed && spec.event == TriggerSpec::Event::SpellCast && spec.spellFilter.isSupported();
@@ -9334,6 +9338,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Embalm")) {
+            // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
+            // cost it can't write, or a second line, stays manual.
+            entry.recognised = true;
+            int sameKind = 0;
+            for (const QString &other : face.keywords) {
+                sameKind += other.section(QLatin1Char(':'), 0, 0).trimmed() == entry.family ? 1 : 0;
+            }
+            if (sameKind != 1 ||
+                graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Embalm.shape"));
             }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
