@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -58,7 +59,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -178,6 +179,10 @@ const char *kScripts[][2] = {
               "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
               "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredDefender.Opponent & Valid "
               "Planeswalker.TriggeredDefender | NumDmg$ 1\n"},
+    {"roustabout", "Name:Test Roustabout\nManaCost:1 R\nTypes:Creature Devil\nPT:2/2\n"
+                   "T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigDealDamage\n"
+                   "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredDefender.Opponent & Valid "
+                   "Planeswalker.TriggeredDefender | NumDmg$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -198,7 +203,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post", "Test Banner",
           "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger", "Test Samurai",
-          "Test Clasher", "Test Crown Guard", "Test Most Guard", "Test Rich Guard", "Test Rider"}) {
+          "Test Clasher", "Test Crown Guard", "Test Most Guard", "Test Rich Guard", "Test Rider", "Test Roustabout"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -397,6 +402,30 @@ protected:
         return response;
     }
 
+    static constexpr int kDeclareBlockers = 6;
+
+    Response::ResponseCode block(Server_Player *player, const Server_Card *blocker, const Server_Card *attacked)
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blocker->getId());
+        cmd.set_attacker_player_id(players[0]->getPlayerId());
+        cmd.set_attacker_card_id(attacked->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareBlocker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirmBlockers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
     /// Puts @p name on player 0's battlefield and declares it against @p defender.
     Server_Card *attacker(const QString &name, int defender = 1, int defenderCard = -1)
     {
@@ -459,6 +488,48 @@ TEST_F(TriggeredDefenderDamageTest, AttackedPlaneswalkerTakesTheDamageNotItsCont
     EXPECT_EQ(players[1]->getLifeTotal(), life) << "a planeswalker's controller is not hurt";
     const int after = loyalty(walker);
     EXPECT_EQ(after, before - 1) << "one loyalty is lost";
+}
+
+TEST_F(TriggeredDefenderDamageTest, BlockedAttackerOfAPlaneswalkerDamagesTheWalkerNotItsController)
+{
+    startGame();
+    Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
+    ASSERT_TRUE(walker->setCounter(0, 3));
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *roustabout = attacker("Test Roustabout", 1, walker->getId());
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(block(players[1], blocker, roustabout), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the trigger is automated";
+    const int life = players[1]->getLifeTotal();
+    const int before = loyalty(walker);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offers(players[0]).first()->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life) << "a planeswalker's controller is not hurt";
+    EXPECT_EQ(loyalty(walker), before - 1);
+}
+
+TEST_F(TriggeredDefenderDamageTest, BlockedAttackerOfAPlayerDamagesThePlayer)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *roustabout = attacker("Test Roustabout", 1);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(block(players[1], blocker, roustabout), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = players[1]->getLifeTotal();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offers(players[0]).first()->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 1);
 }
 
 } // namespace

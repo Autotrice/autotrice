@@ -441,6 +441,7 @@ set(MOVECARD_GROUPED_TESTS
     zero_amount_looks_test
     t8_672_replicating_terror_test
     t8_677_coin_and_dice_effects_test
+    t8_798_triggered_defender_damage_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test
