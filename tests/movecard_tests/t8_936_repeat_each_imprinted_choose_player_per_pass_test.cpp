@@ -459,7 +459,8 @@ TEST_F(DackPassTest, OpponentConcedingMidResolveNeverFinishesTheResolveWithoutMo
     ResponseContainer crc(0);
     leaver->cmdConcede(concede, crc, cges);
     const Response::ResponseCode code = answer({0});
-    // Either the answer is refused, or the resolve really handed the creatures over: never "answered" with nothing done.
+    // Either the answer is refused, or the resolve really handed the creatures over: never "answered" with nothing
+    // done.
     EXPECT_TRUE(code != Response::RespOk || BEARS(0) == 0) << "the resolve finished without moving the creatures";
 }
 
