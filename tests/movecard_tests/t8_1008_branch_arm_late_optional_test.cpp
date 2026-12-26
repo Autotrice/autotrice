@@ -46,7 +46,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -469,7 +469,7 @@ TEST_F(T8LateOptionalRun, YesRemovesTheCountersAndTransforms)
     GameEventStorage ges;
     charge(3, ges);
     EXPECT_EQ(::charge(amulet), 4) << "the counter lands before the question";
-    ASSERT_NE(game->getPendingResolve(), nullptr) << "the you-may is asked once the count holds";
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the you-may is asked once the count holds; charge " << ::charge(amulet) << " face " << amulet->getActiveFace().toStdString() << "\n" << gaps().join('\n').toStdString();
     GameEventStorage answer;
     ASSERT_EQ(say(true, answer), Response::RespOk) << refusalOf(answer).toStdString();
     EXPECT_EQ(refusalOf(answer), QString()) << gaps().join('\n').toStdString();

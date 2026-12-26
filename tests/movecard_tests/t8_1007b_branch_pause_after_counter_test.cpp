@@ -48,7 +48,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -113,10 +113,14 @@ const char *kScripts[][2] = {
     {"pauserskip",
      "Name:Test Pauser Skip\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap | SubAbility$ DBMissing\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
-    // A two-link arm: the GainLife after the TapAll runs on the same verdict as the TapAll.
+    // A two-link arm: the TapAll after the gated GainLife runs on the same verdict.
     {"pausertwo",
      "Name:Test Pauser Two\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBTap\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1 | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\n"
+     "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBGain\n"
+     "SVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1 | "
+     "SubAbility$ DBTap\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature.YouCtrl\n"},
 };
 
 

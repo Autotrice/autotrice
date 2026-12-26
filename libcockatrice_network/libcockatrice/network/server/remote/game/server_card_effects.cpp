@@ -7637,7 +7637,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         rules::ScriptAbility toRun = link;
         if (lateOptional) {
-            toRun.params.append({QStringLiteral("__OptionalLate"), QStringLiteral("1")});
+            toRun.params.append({QStringLiteral("OptionalLateDescription"), QStringLiteral("1")});
         }
         if (link.api == QLatin1String("CopySpellAbility") && rememberedCardGate(link)) {
             // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was
@@ -13792,7 +13792,7 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (!gate.isEmpty()) {
             return gate;
         }
-        if (link.has(QStringLiteral("__OptionalLate"))) {
+        if (link.has(QStringLiteral("OptionalLateDescription"))) {
             // t8-1008: the "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
             // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
             // 608.2d). No: the link does nothing (a RememberAmount$ link leaves the known 0 the expansion recorded).
