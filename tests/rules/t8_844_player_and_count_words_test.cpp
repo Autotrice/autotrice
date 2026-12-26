@@ -80,6 +80,22 @@ TEST(PlayerAndCountWords844, PayLifeInsteadOnOtherSubjectsStaysRefused)
     EXPECT_NE(reasonsOf("S:Mode$ Continuous | Affected$ Player | AddKeyword$ PayLifeInsteadOf:B | Description$ x\n"),
               "");
     EXPECT_NE(reasonsOf("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf: | Description$ x\n"), "");
+    EXPECT_NE(
+        reasonsOf("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf:B & Banding | Description$ x\n"),
+        "");
+    EXPECT_NE(
+        reasonsOf("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf:B & Bogus | Description$ x\n"),
+        "");
+}
+
+TEST(PlayerAndCountWords844, PayLifeInsteadKeepsItsHostZoneAndGateChecks)
+{
+    EXPECT_NE(reasonsOf("S:Mode$ Continuous | Affected$ You | EffectZone$ Graveyard | AddKeyword$ PayLifeInsteadOf:B | "
+                        "Description$ x\n"),
+              "");
+    EXPECT_NE(reasonsOf("S:Mode$ Continuous | Affected$ You | CheckSVar$ Missing | SVarCompare$ EQ0 | "
+                        "AddKeyword$ PayLifeInsteadOf:B | Description$ x\n"),
+              "");
 }
 
 } // namespace
