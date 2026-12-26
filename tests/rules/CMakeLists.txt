@@ -274,6 +274,11 @@ cockatrice_add_test(NAME registered_condition_svar_rules_test SOURCES registered
 cockatrice_add_test(NAME copy_exceptions_rules_test SOURCES copy_exceptions_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t8_344_card_valued_references_smaller_keys_part_3_p3_test SOURCES t8_344_card_valued_references_smaller_keys_part_3_p3_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t8_346_card_valued_references_smaller_keys_part_3_p5_test SOURCES t8_346_card_valued_references_smaller_keys_part_3_p5_test.cpp LIBS libcockatrice_rules)
+# Both read docs/priority-decks; give them the tree root so they find it from any working directory.
+set_source_files_properties(
+  deck_audit_driver.cpp card_shape_driver.cpp PROPERTIES COMPILE_DEFINITIONS
+                                                         "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_shape_driver SOURCES card_shape_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_script_test SOURCES t8_127_card_valued_references_choicezone_test.cpp LIBS libcockatrice_rules)

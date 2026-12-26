@@ -23,11 +23,11 @@ endforeach()
 list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test t8_850_connive_multi_subject_test)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
-# gap_guard_test and replacement_gate_retire_test scan the sources; give them the tree root so they work from any
-# working directory (a relative __FILE__ would resolve against ctest's cwd, build/tests/movecard_tests).
+# These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
+# would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
-  gap_guard_test.cpp replacement_gate_retire_test.cpp PROPERTIES COMPILE_DEFINITIONS
-                                                                 "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+  gap_guard_test.cpp replacement_gate_retire_test.cpp t8_951_manifest_targeted_players_choose_from_hand_test.cpp
+  PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 
 foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
