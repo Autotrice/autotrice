@@ -159,6 +159,11 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability);
 
+/// CULTIST-REMOVE-ALL: `RemoveCounter | ValidTgts$ Permanent,Opponent | TargetMin$ 0 | TargetMax$ 1 | Defined$ Targeted
+/// | CounterType$ All | CounterNum$ All | RememberAmount$ True`: every counter comes off the one chosen permanent or
+/// opponent (nothing when none is chosen) and the total taken is remembered (`Count$RememberedNumber`).
+bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability);
+
 /// ASSIMILATE (effects/assimilate.cpp): the graveyard-to-battlefield `ChangeZone` an `Assimilate` link stands for, and
 /// @p svars plus the SVar that move's `StaticEffect$` names (the Borg artifact type change). Both sides use them.
 ScriptAbility assimilateAsChangeZone(const ScriptAbility &link);

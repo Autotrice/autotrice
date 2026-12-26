@@ -3079,6 +3079,7 @@ void checkParams(const ScriptAbility &ability,
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
                 !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined && !hauntingDefined &&
+                !removesAllFromPermanentOrOpponent(ability) &&
                 (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
@@ -6416,7 +6417,8 @@ void checkChain(const CardFace &face,
             const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
             const bool ownTarget =
                 ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined, ability) &&
-                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+                (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None ||
+                 removesAllFromPermanentOrOpponent(ability));
             if (!ancestorTarget && !ownTarget) {
                 reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
             }
@@ -6559,6 +6561,12 @@ void checkChain(const CardFace &face,
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
                 flow.rememberedDamagedPlayers = true;
+            }
+            if (key == QLatin1String("RememberAmount") && removesAllFromPermanentOrOpponent(ability) &&
+                !std::any_of(ability.params.cbegin(), ability.params.cend(),
+                             [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
+                // The total is worked out while the chain is planned (no target: 0), like the redirected excess.
+                flow.rememberedNumberPlanned = true;
             }
             if (key == QLatin1String("RememberRedirectedExcess") && ability.api == QLatin1String("DealDamage") &&
                 !std::any_of(ability.params.cbegin(), ability.params.cend(),

@@ -44,6 +44,22 @@ bool removesPlayerCounters(const ScriptAbility &ability)
     return spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported();
 }
 
+bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability)
+{
+    const auto is = [&](const char *key, const char *value) {
+        return ability.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    if (ability.api != QLatin1String("RemoveCounter") || !ability.has(QStringLiteral("ValidTgts")) ||
+        !is("Defined", "Targeted") || !is("CounterType", "All") || !is("CounterNum", "All") ||
+        !is("RememberAmount", "True") || !is("TargetMin", "0") || !is("TargetMax", "1") ||
+        ability.has(QStringLiteral("RememberRemoved")) || ability.has(QStringLiteral("UpTo")) ||
+        ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.players == TargetSpec::OpponentsOnly && spec.hasCards && spec.isSupported();
+}
+
 namespace
 {
 
@@ -304,7 +320,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None &&
-        !removesFromPermanentOrPlayer(ability)) {
+        !removesFromPermanentOrPlayer(ability) && !removesAllFromPermanentOrOpponent(ability)) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (!move) {
