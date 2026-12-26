@@ -3156,11 +3156,11 @@ bool pausableChain(const rules::CardFace &face,
             if (i >= links.size() || links.at(i).api != QLatin1String("Repeat")) {
                 return false;
             }
-        } else if (const int passes = step.isValid() && step.api == QLatin1String("RepeatEach")
-                                          ? (tokenCopyPassLinks(face, step, links, i) > 0
-                                                 ? tokenCopyPassLinks(face, step, links, i)
-                                                 : playerPassLinks(face, step, links, i))
-                                          : 0;
+        } else if (const int passes =
+                       step.isValid() && step.api == QLatin1String("RepeatEach")
+                           ? (tokenCopyPassLinks(face, step, links, i) > 0 ? tokenCopyPassLinks(face, step, links, i)
+                                                                           : playerPassLinks(face, step, links, i))
+                           : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||

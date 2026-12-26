@@ -127,7 +127,7 @@ protected:
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
-    QString refusal; ///< the game-log notice of the last resolve, when the server refused it
+    QString refusal;       ///< the game-log notice of the last resolve, when the server refused it
     QList<int> askedOrder; ///< the responders of the prompts, in the order asked
 
     void SetUp() override
@@ -358,6 +358,7 @@ TEST_F(GuffTest, UndoWhileAskedPutsEveryCardBack)
     EXPECT_EQ(countNamed(players[1], ZoneNames::STACK, "Guff Rewrites History"), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Alpha"), alphaBefore - 1); // castGuff() draws the bear out of the deck
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Alpha"),
+              alphaBefore - 1); // castGuff() draws the bear out of the deck
     EXPECT_EQ(countNamed(players[1], ZoneNames::DECK, "Test Beta"), betaBefore - 1);
 }
