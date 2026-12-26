@@ -2434,8 +2434,8 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
     who = rest.mid(name.size()).trimmed();
     QString damagedBy;
     int damagedCount = 0;
-    return !who.isEmpty() &&
-           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount));
+    return !who.isEmpty() && (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount) ||
+                              who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource"));
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
@@ -4004,6 +4004,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                     }
                     controlled = hits >= damagedCount ? Match::Yes : unknown ? Match::Unknown : Match::No;
                 }
+            } else if (controlledWho == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource")) {
+                // The ability's source dealt combat damage to the controller this turn (Steel Hellkite).
+                controlled = card.controllerDamagedBySourceKnown
+                                 ? (card.controllerDamagedBySource ? Match::Yes : Match::No)
+                                 : Match::Unknown;
             } else {
                 controlled = controllerMatch(controllerSpec(controlledWho), card);
             }

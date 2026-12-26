@@ -119,6 +119,10 @@ struct CardFacts
     /// caller read the turn history (and it is not truncated).
     bool controllerDamagersKnown = false;
     std::vector<CardFacts> controllerDamagers;
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBySource`: whether the ability's source dealt combat damage
+    /// to the card's controller this turn. Known only where the caller had the source and the turn history.
+    bool controllerDamagedBySourceKnown = false;
+    bool controllerDamagedBySource = false;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.

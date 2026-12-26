@@ -4109,6 +4109,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     seen.insert(damage.source);
                     facts.controllerDamagers.push_back(damage.sourceFacts);
                 }
+                if (source) {
+                    // `Player.wasDealtCombatDamageThisTurnBySource`: the ability's source is one of those damagers.
+                    const auto key = qMakePair(quintptr(source), source->getZoneChanges());
+                    facts.controllerDamagedBySourceKnown = true;
+                    facts.controllerDamagedBySource = seen.contains(key);
+                }
             }
         }
         const QString &zoneName = zone->getName();
