@@ -173,7 +173,8 @@ struct EndStepDuty
         YourEndStep,
         EndOfCombat,
         YourUpkeep,
-        Upkeep
+        Upkeep,
+        Cleanup ///< the cleanup step: due as the turn ends, whether or not it was made in the end step
     };
     When when() const;
 };

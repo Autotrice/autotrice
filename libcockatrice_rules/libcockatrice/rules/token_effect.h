@@ -52,7 +52,10 @@ struct TokenEffect
         /// many counters of that kind as the put gave it (at most what it has). The count rides in the duty's
         /// conditionSourceZoneChanges. Never named by an `AtEOT$` value, so endStepFromName does not return them.
         RemoveP1P1Counters,
-        RemoveM1M1Counters
+        RemoveM1M1Counters,
+        /// Sacrificed at the beginning of the cleanup step (the turn ending), not the end step (K:MayFlashSac). Never
+        /// named by an `AtEOT$` value.
+        SacrificeCleanup
     } atEot = EndStep::None;
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.

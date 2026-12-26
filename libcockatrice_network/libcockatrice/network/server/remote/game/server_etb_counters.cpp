@@ -219,7 +219,7 @@ void applyEtbCounters(Server_Game *game,
         return;
     }
     // KW-MAYFLASHSAC (CR 603.7): it was cast with flash only the keyword gave, so its controller sacrifices it at the
-    // beginning of the next end step. A delayed trigger kept by the game; it follows the permanent and goes with it.
+    // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with it.
     if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
         bool already = false;
         for (const EndStepDuty &have : game->getEndStepDuties()) {
@@ -231,7 +231,7 @@ void applyEtbCounters(Server_Game *game,
             duty.playerId = controller->getPlayerId();
             duty.cardId = card->getId();
             duty.card = card;
-            duty.action = static_cast<int>(rules::TokenEffect::EndStep::Sacrifice);
+            duty.action = static_cast<int>(rules::TokenEffect::EndStep::SacrificeCleanup);
             duty.source = card->getName();
             game->addEndStepDuty(duty);
         }

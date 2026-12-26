@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -329,10 +330,62 @@ TEST_F(T8KwMayFlashSacTest, OffTimingCastIsAllowedAndSacrificedLater)
     EXPECT_EQ(game->getEndStepDuties().first().cardId, sac->getId());
     EXPECT_EQ(game->getEndStepDuties().first().what(), EndStepDuty::What::Sacrifice);
 
+    // The end step is not the cleanup step: the permanent is still there. The turn ending sacrifices it.
     game->setActivePhase(10);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    game->nextTurn();
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// Cast in the end step, it is sacrificed in that same turn's cleanup, not a turn later.
+TEST_F(T8KwMayFlashSacTest, CastInTheEndStepIsSacrificedInThatCleanup)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *sac = put(p, "Test Sac Reflexes", ZoneNames::HAND);
+    ASSERT_NE(sac, nullptr);
+    game->setActivePhase(10);
+    move(p, sac, ZoneNames::HAND, ZoneNames::STACK);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_EQ(pay(p, sac, ges).code, Response::RespOk);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(sac->getId());
+    ResponseContainer resolveRc(0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(p->cmdResolveCard(resolve, resolveRc, resolveGes), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    game->nextTurn();
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+// Undoing the resolution takes the permanent and its sacrifice duty back together.
+TEST_F(T8KwMayFlashSacTest, UndoResolveDropsTheDuty)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *sac = put(p, "Test Sac Reflexes", ZoneNames::HAND);
+    ASSERT_NE(sac, nullptr);
+    setPhase(p, 4);
+    move(p, sac, ZoneNames::HAND, ZoneNames::STACK);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_EQ(pay(p, sac, ges).code, Response::RespOk);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(sac->getId());
+    ResponseContainer resolveRc(0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(p->cmdResolveCard(resolve, resolveRc, resolveGes), Response::RespOk);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    Command_UndoResolve undo;
+    ResponseContainer undoRc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(p->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 0);
 }
 
 // Cast at sorcery timing the flash is not used, so nothing is owed.
