@@ -349,7 +349,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     ReplacementSpec::RunChain out;
     out.svar = svar;
     out.body = body;
-    if (draw) {
+    if (draw || line.api == QLatin1String("GameLoss")) {
         // D3: "the next time you would draw a card this turn ...", then the self-exile tail. The tail only ends the
         // Effect, so the body is read without it and the holder is used up once the body ran.
         const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
@@ -4703,6 +4703,18 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     return !out.spells.isEmpty() || out.activated || out.triggered;
 }
 
+/// t8-832: `Event$ GameLoss | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ <body>`: the line an Effect holds
+/// for its controller (Nira, Hellkite Duelist; Puresteel Angel's emblem; Stunning Reversal). Nothing else on the line.
+bool isHeldGameLossBody(const ScriptAbility &line)
+{
+    static const QSet<QString> keys = {"Event",       "ActiveZones", "ValidPlayer",
+                                       "ReplaceWith", "Description", "Secondary"};
+    return line.kind == QLatin1String("Event") && line.api == QLatin1String("GameLoss") &&
+           line.has(QStringLiteral("ReplaceWith")) && onlyKeys(line, keys) &&
+           line.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Command") &&
+           line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
+}
+
 /// S5c: `Event$ <GameLoss|GameWin> | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$
 /// CantHappen` (optionally `ValidLoseReason$` / `ValidWinReason$ <reason>`, or an `IsPresent$` gate): the player can't
 /// lose (win) the game. Any other line of the event (a `ReplaceWith$` body, a Command-zone emblem) is not read here
@@ -5081,7 +5093,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (inertEvents().contains(line.api)) {
+    // t8-832: a GameLoss line an Effect holds in the command zone, whose body runs instead of the loss ("the next time
+    // you would lose the game this turn, instead draw three cards and your life total becomes 5"). It is read as an
+    // ordinary run chain below, and the server runs it where it plans a player's loss. Any other body stays a notice.
+    const bool heldGameLossBody = isHeldGameLossBody(line);
+    if (inertEvents().contains(line.api) && !heldGameLossBody) {
         spec.kind = Inert;
         return spec;
     }
@@ -5099,6 +5115,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"LoseLife", LifeLossEvent},
         {"Draw", DrawEvent},
         {"DrawCards", DrawEvent},
+        {"GameLoss", GameLossEvent},
         {"AddCounter", AddCounterEvent},
         {"CreateToken", CreateTokenEvent},
         {"ProduceMana", ManaEvent},
@@ -5531,9 +5548,12 @@ const QSet<QString> &bodyAllowFor(const QString &event)
     static const QSet<QString> drawApis = {"WinsGame",      "LosesGame", "Cleanup",    "Dig",        "DigUntil",
                                            "GenericChoice", "Draw",      "ChangeZone", "PutCounter", "Mill",
                                            "Token",         "GainLife",  "DealDamage"};
+    // t8-832: what a held GameLoss body runs in place of the loss.
+    static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
+        {QStringLiteral("GameLoss"), gameLossApis},
         {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
@@ -5553,12 +5573,12 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
     // chain was judged above), so the line stays manual.
-    if (!runChain || !(events & DrawEvent)) {
+    if (!runChain || !(events & (DrawEvent | GameLossEvent))) {
         return false;
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
     // `Number$` only as the whole-instruction minimum and is never asked as a "may".
-    if (runChain->body.api == QLatin1String("Draw")) {
+    if (runChain->body.api == QLatin1String("Draw") && !(events & GameLossEvent)) {
         if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
             (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
             return true;
