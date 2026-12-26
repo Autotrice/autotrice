@@ -1411,6 +1411,10 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             visitAbility(player, source, face, ability, nullptr);
         }
     };
+    // Layer 4a: characteristic-defining lines apply before every other type change (CR 613.3).
+    for (const rules::ScriptAbility *line : selfCdaLines) {
+        visitAbility(qobject_cast<const Server_Player *>(zone->getPlayer()), card, selfFace, *line, nullptr);
+    }
     if (cache) {
         for (const BoardEvalCache::StaticCardRef &ref : cache->typeGrantCards) {
             visitSource(ref.player, ref.card, ref.printedFace);
@@ -1432,9 +1436,6 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     for (const CommandSource &commandSource : commandSources) {
         visitAbility(commandSource.player, commandSource.card, commandSource.face, *commandSource.ability, nullptr);
-    }
-    for (const rules::ScriptAbility *line : selfCdaLines) {
-        visitAbility(qobject_cast<const Server_Player *>(zone->getPlayer()), card, selfFace, *line, nullptr);
     }
     for (const EffectStaticSource &effect : effectTypeSources) {
         if (effect.controller && effect.card && effect.face) {

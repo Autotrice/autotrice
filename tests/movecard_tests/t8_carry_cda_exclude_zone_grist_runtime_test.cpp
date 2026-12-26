@@ -91,12 +91,16 @@ const char *kGrist = "Name:Test Grist\nManaCost:1 B G\nTypes:Legendary Planeswal
                      "S:Mode$ Continuous | Affected$ Card.Self | ExcludeZone$ Battlefield | SetPower$ 1 | "
                      "SetToughness$ 1 | AddType$ Creature & Insect | CharacteristicDefining$ True\n";
 
+const char *kAshes = "Name:Test Ashes\nManaCost:2\nTypes:Artifact\n"
+                     "S:Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddType$ Zombie\n";
+
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Grist", "main");
     }
+    deck.addCard("Test Ashes", "main");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -119,6 +123,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("grist", kGrist);
+        server.library.addScript("ashes", kAshes);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -257,4 +262,15 @@ TEST_F(GristTest, OnTheBattlefieldItIsOnlyAPlaneswalkerAndLeavingUndoesIt)
               Response::RespOk);
     Server_Card *dead = zone(players[0], ZoneNames::GRAVE)->getCards().last();
     EXPECT_TRUE(factsOf(dead).types.contains(QStringLiteral("Creature")));
+}
+
+TEST_F(GristTest, GraveyardTypeGrantSeesTheCdaCreatureType)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Ashes", ZoneNames::TABLE), nullptr);
+    Server_Card *card = place(players[0], "Test Grist", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    const rules::CardFacts facts = factsOf(card);
+    EXPECT_TRUE(facts.types.contains(QStringLiteral("Creature")));
+    EXPECT_TRUE(facts.types.contains(QStringLiteral("Zombie")));
 }
