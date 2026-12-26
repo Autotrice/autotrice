@@ -238,7 +238,8 @@ std::string makeDeck()
                              "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
                              "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
                              "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
-                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret",      "Test Jubilee",    "Test Suit",         "Test Selfsac"}) {
+                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret",
+                             "Test Jubilee",    "Test Suit",           "Test Selfsac"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

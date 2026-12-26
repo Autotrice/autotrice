@@ -3,10 +3,10 @@
 #include "effect_support.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
-#include "server_cant_actions.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
@@ -3233,7 +3233,8 @@ QList<Server_Card *> ManaTapper::sacrificeCandidates(const rules::ManaAbility &a
         }
         rules::CardFacts facts = serverrules::factsOf(library, candidate, true, false);
         facts.isSource = candidate == source;
-        if (ability.sacSelector.matches(facts) == rules::Match::Yes && serverrules::canSacrifice(candidate, true, player)) {
+        if (ability.sacSelector.matches(facts) == rules::Match::Yes &&
+            serverrules::canSacrifice(candidate, true, player)) {
             result.append(candidate);
         }
     }
@@ -7659,7 +7660,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                       : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
                         return refusedPayment(result, where.arg(source ? source->getName() : result.cardName));
                     }
-                    if (pick.kind == rules::AltCostPick::Sacrifice && !serverrules::canSacrifice(source, true, player)) {
+                    if (pick.kind == rules::AltCostPick::Sacrifice &&
+                        !serverrules::canSacrifice(source, true, player)) {
                         return refusedPayment(
                             result, QStringLiteral("%1 can't be sacrificed to pay a cost").arg(source->getName()));
                     }
