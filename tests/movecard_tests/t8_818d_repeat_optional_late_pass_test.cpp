@@ -103,6 +103,11 @@ const char *kScripts[][2] = {
                 "SVar:DBFlip:DB$ FlipCoin | WinSubAbility$ DBHeads | LoseSubAbility$ DBTails\n"
                 "SVar:DBHeads:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
                 "SVar:DBTails:DB$ StoreSVar | SVar$ Tails | Type$ CountSVar | Expression$ Tails/Plus.1\n"},
+    // Heads counts a win before the pause; the loop goes on while fewer than two are counted.
+    {"winner", "Name:Test Winner\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBFlip | "
+               "RepeatCheckSVar$ Wins | RepeatSVarCompare$ LT2 | RepeatOptional$ True\nSVar:Wins:Number$0\n"
+               "SVar:DBFlip:DB$ FlipCoin | WinSubAbility$ DBWin\n"
+               "SVar:DBWin:DB$ StoreSVar | SVar$ Wins | Type$ CountSVar | Expression$ Wins/Plus.1\n"},
     // A die a pass: 1-3 loses 1, 4-6 gains 1; no stop condition, only the question.
     {"roller", "Name:Test Roller\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBRoll | "
                "RepeatOptional$ True\n"
@@ -114,7 +119,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gambler", "Test Roller"}) {
+    for (const char *name : {"Test Gambler", "Test Roller", "Test Winner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -327,6 +332,22 @@ TEST_F(T8818dRepeatOptionalLatePassTest, UndoWhileAskedAfterALatePassTakesEveryP
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+}
+
+TEST_F(T8818dRepeatOptionalLatePassTest, AStoredCounterBeforeAPauseSurvivesTheResume)
+{
+    startGame();
+    Server_Player *p = players[0];
+    testRng.queue = {1, 1, 1};
+    Server_Card *spell = put(p, "Test Winner", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "one win counted: asked whether to flip again";
+    EXPECT_EQ(testRng.queue.size(), 2u);
+    ASSERT_EQ(answerRepeat(p, game, true), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "two wins counted: the loop ends without a question";
+    EXPECT_EQ(testRng.queue.size(), 1u);
 }
 
 TEST(T8818dRepeatOptionalLatePassSupport, OptionalLoopsWithCoinDiceAndChoicePassesRaiseNoOptionalPassReason)
