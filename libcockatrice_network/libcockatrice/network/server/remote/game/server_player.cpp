@@ -599,8 +599,8 @@ void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
 {
-    if (commanderDamageCounters.contains(commander)) {
-        return;
+    if (getConceded() || commanderDamageCounters.contains(commander)) {
+        return; // a player who has left has no counters; returning sets them up again
     }
     // Reattach the counter kept from before the owner conceded, if it is still there.
     const QPair<int, QString> key{owner->getPlayerId(), commander->getName()};
