@@ -973,6 +973,8 @@ public:
             QStringList names;
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
+                // #3761: a card only this player has seen (the top of their library) is named to nobody else.
+                spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(cand.card);
             }
             spec.text = QStringLiteral("Cast %1%2?")
                             .arg(names.join(QStringLiteral(", ")),
