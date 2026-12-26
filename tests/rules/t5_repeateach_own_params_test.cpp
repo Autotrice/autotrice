@@ -151,7 +151,7 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
     // only, so every other form names a set the rules layer can't hand it. `LTX` needs the face's X, missing here.
     // (The targeted forms are read since #3799.)
     for (const char *form :
-         {"NonOpponent", "RememberedController", "ImprintedController", "ImprintedOwner", ".Chosen",
+         {"RememberedController", "ImprintedController", "ImprintedOwner", ".Chosen",
           "Player.HasCardsInHand_Card_LTX", "OppNonRememberedController", "TriggeredAttackedTarget"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
         EXPECT_FALSE(plan.isSupported()) << form;
@@ -167,6 +167,7 @@ TEST(RepeatEachOwnParams, AlliesOtherDefendersLostLifeAndYourTeamAreRead)
         {"OppNonTriggeredDefender", RepeatEachPlan::Who::OpponentsExceptDefender},
         {"Opponent.LostLifeThisTurn", RepeatEachPlan::Who::Spec},
         {"Player.YourTeam", RepeatEachPlan::Who::You}, // no teams: the caster alone
+        {"NonOpponent", RepeatEachPlan::Who::You}, // Organ Harvest: no teams, the caster alone
     };
     for (const auto &[form, who] : forms) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
