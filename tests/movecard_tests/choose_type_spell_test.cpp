@@ -147,6 +147,14 @@ const char *kScripts[][2] = {
                   "CounterNum$ X\n"
                   "SVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"
                   "SVar:DBMore:DB$ Draw | NumCards$ 1\n"},
+    {"bannerbadtype", "Name:Test Banner Bad Type\nManaCost:5\nTypes:Artifact\n"
+                      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                      "ReplacementResult$ Updated | Description$ As this enters, choose a type.\n"
+                      "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Enchantment\n"},
+    {"banneropponent", "Name:Test Banner Opponent\nManaCost:5\nTypes:Artifact\n"
+                       "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                       "ReplacementResult$ Updated | Description$ As this enters, an opponent chooses a type.\n"
+                       "SVar:ChooseCT:DB$ ChooseType | Defined$ Opponent | Type$ Creature\n"},
     {"bannerlife", "Name:Test Banner Draw\nManaCost:5\nTypes:Artifact\n"
                    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
                    "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
@@ -865,6 +873,17 @@ TEST_F(ChooseTypeSpellTest, AFollowUpThatIsNotACounterStaysManual)
     const auto found = server.library.find(QStringLiteral("Test Banner Draw"));
     ASSERT_TRUE(found);
     EXPECT_FALSE(rules::EtbChooseSpec::parse(found.script->faces.first()).isReadable());
+}
+
+TEST_F(ChooseTypeSpellTest, AChoiceOfAnUnsupportedTypeOrAnotherPlayerStaysManual)
+{
+    for (const char *name : {"Test Banner Bad Type", "Test Banner Opponent"}) {
+        const auto found = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(found) << name;
+        const rules::CardFace &face = found.script->faces.first();
+        EXPECT_FALSE(rules::EtbChooseSpec::parse(face).isReadable()) << name;
+        EXPECT_TRUE(rules::checkSupport(face).etbVetoed) << name;
+    }
 }
 
 TEST_F(ChooseTypeSpellTest, BannerEntersWithACounterForEachCreatureOfTheChosenType)

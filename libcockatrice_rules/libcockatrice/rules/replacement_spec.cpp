@@ -3,6 +3,7 @@
 #include "replacement_spec.h"
 
 #include "animate_spec.h"
+#include "choose_spec.h"
 #include "count_expr.h"
 #include "script_support.h"
 #include "set_state_spec.h"
@@ -902,6 +903,11 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         out.svar = svar;
         if (!onlyKeys(body, chooseKeys)) {
             out.reasons.append(QStringLiteral("etbchoose:param"));
+            return true;
+        }
+        if (body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
+            !ChooseSpec::parse(body, nullptr, &face.svars).reasons.isEmpty()) {
+            out.reasons.append(QStringLiteral("etbchoose:choice"));
             return true;
         }
         const QString next = body.param(QStringLiteral("SubAbility")).trimmed();
