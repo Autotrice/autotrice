@@ -18,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -30,12 +32,10 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <QString>
-#include <QStringList>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -75,7 +75,6 @@ const char *kInferno =
     "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | Description$ "
     "You may play it until the end of your next turn.\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
-
 
 QStringList reasonsOf(const char *script)
 {
@@ -137,7 +136,8 @@ public:
 };
 
 const char *kScripts[][2] = {
-    // Chandra's own chain with the exile only, and a damage that reaches the gate's 3 (Test Pinger) or not (Test Tickler).
+    // Chandra's own chain with the exile only, and a damage that reaches the gate's 3 (Test Pinger) or not (Test
+    // Tickler).
     {"pinger", "Name:Test Pinger\nManaCost:R\nTypes:Creature Human\nPT:2/2\n"
                "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Player | NumDmg$ 3 | SubAbility$ DBExile\n"
                "SVar:DBExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ConditionCheckSVar$ X | "
@@ -416,7 +416,8 @@ protected:
 
 } // namespace
 
-// Delirium gates the Dig after the damage. The damage changes no graveyard, so the gate is the same read before or after.
+// Delirium gates the Dig after the damage. The damage changes no graveyard, so the gate is the same read before or
+// after.
 TEST(T8679S3AfterDealDamage, ImpossibleInfernoIsSupported)
 {
     EXPECT_EQ(reasonsOf(kInferno).join(',').toStdString(), "");

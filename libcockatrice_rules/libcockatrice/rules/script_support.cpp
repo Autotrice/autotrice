@@ -1722,7 +1722,8 @@ static bool guardedWhenReached(const CardFace &face,
         return false;
     }();
     // Damage dealt by this resolve is tallied only after its steps (mirrors guardedeffect::rememberedTailOf).
-    // (A plain `Count$TotalDamageDoneByThisTurn` is read with the resolve's own damage added: guardedeffect::ownDamageTally.)
+    // (A plain `Count$TotalDamageDoneByThisTurn` is read with the resolve's own damage added:
+    // guardedeffect::ownDamageTally.)
     const QString damageBody = face.svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
     const bool damageCount = damageBody.contains(QLatin1String("DamageDone")) && !linkfacts::ownDamageCount(damageBody);
     for (int depth = 0; depth < 16; ++depth) {

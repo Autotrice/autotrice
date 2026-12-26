@@ -381,8 +381,10 @@ inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
         const bool ownCount = rules::linkfacts::ownDamageCount(count);
         for (int i = 0; i < guarded; ++i) {
             const QString api = links.at(i).api;
-            if (api == QLatin1String("DamageAll") || api == QLatin1String("EachDamage") || api == QLatin1String("Fight") ||
-                (api == QLatin1String("DealDamage") && !(ownCount && !rules::linkfacts::dealsUntalliedDamage(links.at(i))))) {
+            if (api == QLatin1String("DamageAll") || api == QLatin1String("EachDamage") ||
+                api == QLatin1String("Fight") ||
+                (api == QLatin1String("DealDamage") &&
+                 !(ownCount && !rules::linkfacts::dealsUntalliedDamage(links.at(i))))) {
                 return false;
             }
         }
@@ -879,7 +881,7 @@ inline const int *&ownDamageTally()
 /// Points ownDamageTally() at @p tally while a resolve's steps run; the previous value comes back afterwards.
 class OwnDamageScope
 {
-  public:
+public:
     explicit OwnDamageScope(const int *tally) : previous(ownDamageTally())
     {
         ownDamageTally() = tally;
@@ -891,7 +893,7 @@ class OwnDamageScope
     OwnDamageScope(const OwnDamageScope &) = delete;
     OwnDamageScope &operator=(const OwnDamageScope &) = delete;
 
-  private:
+private:
     const int *previous;
 };
 
