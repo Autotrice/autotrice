@@ -1580,7 +1580,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     reasons.append(counterShapeReasons(ability,
                                        {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All")},
                                        QStringLiteral("Battlefield"), svars));
-    const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    // A remembered card returned to the battlefield with no `Origin$` ("return it at the next end step", Cosmic
+    // Intervention) is wherever the earlier link left it, the same as the flicker's `Origin$ All`.
+    const bool unnamedOrigin = !ability.has(QStringLiteral("Origin")) &&
+                               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    const QString origin = unnamedOrigin ? QStringLiteral("All")
+                                         : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.
@@ -1648,7 +1653,18 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                 : host == QLatin1String("ParentTarget");
         const bool originOk = origin == QLatin1String("Exile") ||
                               (origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("AttachedToPlayer")));
-        if (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield")) {
+        // t8-800: the cards a delayed trigger carries return from a graveyard attached to the caster (`Defined$
+        // Remembered | AttachedToPlayer$ You`, Lynde). The server checks each is an Aura that can enchant a player.
+        bool returnedToYou = one && ability.has(QStringLiteral("AttachedToPlayer")) && host == QLatin1String("You") &&
+                             !transformed &&
+                             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                             origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+        for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle",
+                                "GainControl", "DefinedPlayer", "Chooser", "ValidTgts"}) {
+            returnedToYou = returnedToYou && !ability.has(QLatin1String(key));
+        }
+        if (!returnedToYou &&
+            (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield"))) {
             reasons.append(QStringLiteral("param:ChangeZone.AttachedTo"));
         }
     }
@@ -2525,7 +2541,10 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
                  !(namesTarget && !who.isEmpty())) ||
-                ability.has(QStringLiteral("OriginAlternative")) ||
+                // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
+                // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
+                (ability.has(QStringLiteral("OriginAlternative")) &&
+                 !(ownSearch && !eachTargetSearches && to == QLatin1String("Hand"))) ||
                 (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary && !rememberCasterPick) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
                 ability.has(QStringLiteral("Reorder")) ||

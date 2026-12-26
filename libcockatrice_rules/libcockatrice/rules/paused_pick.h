@@ -11,8 +11,10 @@
 #include "target_spec.h"
 
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 namespace rules
 {
@@ -91,6 +93,38 @@ inline bool isOptionalRepeat(const ScriptAbility &link)
            link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
 }
 
+/// t8-818a: whether @p link, or any SVar link a branch of it names (SubAbility, the roll/coin/choice branch params,
+/// Choices$), has targets of its own. A later Repeat pass expanded at the marker has no target pick for them.
+inline bool
+linkOrBranchTargets(const ScriptAbility &link, const QMap<QString, QString> &svars, QSet<QString> &seen, int depth = 0)
+{
+    if (link.has(QStringLiteral("ValidTgts"))) {
+        return true;
+    }
+    if (depth > 16) {
+        return false;
+    }
+    static const QStringList keys = {"SubAbility",      "ResultSubAbilities", "WinSubAbility", "LoseSubAbility",
+                                     "HeadsSubAbility", "TailsSubAbility",    "Choices",       "FallbackAbility"};
+    for (const QString &key : keys) {
+        if (!link.has(key)) {
+            continue;
+        }
+        const QStringList names =
+            link.param(key).split(QRegularExpression(QStringLiteral("[^A-Za-z0-9_]+")), Qt::SkipEmptyParts);
+        for (const QString &name : names) {
+            if (!svars.contains(name) || seen.contains(name)) {
+                continue;
+            }
+            seen.insert(name);
+            if (linkOrBranchTargets(ScriptAbility::parse(svars.value(name)), svars, seen, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// An `Optional$ True` `Mode$ TgtChoose` Discard of a fixed amount from a player group (no target, no AnyNumber): each
 /// discarding player is asked for an "up to NumCards" pick of their own hand, and the caster is never asked. The parser
 /// and the Discard arm both read this; the generic caster yes/no is skipped for it.
@@ -106,6 +140,32 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
     return defined.isEmpty() || (defined != QLatin1String("ParentTarget") &&
                                  PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported);
+}
+
+/// A fixed-count `Repeat` (no stop param, no own targets) whose pass holds an optional discard pick: what the next pass
+/// asks depends on the hands the last pass left, so the resolver plans one pass, runs it, and pauses silently at the
+/// marker before planning the next (the #2900 machinery, with no yes/no question). Every link of the pass must run
+/// straight through. The parser (effects/repeat.cpp) and the resolver (repeat_expand.cpp, server_card_effects.cpp)
+/// read this one predicate.
+inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &svars)
+{
+    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) ||
+        !repeat.has(QStringLiteral("MaxRepeat")) || repeat.has(QStringLiteral("ValidTgts")) ||
+        repeat.has(QStringLiteral("RepeatCheckSVar")) || repeat.has(QStringLiteral("RepeatDefined")) ||
+        repeat.has(QStringLiteral("RepeatPresent")) || repeat.has(QStringLiteral("RepeatOptional"))) {
+        return false;
+    }
+    bool asks = false;
+    int links = 0;
+    for (QString key = repeat.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty(); ++links) {
+        const ScriptAbility link = ScriptAbility::parse(svars.value(key));
+        if (!link.isValid() || links >= 8 || !plainInOptionalPass(link.api)) {
+            return false;
+        }
+        asks = asks || optionalDiscardPick(link);
+        key = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return asks;
 }
 
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step

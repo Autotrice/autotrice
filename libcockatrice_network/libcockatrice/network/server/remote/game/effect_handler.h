@@ -330,6 +330,9 @@ struct EffectPlanContext
     /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
     /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
     int plannedLinkIndex = -1;
+    /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
+    /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
+    int promptResponderId = -1;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -576,6 +579,8 @@ void applyChosenParity(Server_Card *card,
                        QList<ResolveUndoStep> &undoSteps);
 /// t8-765: the odd-or-even question asked as a permanent enters; the answer's key is "Odd" or "Even".
 PromptSpec enterEvenOddPrompt(int responderId, const QString &cardName);
+/// "As it enters, choose left or right": keys "Left" / "Right"; the permanent keeps it (applyChosenParity's slot).
+PromptSpec enterDirectionPrompt(int responderId, const QString &cardName);
 /// t8-742: stores the number named as @p card entered and appends the undo step. A @p secret one is not published.
 void applyChosenNumber(Server_Card *card,
                        Server_Player *controller,

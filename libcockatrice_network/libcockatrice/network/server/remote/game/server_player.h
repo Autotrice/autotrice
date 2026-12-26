@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QMap>
+#include <memory>
 #include <qtmetamacros.h>
 
 struct PendingResolve;
@@ -29,7 +30,8 @@ class Server_Game;
 namespace gamestate
 {
 struct Access;
-}
+struct GameStateSnapshot;
+} // namespace gamestate
 
 class Server_Player : public Server_AbstractPlayer
 {
@@ -42,7 +44,11 @@ private:
     QMap<int, QList<QPair<int, int>>> drawOffers;
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
+    /// The game when Undo mana was last refused. Only compared, so whatever changes the game makes it count no more.
+    std::shared_ptr<const gamestate::GameStateSnapshot> refusedManaUndo;
     int manaActionsRecorded = 0;
+    /// COMPANION (CR 702.139): the once-per-game special action has been taken; Undo mana gives it back.
+    bool companionActionUsed = false;
     /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
     /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
@@ -64,6 +70,7 @@ private:
         const Server_Card *spell = nullptr;
         int zoneChanges = -1;
         QString keyword;
+        bool operator==(const MiracleCast &) const = default;
     };
     QList<MiracleCast> miracleCasts;
     /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
@@ -115,6 +122,14 @@ protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
 public:
+    bool isCompanionActionUsed() const
+    {
+        return companionActionUsed;
+    }
+    void setCompanionActionUsed(bool used)
+    {
+        companionActionUsed = used;
+    }
     static constexpr int LIFE_COUNTER_ID = 0;
     static constexpr int COMMANDER_TAX_PER_CAST = 2;
     /// Set while an ability (commander ninjutsu) moves this player's commander out of the command zone: the move is
@@ -343,7 +358,8 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
-    /// Whether the newest mana action came after number @p serial and Undo mana would take it back now.
+    /// Whether the newest mana action came after number @p serial and Undo mana would take it back now. What a mana
+    /// ability did besides the mana isn't checked, but a refusal counts while the game is as it was then (#3695).
     [[nodiscard]] bool canUndoManaSince(int serial);
     /// Whether a payment for the spell or ability @p spellId is in the mana history.
     [[nodiscard]] bool hasPaymentFor(int spellId) const;

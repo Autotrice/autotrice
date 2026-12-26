@@ -2626,22 +2626,30 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // RX1: a once-only shield also reads damage to anything (no ValidTarget$) and to a card the Effect holds (the
     // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
     // shield that lasts the turn.
+    const bool reflectsSourceController =
+        out.nextOnly && out.retiresEffect && out.redirectTo == QLatin1String("ReplacedSourceController");
+    if (reflectsSourceController) {
+        out.reflectsToSourceController = true;
+    }
     const bool onlyCard =
         out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent && !out.targetEnchantedPlayer;
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
-    const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
+    // t8-831: the once-only reflect shield (Reflect Damage) also covers every victim of the one event it stops.
+    const bool anyVictim = out.anyTarget && (out.redirectTo.isEmpty() || reflectsSourceController);
     // t8-459: a once-only shield on the one target the Effect remembers, a card or a player
     // (effectReplacementLine stripped `.IsRemembered`; the caller refuses the line without that set).
     const bool cardOrPlayer =
         out.nextOnly && r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Card,Player");
     const bool victimRead = shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) ||
                             anyVictim || cardOrPlayer;
-    // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
-    // send the damage on, so it stays manual even when the victim is readable.
+    // A redirect to the chosen source's controller (`DamageTarget$ ReplacedSourceController`, Reflect Damage) is the
+    // reflect shield: it prevents the damage and deals it to that controller. A redirect to `You` has no field on the
+    // shield to say where the damage goes, so it stays manual.
+    const bool redirectRead = out.redirectTo.isEmpty() || reflectsSourceController;
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
-        out.spellTargetsHolder || out.hellbent || out.playerTurn || !victimRead || !out.redirectTo.isEmpty() ||
+        out.spellTargetsHolder || out.hellbent || out.playerTurn || !victimRead || !redirectRead ||
         !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
     }
@@ -4800,6 +4808,56 @@ bool parseSelfRegeneration(const CardFace &face, const ScriptAbility &r)
            onlyKeys(body, bodyKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedCard");
 }
 
+/// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` with `X:DB$ ChooseColor | Defined$ You`. Only read
+/// when the face has an Equip keyword and nothing else that attaches it (the choice rides on the equip ability).
+bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QString &svarOut)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Attached")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",   "ValidTarget", "ReplaceWith",
+                                           "ActiveZones", "Description", "Secondary"};
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("ValidTarget")).trimmed() != QLatin1String("Creature") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
+    static const QSet<QString> bodyKeys = {"Defined"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChooseColor") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    bool equip = false;
+    for (const QString &keyword : face.keywords) {
+        equip = equip || keyword.startsWith(QLatin1String("Equip:"));
+        if (keyword.startsWith(QLatin1String("Reconfigure")) || keyword.startsWith(QLatin1String("Enchant"))) {
+            return false;
+        }
+    }
+    if (!equip) {
+        return false;
+    }
+    // Any other way the face attaches itself would skip the choice.
+    auto attaches = [](const QString &text) {
+        return text.contains(QLatin1String("$ Attach")) || text.contains(QLatin1String("AttachedTo$")) ||
+               text.contains(QLatin1String("Attach "));
+    };
+    for (const ScriptAbility &a : face.abilities) {
+        if (a.api == QLatin1String("Attach")) {
+            return false;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (attaches(it.value())) {
+            return false;
+        }
+    }
+    svarOut = name;
+    return true;
+}
+
 } // namespace
 
 bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
@@ -4810,6 +4868,17 @@ bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
         }
     }
     return false;
+}
+
+QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+{
+    for (const ScriptAbility &r : face.replacements) {
+        QString name;
+        if (parseAttachedChooseColor(face, r, name)) {
+            return name;
+        }
+    }
+    return {};
 }
 
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
@@ -5040,6 +5109,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseTurnFaceUpCounters(face, line, spec.turnFaceUpCounters)) {
         spec.kind = TurnFaceUpCounterLine;
+        return spec;
+    }
+
+    if (QString attachedSvar; parseAttachedChooseColor(face, line, attachedSvar)) {
+        spec.kind = AttachedChooseColorLine;
         return spec;
     }
 

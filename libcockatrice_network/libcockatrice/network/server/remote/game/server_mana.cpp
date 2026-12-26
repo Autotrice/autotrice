@@ -3624,12 +3624,18 @@ QString ManaTapper::undo(Server_Game *game,
         Server_CardZone *foretoldIn = (record.foretoldRecorded || record.plotRecorded)
                                           ? player->getZones().value(ZoneNames::EXILE, nullptr)
                                           : nullptr;
+        Server_CardZone *companionIn =
+            record.companionRecorded ? player->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
         const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
+                                   : companionIn           ? companionIn->getCard(record.cardId)
                                    : foretoldIn            ? foretoldIn->getCard(record.cardId)
                                    : stack                 ? stack->getCard(record.cardId)
                                                            : nullptr;
         if (record.foretoldRecorded && (!spell || !spell->getFaceDown() || spell->getForetoldEpoch() < 0)) {
             return QStringLiteral("the foretold card is no longer in exile");
+        }
+        if (record.companionRecorded && !spell) {
+            return QStringLiteral("the companion is no longer in your hand");
         }
         if (record.plotRecorded && (!spell || spell->getPlottedEpoch() < 0)) {
             return QStringLiteral("the plotted card is no longer in exile");
@@ -4000,6 +4006,17 @@ QString ManaTapper::undo(Server_Game *game,
             back.set_card_id(record.cardId);
             mutators::moveCard(player, ges, exiled, {&back}, hand, int(hand->getCards().size()), 0);
         }
+    }
+    if (record.companionRecorded && record.kind == ManaRecord::PayCost) {
+        // COMPANION: the companion goes back to the sideboard and the once-per-game action is available again.
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
+        Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD, nullptr);
+        if (hand && sideboard && hand->getCard(record.cardId)) {
+            CardToMove back;
+            back.set_card_id(record.cardId);
+            mutators::moveCard(player, ges, hand, {&back}, sideboard, int(sideboard->getCards().size()), 0);
+        }
+        player->setCompanionActionUsed(false);
     }
     if (record.kind == ManaRecord::TapForMana && !record.altExiled.isEmpty()) {
         // MANA-COST-PICK: the picked cards go back where the cost took them from, newest first.

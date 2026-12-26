@@ -3735,11 +3735,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 continue;
             }
+            // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
+            // first, so Fog and an Effect's prevention don't swallow the shield's reflect.
+            const bool reflectFirst =
+                game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true) > 0;
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
             QString fogBy;
             bool fogged = false;
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.combatFog) {
+                if (buff.combatFog && !reflectFirst) {
                     fogged = true;
                     fogBy = buff.sourceName;
                     break;
@@ -3754,7 +3758,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             QString byEffect;
             effectsupport::PreventingEffect once;
-            if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
+            if (!reflectFirst &&
+                effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
                                                     victimCard, a.amount(), true, &byEffect, &once)) {
                 if (once.effectId >= 0) {
                     ResolveUndoStep retired;
@@ -3809,7 +3814,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             if (shieldUsed > 0) {
                 preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
-                                                                   game->getActivePlayer(), source, &library);
+                                                                   game->getActivePlayer(), source, &library, true);
             }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.
@@ -5033,7 +5038,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
         }
     }
-    game->restoreEndedEffects(record, nullptr);
+    game->restoreEndedEffects(record, nullptr, ges);
     // Creatures that died come back into the combat where they were.
     if (advance) {
         combatadvance::putDiedBack(game, *advance, restored, ges);

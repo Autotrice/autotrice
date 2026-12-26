@@ -84,6 +84,7 @@ struct ExpansionState
     bool retireOfferedEffect = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
+    int noOpPlayerTargets = 0; // player-targeted links dropped as no-ops: each still owns one drawn player arrow
     bool optionalRememberCards = false;
     bool optionalRememberAmount = false;
     bool unlessRememberDamaged = false;

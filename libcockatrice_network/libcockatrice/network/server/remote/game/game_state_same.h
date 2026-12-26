@@ -11,6 +11,7 @@
 
 #include "server_card_state.h"
 
+#include <algorithm>
 #include <concepts>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <optional>
@@ -121,10 +122,13 @@ inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &
     return true;
 }
 
-/// RestrictedMana: equal only while both hold no lots and no provenance; otherwise "different" (see the file comment).
+/// RestrictedMana: the lots and the provenance, in order, each by kind and count.
 inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 {
-    return a.lots().isEmpty() && b.lots().isEmpty() && a.provenance().isEmpty() && b.provenance().isEmpty();
+    const auto sameLot = [](const auto &x, const auto &y) { return x.count == y.count && x.sameKind(y); };
+    return std::equal(a.lots().cbegin(), a.lots().cend(), b.lots().cbegin(), b.lots().cend(), sameLot) &&
+           std::equal(a.provenance().cbegin(), a.provenance().cend(), b.provenance().cbegin(), b.provenance().cend(),
+                      sameLot);
 }
 
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)

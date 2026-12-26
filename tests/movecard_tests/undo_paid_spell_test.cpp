@@ -3,9 +3,11 @@
  */
 
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/remembered_object.h"
 #include "game/rewind_vote.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
@@ -43,6 +45,7 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -104,6 +107,8 @@ public:
 
 const std::pair<const char *, const char *> kScripts[] = {
     {"grove", "Name:Test Grove\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"den", "Name:Test Den\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
+    {"miller", "Name:Test Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<1> | Produced$ G\n"},
     {"sprout", "Name:Test Sprout\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"bloom", "Name:Test Bloom\nManaCost:X G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
     {"growth", "Name:Test Growth\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
@@ -122,7 +127,7 @@ std::string makeDeck(bool commander)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Sprout", "Test Bloom", "Test Growth", "Test Reducer", "Test Gem", "Test Engine",
-                             "Test Leader", "Test Doom"}) {
+                             "Test Leader", "Test Doom", "Test Den", "Test Miller"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -393,6 +398,66 @@ protected:
         return players[game->getActivePlayer()];
     }
 };
+
+/// The undo of an action that made no mana leaves the mana alone, also while some was floating before it.
+TEST_F(UndoPaidSpellTest, ManaMadeAfterACastCanStillBeTakenBackOnceTheCastIsUndone)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *first = put(p, "Test Grove");
+    Server_Card *second = put(p, "Test Grove");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, first), Response::RespOk);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(tap(p, second), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    ASSERT_EQ(green(p), 2);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_TRUE(first->getTapped());
+    EXPECT_EQ(green(p), 1);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(first->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+/// Floating mana (free and restricted), counters and effects: two captures are equal until one of them changes.
+TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
+{
+    using gamestate::GameStateDelta;
+    using gamestate::GameStateSnapshot;
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *den = put(p, "Test Den");
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(tap(p, den), Response::RespOk);
+    ASSERT_EQ(green(p), 2);
+    ASSERT_TRUE(grove->setCounter(1, 2));
+    EffectStatic effect;
+    effect.controllerId = p->getPlayerId();
+    effect.sourcePlayerId = p->getPlayerId();
+    effect.sourceCardId = grove->getId();
+    effect.statics << "StaticsA";
+    game->addEffectStatic(effect);
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = p->getPlayerId();
+    buff.targetCardId = den->getId();
+    buff.addPower = 1;
+    game->addEotBuffs({buff});
+
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
+
+    ASSERT_TRUE(grove->setCounter(1, 3));
+    EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
+    ASSERT_TRUE(grove->setCounter(1, 2));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
+}
 
 /// #3746: the mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
 TEST_F(UndoPaidSpellTest, UndoOfACastGivesTheManaBack)
@@ -942,6 +1007,168 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     const QList<RememberedObject> &imprinted = game->getEffectStatics().first().imprinted;
     ASSERT_EQ(imprinted.size(), 1);
     EXPECT_EQ(serverrules::rememberedCard(game, imprinted.first()), gemOnTable());
+}
+
+/// Undo mana is refused only over a milled card that has moved since, which its check doesn't see.
+class RefusedUndoManaTest : public UndoPaidSpellTest
+{
+protected:
+    Server_Player *p = nullptr;
+    Server_Player *other = nullptr;
+    Server_Card *grove = nullptr;
+    Server_Card *sprout = nullptr;
+    Server_Card *milled = nullptr;
+    Server_Card *second = nullptr; ///< in the hand all along, to cast later
+    Server_Card *third = nullptr;
+    int castEntry = -1;
+
+    void moveMilled(const char *from, const char *to)
+    {
+        CardToMove move;
+        move.set_card_id(milled->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(p->moveCard(ges, zone(p, from), {&move}, zone(p, to), 0, 0), Response::RespOk);
+    }
+
+    /// Casts and pays, then taps for mana that can't be taken back.
+    void payAndBlock()
+    {
+        startGame();
+        p = active();
+        other = players[1 - game->getActivePlayer()];
+        grove = put(p, "Test Grove");
+        Server_Card *miller = put(p, "Test Miller");
+        sprout = put(p, "Test Sprout", ZoneNames::HAND);
+        second = put(p, "Test Growth", ZoneNames::HAND);
+        third = put(p, "Test Growth", ZoneNames::HAND);
+        ASSERT_EQ(cast(p, sprout), Response::RespOk);
+        castEntry = game->lastUndoEntry().id;
+        ASSERT_EQ(pay(p, sprout, {grove}), Response::RespOk);
+        ASSERT_EQ(tap(p, miller), Response::RespOk);
+        ASSERT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+        milled = zone(p, ZoneNames::GRAVE)->getCards().first();
+        moveMilled(ZoneNames::GRAVE, ZoneNames::EXILE);
+    }
+
+    /// The undo is refused and changes nothing, so no mana is given up.
+    void expectUndoRefused()
+    {
+        const QStringList now = dump();
+        EXPECT_NE(undo(p), Response::RespOk);
+        expectSame(now);
+    }
+
+    void expectUndoGoesOn()
+    {
+        ASSERT_EQ(undo(p), Response::RespOk);
+        EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+        EXPECT_TRUE(grove->getTapped()) << "its mana could not be returned";
+    }
+};
+
+TEST_F(RefusedUndoManaTest, TheUndoOfTheCastGoesOnAfterTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    expectUndoRefused();
+    const QStringList now = dump();
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    expectSame(now);
+    expectUndoGoesOn();
+}
+
+/// The refusal holds for the whole rewind, though its first step already changes the game.
+TEST_F(RefusedUndoManaTest, ARewindOverTheCastGoesOnAfterTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    undoentries::clearKeyframes(game); // so that it goes entry by entry
+    ASSERT_EQ(undo(p, castEntry), Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, second));
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    EXPECT_TRUE(grove->getTapped());
+}
+
+TEST_F(RefusedUndoManaTest, AnotherPlayersActionEndsTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    Server_Card *othersGrove = put(other, "Test Grove");
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    ASSERT_EQ(tap(other, othersGrove), Response::RespOk);
+    expectUndoRefused();
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    expectUndoGoesOn();
+}
+
+/// Outside any command, as a timer would change it: Undo mana works again and nothing is lost.
+TEST_F(RefusedUndoManaTest, AChangeOutsideACommandEndsTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    moveMilled(ZoneNames::EXILE, ZoneNames::GRAVE);
+    expectUndoRefused();
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_FALSE(grove->getTapped());
+}
+
+TEST_F(RefusedUndoManaTest, AnUndoEndsTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk) << "the unpaid second cast";
+    ASSERT_TRUE(isIn(p, ZoneNames::HAND, second));
+    expectUndoRefused();
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    expectUndoGoesOn();
+}
+
+TEST_F(RefusedUndoManaTest, ARewindEndsTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(cast(p, third), Response::RespOk);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    ASSERT_EQ(undo(p, target), Response::RespOk);
+    ASSERT_TRUE(isIn(p, ZoneNames::HAND, second));
+    expectUndoRefused();
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    expectUndoGoesOn();
+}
+
+TEST_F(RefusedUndoManaTest, ARestoredSnapshotEndsTheRefusal)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    moveMilled(ZoneNames::EXILE, ZoneNames::GRAVE);
+    undoentries::KeptGame kept(game);
+    moveMilled(ZoneNames::GRAVE, ZoneNames::EXILE);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    ASSERT_TRUE(kept.putBack());
+    expectUndoRefused();
+    EXPECT_EQ(undoMana(p), Response::RespOk);
+}
+
+/// The others see the refusal itself, and nothing of what the server keeps of it.
+TEST_F(RefusedUndoManaTest, TheRefusalIsNotInWhatPlayersAreSent)
+{
+    ASSERT_NO_FATAL_FAILURE(payAndBlock());
+    const auto sent = [this]() {
+        QList<std::string> infos;
+        for (Server_Player *player : players) {
+            for (Server_Player *recipient : players) {
+                ServerInfo_Player info;
+                player->getInfo(&info, recipient, false, false);
+                infos.append(info.SerializeAsString());
+            }
+        }
+        return infos;
+    };
+    const QList<std::string> before = sent();
+    ASSERT_NE(undoMana(p), Response::RespOk);
+    EXPECT_EQ(sent(), before);
+    expectUndoGoesOn();
 }
 
 } // namespace

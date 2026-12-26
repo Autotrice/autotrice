@@ -902,6 +902,24 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         out.evenOddChoice = true;
         return out;
     }
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseDirection")) {
+        static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("AILogic"),
+                                              QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        if (parts.size() != 3 ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.directionChoice = true;
+        return out;
+    }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
          link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {

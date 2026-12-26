@@ -1623,6 +1623,17 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
         }
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
+        // Branch arm can send the remembered cards to hand or the library bottom
+        if (link.api == QLatin1String("ChangeZoneAll") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+            // Ordered library placement asks the owner to order the cards while planning: only a random or shuffled
+            // one asks nobody.
+            const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
+            const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
+                                   link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+        }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
                link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") &&
@@ -5102,7 +5113,8 @@ void checkChain(const CardFace &face,
             linkReasons.append(QStringLiteral("count:AFLifeLost"));
         }
     }
-    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+    if ((isOptionalRepeat(ability) || passAsks(ability, face.svars)) &&
+        (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
         linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
@@ -10029,16 +10041,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Companion")) {
-            // COMPANION (CR 702.139): the deck-building condition is checked when the deck is built. The
-            // "pay {3}: put your companion into your hand as a sorcery, once per game" special action needs a
-            // sideboard companion designation at game start and a server command, which the server has
-            // neither of, so the line stays manual naming that part. The condition field is required.
+            // COMPANION (CR 702.139): the "pay {3}: put your companion from the sideboard into your hand, sorcery
+            // speed, once per game" special action is Server_Player::onCardBeingMoved (a sideboard card with the
+            // keyword moved to its owner's hand; Command_UndoMana reverses it). The deck-building condition is
+            // not enforced. The condition field is required.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
             }
-            entry.reasons.append(QStringLiteral("keyword:Companion.specialaction"));
         } else if (entry.family == QLatin1String("Bargain")) {
             // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is asked as the
             // spell is cast (ExtraCostChoice) and the answer is kept for Count$Bargained / Card.Self+bargained. Only

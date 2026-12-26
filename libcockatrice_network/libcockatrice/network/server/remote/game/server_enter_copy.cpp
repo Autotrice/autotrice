@@ -190,8 +190,10 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    if (spec.evenOddChoice) {
-        if (keys.isEmpty() || (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even"))) {
+    if (spec.evenOddChoice || spec.directionChoice) {
+        const QString first = spec.directionChoice ? QStringLiteral("Left") : QStringLiteral("Odd");
+        const QString second = spec.directionChoice ? QStringLiteral("Right") : QStringLiteral("Even");
+        if (keys.isEmpty() || (keys.first() != first && keys.first() != second)) {
             return Response::RespContextError;
         }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -1493,10 +1495,12 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         }
         return pending;
     }
-    if (spec.evenOddChoice) {
+    if (spec.evenOddChoice || spec.directionChoice) {
         PendingResolve pending = questionFor(controller, card);
         pending.enterChoice = true;
-        pending.spec = effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
+        pending.spec = spec.directionChoice
+                           ? effecthandlers::enterDirectionPrompt(controller->getPlayerId(), card->getName())
+                           : effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
         return pending;
     }
     if (spec.numberChoice) {
@@ -2395,11 +2399,12 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     // One undo takes back the answer and all replacements/offers that came of it; an answer without a card-local record
     // attaches only offers to the resolve that put the card there (whose own undo removes the card).
     if (entry.cardAnswerRecord > 0) {
-        game->addToResolve(entry.cardAnswerRecord, offers, steps);
+        const bool joined = game->addToResolve(entry.cardAnswerRecord, offers, steps);
         // The answer's tap, counters and offers now ride on that record: the command answering the prompt makes no
         // Snapshot entry of them too, or undo would take them back twice (#2458). Only when something was joined, so
-        // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry.
-        if (!steps.isEmpty() || !offers.isEmpty()) {
+        // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry. So does one
+        // whose record is gone (#3695).
+        if (joined && (!steps.isEmpty() || !offers.isEmpty())) {
             undoentries::noteJoinedRecord(game);
         }
     } else {
