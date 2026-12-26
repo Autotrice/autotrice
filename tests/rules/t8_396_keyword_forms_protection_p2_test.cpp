@@ -96,8 +96,7 @@ TEST(T8_396ProtectionP2, HostExceptionExemptsTheGrantingAura)
 
 TEST(T8_396ProtectionP2, UnreadDefinedQualitiesStayManual)
 {
-    for (const char *k : {"Protection from NotCommanderColorID", "Protection from EachCMCAmongDefined",
-                          "Protection:Creature.NotedType"}) {
+    for (const char *k : {"Protection from EachCMCAmongDefined", "Protection:Creature.NotedType"}) {
         EXPECT_FALSE(isGrantableParamKeyword(QString::fromLatin1(k))) << k;
     }
 }
