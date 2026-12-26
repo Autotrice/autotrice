@@ -1629,6 +1629,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
     // caster) rather than the pass player alone.
     bool passRemembersPlayers = false;
+    // Only the noted splice clears the set around each pass, so any other player pass stays as it was.
     if (plan.over == Over::Players &&
         link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True")) {
         QSet<QString> walked;
@@ -1637,7 +1638,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             const ScriptAbility step = ScriptAbility::parse(svars.value(at));
             if (step.api == QLatin1String("Bookkeeping") &&
                 step.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("You")) {
-                passRemembersPlayers = true;
+                if (plan.fromNoted) {
+                    passRemembersPlayers = true;
+                } else {
+                    r << QStringLiteral("repeat:Bookkeeping.RememberObjects"); // nothing would forget the caster
+                }
             }
             at = step.param(QStringLiteral("SubAbility")).trimmed();
         }
@@ -1899,6 +1904,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
                        key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
                 // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
+            } else if (passRemembersPlayers && value.contains(QLatin1String("Remembered"))) {
+                // t8-978: Remembered names {pass player, caster} here; only the Token owner / Draw target read it
+                // that way, so any other read of it stays manual.
+                r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
                         (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("ChangeZone") &&

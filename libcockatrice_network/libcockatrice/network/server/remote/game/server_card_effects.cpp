@@ -13340,7 +13340,8 @@ QString runResolveSegment(SegmentContext &seg,
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
                 boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
                 // t8-978: inside a player pass `You` is the caster, joining the pass player; the pass forgets it.
-                const bool passCaster = who.kind == rules::PlayerSpec::Kind::You && passFrame.playerSubject;
+                const bool passCaster =
+                    who.kind == rules::PlayerSpec::Kind::You && passFrame.playerSubject && passFrame.clearSaved;
                 if (who.usesTriggered() || boardPlayers || passCaster) {
                     if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
                         !reason.isEmpty()) {
@@ -13487,7 +13488,8 @@ QString runResolveSegment(SegmentContext &seg,
                  // kept too: it says no player qualified when the spell was cast.
                  (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
-            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory && !passFrame.playerSubject) {
+            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory &&
+                !(passFrame.playerSubject && passFrame.clearSaved)) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
                 // is written out with the new objects and becomes known.
                 const bool known = sourcePermanent->isRememberedKnown();

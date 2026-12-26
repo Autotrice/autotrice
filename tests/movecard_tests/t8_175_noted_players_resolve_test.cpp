@@ -152,13 +152,25 @@ const char *kScripts[][2] = {
      "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
      "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
+    // t8-978: the same passes with no one having picked a name.
+    {"ceremony_none",
+     "Name:Test Ceremony Nobody\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForMoney | RepeatSubAbility$ DBMoneyNote | "
+     "SubAbility$ DBSecrets | ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBMoneyNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBTreasure\n"
+     "SVar:DBTreasure:DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac\n"
+     "SVar:DBSecrets:DB$ RepeatEach | RepeatPlayers$ Player.NotedForSecrets | RepeatSubAbility$ DBSecretsNote | "
+     "SubAbility$ DBCleanup | ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
+     "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
-                             "Test Fortune Loop", "Test Ceremony"}) {
+                             "Test Fortune Loop", "Test Ceremony", "Test Ceremony Nobody"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -288,8 +300,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, unsigned option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -491,7 +503,8 @@ TEST_F(NotedPlayersResolveTest, CeremonyBothMoneyGivesEachPickerOneTreasureAndTh
 {
     startGame();
     castCeremony(0, 0);
-    EXPECT_EQ(countNamed(players[0], "Treasure"), 2) << "one per pass, the pass player's pass does not inherit";
+    EXPECT_EQ(countNamed(players[0], "Treasure"), 2)
+        << "one per pass; a pass does not inherit the previous pass's players";
     EXPECT_EQ(countNamed(players[1], "Treasure"), 1);
     EXPECT_EQ(countNamed(players[2], "Treasure"), 1);
 }
@@ -505,7 +518,7 @@ TEST_F(NotedPlayersResolveTest, CeremonySecretsDrawsForTheCasterAndThePicker)
     castCeremony(2, 0);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1 + 1);
     EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
-    // the spell left the caster's hand for the stack before the count, so the caster's draw nets +1 over that
+    // hand0 is counted before the spell is put on the stack (it never sat in hand), so the caster's one draw is +1
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0 + 1);
     EXPECT_EQ(countNamed(players[2], "Treasure"), 1);
     EXPECT_EQ(countNamed(players[0], "Treasure"), 1);
@@ -516,4 +529,21 @@ TEST_F(NotedPlayersResolveTest, CeremonySecretsDrawsForTheCasterAndThePicker)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
     EXPECT_EQ(countNamed(players[0], "Treasure"), 0);
     EXPECT_EQ(countNamed(players[2], "Treasure"), 0);
+}
+
+TEST_F(NotedPlayersResolveTest, CeremonyNobodyPicksANameAndNothingHappens)
+{
+    startGame();
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    Server_Card *spell = put(players[0], "Test Ceremony Nobody", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Player *player : players) {
+        EXPECT_EQ(countNamed(player, "Treasure"), 0);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
 }
