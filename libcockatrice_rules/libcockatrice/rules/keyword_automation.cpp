@@ -171,7 +171,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't attack or block alone.)", K::Read);
     add(R"(Ripple)", K::Manual, R"(make the copies / free casts)");
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
-    add(R"(Paradigm)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
+    add(R"(Paradigm)", K::Read);
     add(R"(Impending)", K::Read);
     add(R"(Epic)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
     add(R"(CARDNAME can't attack alone.)", K::Read);

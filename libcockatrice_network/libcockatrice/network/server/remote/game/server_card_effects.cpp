@@ -12008,7 +12008,8 @@ QString runResolveSegment(SegmentContext &seg,
                 // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
                 // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
                 for (Server_Card *each : subjects) {
-                    const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    const rules::CardFacts facts =
+                        factsOf(library, each, each->getZone()->getPlayer() == caster, false);
                     bool changesDamage = false;
                     for (const QString &keyword : facts.keywords) {
                         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
@@ -16578,10 +16579,14 @@ QString runResolveSegment(SegmentContext &seg,
     // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-        card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-        face.keywords.contains(QStringLiteral("Rebound"))) {
+        ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+          face.keywords.contains(QStringLiteral("Rebound"))) ||
+         face.keywords.contains(QStringLiteral("Paradigm")))) {
+        // KW-PARADIGM: the same exile, from any zone, with a PARADIGM marker the first-main-phase trigger reads.
+        const bool paradigmExile = face.keywords.contains(QStringLiteral("Paradigm"));
         if (buybackToHand || spellToExile) {
-            return QStringLiteral("%1 has Rebound and also moves itself; resolve it by hand").arg(nameOf(card));
+            return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
+                .arg(nameOf(card), paradigmExile ? QStringLiteral("Paradigm") : QStringLiteral("Rebound"));
         }
         const effectsupport::MoveVerdict reboundVerdict =
             moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
@@ -16594,7 +16599,7 @@ QString runResolveSegment(SegmentContext &seg,
         spellVerdict.zone = ZoneNames::EXILE;
         spellToExile = true;
         exileCounters = rules::ZoneMoveSpec();
-        exileCounters.withCountersType = QStringLiteral("REBOUND");
+        exileCounters.withCountersType = paradigmExile ? QStringLiteral("PARADIGM") : QStringLiteral("REBOUND");
         exileCounters.withCountersAmount = 1;
     }
 
@@ -18132,15 +18137,18 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
-            spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-            st->face.keywords.contains(QStringLiteral("Rebound"))) {
+            ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+              st->face.keywords.contains(QStringLiteral("Rebound"))) ||
+             st->face.keywords.contains(QStringLiteral("Paradigm")))) {
             const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
             if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
                 spellToExile = true;
                 spellVerdict = reboundVerdict;
                 spellVerdict.zone = ZoneNames::EXILE;
-                exileCounters.withCountersType = QStringLiteral("REBOUND");
+                exileCounters.withCountersType = st->face.keywords.contains(QStringLiteral("Paradigm"))
+                                                     ? QStringLiteral("PARADIGM")
+                                                     : QStringLiteral("REBOUND");
                 exileCounters.withCountersAmount = 1;
             }
         }

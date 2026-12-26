@@ -1425,7 +1425,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::AbilityActivated:
-            scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            scope.hasTriggeredSourceSA = true;    // the activated ability on the stack
             scope.hasTriggeredTappedCards = true; // its tapXType cost's cards, read off the token
             // The activator is the event's controller, and only a permanent's controller may activate
             // its ability, so the source card's controller is that player too.
@@ -8729,7 +8729,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
                Cost::parse(parts[1]).isSupported();
     }
-    if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
+        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
         family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
@@ -9592,7 +9593,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("StickerSheet")) {
             // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
-            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API (effects/put_sticker.cpp).
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API
+            // (effects/put_sticker.cpp).
             entry.recognised = true;
             if (parseStickerSheet(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
@@ -9749,6 +9751,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Rebound")) {
                 entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+            }
+        } else if (entry.family == QLatin1String("Paradigm")) {
+            // KW-PARADIGM: CardScript::parse expands the bare keyword into a first-main-phase trigger in exile; the
+            // server exiles the resolving spell with a PARADIGM counter. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Paradigm")) {
+                entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
             }
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
