@@ -1547,6 +1547,7 @@ void Server_Game::resetRulesForNewGame()
     combat::discard(this);
     pendingTriggerEvents.clear();
     rules->pendingResolve.reset();
+    rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
     rules->pendingCastChoices.clear();
@@ -4227,6 +4228,43 @@ Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player
     return nullptr;
 }
 
+void Server_Game::requestRestart(const RestartRequest &request)
+{
+    rules->pendingRestart = request;
+}
+
+bool Server_Game::hasPendingRestart() const
+{
+    return rules->pendingRestart.has_value();
+}
+
+bool Server_Game::restartReady() const
+{
+    if (!rules->pendingRestart || !gameStarted || rules->pendingResolve) {
+        return false;
+    }
+    for (Server_AbstractPlayer *player : getPlayers()) {
+        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        if (stack && !stack->getCards().isEmpty()) {
+            return false; // the stack still resolves: the restart would delete the objects being resolved
+        }
+    }
+    return true;
+}
+
+bool Server_Game::runPendingRestart(GameEventStorage &ges)
+{
+    if (!restartReady()) {
+        return false;
+    }
+    ges.flushToGame(this); // what the command queued belongs to the game that ends: send it before the new one starts
+    // Take the request first: beginNewGame resets the rules state, and the request must run exactly once.
+    const RestartRequest request = *rules->pendingRestart;
+    rules->pendingRestart.reset();
+    beginNewGame(&request); // clears the resolve history and takes a fresh keyframe
+    return true;
+}
+
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
 {
     if (!automateCardEffects || !gameStarted) {
@@ -4270,6 +4308,9 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
             }
         }
         runAdvisorySbas(this, *library, ges, afterUndo);
+    }
+    if (!afterUndo && restartReady()) {
+        return; // the restart runs when the command ends (runPendingRestart): no trigger of this game is offered
     }
     if (afterUndo) {
         rules->stateTriggerResolvesSeen = rules->resolvesRecorded; // an undo never offers
