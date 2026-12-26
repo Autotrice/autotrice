@@ -1054,10 +1054,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                     request.outer.markDamaged(victimCard, rememberedAmount);
                 }
                 out.append(std::make_shared<BodyEffect>(
-                    request.outer.game,
-                    std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library, request.source,
-                                                           sourceController, victimCard, rememberedAmount, false,
-                                                           sourceKeywords)));
+                    request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                            request.outer.game, request.outer.library, request.source, sourceController,
+                                            victimCard, rememberedAmount, false, sourceKeywords)));
                 return {};
             }
             Server_Player *const victim = rememberedPlayers.first();
@@ -1069,10 +1068,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 return reason;
             }
             out.append(std::make_shared<BodyEffect>(
-                request.outer.game,
-                std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library, request.source,
-                                                       sourceController, victim, rememberedAmount, false,
-                                                       sourceKeywords)));
+                request.outer.game, std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library,
+                                                                           request.source, sourceController, victim,
+                                                                           rememberedAmount, false, sourceKeywords)));
             return {};
         }
         if (who == QLatin1String("ReplacedSource")) {

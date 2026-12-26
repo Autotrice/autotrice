@@ -5430,9 +5430,9 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
     static const QSet<QString> none;
-    static const QSet<QString> drawApis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
-                                           "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife",
-                                           "DealDamage"};
+    static const QSet<QString> drawApis = {"WinsGame",      "LosesGame", "Cleanup",    "Dig",        "DigUntil",
+                                           "GenericChoice", "Draw",      "ChangeZone", "PutCounter", "Mill",
+                                           "Token",         "GainLife",  "DealDamage"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},

@@ -5,6 +5,9 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
+#include "game/effect_support.h"
+#include "game/effects/replacement_body.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -24,6 +27,8 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -39,11 +44,6 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include "game/effect_support.h"
-#include "game/effect_handler.h"
-#include "game/effects/replacement_body.h"
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -303,7 +303,6 @@ protected:
         return out;
     }
 
-
     static Response::ResponseCode target(Server_Player *player, const Server_Card *spell, Server_Player *victim)
     {
         Command_CreateArrow cmd;
@@ -367,7 +366,8 @@ TEST_F(WarDrawTest, PlanDrawOutcomesPlansTheEffectHeldBodyAndRetiresIt)
 {
     startGame();
     castWar(players[1]);
-    const auto plan = effectsupport::planDrawReplacement(game, server.library, players[0], 1, {}, effectsupport::DrawBodies::Allow);
+    const auto plan =
+        effectsupport::planDrawReplacement(game, server.library, players[0], 1, {}, effectsupport::DrawBodies::Allow);
     ASSERT_EQ(plan.refusedBy, nullptr);
     ASSERT_EQ(plan.outcomes.size(), 1);
     EffectPlanContext ctx;
