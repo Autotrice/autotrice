@@ -1,6 +1,7 @@
 // t8-1007: a Branch whose count an earlier PutCounter changes is planned after a pause (Strixhaven Stadium): the
 // parser accepts the real trigger, and the server runs the same chain from an activated ability.
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -21,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -71,10 +73,9 @@ TEST(T8_1007BranchPauseAfterCounter, ABranchWhoseArmDoesNotAskNoLongerReportsBra
         << reasonsOf(quiet).join(' ').toStdString();
 }
 
-TEST(T8_1007BranchPauseAfterCounter, StrixhavenStadiumLosesGameArmStaysManualForItsConcedePrompt)
+TEST(T8_1007BranchPauseAfterCounter, StrixhavenStadiumIsNoLongerRefusedForItsLosesGameArm)
 {
-    // The LosesGame arm plans the concede question, so it is not prompt-free (as WinsGame, which pauses for it).
-    EXPECT_TRUE(reasonsOf(kStadium).contains(QStringLiteral("branch:after-putcounter")))
+    EXPECT_FALSE(reasonsOf(kStadium).contains(QStringLiteral("branch:after-putcounter")))
         << reasonsOf(kStadium).join(' ').toStdString();
 }
 
@@ -150,6 +151,14 @@ const char *kScripts[][2] = {
      "SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"
      "SVar:X:Count$CardCounters.POINT\n"},
+    {"loser", "Name:Test Loser\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ POINT | CounterNum$ 1 | SubAbility$ DBBranch\n"
+              "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE10 | "
+              "TrueSubAbility$ DBRemoveAll\n"
+              "SVar:DBRemoveAll:DB$ RemoveCounter | Defined$ Self | CounterType$ POINT | CounterNum$ All | "
+              "SubAbility$ DBLosesGame\n"
+              "SVar:DBLosesGame:DB$ LosesGame | Defined$ Player.Opponent\n"
+              "SVar:X:Count$CardCounters.POINT\n"},
     {"island", "Name:Test Island\nManaCost:no cost\nTypes:Basic Land Island\n"},
 };
 
@@ -158,6 +167,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Stadium", "main");
+        deck.addCard("Test Loser", "main");
         deck.addCard("Test Island", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -345,6 +355,40 @@ TEST_F(StadiumServerTest, TheNinthCounterDoesNothingElse)
     EXPECT_EQ(refusals(ges).find("by hand"), std::string::npos) << refusals(ges);
     EXPECT_EQ(stadium->getCounter(stadium->counterIdForType(QStringLiteral("POINT"))), 9);
     EXPECT_EQ(life(players[0]), lifeBefore);
+}
+
+TEST_F(StadiumServerTest, TheTenthCounterRemovesThemAllAndOffersTheOpponentTheLoss)
+{
+    Server_Card *loser = put(players[0], "Test Loser", ZoneNames::TABLE);
+    ASSERT_NE(loser, nullptr);
+    ASSERT_TRUE(loser->setCounterByType(QStringLiteral("POINT"), 9));
+    GameEventStorage ges;
+    runStadium(players[0], loser, ges);
+    EXPECT_EQ(refusals(ges).find("by hand"), std::string::npos) << refusals(ges);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the opponent is asked to concede";
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(1); // keep playing
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(loser->getCounter(loser->counterIdForType(QStringLiteral("POINT"))), 0);
+    EXPECT_FALSE(players[1]->getConceded());
+}
+
+TEST_F(StadiumServerTest, TheNinthCounterOffersNoLoss)
+{
+    Server_Card *loser = put(players[0], "Test Loser", ZoneNames::TABLE);
+    ASSERT_NE(loser, nullptr);
+    ASSERT_TRUE(loser->setCounterByType(QStringLiteral("POINT"), 8));
+    GameEventStorage ges;
+    runStadium(players[0], loser, ges);
+    EXPECT_EQ(refusals(ges).find("by hand"), std::string::npos) << refusals(ges);
+    EXPECT_EQ(loser->getCounter(loser->counterIdForType(QStringLiteral("POINT"))), 9);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace

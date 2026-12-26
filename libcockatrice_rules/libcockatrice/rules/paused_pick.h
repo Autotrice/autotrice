@@ -439,10 +439,8 @@ inline bool branchPausable(const ScriptAbility &branch,
         const ScriptAbility &link = after.at(i);
         if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
             link.has(QStringLiteral("ValidTgts")) || link.api == QLatin1String("Scry") ||
-            link.api == QLatin1String("Surveil") || link.api == QLatin1String("LosesGame") ||
-            link.api == QLatin1String("WinsGame") || pausedPick(link, &svars)) {
-            // an arm that asks pauses on its own; LosesGame / WinsGame plan the concede question (not prompt-free)
-            return false;
+            link.api == QLatin1String("Surveil") || pausedPick(link, &svars)) {
+            return false; // an arm that asks pauses on its own
         }
         if (i != last && link.api != QLatin1String("Cleanup") && !plainBeforePause(link.api)) {
             return false;

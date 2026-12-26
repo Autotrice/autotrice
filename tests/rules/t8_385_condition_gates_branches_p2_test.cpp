@@ -53,14 +53,14 @@ TEST(T8_385ConditionGatesBranchesP2, StrixhavenStadiumBranchAfterPutCounter)
     const QString text = stadiumWithArm(
         "DB$ RemoveCounter | Defined$ Self | CounterType$ POINT | CounterNum$ All | SubAbility$ DBLoses\n"
         "SVar:DBLoses:DB$ LosesGame | Defined$ TriggeredTarget");
-    // The LosesGame link offers the concede question, so the Branch is not planned after a pause: it stays manual.
-    EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
+    // The Branch is planned after a pause; the concede question is asked in the resumed segment.
+    EXPECT_FALSE(hasBranchAfter(reasonsOf(text)));
 }
 
-TEST(T8_385ConditionGatesBranchesP2, LosesGameArmStaysManualItOffersAConcedePrompt)
+TEST(T8_385ConditionGatesBranchesP2, LosesGameAndWinsGameArmsArePlannedAfterThePause)
 {
-    EXPECT_TRUE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ LosesGame | Defined$ You"))));
-    EXPECT_TRUE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ WinsGame | Defined$ You"))));
+    EXPECT_FALSE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ LosesGame | Defined$ You"))));
+    EXPECT_FALSE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ WinsGame | Defined$ You"))));
 }
 
 TEST(T8_385ConditionGatesBranchesP2, AnArmThatAsksStaysManual)
