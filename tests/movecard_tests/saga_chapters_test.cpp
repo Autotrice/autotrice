@@ -232,6 +232,19 @@ const char *kScripts[][2] = {
      "ChangeNum$ 1 | SpellDescription$ Search your library for a Forest card, put it onto the battlefield tapped, then "
      "shuffle.\n"
      "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.\n"},
+    // Medomai's Prophecy under another name: a chapter names a card, the next one waits for the first spell so named.
+    {"prophecy", "Name:Test Prophecy\nManaCost:1 W U\nTypes:Enchantment Saga\n"
+                 "K:Chapter:4:DBOne,DBName,DBEffect,DBOne\n"
+                 "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+                 "SVar:DBName:DB$ NameCard | SpellDescription$ Choose a card name.\n"
+                 "SVar:DBEffect:DB$ Effect | Triggers$ NamedCardCast | SubAbility$ DBCleanup\n"
+                 "SVar:NamedCardCast:Mode$ SpellCast | ValidCard$ Card.NamedCard | ValidActivatingPlayer$ You | "
+                 "ActivatorThisTurnCast$ EQ1 | OneOff$ True | TriggerZones$ Command | Execute$ TrigDraw | "
+                 "TriggerDescription$ x\n"
+                 "SVar:TrigDraw:DB$ Draw | NumCards$ 2\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearNamedCard$ True\n"},
+    {"named", "Name:Test Named Spell\nManaCost:1 G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"other", "Name:Test Other Spell\nManaCost:1 G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
     {"barbara", "Name:Test Barbara\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/3\n"
                 "S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead | Description$ x\n"},
@@ -281,7 +294,11 @@ std::string makeDeck(bool withBinding)
                              "Test Construct Saga",
                              "Test Bauble",
                              "Test Trinket",
-                             "Test White Trinket"}) {
+                             "Test White Trinket",
+                             "Test Prophecy",
+                             "Test Named Spell",
+                             "Test Named Spell",
+                             "Test Other Spell"}) {
         deck.addCard(name, "main");
     }
     if (withBinding) {
@@ -1071,6 +1088,112 @@ TEST_F(SagaChaptersTest, AChapterTheServerCannotRunIsStillOfferedAndRefusedOnRes
     ASSERT_NE(chapter, nullptr);
     EXPECT_NE(resolve(players[0], chapter), Response::RespOk); // resolved by hand instead
     EXPECT_EQ(noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+}
+
+/// Chapter II names a card and chapter III's Effect waits for the first spell with that name.
+class NamedChapterTest : public SagaChaptersTest
+{
+protected:
+    /// Runs chapters II and III of a Test Prophecy, naming @p name. The hand holds two Test Named Spells and a Test
+    /// Other Spell afterwards.
+    Server_Card *runToChapterThree(const std::string &name)
+    {
+        for (const char *spell : {"Test Named Spell", "Test Named Spell", "Test Other Spell"}) {
+            put(players[0], spell, ZoneNames::HAND);
+        }
+        Server_Card *saga = enter(players[0], "Test Prophecy");
+        if (!saga) {
+            return nullptr;
+        }
+        dropOffers(players[0]);
+        EXPECT_EQ(setLore(players[0], saga, 2), Response::RespOk);
+        Server_Card *two = offerFor(players[0], 2);
+        EXPECT_NE(two, nullptr);
+        if (!two) {
+            return nullptr;
+        }
+        const unsigned promptId = resolveAsking(players[0], two);
+        EXPECT_NE(promptId, 0u) << "chapter II asks for the name";
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
+        cmd->set_text(name);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        EXPECT_EQ(saga->getChosenName().toStdString(), name);
+        EXPECT_EQ(setLore(players[0], saga, 3), Response::RespOk);
+        Server_Card *three = offerFor(players[0], 3);
+        EXPECT_NE(three, nullptr);
+        if (!three) {
+            return nullptr;
+        }
+        EXPECT_EQ(resolve(players[0], three), Response::RespOk);
+        EXPECT_TRUE(saga->getChosenName().isEmpty()) << "chapter III forgets the name on the Saga";
+        EXPECT_TRUE(offers(players[0]).isEmpty());
+        return saga;
+    }
+
+    /// Casts a card called @p name from the hand through the command path.
+    void cast(const QString &name)
+    {
+        int cardId = -1;
+        for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                cardId = card->getId();
+            }
+        }
+        ASSERT_GE(cardId, 0) << name.toStdString();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(cardId);
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    int handSize() const
+    {
+        return int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    }
+};
+
+TEST_F(NamedChapterTest, TheFirstSpellWithTheNameFromTheEarlierChapterDrawsTwo)
+{
+    startGame();
+    ASSERT_NE(runToChapterThree("Test Named Spell"), nullptr);
+    cast("Test Named Spell");
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1) << "the Effect kept the name although the Saga forgot it";
+    const int before = handSize();
+    ASSERT_EQ(resolve(players[0], tokens[0]), Response::RespOk);
+    EXPECT_EQ(handSize(), before + 2);
+    cast("Test Named Spell");
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "only the first one this turn";
+}
+
+TEST_F(NamedChapterTest, AnotherSpellOffersNothingAndTheNamedOneStillCounts)
+{
+    startGame();
+    ASSERT_NE(runToChapterThree("Test Named Spell"), nullptr);
+    cast("Test Other Spell");
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    cast("Test Named Spell"); // the second spell this turn, but the first with the name
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(NamedChapterTest, ANameNobodyCastsOffersNothing)
+{
+    startGame();
+    ASSERT_NE(runToChapterThree("Test Plain"), nullptr);
+    cast("Test Named Spell");
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(SagaChaptersTest, OtherCardsGainingLoreCountersOfferNothing)

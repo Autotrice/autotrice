@@ -66,6 +66,9 @@ struct Watcher
     bool delayedEffect = false; ///< a delayed trigger: its X reads the registering card (live, else its LKI)
     QString delayedExecute;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
+    /// The name and colour the Effect keeps: its lines read them as `NamedCard` / `ChosenColor`, since it has no card.
+    QString effectChosenName;
+    QString effectChosenColor;
     Prepared effectPrep;
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
     // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
@@ -894,6 +897,8 @@ void offerTriggers(Server_Game *game,
         watcher.delayedEffect = source.delayed;
         watcher.delayedExecute = source.delayedExecute;
         watcher.effectSvars = source.triggers;
+        watcher.effectChosenName = source.chosenName;
+        watcher.effectChosenColor = source.chosenColor;
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
             if (source.spentTriggers.contains(name)) {
@@ -1713,10 +1718,14 @@ void offerTriggers(Server_Game *game,
                 context.spellOnlyTarget = event.spellOnlyTarget;
                 // `Card.ChosenType` / `.ChosenColor`: the chosen state is the trigger source's, read from the
                 // permanent that watches the cast (Reflections of Littjara). No source card: unanswerable.
-                context.spell.card.sourceChosenKnown = watcher.card != nullptr;
+                // An Effect answers with the name or colour it keeps.
+                context.spell.card.sourceChosenKnown =
+                    watcher.card || !watcher.effectChosenName.isEmpty() || !watcher.effectChosenColor.isEmpty();
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
-                context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
-                context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                context.spell.card.sourceChosenColor =
+                    watcher.card ? watcher.card->getChosenColor() : watcher.effectChosenColor;
+                context.spell.card.sourceChosenName =
+                    watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName;
                 context.spell.card.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 // t8-765: `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
                 // The context is reused across watchers, so reset it for each one.
@@ -1790,6 +1799,13 @@ void offerTriggers(Server_Game *game,
                 }
                 for (rules::SpellFacts &past : context.castHistory) {
                     past.card.youControl = context.casterIsController;
+                    // `ActivatorThisTurnCast$` counts with the same filter, so the earlier casts are judged by the
+                    // same choice (Medomai's Prophecy: the first spell with the chosen name).
+                    past.card.sourceChosenKnown = context.spell.card.sourceChosenKnown;
+                    past.card.sourceChosenType = context.spell.card.sourceChosenType;
+                    past.card.sourceChosenColor = context.spell.card.sourceChosenColor;
+                    past.card.sourceChosenName = context.spell.card.sourceChosenName;
+                    past.card.sourceChosenNames = context.spell.card.sourceChosenNames;
                 }
             } else if (rule->subjectIsBatch) {
                 // Cards moved together: each is judged as this watcher's controller sees it.
@@ -1982,8 +1998,10 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 // `Creature.NamedCard`: the name the trigger's own source chose (Adriana's Valor, Hidden agenda).
-                context.facts.sourceChosenKnown = watcher.card != nullptr;
-                context.facts.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                // An Effect answers with the name it keeps (The Clone Saga).
+                context.facts.sourceChosenKnown = watcher.card || !watcher.effectChosenName.isEmpty();
+                context.facts.sourceChosenName =
+                    watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName;
                 context.facts.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
