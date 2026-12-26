@@ -1377,9 +1377,12 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         ges.sendToGame(this);
     }
     nextTurn();
-    if (keep && hasPendingTriggerEvents()) {
-        GameEventStorage ges; // the first untap step, which offers the kept cards' triggers, was skipped
-        offerTriggers(ges);
+    if (keep) {
+        GameEventStorage ges;
+        if (hasPendingTriggerEvents()) {
+            offerTriggers(ges); // the first untap step, which offers the kept cards' triggers, was skipped
+        }
+        flushRulesState(ges); // what the kept cards put on the stack: no command follows to publish it
         ges.sendToGame(this);
     }
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
