@@ -113,6 +113,8 @@ const char *kScripts[][2] = {
                  "AlternateMode:Flip\n\nALTERNATE\n\nName:Test Budoka Awake\nTypes:Creature Spirit\nPT:3/3\n"},
     {"massturn", "Name:Test Mass Turn\nManaCost:1 G\nTypes:Instant\n"
                  "A:SP$ SetState | Defined$ Valid Creature.Human | Mode$ Transform\n"},
+    {"incturn", "Name:Test Incubator Turn\nManaCost:1 G\nTypes:Instant\n"
+                "A:SP$ SetState | Defined$ Valid Incubator.token+YouCtrl | Mode$ Transform\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"meldleft", "Name:Test Meld Left\nManaCost:3\nTypes:Creature Angel\nPT:4/3\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
@@ -161,10 +163,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell",
-                             "Test Face Up Spell", "Test Cond Spell", "Test Gated Turn", "Test Mass Turn",
-                             "Test Villager", "Test Budoka", "Test Bear", "Test Meld Left", "Test Meld Right",
-                             "Test Odd Half", "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
+    for (const char *name :
+         {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
+          "Test Cond Spell", "Test Gated Turn", "Test Mass Turn", "Test Incubator Turn", "Test Villager", "Test Budoka",
+          "Test Bear", "Test Meld Left", "Test Meld Right", "Test Odd Half", "Test Faceless Half",
+          "Test Creature Alpha", "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -194,9 +197,10 @@ protected:
         }
         // A double-faced token script (an Incubator token): "transform all Incubator tokens" turns it over.
         server.library.addTokenScript("c_0_0_incubator",
-                                      "Name:Incubator Token\nManaCost:no cost\nTypes:Creature Human Incubator\nPT:0/0\n"
-                                      "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Phyrexian Token\nTypes:Artifact "
-                                      "Creature Phyrexian\nPT:2/2\n");
+                                      "Name:Incubator Token\nManaCost:no cost\nTypes:Artifact Incubator\n"
+                                      "A:AB$ SetState | Cost$ 2 | Mode$ Transform | SpellDescription$ Transform this "
+                                      "token.\nAlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Phyrexian "
+                                      "Token\nManaCost:no cost\nTypes:Artifact Creature Phyrexian\nPT:0/0\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -468,12 +472,24 @@ TEST_F(SetStateTest, AValidSelectorSetSkipsTokensFaceDownAndScriptlessPermanents
 TEST_F(SetStateTest, AValidSelectorSetTransformsATokenMadeFromADoubleFacedTokenScript)
 {
     startGame();
-    Server_Card *token = put(players[1], "Test Villager", ZoneNames::TABLE);
-    token->setDestroyOnZoneChange(true);
-    token->setTokenScript(QStringLiteral("c_0_0_incubator"));
-    Server_Card *spell = put(players[0], "Test Mass Turn", ZoneNames::STACK);
+    Server_Card *own = put(players[0], "Test Villager", ZoneNames::TABLE);
+    own->setDestroyOnZoneChange(true);
+    own->setTokenScript(QStringLiteral("c_0_0_incubator"));
+    const auto ownTypes = [&] { return serverrules::factsOf(server.library, own, true).types; };
+    EXPECT_TRUE(ownTypes().contains("Incubator"));
+    EXPECT_FALSE(ownTypes().contains("Creature"));
+    Server_Card *spell = put(players[0], "Test Incubator Turn", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    EXPECT_EQ(token->getActiveFace(), "Phyrexian Token");
+    EXPECT_EQ(own->getActiveFace(), "Phyrexian Token");
+    // The rules engine reads the face it was turned to: an Artifact Creature Phyrexian, no longer an Incubator.
+    EXPECT_TRUE(ownTypes().contains("Creature"));
+    EXPECT_TRUE(ownTypes().contains("Phyrexian"));
+    EXPECT_FALSE(ownTypes().contains("Incubator"));
+
+    // A second mass transform leaves it alone: it no longer matches Incubator.token.
+    spell = put(players[0], "Test Incubator Turn", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(own->getActiveFace(), "Phyrexian Token");
 }
 
 TEST_F(SetStateTest, ACountGateRunsOrSkipsTheTransform)
