@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -103,14 +103,27 @@ const char *kScripts[][2] = {
                      "NoReveal$ True | RememberPeeked$ True | SubAbility$ DBHand\n"
                      "SVar:DBHand:DB$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"big", "Name:Test Big\nManaCost:3 G\nTypes:Creature Giant\nPT:4/4\n"},
+    {"xspell", "Name:Test Xspell\nManaCost:X G\nTypes:Creature Elemental\nPT:1/1\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"rashmi", "Name:Test Rashmi\nManaCost:2 G U\nTypes:Legendary Creature Elf Druid\nPT:2/3\n"
+               "T:Mode$ SpellCast | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ1 | ValidCard$ Card | "
+               "Execute$ DBReveal | TriggerZones$ Battlefield\n"
+               "SVar:DBReveal:DB$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | "
+               "SubAbility$ DBMayCast\n"
+               "SVar:DBMayCast:DB$ Play | Defined$ Remembered | ForgetRemembered$ True | WithoutManaCost$ True | "
+               "ValidSA$ Spell | Optional$ True | ConditionDefined$ Remembered | ConditionPresent$ Card.nonLand | "
+               "ConditionCompare$ EQ1 | ConditionCheckSVar$ X | ConditionSVarCompare$ GTY | SubAbility$ DBChangeZone\n"
+               "SVar:DBChangeZone:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | "
+               "NoShuffle$ True | ForgetChanged$ True\n"
+               "SVar:X:TriggeredCard$CardManaCost\nSVar:Y:Remembered$CardManaCost\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy",
-          "Test Peek Remember"}) {
+    for (const char *name : {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy",
+                             "Test Peek Remember", "Test Big", "Forest", "Test Rashmi", "Test Xspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -454,3 +467,223 @@ TEST_F(PeekRevealTest, NoPeekStillRemembersTheLookedAtCards)
 }
 
 } // namespace
+
+TEST_F(PeekRevealTest, RashmiPlayGateComparingManaValuesIsSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(kScripts[sizeof(kScripts) / sizeof(kScripts[0]) - 1][1]);
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    QStringList all;
+    for (const auto &ability : support.abilities) {
+        all += ability.reasons;
+    }
+    EXPECT_TRUE(all.isEmpty()) << all.join(",").toStdString();
+}
+
+class RashmiTest : public PeekRevealTest
+{
+protected:
+    /// Moves the first card called @p name between two of @p player's zones outside any command.
+    static Server_Card *moveTo(Server_Player *player, const QString &name, const char *from, const char *to, int x = 0)
+    {
+        Server_CardZone *source = player->getZones().value(from);
+        Server_CardZone *target = player->getZones().value(to);
+        const QList<Server_Card *> cards = source->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                Server_Card *card = cards[i];
+                CardToMove move;
+                move.set_card_id(QLatin1String(from) == QLatin1String(ZoneNames::DECK) ? i : card->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, source, {&move}, target, x, 0), Response::RespOk);
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// A client's cast of @p card from hand, so the trigger offers run.
+    void castFromHand(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    Server_Card *offer() const
+    {
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    int offerCount() const
+    {
+        int n = 0;
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger();
+        }
+        return n;
+    }
+
+    /// Sets up Rashmi on the table, @p top on top of the library, and casts a mana value 4 spell.
+    /// Returns the top card, or null.
+    Server_Card *setup(const QString &top)
+    {
+        startGame();
+        moveTo(players[0], "Test Rashmi", ZoneNames::DECK, ZoneNames::TABLE);
+        Server_Card *big = moveTo(players[0], "Test Big", ZoneNames::DECK, ZoneNames::HAND);
+        Server_Card *wanted = moveTo(players[0], top, ZoneNames::DECK, ZoneNames::DECK, 0);
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), top);
+        castFromHand(players[0], big);
+        return players[0]->getZones().value(ZoneNames::DECK)->getCards().first() ? wanted : nullptr;
+    }
+
+    /// Resolves the trigger offer and acknowledges the peek, leaving the free-cast question (if any) pending.
+    void resolveOffer()
+    {
+        ASSERT_EQ(offerCount(), 1);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer(), ges), Response::RespOk);
+        ASSERT_NE(pendingId(), 0u);
+        GameEventStorage peeked;
+        ASSERT_EQ(answer(players[0], pendingId(), {}, peeked), Response::RespOk);
+    }
+
+    QStringList names(const char *zoneName) const
+    {
+        QStringList result;
+        for (const Server_Card *card : players[0]->getZones().value(zoneName)->getCards()) {
+            result.append(card->getName());
+        }
+        return result;
+    }
+};
+
+TEST_F(RashmiTest, CheaperTopCardMayBeCastFreeAndThenIsNotPutInHand)
+{
+    setup("Test Bear");
+    const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    resolveOffer();
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, done), Response::RespOk);
+    EXPECT_TRUE(names(ZoneNames::STACK).contains("Test Bear"));
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_FALSE(names(ZoneNames::HAND).contains("Test Bear"));
+}
+
+TEST_F(RashmiTest, DecliningTheFreeCastPutsTheRevealedCardInHand)
+{
+    setup("Test Bear");
+    resolveOffer();
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(names(ZoneNames::HAND), QStringList{"Test Bear"});
+    EXPECT_FALSE(names(ZoneNames::STACK).contains("Test Bear"));
+}
+
+TEST_F(RashmiTest, ALandGoesStraightToHandWithoutAnOffer)
+{
+    setup("Forest");
+    resolveOffer();
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(names(ZoneNames::HAND), QStringList{"Forest"});
+}
+
+TEST_F(RashmiTest, ACardOfEqualOrGreaterManaValueGoesStraightToHand)
+{
+    startGame();
+    moveTo(players[0], "Test Rashmi", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *cheap = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    moveTo(players[0], "Test Big", ZoneNames::DECK, ZoneNames::DECK, 0);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), "Test Big");
+    castFromHand(players[0], cheap); // mana value 2 against a revealed mana value 4
+    resolveOffer();
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(names(ZoneNames::HAND), QStringList{"Test Big"});
+}
+
+TEST_F(RashmiTest, OnlyTheFirstSpellEachTurnTriggers)
+{
+    setup("Test Bear");
+    resolveOffer();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
+    Server_Card *second = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    castFromHand(players[0], second);
+    EXPECT_EQ(offerCount(), 0);
+}
+
+TEST_F(RashmiTest, UndoReturnsTheRevealedCardToTheLibrary)
+{
+    setup("Test Bear");
+    const QStringList libraryBefore = names(ZoneNames::DECK);
+    resolveOffer();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
+    ASSERT_EQ(names(ZoneNames::HAND), QStringList{"Test Bear"});
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(ZoneNames::HAND).isEmpty());
+    EXPECT_EQ(names(ZoneNames::DECK), libraryBefore);
+}
+
+TEST_F(RashmiTest, AnXSpellCountsItsPaidXWhenComparedWithTheRevealedCard)
+{
+    startGame();
+    moveTo(players[0], "Test Rashmi", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *xspell = moveTo(players[0], "Test Xspell", ZoneNames::DECK, ZoneNames::HAND);
+    moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::DECK, 0);
+    castFromHand(players[0], xspell);
+    for (Server_Card *onStack : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (onStack->getName() == "Test Xspell") {
+            onStack->setXPaid(3); // mana value 4 on the stack (CR 202.3e) against the revealed mana value 2
+        }
+    }
+    resolveOffer();
+    EXPECT_NE(pendingId(), 0u) << "the free cast is offered";
+}
+
+TEST_F(RashmiTest, ACardOfExactlyEqualManaValueGoesStraightToHand)
+{
+    startGame();
+    moveTo(players[0], "Test Rashmi", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *cheap = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::DECK, 0);
+    castFromHand(players[0], cheap); // mana value 2 against a revealed mana value 2
+    resolveOffer();
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(names(ZoneNames::HAND), QStringList{"Test Bear"});
+}
+
+TEST_F(PeekRevealTest, AnAskingLinkOnRememberedAfterALookStaysManualWhenTheHandlerDoesNotAsk)
+{
+    // Optional$ is asked before the guard reads the gate, so it would prompt before the look ran.
+    const rules::CardScript script = rules::CardScript::parse(
+        "Name:Test Look Ask\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ PeekAndReveal | PeekAmount$ 1 | RememberRevealed$ True | SubAbility$ DBCounter\n"
+        "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | "
+        "ConditionDefined$ Remembered | ConditionPresent$ Card.nonLand | ConditionCompare$ EQ1 | "
+        "ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\nSVar:X:Remembered$CardManaCost\n");
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    QStringList all;
+    for (const auto &ability : support.abilities) {
+        all += ability.reasons;
+    }
+    EXPECT_TRUE(all.contains(QStringLiteral("condition:Remembered"))) << all.join(",").toStdString();
+}
