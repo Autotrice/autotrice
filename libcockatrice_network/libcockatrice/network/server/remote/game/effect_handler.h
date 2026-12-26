@@ -105,6 +105,10 @@ struct RememberedCards
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;
+    /// Cards an earlier link of this plan exiles face down, and cards in exile it then turns face up. The card itself
+    /// does not show either yet while the later links are planned. Planning-time only; after a pause the card does.
+    QSet<const Server_Card *> exiledFaceDown;
+    QSet<const Server_Card *> turnedFaceUp;
     /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
     /// later is announced by name.
     bool revealed = false;
@@ -120,6 +124,12 @@ struct RememberedCards
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// A token group certain to hold at least one token (amass with no Army to put counters on), or -1.
+    int certainTokenGroup = -1;
+    bool hasCertainTokens() const
+    {
+        return pendingTokenGroups.contains(certainTokenGroup);
+    }
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
     /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.
@@ -192,6 +202,9 @@ struct EffectPlanContext
     /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;
+    /// `.TargetedPlayerCtrl` counts over every target player in `targets`, not only the first (set only for a link
+    /// rules::tokenCountsTargetedPlayers accepts).
+    bool targetedPlayersUnion = false;
     Server_Card *targetCard = nullptr;
     /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
     /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.
@@ -324,6 +337,11 @@ public:
     /// Q5b: the group this effect files the tokens it makes under (RememberTokens$): a later link of the resolve that
     /// reads `Defined$ Remembered` finds them there, as it finds a Token link's. -1: none.
     int tokenGroup = -1;
+    /// Hands an effect the tokens made so far, by group, just before it runs (they exist only once the plan runs).
+    virtual void bindTokens(const QHash<int, QList<Server_Card *>> &made)
+    {
+        Q_UNUSED(made)
+    }
     /// DRAFT-REMEMBER: a following `ChangeZone | Origin$ Hand | Defined$ Remembered` link folds into the effect that
     /// conjures the card: it is made in @p zoneName (a ZoneNames name) instead of the hand, tapped when @p tapped.
     /// False when the effect makes nothing a move can fold into.

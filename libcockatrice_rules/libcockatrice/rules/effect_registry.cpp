@@ -88,7 +88,12 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
     // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
     const QString type = ability.param(QStringLiteral("Type")).trimmed();
-    const bool targetedStore = type == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
+    // The arrow may instead be read only by the link's `UnlessPayer$ Targeted...` gate or by the sub-ability that
+    // follows (Rhystic Lightning: `UnlessPayer$ TargetedOrController`, `DB$ DealDamage | Defined$ Targeted`).
+    const bool targetedStore = ability.has(QStringLiteral("ValidTgts")) &&
+                               (type == QLatin1String("Targeted") ||
+                                ability.param(QStringLiteral("UnlessPayer")).contains(QLatin1String("Targeted")) ||
+                                ability.has(QStringLiteral("SubAbility")));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
@@ -181,8 +186,17 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         const CountExpr e = CountExpr::parseAmount(text, *svars);
         return e.isSupported() && (allowTarget || !e.usesTarget());
     };
-    if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
-        ok = amountOk(expr, type == QLatin1String("Targeted"));
+    if (type == QLatin1String("Count") || type == QLatin1String("Targeted") || type == QLatin1String("Triggered")) {
+        // Forge writes a bare property (`CardToughness`, `CardCounters.LOYALTY`) for Targeted and Triggered; the
+        // reader needs the list head in front, the way Count gets `Count$`.
+        QString text = expr;
+        if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+            (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+            text =
+                (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
+                text;
+        }
+        ok = amountOk(text, type != QLatin1String("Count"));
     } else if (type == QLatin1String("Calculate")) {
         static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
         const QRegularExpressionMatch m = calcRe.match(expr);

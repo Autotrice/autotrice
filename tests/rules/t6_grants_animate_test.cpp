@@ -83,11 +83,10 @@ TEST(T6GrantsAnimate, AbilityCostX)
                     "SVar:A:AB$ Pump | Cost$ X | Defined$ Self | NumAtt$ +X\nSVar:X:Count$xPaid");
 }
 
-// Removing a counter from the permanent as a cost (Life Matrix) is not paid by the activate path yet.
-TEST(T6GrantsAnimate, AbilityCostSubCounterStaysManual)
+// Removing a counter from the permanent as a cost (Life Matrix) is paid by the granted activation.
+TEST(T6GrantsAnimate, AbilityCostSubCounter)
 {
-    expectRefused("grants:Abilities.cost", "Animate | Defined$ Targeted | Abilities$ A",
-                  "SVar:A:AB$ Regenerate | Cost$ SubCounter<1/MATRIX>");
+    expectSupported("Animate | Defined$ Targeted | Abilities$ A", "SVar:A:AB$ Regenerate | Cost$ SubCounter<1/MATRIX>");
 }
 
 // A static's ReduceCost is priced for the receiver like a Continuous AddStaticAbility$ one.

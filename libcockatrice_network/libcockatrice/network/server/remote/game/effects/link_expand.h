@@ -1,0 +1,149 @@
+#ifndef SERVER_LINK_EXPAND_H
+#define SERVER_LINK_EXPAND_H
+
+// The first-phase expansion of a chain's links: asks the choices planning needs (optional links, Charm modes,
+// ChoosePlayer, dice, votes, unless payments, ...) and appends the links that will run. Re-entrant: everything it
+// reads and changes is in ExpansionState, so CardEffectResolver::resolveImpl runs it while it plans a resolve and a
+// resumed segment can run it on a state made by resumeExpansion(). Defined in server_card_effects.cpp.
+
+#include "../server_prompt.h"
+#include "segment_context.h"
+
+#include <QHash>
+#include <QList>
+#include <QMap>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+class GameEventStorage;
+struct TriggerEventRecord;
+
+namespace linkexpand
+{
+
+/// The chooser a picked branch is being expanded for (TempRemember$ Chooser).
+struct TempChooser
+{
+    bool active = false;
+    int playerId = -1;
+    bool bare = false;
+};
+
+struct ExpansionState
+{
+    // What is being resolved.
+    Server_Game *game = nullptr;
+    Server_Player *caster = nullptr;
+    const rules::CardScriptLibrary &library;
+    Server_Card *card = nullptr;
+    const rules::CardFace *face = nullptr; ///< must outlive the state
+    Server_Card *sourcePermanent = nullptr;
+    QList<Server_Player *> players = {};
+    bool spellAscends = false;
+    rules::TriggerScope triggerScope = {};
+    const TriggerEventRecord *offerEvent = nullptr;
+    PromptCursor *prompts = nullptr; ///< answers are read from here; must be set
+    GameEventStorage *ges = nullptr; ///< gets what a choice announces (a random Charm mode); must be set
+    bool canAsk = false;             ///< false when the caller gave no cursor, so a question refuses the resolve
+    bool wardOffer = false;
+
+    // What an offered or delayed trigger carries.
+    bool delayedRemembers = false;
+    QList<Server_Card *> delayedCards = {};
+    QHash<const Server_Card *, int> delayedVoteCounts = {};
+    bool delayedVotedAll = false;
+    std::optional<int> delayedChosenNumber = {};
+    QHash<int, int> playerVoteCounts = {};
+    bool playerVoted = false;
+    bool conditionLapsed = false;
+
+    // The players the chain has chosen or targeted so far.
+    Server_Player *chosenPlayer = nullptr;
+    bool playerWasChosen = false;
+    bool playerPickedHere = false;
+    RememberedCards expansionRemembered = {};
+    Server_Player *targetedController = nullptr;
+    Server_Player *targetedOwner = nullptr;
+    QString definedRefusal = {};
+
+    // What the expansion produces.
+    QList<rules::ScriptAbility> chain = {};
+    QList<std::tuple<int, int, int>> unlessSubRanges = {};
+    QStringList skippedWarnings = {};
+    bool halted = false;
+    bool stoppedExpand = false;
+    bool retireOfferedEffect = false;
+    bool expandedHasTarget = false;
+    bool choiceResolvedToNoOp = false;
+    bool optionalRememberCards = false;
+    bool optionalRememberAmount = false;
+    bool unlessRememberDamaged = false;
+    int rollsPlanned = 0;
+    /// Base power / toughness a die-result exchange earlier in this pass has already set, for the next roll to read.
+    QHash<const Server_Card *, QPair<int, int>> plannedBasePt = {};
+    int offersPlanned = 0;
+    int randomCharmsPlanned = 0;
+    QMap<QString, QString> expandedSvars = {};
+    QMap<QString, QString> producedSvars = {};
+    QMap<QString, QString> splicedSvars = {};
+    const rules::CardFace *expandFace = nullptr; ///< whose SVars the link being expanded reads
+    bool charmModeChosen = false;
+    QHash<int, resolvesegment::BranchTag> branchTags = {};
+    QHash<int, std::pair<int, int>> repeatPass = {};
+    QHash<int, QList<Server_Card *>> repeatPassCards = {};
+    QSet<int> repeatPassImprinted = {};
+    QHash<int, rules::ScriptAbility> repeatLoopGates = {};
+    QSet<int> repeatPassClear = {};
+    QHash<int, QList<Server_Player *>> repeatPassPlayers = {};
+    int repeatGroups = 0;
+    QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates = {};
+    QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments = {};
+    QMap<int, rules::ManaPool> unlessPoolLeft = {};
+    int unlessQuestions = 0;
+    TempChooser tempChooser = {};
+    /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
+    /// number visible (expansionRemembered), instead of being tagged `__UnlessLate` again.
+    bool lateUnlessAllowed = true;
+    /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
+    bool noFollowSubs = false;
+
+    /// Asks @p spec; false (and halted) when there is no stored answer.
+    bool ask(const PromptSpec &spec, QStringList &keys);
+    /// Takes the mana of an accepted UnlessCost$ from @p payer's pool. With @p mayAskAgain, a "pay" the pool can't
+    /// cover is asked again, so they may tap mana first or decline; @p paid ends up false when no mana was taken.
+    /// Returns false while a question is open.
+    bool takeUnlessMana(const PromptSpec &spec,
+                        const rules::Cost &owedCost,
+                        const QString &costText,
+                        Server_Player *payer,
+                        int question,
+                        bool mayAskAgain,
+                        QStringList &keys,
+                        bool &paid);
+    /// The players a `Defined$` value names, read with the planning state.
+    QList<Server_Player *> definedPlayers(const QString &defined);
+    /// Records why a trigger cost that needs the trigger's own source can't be paid.
+    void recordTriggeredSourceGap(const rules::UnlessSpec &unless, const Server_Player *payer) const;
+};
+
+/// Expands @p rawLink and the links behind it onto state.chain. @p depth is 0 for a caller outside the expansion.
+void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth);
+
+/// The state to expand links of a resumed segment with, reading answers from @p prompts and
+/// announcing into @p ges. @p seg must outlive it.
+/// Not carried by a segment, so left at their start values: the trigger scope beyond its spawner and gift flags, the
+/// SVars earlier links produced, and the roll, offer, random-pick, unless-question and repeat-group numbering.
+ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, PromptCursor &prompts, GameEventStorage &ges);
+
+} // namespace linkexpand
+
+#endif

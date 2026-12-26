@@ -48,6 +48,11 @@ struct CopySpec
         /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
         /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
         UntilFaceDown,
+        /// Clone `UntilUnattached`: the copy lasts while the ability's source (an Aura or Equipment) stays attached to
+        /// the permanent that became the copy; the server's sweep ends it (Server_Game::endSourceTempCopies).
+        UntilUnattached,
+        /// Clone `UntilHostLeavesPlay`: the copy lasts while the ability's source stays on the battlefield.
+        UntilHostLeavesPlay,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
@@ -138,8 +143,10 @@ struct CopySpec
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
-    QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
-    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
+    bool setsNoManaCost =
+        false;             ///< CopyPermanent `SetManaCost$ None`: "the token has no mana cost" (CR 707.9b, 702.128a)
+    QStringList setColors; ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors; ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower

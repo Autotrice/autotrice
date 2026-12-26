@@ -1627,7 +1627,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
                 facts.typesKnown = false;
                 facts.types.clear();
             }
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts);
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts, sacCard);
         }
     }
     effectsupport::leaveBattlefield(ges, player, owner, allSacrificed, leftZone, 0);
@@ -3422,6 +3422,15 @@ QString ManaTapper::undo(
                 return QStringLiteral("%1's loyalty changed since").arg(record.cardName);
             }
         }
+        if (record.selfCostSourceId >= 0) {
+            const Server_Card *source = table ? table->getCard(record.selfCostSourceId) : nullptr;
+            if (!source || (record.selfUntapped && source->getTapped()) ||
+                (record.selfCounterRemoved > 0 &&
+                 source->getCounters().value(source->counterIdForType(record.selfCounterType), 0) !=
+                     record.selfCounterBefore - record.selfCounterRemoved)) {
+                return QStringLiteral("%1's state changed since").arg(record.cardName);
+            }
+        }
         if (record.counterAllRecorded) {
             const Server_Card *source = table ? table->getCard(record.counterAllSourceId) : nullptr;
             if (!source || source->getCounters().value(source->counterIdForType(record.counterAllType), 0) != 0) {
@@ -3826,6 +3835,17 @@ QString ManaTapper::undo(
             source->undoLoyaltyAct(record.loyaltyPrevEpoch);
         }
     }
+    if (record.selfCostSourceId >= 0 && table) {
+        if (Server_Card *source = table->getCard(record.selfCostSourceId)) {
+            if (record.selfCounterRemoved > 0) {
+                mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, record.selfCounterType,
+                                               record.selfCounterBefore, nullptr, false);
+            }
+            if (record.selfUntapped) {
+                mutators::setCardTapped(player, ges, source, true, false);
+            }
+        }
+    }
     if (record.counterAllRecorded && record.kind == ManaRecord::PayCost) {
         if (table) {
             if (Server_Card *source = table->getCard(record.counterAllSourceId)) {
@@ -3882,6 +3902,7 @@ QString ManaTapper::undo(
                 }
                 if (record.manaSpentRecorded) {
                     spell->setManaSpent({});
+                    spell->setConvoked(-1);
                     spell->setSpentFrom({});
                     spell->setSpendMatchesPrintedCost(false);
                 }
@@ -5528,11 +5549,9 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             game->noteSacrificed(card, player->getPlayerId());
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts, card);
         }
         effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
-        if (sacrifice) {
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
-        }
         if ((sacrifice || exileFromTable) && paidObjects) {
             // The card as it is now: RememberObjects$ Sacrificed (DR2j), or Forge's `Defined$ Exiled` for a card
             // exiled from the battlefield to pay a cost.
@@ -5748,6 +5767,49 @@ static bool tapBlockedBySickness(Server_Game *game, const rules::CardScriptLibra
         return false;
     }
     return !combatKeywordsOf(library, card, &unknown).contains(QStringLiteral("Haste"), Qt::CaseInsensitive) || unknown;
+}
+
+QString grantedSelfCostRefusal(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *player,
+                               const Server_Card *source,
+                               const rules::Cost &cost)
+{
+    const rules::Cost rest = cost.withoutGrantPaid();
+    if (rest.untap == cost.untap && rest.parts.size() == cost.parts.size()) {
+        return {};
+    }
+    // The sacrifice of the source can't be ordered against paying {Q} or removing its counters, nor undone with them
+    // (CR 602.2b, 118.12): that combination is not supported, and nothing is paid.
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Sac") && part.targetsSelf()) {
+            return QStringLiteral("a granted cost that sacrifices %1 and also pays {Q} or removes its counters is not "
+                                  "supported")
+                .arg(source ? source->getName() : QStringLiteral("the permanent"));
+        }
+    }
+    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    if (!source || !table || source->getZone() != table) {
+        return QStringLiteral("the ability's permanent is not on your battlefield");
+    }
+    if (cost.untap) {
+        if (!source->getTapped()) {
+            return QStringLiteral("%1 is not tapped, so it can't pay {Q}").arg(source->getName());
+        }
+        if (tapBlockedBySickness(game, library, source)) {
+            return QStringLiteral("%1 has summoning sickness, so it can't pay {Q}").arg(source->getName());
+        }
+    }
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.isOwnCounters() && rest.parts.size() < cost.parts.size() &&
+            source->getCounters().value(source->counterIdForType(part.selector), 0) < part.amount) {
+            return QStringLiteral("%1 needs %2 %3 counters to remove")
+                .arg(source->getName())
+                .arg(part.amount)
+                .arg(part.selector.toLower());
+        }
+    }
+    return {};
 }
 
 CostPayResult CostPayer::pay(Server_Card *spell,
@@ -7908,6 +7970,32 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    // GRANTED-COST: a granted ability's `Q` and `SubCounter<N/TYPE>` are paid on its source here, not by the planner.
+    Server_Card *selfCostSource = nullptr;
+    bool selfUntap = false;
+    QString selfCounterType;
+    int selfCounterAmount = 0;
+    QString selfCostProblem;
+    if (spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer && !request.hasCost &&
+        library) {
+        const rules::Cost rest = cost.withoutGrantPaid();
+        if (rest.untap != cost.untap || rest.parts.size() != cost.parts.size()) {
+            Server_Card *source = spell->getOfferedTriggerSource();
+            selfCostProblem = grantedSelfCostRefusal(game, *library, player, source, cost);
+            if (selfCostProblem.isEmpty()) {
+                selfCostSource = source;
+                selfUntap = cost.untap;
+                for (const rules::CostPart &part : cost.parts) {
+                    if (part.isOwnCounters() && rest.parts.size() < cost.parts.size()) {
+                        selfCounterType = part.selector;
+                        selfCounterAmount = part.amount;
+                    }
+                }
+            }
+            cost = rest;
+        }
+    }
+
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
         result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers, conversion);
@@ -8134,6 +8222,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (!loyaltyProblem.isEmpty()) {
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
+        payNow = false;
+    }
+    if (!selfCostProblem.isEmpty()) {
+        result.issues << selfCostProblem;
         payNow = false;
     }
     if (harmonizeAsked) {
@@ -8371,6 +8463,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
+        spell->setConvoked(convokeCount); // Count: `Convoked$Amount`
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
@@ -8551,6 +8644,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
         record.tappedIds << grantedTapSource->getId();
         record.tappedNames << grantedTapSource->getName();
+    }
+    if (selfCostSource) {
+        record.selfCostSourceId = selfCostSource->getId();
+        record.selfUntapped = selfUntap && mutators::setCardTapped(player, *ges, selfCostSource, false, true);
+        if (selfCounterAmount > 0) {
+            record.selfCounterType = selfCounterType;
+            record.selfCounterRemoved = selfCounterAmount;
+            record.selfCounterBefore =
+                selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
+            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
+                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
+        }
     }
     if (!request.hasCost) {
         game->noteCastKicks(player->getPlayerId(), spell, std::max(0, spell->getTimesKicked()));

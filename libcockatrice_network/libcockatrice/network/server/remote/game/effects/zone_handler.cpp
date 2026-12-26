@@ -2884,7 +2884,7 @@ public:
         const bool rememberedLeaves =
             !ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::TABLE);
         if (!rememberedLeaves && !ctx.targeted && spec.defined == QLatin1String("Remembered")) {
-            return planRemembered(spec, ctx, origin, destination, libraryX(spec), out, taker);
+            return planRemembered(link, spec, ctx, origin, destination, libraryX(spec), out, taker);
         }
         if (anyOrigin && spec.defined.isEmpty()) {
             return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
@@ -5337,7 +5337,8 @@ private:
     /// Every remembered card, from a graveyard or exile, to the hand, battlefield, graveyard, exile or library. No
     /// choice is asked: all of them move. The cards are where earlier links of this resolve will have put them, so
     /// each is checked at execute time (LeaveRememberedEffect); a card that isn't there is skipped.
-    static QString planRemembered(const rules::ZoneMoveSpec &spec,
+    static QString planRemembered(const rules::ScriptAbility &link,
+                                  const rules::ZoneMoveSpec &spec,
                                   const EffectPlanContext &ctx,
                                   const QString &origin,
                                   const QString &destination,
@@ -5351,6 +5352,22 @@ private:
                                   "resolve it by hand");
         }
         forgetOthers(spec, ctx);
+        // The "may" about a card an earlier step showed: "no" moves nothing, and the old memory is gone either way.
+        if (rules::asksRememberedExileMove(link) && !cards.isEmpty()) {
+            QStringList names;
+            for (const Server_Card *card : std::as_const(cards)) {
+                names.append(card->getName());
+            }
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.text = QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", ")));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                return {};
+            }
+        }
         const QString reason = planCards(spec, ctx, cards, origin, destination, x, out, controllerTaker);
         if (!reason.isEmpty()) {
             return reason;

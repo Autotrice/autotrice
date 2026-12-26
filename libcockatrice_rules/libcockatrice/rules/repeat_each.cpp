@@ -93,6 +93,27 @@ int RepeatEachPlan::rounded(int value, const QString &round)
 namespace
 {
 
+/// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
+/// this turn, players holding a counted hand, and `HasCardsInHand_Card_LTX` where the face's X is the highest hand
+/// size (the players holding fewer cards than the most). `NotedFor<name>` is not one: the players are noted by
+/// Bookkeeping links earlier in the same chain, which have not run when the loop is expanded, so it stays manual.
+QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
+{
+    if (players == QLatin1String("Player.HasCardsInHand_Card_LTX")) {
+        return svars.value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestCardsInHand")
+                   ? QStringLiteral("Player.withFewerCardsInHandThanMost")
+                   : QString();
+    }
+    const PlayerSpec spec = PlayerSpec::parse(players);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::HandCount:
+            return players;
+        default:
+            return {};
+    }
+}
+
 bool isRememberedForm(const QString &value)
 {
     const QString v = value.trimmed();
@@ -852,6 +873,13 @@ linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
         return reads;
     }
     const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
+    // T8-610: the revealed cards the pass player holds (Kamahl's Summons) are in a hand: only a write to a hand
+    // changes them, not a token entering the battlefield.
+    if (amount.stat == QLatin1String("Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl")) {
+        reads.facts = linkfacts::Facts();
+        reads.facts.bits = linkfacts::Hand;
+        return reads;
+    }
     if (head == QLatin1String("Count$ValidHand")) {
         reads.facts.bits |= linkfacts::Hand;
     } else if (head == QLatin1String("Count$ValidLibrary")) {
@@ -1227,12 +1255,21 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
-    } else if (players == QLatin1String("You")) {
+    } else if (players == QLatin1String("You") || players == QLatin1String("Player.YourTeam")) {
+        // The engine has no teams, so the caster's team is the caster alone (Azra Bladeseeker).
         plan.who = Who::You;
     } else if (players == QLatin1String("OppNonDefendingPlayer")) {
         // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
         // trigger event (server_card_effects.cpp); the support check only has to know the form.
         plan.who = Who::OpponentsExceptDefender;
+    } else if (players == QLatin1String("OppNonTriggeredDefender")) {
+        // Kharasha Foothills, Shredder: the same loop as Myriad's `OppNonDefendingPlayer` (the attack's defender).
+        plan.who = Who::OpponentsExceptDefender;
+    } else if (players == QLatin1String("Player.Allies")) {
+        plan.who = Who::Allies;
+    } else if (const QString form = playersFilterForm(players, svars); !form.isEmpty()) {
+        plan.who = Who::Spec;
+        plan.playersForm = form;
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);

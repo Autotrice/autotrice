@@ -607,6 +607,37 @@ bool parseEnterGrantBranch(const ScriptAbility &branch)
     return false;
 }
 
+/// t8-638: `ReplaceWith$ <AB$ StoreSVar | Cost$ Mandatory PayLife<X> | ... >` (Minion of the Wastes, Nameless Race,
+/// Phyrexian Processor). CardScript::parse has pointed the stored SVar at the permanent's chosen number; any other
+/// shape isn't claimed.
+bool parsePayLife(const CardFace &face,
+                  const ScriptAbility &line,
+                  const ScriptAbility &body,
+                  ReplacementSpec::EnterPrompt &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    static const QSet<QString> bodyKeys = {"Cost", "SVar", "Type", "Expression", "XMax"};
+    const auto is = [](const ScriptAbility &a, const char *key, const char *value) {
+        return a.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    const QString stored = body.param(QStringLiteral("SVar")).trimmed();
+    if (body.kind != QLatin1String("AB") || !onlyKeys(line, lineKeys) || !onlyKeys(body, bodyKeys) ||
+        !is(line, "ValidCard", "Card.Self") || !is(line, "ReplacementResult", "Updated") ||
+        !is(body, "Cost", "Mandatory PayLife<X>") || !is(body, "Type", "Calculate") || !is(body, "Expression", "X") ||
+        face.svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid") ||
+        face.svars.value(stored).trimmed() != QLatin1String("Count$ChosenNumber")) {
+        return false;
+    }
+    out.kind = ReplacementSpec::EnterPrompt::Kind::PayLife;
+    out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    out.payLifeMax = body.param(QStringLiteral("XMax")).trimmed();
+    if (body.has(QStringLiteral("XMax")) && !CountExpr::parseAmount(out.payLifeMax, face.svars).isSupported()) {
+        out.reasons.append(QStringLiteral("etbpaylife:xmax"));
+    }
+    return true;
+}
+
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
@@ -618,6 +649,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (!svar.isEmpty() && body.isValid() && body.api == QLatin1String("StoreSVar") &&
+        !line.has(QStringLiteral("Layer"))) {
+        return parsePayLife(face, line, body, out);
+    }
     if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
     }
@@ -1664,6 +1699,44 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
+/// The `TokenScript$ a,b` of a `Type$ ReplaceToken` body. False when it names none, or `Chosen` (Mirrormind Crown,
+/// Esix: a copy of a chosen permanent, which stays manual).
+bool parseReplaceScripts(const ScriptAbility &replace, QStringList &out)
+{
+    for (const QString &raw :
+         replace.param(QStringLiteral("TokenScript")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString script = raw.trimmed();
+        if (script.isEmpty() || script == QLatin1String("Chosen")) {
+            return false;
+        }
+        out.append(script);
+    }
+    return !out.isEmpty();
+}
+
+/// The branches of a `DB$ GenericChoice | Choices$ a,b` body, each a `DB$ ReplaceToken | Type$ ReplaceToken`.
+bool parseTokenChoices(const CardFace &face, const ScriptAbility &choice, ReplacementSpec::TokenAmount &out)
+{
+    static const QSet<QString> choiceKeys = {"Choices"};
+    static const QSet<QString> branchKeys = {"Type", "TokenScript", "SpellDescription"};
+    if (choice.kind != QLatin1String("DB") || !onlyKeys(choice, choiceKeys)) {
+        return false;
+    }
+    for (const QString &name : choice.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name.trimmed()));
+        QStringList scripts;
+        if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("ReplaceToken") ||
+            !onlyKeys(branch, branchKeys) ||
+            branch.param(QStringLiteral("Type")).trimmed() != QLatin1String("ReplaceToken") ||
+            !parseReplaceScripts(branch, scripts)) {
+            return false;
+        }
+        const QString label = branch.param(QStringLiteral("SpellDescription")).trimmed();
+        out.choices.append({label.isEmpty() ? name.trimmed() : label, scripts});
+    }
+    return out.choices.size() > 1;
+}
+
 /// DOUBLE-TOKEN: `Event$ CreateToken` lines whose ReplaceWith$ SVar is `DB$ ReplaceToken | Type$ Amount` (doubling,
 /// `Amount$ Thrice`, `Amount$ HalfDown/HalfUp`) or `Type$ ReplaceToken | TokenScript$ a,b` ("instead create one of
 /// each"). Sets @p out and returns true only when every key on the line and the body is understood.
@@ -1672,10 +1745,22 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken", "EffectOnly",
-                                           "ReplaceWith", "Description", "Secondary",  "ValidPlayer"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
+                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent"};
     if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
+    }
+    if (r.has(QStringLiteral("Optional"))) {
+        if (r.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.optional = true;
+    }
+    if (r.has(QStringLiteral("IsPresent"))) {
+        if (r.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.Self+IsSolved")) {
+            return false;
+        }
+        out.holderSolved = true;
     }
     if (r.has(QStringLiteral("ValidPlayer"))) {
         const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
@@ -1697,11 +1782,22 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
     static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript"};
-    if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceToken") ||
-        !onlyKeys(replace, bodyKeys)) {
+    const bool choice = replace.isValid() && replace.api == QLatin1String("GenericChoice");
+    if (choice) {
+        // Only a "you may" choice between token kinds: a choice that must be made has no card here.
+        if (!out.optional || !parseTokenChoices(face, replace, out)) {
+            return false;
+        }
+    } else if (!replace.isValid() || replace.kind != QLatin1String("DB") ||
+               replace.api != QLatin1String("ReplaceToken") || !onlyKeys(replace, bodyKeys)) {
         return false;
     }
-    const QString type = replace.param(QStringLiteral("Type")).trimmed();
+    const QString type = choice ? QStringLiteral("GenericChoice") : replace.param(QStringLiteral("Type")).trimmed();
+    // `Optional$` is asked only for a body that changes the tokens; `IsPresent$` is read only for an added token.
+    if ((out.optional && !choice && type != QLatin1String("ReplaceToken")) ||
+        (out.holderSolved && type != QLatin1String("AddToken"))) {
+        return false;
+    }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
     if (type == QLatin1String("AddToken")) {
         // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
@@ -1721,17 +1817,11 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         if (!amount.isEmpty()) {
             return false;
         }
-        for (const QString &raw :
-             replace.param(QStringLiteral("TokenScript")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString script = raw.trimmed();
-            if (script.isEmpty() || script == QLatin1String("Chosen")) {
-                return false;
-            }
-            out.replaceScripts.append(script);
-        }
-        if (out.replaceScripts.isEmpty()) {
+        if (!parseReplaceScripts(replace, out.replaceScripts)) {
             return false;
         }
+        out.factor = 1;
+    } else if (choice) {
         out.factor = 1;
     } else if (type != QLatin1String("Amount") || replace.has(QStringLiteral("TokenScript"))) {
         return false;
@@ -2322,8 +2412,12 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
     const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
-    const bool victimRead =
-        shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
+    // t8-459: a once-only shield on the one target the Effect remembers, a card or a player
+    // (effectReplacementLine stripped `.IsRemembered`; the caller refuses the line without that set).
+    const bool cardOrPlayer =
+        out.nextOnly && r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Card,Player");
+    const bool victimRead = shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) ||
+                            anyVictim || cardOrPlayer;
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
@@ -2454,6 +2548,71 @@ static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, Replac
     return ok && out.add <= 1000;
 }
 
+/// The `Plus.N` amount of a `DB$ ReplaceEffect | VarName$ <name> | VarValue$ ReplaceCount$<name>/Plus.N` body, or 0.
+static int parseReplaceCountPlus(const CardFace &face, const ScriptAbility &body, const QString &name)
+{
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != name) {
+        return 0;
+    }
+    QString value = body.param(QStringLiteral("VarValue")).trimmed();
+    if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+        value = face.svars.value(value).trimmed();
+    }
+    const QString prefix = QStringLiteral("ReplaceCount$%1/Plus.").arg(name);
+    if (!value.startsWith(prefix)) {
+        return 0;
+    }
+    bool ok = false;
+    const int add = value.mid(prefix.size()).toInt(&ok);
+    return ok && add >= 1 && add <= 1000 ? add : 0;
+}
+
+/// A permanent's line adding to its controller's connive, spell copy or scry (see @ref ReplacementSpec::eventBonus).
+/// Returns the kind it makes, or Unsupported for any other form.
+static ReplacementSpec::Kind parseEventBonus(const CardFace &face, const ScriptAbility &r, int &out)
+{
+    const bool connive = r.api == QLatin1String("Connive");
+    const bool copy = r.api == QLatin1String("CopySpell");
+    if (r.kind != QLatin1String("Event") || (!connive && !copy && r.api != QLatin1String("Scry"))) {
+        return ReplacementSpec::Unsupported;
+    }
+    QSet<QString> lineKeys = {"Event", "ActiveZones", "ReplaceWith", "Description"};
+    lineKeys.insert(connive ? QStringLiteral("ValidCard") : QStringLiteral("ValidPlayer"));
+    if (copy) {
+        lineKeys.insert(QStringLiteral("ValidSpell"));
+    }
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return ReplacementSpec::Unsupported;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    if (connive) {
+        static const QSet<QString> drawKeys = {"SubAbility"};
+        static const QSet<QString> tailKeys = {"Defined"};
+        const ScriptAbility tail =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Creature.YouCtrl") || !body.isValid() ||
+            body.kind != QLatin1String("DB") || body.api != QLatin1String("Draw") || !onlyKeys(body, drawKeys) ||
+            !tail.isValid() || tail.kind != QLatin1String("DB") || tail.api != QLatin1String("Connive") ||
+            !onlyKeys(tail, tailKeys) ||
+            tail.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
+            return ReplacementSpec::Unsupported;
+        }
+        out = 1;
+        return ReplacementSpec::ConniveDrawLine;
+    }
+    if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        (copy && r.param(QStringLiteral("ValidSpell")).trimmed() != QLatin1String("Spell"))) {
+        return ReplacementSpec::Unsupported;
+    }
+    out = parseReplaceCountPlus(face, body, copy ? QStringLiteral("Amount") : QStringLiteral("Num"));
+    if (out == 0) {
+        return ReplacementSpec::Unsupported;
+    }
+    return copy ? ReplacementSpec::CopySpellAmountLine : ReplacementSpec::ScryAmountLine;
+}
+
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
 /// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
 static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
@@ -2479,6 +2638,27 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
     return valueOf(plus, QStringLiteral("Number"), QStringLiteral("ReplaceCount$Number/Plus.1")) &&
            valueOf(ignore, QStringLiteral("Ignore"), QStringLiteral("ReplaceCount$Ignore/Plus.1")) &&
            !ignore.has(QStringLiteral("SubAbility"));
+}
+
+/// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll`: the body
+/// names the holder (`VarValue$ Self`) as the card whose base P/T a result may be exchanged with.
+static bool parseRollDicePtExchange(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidPlayer",
+                                           "ValidSides", "ReplaceWith", "Description"};
+    static const QSet<QString> bodyKeys = {"VarName", "VarType", "VarValue"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RollDice") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("ValidSides")).trimmed() != QLatin1String("6")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+           onlyKeys(body, bodyKeys) &&
+           body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("DicePTExchanges") &&
+           body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("CardSet") &&
+           body.param(QStringLiteral("VarValue")).trimmed() == QLatin1String("Self");
 }
 
 /// F2-8: a permanent's `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>` line whose
@@ -4444,6 +4624,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Destroy", MoveEvent},
         {"Discard", MoveEvent},
         {"DamageDone", DamageEvent},
+        {"Connive", ConniveEvent},
+        {"CopySpell", CopySpellEvent},
+        {"Scry", ScryEvent},
         {"GainLife", LifeGainEvent},
         {"LifeReduced", LifeLossEvent},
         {"LoseLife", LifeLossEvent},
@@ -4655,8 +4838,18 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    if (const Kind kind = parseEventBonus(face, line, spec.eventBonus); kind != Unsupported) {
+        spec.kind = kind;
+        return spec;
+    }
+
     if (parseRollDiceAdvantage(face, line)) {
         spec.kind = RollDiceAdvantageLine;
+        return spec;
+    }
+
+    if (parseRollDicePtExchange(face, line)) {
+        spec.kind = RollDicePtExchangeLine;
         return spec;
     }
 

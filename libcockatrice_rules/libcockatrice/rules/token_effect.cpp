@@ -7,6 +7,7 @@
 #include "repeat_each.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -500,6 +501,18 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
+    }
+    // "Target (opponent|player) creates a token": a players-only ValidTgts on a link whose owner is the default `You`
+    // (no TokenOwner) or the bare `Opponent` form names the targeted player as the owner, as `TokenOwner$ Targeted`
+    // does.
+    if (sawValidTgts && !readsTargetExpr && effect.attachedTo.isEmpty() &&
+        (!ability.has(QStringLiteral("TokenOwner")) || effect.owner.kind == PlayerSpec::Kind::Opponents)) {
+        const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (tgts.players != TargetSpec::None && !tgts.hasCards) {
+            const QString form = effect.owner.form;
+            effect.owner = PlayerSpec::parse(QStringLiteral("Targeted"));
+            effect.owner.form = form.isEmpty() ? QStringLiteral("Targeted") : form;
+        }
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&

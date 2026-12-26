@@ -76,7 +76,11 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
-        if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword) {
+        bool animated = false; // 687b: an Animate buff's static can take a keyword too
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            animated = animated || !buff.addStatics.isEmpty();
+        }
+        if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword && !animated) {
             return removals;
         }
     }

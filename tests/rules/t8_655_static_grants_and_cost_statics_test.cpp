@@ -34,10 +34,9 @@ TEST(StaticGrantsAndCostStatics, UnlockCostReductionStaysManualUntilUnlockingIsP
     EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:ReduceCost:validSpell:Static.Unlock")));
 }
 
-TEST(StaticGrantsAndCostStatics, GrantedAbilityWithACounterOrUntapCostStaysManual)
+TEST(StaticGrantsAndCostStatics, GrantedAbilityWithACounterOrUntapCostIsRead)
 {
-    // The activation path pays a granted ability's mana, tap, sacrifice and loyalty parts; removing counters from or
-    // untapping the source is not among them, so the grant would be offered and then charged wrongly.
+    // The activation path pays `Q` and own counters on the receiver; the printed cost forms stay unsupported.
     EXPECT_FALSE(Cost::parse(QStringLiteral("SubCounter<2/SPORE>")).isSupported());
     EXPECT_FALSE(Cost::parse(QStringLiteral("3 Q")).isSupported());
     const FaceSupport token =
@@ -45,11 +44,11 @@ TEST(StaticGrantsAndCostStatics, GrantedAbilityWithACounterOrUntapCostStaysManua
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ MakeSaproling\n"
               "SVar:MakeSaproling:AB$ Token | Cost$ SubCounter<2/SPORE> | TokenScript$ g_1_1_saproling | TokenOwner$ "
               "You\n");
-    EXPECT_TRUE(token.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddAbility.Token")));
+    EXPECT_FALSE(token.vetoed) << token.vetoReasons.join(";").toStdString();
     const FaceSupport pump = check("Name:T\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:0\n"
                                    "S:Mode$ Continuous | AffectedDefined$ Equipped | AddAbility$ UmbralPump\n"
                                    "SVar:UmbralPump:AB$ Pump | Cost$ 3 Q | NumAtt$ +2 | NumDef$ +2\n");
-    EXPECT_TRUE(pump.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddAbility.Pump")));
+    EXPECT_FALSE(pump.vetoed) << pump.vetoReasons.join(";").toStdString();
 }
 
 TEST(StaticGrantsAndCostStatics, GrantedAbilityWithAPayableCostIsRead)

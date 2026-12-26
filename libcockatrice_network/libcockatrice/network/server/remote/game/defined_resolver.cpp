@@ -1671,6 +1671,24 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::CardsInHandAtTurnStart: {
+            // Players who had a card in hand as this turn began (negated: none), from the turn history.
+            const auto history = ctx.game && ctx.game->getAutomateCardEffects() ? ctx.game->getTurnHistory() : nullptr;
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                const bool had = history->handStarted.value(p->getPlayerId(), 0) > 0;
+                if (had != spec.negated) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::TappedLandForManaThisTurn: {
             // Players who tapped a land for mana this turn, from the turn history (kept only while the game automates).
             if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.game->getTurnHistory()) {
@@ -1940,7 +1958,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == extreme) {
+                if ((count == extreme) != spec.belowMost) {
                     named.append(p);
                 }
             }

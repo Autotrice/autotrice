@@ -131,6 +131,7 @@ struct Parser
                                                 "RandomCopied",
                                                 "RandomNum",
                                                 "SetColor",
+                                                "SetManaCost",
                                                 "AddColors",
                                                 "SetCreatureTypes",
                                                 "RemoveCardTypes",
@@ -277,6 +278,10 @@ struct Parser
             // A Clone reverts at its controller's next turn; a CopyPermanent's token stays and only a haste
             // `PumpDuration$` ends then (effects/copy_permanent.cpp refuses any other pump keyword).
             spec.duration = CopySpec::Duration::UntilYourNextTurn;
+        } else if (value == QLatin1String("UntilUnattached") && spec.api == CopySpec::Api::Clone) {
+            spec.duration = CopySpec::Duration::UntilUnattached;
+        } else if (value == QLatin1String("UntilHostLeavesPlay") && spec.api == CopySpec::Api::Clone) {
+            spec.duration = CopySpec::Duration::UntilHostLeavesPlay;
         } else if (value.compare(QLatin1String("UntilFacedown"), Qt::CaseInsensitive) == 0 &&
                    spec.api == CopySpec::Api::Clone) {
             // T8-511: the copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary
@@ -944,6 +949,13 @@ struct Parser
             }
             if (splitList(value).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
+            }
+        } else if (key == QLatin1String("SetManaCost")) {
+            // Only "has no mana cost" (Embalm, Eternalize); a cost given by value stays manual.
+            if (value.trimmed() == QLatin1String("None")) {
+                spec.setsNoManaCost = true;
+            } else {
+                refuse(QStringLiteral("value:%1.SetManaCost").arg(api));
             }
         } else if (key == QLatin1String("AddColors")) {
             // "in addition to its other colors": literal colour names only, like SetColor$.

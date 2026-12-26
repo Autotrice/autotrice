@@ -52,8 +52,17 @@ enum CardAttribute : int;
 /// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
 /// Each field is -1 / null when the event doesn't supply it. Rules-side, TriggerScope (script_support.h) says which of
 /// these a trigger mode fills, so the support check and the resolver agree.
+/// `CheckOnTriggeredCard$` on a leaves-the-battlefield trigger: the card that left, as it last was there.
+struct DepartedEventCard
+{
+    QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
+    rules::CardFacts facts;          ///< last-known facts
+    int controllerId = -1;
+};
+
 struct TriggerEventRecord
 {
+    std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
     /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
     /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
     int player = -1;
@@ -271,6 +280,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        bool noManaCost = false;        ///< "has no mana cost" (Embalm token): mana value 0 (CR 707.9b, 202.3)
         QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
@@ -289,8 +299,8 @@ struct CardRulesState
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && addColors.isEmpty() && !removeCardTypes &&
-                   !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
+                   !setsToughness && !nonLegendary && !setsColor && !noManaCost && addColors.isEmpty() &&
+                   !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
@@ -314,6 +324,13 @@ struct CardRulesState
     bool tempCopy = false;
     /// tempCopy: -1 ends at the turn's cleanup; a player id ends as that player's next turn begins.
     int tempCopyUntilPlayer = -1;
+    /// T8-506: a copy tied to a source (tempCopyUntilPlayer == kTempCopyWhileSource): the Aura or Equipment (or the
+    /// ability's source) it lasts with, that source's zone-change count then, and whether the source must stay
+    /// attached to this card (`UntilUnattached`) or only on the battlefield (`UntilHostLeavesPlay`). Z: any reset;
+    /// R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> tempCopySource;
+    int tempCopySourceZoneChanges = -1;
+    bool tempCopySourceAttached = false;
     QString tempBeforeCopyOf;
     QString tempBeforeNote;
     CopyMods tempBeforeMods;
@@ -501,6 +518,9 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the creatures CostPayer tapped to convoke it, read by `Convoked$Amount` (-1: unknown, a manual cast
+    /// or no cast). Z, R, U as manaSpent.
+    int convoked = -1;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
     /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
     bool spendMatchesPrintedCost = false;
@@ -1421,6 +1441,14 @@ public:
     {
         rules.manaSpent = spent;
     }
+    int getConvoked() const
+    {
+        return rules.convoked;
+    }
+    void setConvoked(int value)
+    {
+        rules.convoked = value;
+    }
     bool getSpendMatchesPrintedCost() const
     {
         return rules.spendMatchesPrintedCost;
@@ -2077,6 +2105,11 @@ public:
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
+    /// How many objects were remembered, counting those that have since moved or been deleted.
+    int getRememberedRecordCount() const
+    {
+        return static_cast<int>(rules.rememberedCards.size());
+    }
     QList<int> getRememberedPlayers() const
     {
         return rules.rememberedPlayers;
@@ -2179,6 +2212,36 @@ public:
     {
         rules.tempCopy = false;
         rules.tempCopyUntilPlayer = -1;
+        rules.tempCopySource = nullptr;
+        rules.tempCopySourceZoneChanges = -1;
+        rules.tempCopySourceAttached = false;
+    }
+    /// The value of tempCopyUntilPlayer for a copy that lasts while its source stays (T8-506).
+    static constexpr int kTempCopyWhileSource = -3;
+    /// Ties the temporary copy to @p source: it ends when @p source leaves the battlefield or, with @p attached, stops
+    /// being attached to this card (Server_Game::endSourceTempCopies).
+    void tieTempCopyToSource(Server_ArrowTarget *source, int zoneChanges, bool attached)
+    {
+        rules.tempCopyUntilPlayer = kTempCopyWhileSource;
+        rules.tempCopySource = source;
+        rules.tempCopySourceZoneChanges = zoneChanges;
+        rules.tempCopySourceAttached = attached;
+    }
+    bool isTempCopyTiedToSource() const
+    {
+        return rules.tempCopy && rules.tempCopyUntilPlayer == kTempCopyWhileSource;
+    }
+    Server_ArrowTarget *getTempCopySource() const
+    {
+        return rules.tempCopySource.data();
+    }
+    int getTempCopySourceZoneChanges() const
+    {
+        return rules.tempCopySourceZoneChanges;
+    }
+    bool getTempCopySourceAttached() const
+    {
+        return rules.tempCopySourceAttached;
     }
     int getTempCopyUntilPlayer() const
     {

@@ -152,12 +152,14 @@ TEST(T8_273TriggerParametersStaticP3, AttachedBookkeepingRuns)
     EXPECT_EQ(reasons, QStringList{}) << reasons.join(",").toStdString();
 }
 
-TEST(T8_273TriggerParametersStaticP3, AttachedCloneUntilUnattachedStaysManual)
+TEST(T8_273TriggerParametersStaticP3, AttachedCloneUntilUnattachedIsReadNow)
 {
-    // Metamorphic Alteration: a Clone lasting UntilUnattached is a duration the copy handler does not revert yet.
+    // Metamorphic Alteration: a Clone lasting UntilUnattached is a duration the copy handler reverts now (T8-506,
+    // Server_Game::endSourceTempCopies); the card still waits for its ChooseCard replacement (t8-411).
     EXPECT_TRUE(runsStatic(kAttached));
     const QStringList reasons = reasonsFor(kAttached, kCloneEnchanted);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("duration:UntilUnattached"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("duration:UntilUnattached"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("duration:Clone"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_273TriggerParametersStaticP3, AttacksRemembersDefendingPlayer)

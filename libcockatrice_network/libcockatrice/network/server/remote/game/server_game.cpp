@@ -2358,7 +2358,7 @@ void Server_Game::noteCardDrawn(const QObject *card, bool undo)
     }
 }
 
-void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts)
+void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts, const Server_Card *card)
 {
     if (!automateCardEffects) {
         return;
@@ -2367,6 +2367,7 @@ void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFac
     sac.playerId = playerId;
     sac.ownerId = ownerId;
     sac.facts = facts;
+    sac.card = {reinterpret_cast<quintptr>(card), card->getZoneChanges()};
     editTurnHistory().addSacrifice(sac);
 }
 
@@ -3551,6 +3552,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         return;
     }
     followBuffTargets(rules->eotBuffs);
+    endSourceTempCopies(ges); // T8-506: before the layers are computed
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
@@ -4469,6 +4471,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
+    if (!spectator) {
+        undoentries::forgetHistory(this);
+    }
     flushRulesState();
 
     if (playerHost) {
@@ -4926,6 +4931,34 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
 
 /// Puts every temporary Clone back to what the card was: with @p untilPlayers empty, those that last until end of turn;
 /// otherwise those that last until the turn of one of those players begins. True when any ended.
+bool Server_Game::endSourceTempCopies(GameEventStorage &ges)
+{
+    bool ended = false;
+    for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!card->isTempCopyTiedToSource()) {
+                continue;
+            }
+            const auto *source = qobject_cast<const Server_Card *>(card->getTempCopySource());
+            const bool holds = source && source->getZoneChanges() == card->getTempCopySourceZoneChanges() &&
+                               source->getZone() && source->getZone()->getName() == ZoneNames::TABLE &&
+                               (!card->getTempCopySourceAttached() || source->getParentCard() == card);
+            if (holds) {
+                continue;
+            }
+            card->clearTempCopy();
+            card->setCopyOf(card->getTempBeforeCopyOf());
+            card->setCopyMods(card->getTempBeforeMods());
+            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      card->getTempBeforeNote());
+            ended = true;
+        }
+    }
+    return ended;
+}
+
 bool Server_Game::endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers)
 {
     bool ended = false;
@@ -5215,6 +5248,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
         if (player->hasLifeCounter()) {
             rules->turnHistory->lifeStarted[player->getPlayerId()] = player->getLifeTotal();
         }
+        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        rules->turnHistory->handStarted[player->getPlayerId()] = hand ? hand->getCards().size() : 0;
     }
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
     rules->turnHistory->damageTakenLastTurn = rules->lastTurnHistory->damageTaken;

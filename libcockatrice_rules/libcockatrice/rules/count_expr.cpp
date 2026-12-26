@@ -66,6 +66,7 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        Convoked,
         XColorPaid, ///< Count$xColorPaid <C>: the mana of colour C (`number`, index in `WUBRGC`) that paid for X
         CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
@@ -2196,6 +2197,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = countDevotion(node, board);
             break;
         case Node::Hand: {
+            if (node.listName == QLatin1String("RememberedCards")) {
+                if (!board.rememberedPlayerIds || !board.rememberedHandOwnerIds) {
+                    break; // not named: the amount stays manual
+                }
+                int total = 0;
+                for (int id : *board.rememberedHandOwnerIds) {
+                    total += board.rememberedPlayerIds->contains(id) ? 1 : 0;
+                }
+                value = total;
+                break;
+            }
             if (node.listName == QLatin1String("Remembered")) {
                 // `ValidHand Card.OwnedBy Player.IsRemembered`: the hand sizes of the players an earlier link
                 // remembered, when the server named them and their numbers.
@@ -3187,7 +3199,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistorySacrificed:
             if (board.turnHistory) {
-                value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+                value =
+                    board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope, board.sourceKey);
             }
             break;
         case Node::HistorySacrificedTypes:
@@ -3269,6 +3282,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::XPaid:
             value = board.xPaid;
+            break;
+        case Node::Convoked:
+            value = board.convoked;
             break;
         case Node::CostCountersRemoved:
             value = board.costCountersRemoved;
@@ -4325,6 +4341,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::Number;
+        return node;
+    }
+    if (head == QLatin1String("Convoked$Amount")) {
+        node->kind = Node::Convoked;
         return node;
     }
     if (head == QLatin1String("Targeted$CardPower")) {
@@ -6240,6 +6260,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (arg == QLatin1String("Card.OwnedBy Player.IsRemembered")) {
             node->kind = Node::Hand;
             node->listName = QStringLiteral("Remembered");
+            return node;
+        }
+        // T8-610: the cards the remembered player(s) revealed from their hand (Kamahl's Summons): remembered cards
+        // only, so nothing hidden is read.
+        if (arg == QLatin1String("Card.IsRemembered+RememberedPlayerCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("RememberedCards");
+            node->readsRemembered = true;
             return node;
         }
         // A whole hand the server names by a player form: only its size is public, so no filter may look inside it.

@@ -53,6 +53,7 @@ struct Access
     static PlayerState capturePlayer(const Server_AbstractPlayer &player);
     static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
+    static void dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards);
     static void restoreScalars(Server_Player &player, const PlayerScalars &state);
     static void restoreCounters(Server_Player &player, const QList<CounterValue> &counters);
     static void restoreMana(Server_Player &player, const ManaState &state);
@@ -65,6 +66,7 @@ struct Access
 bool sameCard(const Server_CardState &a, const Server_CardState &b);
 
 using ZoneKey = QPair<int, QString>; ///< owner player id, zone name
+inline const ZoneKey NO_PLACE{-1, QString()};
 
 /// One zone: the order of its cards and the grid bookkeeping, as value.
 struct CardZoneState
@@ -87,6 +89,8 @@ struct ArrowValue
     int id = -1;
     Server_Card *startCard = nullptr;
     Server_ArrowTarget *targetItem = nullptr;
+    /// targetItem when it is a card. A concession deletes cards that a saved arrow names, so never cast or read either.
+    Server_Card *targetCard = nullptr;
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
@@ -241,15 +245,19 @@ struct GameStateDelta
     QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
+    QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
+    QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
     std::optional<GameScalars> game;           ///< the before-values when they changed
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
+    int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
+    int payerSerial = -1;                      ///< and the number of that mana action (ManaRecord::serial)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
     [[nodiscard]] bool isEmpty() const;
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
-    /// state this delta was diffed against. False, changing nothing, when a card it needs is gone.
+    /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
 };
 
