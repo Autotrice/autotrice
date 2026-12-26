@@ -1999,10 +1999,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 ownerWordOk = !hasTarget;
                 break;
             case Kind::OpponentOf: {
-                // `RememberedOwner.Opponent`: every opponent of the remembered cards' owner; the same producer.
+                // `RememberedOwner.Opponent` / `ImprintedOwner.Opponent`: every opponent of the remembered or
+                // imprinted cards' owner; the same producer.
                 const PlayerSpec inner = PlayerSpec::parse(ownerSpec.innerForm);
-                ownerWordOk =
-                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
+                ownerWordOk = !hasTarget &&
+                              (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController ||
+                               inner.kind == Kind::ImprintedOwner || inner.kind == Kind::ImprintedController);
                 break;
             }
             case Kind::TargetedPlayer:

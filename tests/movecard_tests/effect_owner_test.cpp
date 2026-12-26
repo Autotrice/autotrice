@@ -116,6 +116,35 @@ const char *kScripts[][2] = {
                 "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
                 "EffectOwner$ ImprintedOwner\n"
                 "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"suspendopp", "Name:Test Suspend Opp\nManaCost:1 R W\nTypes:Instant\n"
+                   "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
+                   "SubAbility$ DBEffect\n"
+                   "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
+                   "EffectOwner$ ImprintedOwner.Opponent\n"
+                   "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"suspendreal",
+     "Name:Test Suspend Real\nManaCost:1 R W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | ThisDefinedAndTgts$ TopOfLibrary | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBRepeatEach\n"
+     "SVar:DBRepeatEach:DB$ RepeatEach | UseImprinted$ True | DefinedCards$ Remembered | RepeatSubAbility$ DBEffect | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ SusPlay | Duration$ UntilTheEndOfYourNextTurn | ExileOnMoved$ Exile | "
+     "RememberObjects$ Imprinted | EffectOwner$ ImprintedOwner\n"
+     "SVar:SusPlay:Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | MayPlayPlayer$ CardOwner | "
+     "AffectedZone$ Exile | Description$ x\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"sanctum", "Name:Test Sanctum Mother\nManaCost:1 G U R\nTypes:Creature Human\nPT:4/2\n"
+                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
+                "TrigRepeatEach\n"
+                "SVar:TrigRepeatEach:DB$ RepeatEach | RepeatSubAbility$ DBToken | RepeatPlayers$ Player | "
+                "ChangeZoneTable$ True | RepeatOptionalForEachPlayer$ True | SubAbility$ DBEffect\n"
+                "SVar:DBToken:DB$ Token | TokenScript$ sanctum | TokenTapped$ True | TokenOwner$ Player.IsRemembered | "
+                "RememberTokens$ True\n"
+                "SVar:DBEffect:DB$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | "
+                "StaticAbilities$ STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
+                "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ Player.IsRemembered | "
+                "Description$ x\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -354,13 +383,33 @@ TEST_F(EffectOwnerTest, ImprintedOwnerIsCleanAndRememberedOwnerOpponentOfYouStay
     EXPECT_TRUE(reasonsOf("Test Doctor").contains(QStringLiteral("param:Effect.EffectOwner")));
 }
 
-TEST_F(EffectOwnerTest, TheRememberedYouOwnerFormIsRefusedAtPlayAndChangesNothing)
+TEST_F(EffectOwnerTest, ImprintedOwnerOpponentIsCleanTheRealSuspendShapeIsCleanAndTheRealZagorkaShapeStaysRefused)
+{
+    const auto reasonsOf = [this](const char *name) {
+        QStringList all;
+        const auto lookup = server.library.find(QString::fromLatin1(name));
+        EXPECT_TRUE(lookup) << name;
+        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[0]).abilities) {
+            all += ability.reasons;
+        }
+        return all;
+    };
+    EXPECT_FALSE(reasonsOf("Test Suspend Opp").contains(QStringLiteral("param:Effect.EffectOwner")));
+    EXPECT_TRUE(reasonsOf("Test Suspend Opp").isEmpty()) << reasonsOf("Test Suspend Opp").join(',').toStdString();
+    EXPECT_TRUE(reasonsOf("Test Sanctum Mother").contains(QStringLiteral("param:Effect.EffectOwner")));
+    // The real Suspend Aggression shape (ChangeZone, then RepeatEach UseImprinted) is clean for the owner.
+    EXPECT_FALSE(reasonsOf("Test Suspend Real").contains(QStringLiteral("param:Effect.EffectOwner")));
+}
+
+TEST_F(EffectOwnerTest, TheRememberedYouOwnerFormCreatesNoEffectAtPlay)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Doctor", ZoneNames::STACK);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
+    // Only the owner-less Effect link is dropped; the chain's Draw (a separate supported link) still ran.
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
 }
 
 TEST_F(EffectOwnerTest, TheImprintedCardsOwnerOwnsTheEffectAndUndoRemovesIt)
