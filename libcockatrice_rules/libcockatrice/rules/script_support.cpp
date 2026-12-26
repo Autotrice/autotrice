@@ -9262,6 +9262,10 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (sentences.contains(text)) {
         return true;
     }
+    // KW-CHORUS: the server asks a creature spell's caster how much extra mana is paid and adds that many counters.
+    if (isChorusKeyword(text)) {
+        return true;
+    }
     // OPTIONAL-UNTAP: the server asks the controller in the untap step (Server_Game::askOptionalUntaps).
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         return true;

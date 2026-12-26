@@ -108,6 +108,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Fuse)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
+    add(R"(As an additional cost to cast creature spells, you may pay any amount of mana. If you do, that creature enters with that many additional +1/+1 counters on it.)", K::Read);
     add(R"(Squad)", K::Read);
     add(R"(Fading)", K::Read);
     add(R"(Double team)", K::Read);

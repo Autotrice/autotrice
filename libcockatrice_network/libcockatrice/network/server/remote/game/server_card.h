@@ -500,6 +500,10 @@ struct CardRulesState
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
     QString enteredCastFrom;
+    /// KW-CHORUS, server-only: the counts announced while casting, kept while the permanent is on the battlefield after
+    /// resolving (the "additional +1/+1 counters" paid for with Chorus of the Conclave's extra cost sit past the face's
+    /// own announced costs). Z: set on stack -> battlefield, cleared on any other zone change; R: no; U: yes.
+    QList<int> enteredAnnouncedCounts;
     /// MODES-AT-CAST: the modes (Charm `Choices$` SVar names) the caster chose when casting this spell (CR 601.2b) and
     /// whether a choice was made (an empty list can be a real "no mode" choice). Fixed while the spell is on the stack;
     /// the resolver reads them instead of asking. Z: on a move onto a stack from elsewhere and on any move to a zone
@@ -1336,6 +1340,10 @@ public:
     const QString &getEnteredCastFrom() const
     {
         return rules.enteredCastFrom;
+    }
+    const QList<int> &getEnteredAnnouncedCounts() const
+    {
+        return rules.enteredAnnouncedCounts;
     }
     /// MODES-AT-CAST: the modes chosen at cast (valid when getCastModesChosen()).
     bool getCastModesChosen() const
