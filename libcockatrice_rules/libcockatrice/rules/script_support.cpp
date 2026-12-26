@@ -6632,19 +6632,9 @@ void checkChain(const CardFace &face,
         const PlayerSpec owner = PlayerSpec::parse(ability.param(QStringLiteral("EffectOwner")));
         const PlayerSpec named =
             owner.kind == PlayerSpec::Kind::OpponentOf ? PlayerSpec::parse(owner.innerForm) : owner;
-        // The link's own `RememberObjects$ You` (only players) is its producer: a remembered player is their own
-        // owner / controller, so `RememberedOwner.Opponent` names the opponents of that player.
-        bool ownRememberedPlayers = false;
-        if (ability.api == QLatin1String("Effect") && ability.has(QStringLiteral("RememberObjects")) &&
-            (named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController)) {
-            const auto parts = rememberObjectParts(ability.param(QStringLiteral("RememberObjects")));
-            ownRememberedPlayers = !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) {
-                return part.player && part.supported;
-            });
-        }
         if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController ||
              named.kind == PlayerSpec::Kind::IsRemembered || named.kind == PlayerSpec::Kind::RememberedPlayers) &&
-            !flow.remembers && !ownRememberedPlayers && !readsStoredMemory(face)) {
+            !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
         if ((named.kind == PlayerSpec::Kind::ImprintedOwner || named.kind == PlayerSpec::Kind::ImprintedController) &&

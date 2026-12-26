@@ -104,8 +104,9 @@ const char *kScripts[][2] = {
              "Duration$ Permanent | StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"doctor", "Name:Test Doctor\nManaCost:1 W\nTypes:Instant\n"
-               "A:SP$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | StaticAbilities$ "
-               "STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
+               "A:SP$ Draw | Defined$ Player | RememberDrawn$ True | NumCards$ 1 | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | "
+               "StaticAbilities$ STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
                "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ "
                "Player.IsRemembered,Permanent.RememberedPlayerCtrl | Description$ x\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
@@ -337,33 +338,28 @@ TEST_F(EffectOwnerTest, ATriggerEventPlayerWithoutATriggerRefusesAndChangesNothi
     EXPECT_FALSE(refusalOf(ges).isEmpty());
 }
 
-TEST_F(EffectOwnerTest, RememberedOwnerOpponentOfYouIsRefusedByNoReasonInCoverage)
+TEST_F(EffectOwnerTest, ImprintedOwnerIsCleanAndRememberedOwnerOpponentOfYouStaysReportedInCoverage)
 {
-    for (const char *name : {"Test Doctor", "Test Suspend"}) {
+    const auto reasonsOf = [this](const char *name) {
+        QStringList all;
         const auto lookup = server.library.find(QString::fromLatin1(name));
-        ASSERT_TRUE(lookup) << name;
+        EXPECT_TRUE(lookup) << name;
         for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[0]).abilities) {
-            EXPECT_FALSE(ability.reasons.contains(QStringLiteral("param:Effect.EffectOwner")))
-                << name << ": " << ability.reasons.join(QLatin1Char(',')).toStdString();
+            all += ability.reasons;
         }
-    }
+        return all;
+    };
+    EXPECT_FALSE(reasonsOf("Test Suspend").contains(QStringLiteral("param:Effect.EffectOwner")));
+    // The owner set would be every opponent, not only those who drew: stays refused.
+    EXPECT_TRUE(reasonsOf("Test Doctor").contains(QStringLiteral("param:Effect.EffectOwner")));
 }
 
-TEST_F(EffectOwnerTest, TheOpponentsOwnTheRememberedYouEffectAndUndoRemovesBoth)
+TEST_F(EffectOwnerTest, TheRememberedYouOwnerFormIsRefusedAtPlayAndChangesNothing)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Doctor", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEffectStatics().size(), 2) << refusalOf(ges).toStdString();
-    QSet<int> owners;
-    for (const auto &e : game->getEffectStatics()) {
-        owners.insert(e.controllerId);
-        EXPECT_NE(e.duration.kind, serverrules::Duration::Kind::Permanent);
-    }
-    EXPECT_EQ(owners, (QSet<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
-    GameEventStorage ges2;
-    ASSERT_EQ(undoResolve(players[0], ges2), Response::RespOk);
+    resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 

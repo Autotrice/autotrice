@@ -610,12 +610,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::OpponentOf;
         spec.innerForm = inner;
     } else if (f.endsWith(QLatin1String(".Opponent")) &&
-               (f.startsWith(QLatin1String("RememberedOwner")) || f.startsWith(QLatin1String("RememberedController")) ||
-                f.startsWith(QLatin1String("ImprintedOwner")) || f.startsWith(QLatin1String("ImprintedController")))) {
-        // `RememberedOwner.Opponent`: the opponents of the player that word names (read as `OpponentOf <word>`).
+               (f.startsWith(QLatin1String("ImprintedOwner")) || f.startsWith(QLatin1String("ImprintedController")))) {
+        // `ImprintedOwner.Opponent`: the opponents of the player that word names (read as `OpponentOf <word>`).
         const QString inner = f.left(f.size() - 9);
-        if (inner == QLatin1String("RememberedOwner") || inner == QLatin1String("RememberedController") ||
-            inner == QLatin1String("ImprintedOwner") || inner == QLatin1String("ImprintedController")) {
+        if (inner == QLatin1String("ImprintedOwner") || inner == QLatin1String("ImprintedController")) {
             spec.kind = K::OpponentOf;
             spec.innerForm = inner;
         }
