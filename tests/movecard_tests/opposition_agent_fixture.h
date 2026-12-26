@@ -112,8 +112,8 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                reasons += QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()) +
-                           QLatin1Char('\n');
+                reasons +=
+                    QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()) + QLatin1Char('\n');
             }
         }
     }
@@ -136,8 +136,8 @@ public:
 inline std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill",
-                             "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -264,7 +264,7 @@ protected:
         Server_CardZone *from = card->getZone();
         CardToMove move;
         move.set_card_id(from->getName() == QLatin1String(ZoneNames::DECK) ? from->getCards().indexOf(card)
-                                                                            : card->getId());
+                                                                           : card->getId());
         GameEventStorage ges;
         EXPECT_EQ(player->moveCard(ges, from, {&move}, zone(player, to), 0, 0), Response::RespOk);
     }

@@ -3605,9 +3605,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             const auto controllerOf = [](const Server_Card *holder) {
                 return holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
             };
-            const bool sameFollowUpController =
-                have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
-                controllerOf(have.followUp.source) == controllerOf(followUp.source);
+            const bool sameFollowUpController = have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
+                                                controllerOf(have.followUp.source) == controllerOf(followUp.source);
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
                 have.exiledWithEffect == exiledWithEffect && sameFollowUpController) {
