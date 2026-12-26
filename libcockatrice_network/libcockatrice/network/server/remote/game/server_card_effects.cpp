@@ -11999,6 +11999,11 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (const QString gate = linkgate::check(linkGates, linkIndex, handlerContext);
                    gate == linkgate::skip()) {
             ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
+            // A link that would have remembered cards remembers none: a later link that reads them reads an empty list
+            // (rather than finding no producer and refusing).
+            if (guardedeffect::remembersCards(link) && !remembered.produced) {
+                remembered.produced = true;
+            }
             continue;
         } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true, true) &&
                    guardedeffect::laterLinksAgree(linkGates, linkIndex, &face.svars,
@@ -15392,6 +15397,7 @@ QString runResolveSegment(SegmentContext &seg,
     for (const auto &prior : seg.priorDealt) {
         damageDealtSoFar += prior.second;
     }
+    const guardedeffect::OwnDamageScope ownDamageScope(&damageDealtSoFar);
     auto noteDamage = [&](const Step &step, Server_Player *victim, Server_Card *victimCard, int amount) {
         damageDealtSoFar += amount;
         Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;

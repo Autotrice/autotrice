@@ -376,11 +376,13 @@ inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
     // Damage dealt by this resolve is tallied only after its steps, so a guard would read a stale count.
     const QString count =
         svars ? svars->value(links.at(guarded).param(QStringLiteral("ConditionCheckSVar")).trimmed()) : QString();
+    // (The guard adds the damage this resolve has dealt to a plain `Count$TotalDamageDoneByThisTurn`: ownDamageTally.)
     if (count.contains(QLatin1String("DamageDone"))) {
+        const bool ownCount = rules::linkfacts::ownDamageCount(count);
         for (int i = 0; i < guarded; ++i) {
             const QString api = links.at(i).api;
-            if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-                api == QLatin1String("EachDamage") || api == QLatin1String("Fight")) {
+            if (api == QLatin1String("DamageAll") || api == QLatin1String("EachDamage") || api == QLatin1String("Fight") ||
+                (api == QLatin1String("DealDamage") && !(ownCount && !rules::linkfacts::dealsUntalliedDamage(links.at(i))))) {
                 return false;
             }
         }
@@ -865,6 +867,34 @@ inline rules::ScriptAbility neverHappening(const rules::ScriptAbility &link)
     return out;
 }
 
+/// The damage the resolve now running has dealt so far (the resolver's own tally, set for its step loop by
+/// OwnDamageScope), or null outside one. The turn's damage tally is only written after the resolve, so a later link's
+/// `Count$TotalDamageDoneByThisTurn` gate adds this to it.
+inline const int *&ownDamageTally()
+{
+    static thread_local const int *tally = nullptr;
+    return tally;
+}
+
+/// Points ownDamageTally() at @p tally while a resolve's steps run; the previous value comes back afterwards.
+class OwnDamageScope
+{
+  public:
+    explicit OwnDamageScope(const int *tally) : previous(ownDamageTally())
+    {
+        ownDamageTally() = tally;
+    }
+    ~OwnDamageScope()
+    {
+        ownDamageTally() = previous;
+    }
+    OwnDamageScope(const OwnDamageScope &) = delete;
+    OwnDamageScope &operator=(const OwnDamageScope &) = delete;
+
+  private:
+    const int *previous;
+};
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
@@ -892,6 +922,12 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
         int left = 0;
         if (!conditionAmount(link, fresh, &left)) {
             return Verdict::Unreadable;
+        }
+        // The turn's damage tally is written after the resolve: the damage this resolve has dealt is added here.
+        if (const int *own = ownDamageTally();
+            own && svars->value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed() ==
+                       QLatin1String("Count$TotalDamageDoneByThisTurn")) {
+            left += *own;
         }
         const std::optional<bool> holds = svarGateResult(link, left, fresh);
         if (!holds) {
