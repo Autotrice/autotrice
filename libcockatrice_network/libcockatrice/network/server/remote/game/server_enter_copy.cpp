@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "resolve_pause.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -1172,6 +1174,55 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     return pending;
 }
 
+/// Molten Sentry: flips the coin as @p card enters and gives it the form of that face, as its own undoable record.
+/// False when a branch can't be read, and nothing happened.
+bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardFace &face,
+                        const rules::EtbChooseSpec &spec,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        QList<ResolveUndoStep> &undoSteps,
+                        GameEventStorage &ges)
+{
+    const int side = static_cast<int>(rng->rand(1, 2));
+    rules::CopySpec form;
+    if (!rules::CopySpec::parse(rules::ScriptAbility::parse(face.svars.value(spec.branchSvars.value(side - 1))),
+                                face.svars, form)) {
+        return false;
+    }
+    effecthandlers::makeUncalledCoinFlipEffect(controller, side)->execute(ges, undoSteps);
+    effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, undoSteps, &form);
+    if (form.setsPower && form.setsToughness) {
+        // The face's own `*/*` is no base for the form's exception, so the form's P/T is written on the permanent.
+        undoSteps.last().data.insert(QStringLiteral("beforePt"), card->getPT());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrPT,
+                                      QStringLiteral("%1/%2").arg(form.setPower).arg(form.setToughness));
+    }
+    return true;
+}
+
+/// Sheltered Valley: sacrifices every other permanent matching @p spec's selector as @p card enters.
+void sacrificeAllAsEntering(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::EtbChooseSpec &spec,
+                            Server_Player *controller,
+                            Server_Card *card,
+                            ResolveRecord &record,
+                            GameEventStorage &ges)
+{
+    const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
+    QList<Server_Card *> others;
+    for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
+        if (other != card && selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes &&
+            serverrules::canSacrifice(other, false, controller)) {
+            others.append(other);
+        }
+    }
+    if (!others.isEmpty()) {
+        sacrificeChosen(game, library, controller, others, record, ges);
+    }
+}
+
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
@@ -1198,6 +1249,32 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
         settled = true;
         refused = true;
+        return std::nullopt;
+    }
+    if (spec.coinFlip) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a coin flip");
+        record.casterPlayerId = controller->getPlayerId();
+        if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
+            game->pushResolveRecord(record);
+        } else {
+            refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
+            refused = true;
+        }
+        return std::nullopt;
+    }
+    if (!spec.sacrificeAll.isEmpty()) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Sacrifices as it enters");
+        record.casterPlayerId = controller->getPlayerId();
+        sacrificeAllAsEntering(game, library, spec, controller, card, record, ges);
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+        }
         return std::nullopt;
     }
     // Living Lore: exile a card from your graveyard as this enters and remember it; ask only between several.

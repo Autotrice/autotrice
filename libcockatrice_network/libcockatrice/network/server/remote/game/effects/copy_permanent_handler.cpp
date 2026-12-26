@@ -2512,6 +2512,10 @@ public:
         card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
+        if (step.data.contains(QStringLiteral("beforePt"))) { // a form that wrote the permanent's P/T
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrPT,
+                                 step.data.value(QStringLiteral("beforePt")).toString());
+        }
     }
 };
 
