@@ -3,6 +3,7 @@
 #include "card_script.h"
 
 #include "alt_cast_spec.h"
+#include "begin_phase_skip.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "cost.h"
@@ -998,6 +999,28 @@ CardScript CardScript::parse(const QString &text)
                 QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
                                "Cost$ %1 | EffectZone$ All | Mutate$ True")
                     .arg(keyword.mid(7).trimmed())));
+            break;
+        }
+    }
+    // BEGINPHASE-OPTIONAL: "You may skip your draw step. If you do, <body>" (a BeginPhase replacement with Optional$)
+    // is offered as the step begins: an optional Phase trigger whose chain skips the rest of the step (SkipPhase
+    // Duration$ CurrentStep) and then runs the line's ReplaceWith$ body. Declining the offer leaves the step.
+    for (CardFace &face : script.faces) {
+        for (const ScriptAbility &line : std::as_const(face.replacements)) {
+            const BeginPhaseOptional optional = BeginPhaseOptional::parse(line, face);
+            if (!optional.supported) {
+                continue;
+            }
+            QString chain = QStringLiteral("DB$ SkipPhase | Defined$ You | Step$ Draw | Duration$ CurrentStep");
+            if (!optional.replaceWith.isEmpty()) {
+                chain += QStringLiteral(" | SubAbility$ ") + optional.replaceWith;
+            }
+            face.svars.insert(QStringLiteral("BeginPhaseOptionalSkip"), chain);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                               "OptionalDecider$ You | Execute$ BeginPhaseOptionalSkip | TriggerDescription$ %1")
+                    .arg(optional.description.isEmpty() ? QStringLiteral("You may skip your draw step.")
+                                                        : optional.description)));
             break;
         }
     }

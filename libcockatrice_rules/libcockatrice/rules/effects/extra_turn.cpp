@@ -50,6 +50,13 @@ QStringList checkSkipPhase(const ScriptAbility &ability, bool playerChosen, cons
     }
     const QString start = ability.param(QStringLiteral("Start")).trimmed();
     const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
+    if (duration == QLatin1String("CurrentStep")) {
+        // BEGINPHASE-OPTIONAL: leaves the draw step now under way (the offer card_script.cpp grows from the line).
+        if (step != QLatin1String("Draw") || !start.isEmpty() || ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("value:SkipPhase.Duration"));
+        }
+        return reasons;
+    }
     if (duration == QLatin1String("UntilTheEndOfTargetedNextTurn")) {
         if (start != QLatin1String("FromNext") || !ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("value:SkipPhase.Duration"));
