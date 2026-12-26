@@ -15404,7 +15404,17 @@ QString runResolveSegment(SegmentContext &seg,
         sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
         !conditionLapsed && !fizzled && !choiceResolvedToNoOp) {
         const rules::MemoryUse use = rules::memoryUseOf(face);
-        if (use.persistsRemembered && rules::chainRemembers(face, firstLink)) {
+        // A `Static$ True` TurnBegin chain of Cleanup links forgets what the permanent kept (the parser lets it
+        // through only when the face reads stored memory, see clearsStoredMemory).
+        bool forgetsStoredMemory = false;
+        const int offeredLine = card->isOfferedTrigger() && !card->isOfferedAbility() ? card->getOfferedTrigger() : -1;
+        const bool printedTurnBeginLine = offeredLine >= 0 && offeredLine < face.triggers.size() &&
+                                          face.triggers[offeredLine].api == QLatin1String("TurnBegin");
+        if (use.persistsRemembered && remembered.cleared && !remembered.produced && printedTurnBeginLine &&
+            firstLink.api == QLatin1String("Cleanup")) {
+            forgetsStoredMemory = true;
+        }
+        if (use.persistsRemembered && (forgetsStoredMemory || rules::chainRemembers(face, firstLink))) {
             if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
                 // already unknown for good: nothing to write
             } else {
@@ -15416,6 +15426,9 @@ QString runResolveSegment(SegmentContext &seg,
                 if (remembered.cleared) {
                     addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
                                                                effecthandlers::RememberMode::Clear));
+                    if (forgetsStoredMemory) {
+                        ++supportedEffects;
+                    }
                 }
                 if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
                     QList<int> playerIds;
