@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,7 +19,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -104,6 +108,7 @@ const char *kMari =
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
     "SVar:X:Count$RememberedSize\n";
 
+const char *kTreasure = "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\nOracle:\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kRemover =
     "Name:Test Remover\nManaCost:2\nTypes:Artifact\n"
@@ -117,7 +122,7 @@ const char *kOwnerRemover =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Remover", "Test Owner Remover"}) {
+    for (const char *name : {"Test Bear", "Test Remover", "Test Owner Remover", "Test Mari"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -140,6 +145,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
+        server.library.addScript("mari", kMari);
+        server.library.addTokenScript("c_a_treasure_sac", kTreasure);
         server.library.addScript("bear", kBear);
         server.library.addScript("remover", kRemover);
         server.library.addScript("ownerremover", kOwnerRemover);
@@ -243,7 +250,13 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return player->cmdResolveCard(cmd, rc, ges);
+        const Response::ResponseCode code = player->cmdResolveCard(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            for (const gaplog::GapRecord &gap : player->getGame()->gapRecorder().snapshot().gaps) {
+                ADD_FAILURE() << gap.code.toStdString() << ": " << gap.detail.toStdString();
+            }
+        }
+        return code;
     }
 };
 
@@ -334,4 +347,104 @@ TEST_F(T8CarryMariRuntime, RemovesFromAnOpponentsExiledCardOwnedByThem)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
     EXPECT_EQ(exiled->getCounter(hit), 2);
+}
+
+TEST_F(T8CarryMariRuntime, DiesTriggerExilesWithAHitCounter)
+{
+    startGame();
+    Server_Card *mari = put(players[0], "Test Mari", ZoneNames::TABLE);
+    ASSERT_NE(mari, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[1]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+        cmd->set_target_player_id(players[1]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    Server_Card *offer = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offer = c;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "Mari's dies trigger is offered";
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    Server_Card *exiled = zone(players[1], ZoneNames::EXILE)->getCards().first();
+    EXPECT_EQ(exiled->getCounter(exiled->counterIdForType(QStringLiteral("HIT"))), 1);
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(T8CarryMariRuntime, GrantedCombatTriggerRemovesHitDrawsAndMakesTreasures)
+{
+    startGame();
+    Server_Card *exiled = put(players[1], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(exiled, nullptr);
+    const int hit = exiled->counterIdForType(QStringLiteral("HIT"));
+    ASSERT_TRUE(exiled->setCounterWithType(hit, QStringLiteral("HIT"), 1));
+    Server_Card *mari = put(players[0], "Test Mari", ZoneNames::TABLE);
+    ASSERT_NE(mari, nullptr);
+    game->setActivePhase(5);
+    ResponseContainer rc(0);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(mari->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    }
+    {
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+        Command_ConfirmCombat blocks;
+        blocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage g2;
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, g2), Response::RespOk);
+    }
+    {
+        Command_DealCombatDamage cmd;
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    Server_Card *offer = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offer = c;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the granted trigger is offered";
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(exiled->getCounter(hit), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
+    int treasures = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        treasures += c->getName() == "Treasure Token" ? 1 : 0;
+    }
+    EXPECT_EQ(treasures, 2);
+    Command_UndoResolve undoCmd;
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(exiled->getCounter(hit), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
