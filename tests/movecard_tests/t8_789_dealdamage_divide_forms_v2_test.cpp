@@ -26,10 +26,12 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -541,12 +543,36 @@ TEST_F(DivideFormsTest, FireballMaxTargetsIsPlayersPlusPermanents)
 {
     NEED_SCRIPTS();
     startGame();
-    // Three players and no permanents: at most three targets, a fourth (a card outside the battlefield) is refused.
     Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
-    Server_Card *inHand = put(players[1], "Test Bear", ZoneNames::HAND);
+    auto maxTargets = [&]() {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+        EXPECT_NE(re, nullptr);
+        return re ? re->max_targets() : -1;
+    };
+    EXPECT_EQ(maxTargets(), 3); // three players, no permanents
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(maxTargets(), 4); // plus one permanent
+}
+
+TEST_F(DivideFormsTest, FireballRefusesMoreArrowsThanMaxTargets)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
+    Server_Card *inGrave = put(players[1], "Test Bear", ZoneNames::GRAVE);
     spell->setXPaid(3);
-    EXPECT_EQ(arrow(players[0], spell, players[0]), Response::RespOk);
-    EXPECT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
-    EXPECT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
-    EXPECT_NE(arrow(players[0], spell, inHand), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[0]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, inGrave), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
 }
