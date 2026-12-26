@@ -102,7 +102,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Job select)", K::Read);
     add(R"(Specialize)", K::Manual, R"(pay, discard and change to the chosen face)");
     add(R"(Protection from blue)", K::Read);
-    add(R"(Fuse)", K::Manual, R"(cast both halves together, pay both, resolve both)");
+    add(R"(Fuse)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
     add(R"(Squad)", K::Read);

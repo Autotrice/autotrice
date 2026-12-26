@@ -386,6 +386,37 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     if (!lookup) {
         return store({});
     }
+    // KW-FUSE (CR 702.102): a split card with Fuse cast from hand as the whole card ("A // B") is both halves at once.
+    // The names are client-supplied: only the card's own full name counts, and only from hand.
+    if (lookup.script->isSplit()) {
+        const QString whole = lookup.script->cockatriceName();
+        const Server_CardZone *zone = card->getZone();
+        const bool wholeNamed = faceName.compare(whole, Qt::CaseInsensitive) == 0 ||
+                                card->getActiveFace().compare(whole, Qt::CaseInsensitive) == 0;
+        const bool fromHand =
+            zone &&
+            ((zone->getName() == ZoneNames::STACK && card->getCastFromZone() == QLatin1String(ZoneNames::HAND)) ||
+             (zone->getName() == ZoneNames::HAND && !faceName.isEmpty()));
+        if (wholeNamed && fromHand) {
+            // The source script is kept with its fused one, so its address can't be reused for another card's.
+            using Derived =
+                std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+            static thread_local std::map<const void *, Derived> fusedCache;
+            auto it = fusedCache.find(lookup.script.get());
+            if (it == fusedCache.end()) {
+                std::shared_ptr<const rules::CardScript> fused;
+                if (const std::optional<rules::CardFace> face = rules::fusedFaceOf(*lookup.script)) {
+                    auto script = std::make_shared<rules::CardScript>();
+                    script->faces.append(*face);
+                    fused = std::move(script);
+                }
+                it = fusedCache.emplace(lookup.script.get(), Derived{lookup.script, std::move(fused)}).first;
+            }
+            if (it->second.second) {
+                return store({it->second.second, 0});
+            }
+        }
+    }
     // The names are client-supplied: only one that is a face of this very script counts.
     for (const QString &name : {faceName, card->getActiveFace()}) {
         if (!name.isEmpty()) {
