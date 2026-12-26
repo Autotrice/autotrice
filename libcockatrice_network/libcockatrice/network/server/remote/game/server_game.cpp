@@ -4469,6 +4469,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
+    if (!spectator) {
+        undoentries::forgetHistory(this);
+    }
     flushRulesState();
 
     if (playerHost) {
