@@ -87,6 +87,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct RestartRequest;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
 struct ResolveUndoStep;
@@ -144,7 +145,7 @@ struct EndStepDuty
     int conditionSourcePlayerId = -1;
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
-    QString source;             ///< the name of the card that made the token, for the game state
+    QString source; ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
     /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
@@ -293,10 +294,10 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;                                        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;                                    ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
-    bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -438,6 +439,15 @@ signals:
 private slots:
     void pingClockTimeout();
     void doStartGameIfReady(bool forceStartGame = false);
+
+public:
+    /// Starts a game on the seated players: fresh zones, rules state reset, replay rollover, first turn. The readiness
+    /// gates stay in doStartGameIfReady. @p keep is for a restart (a later slice); it is ignored and always nullptr.
+    void beginNewGame(const RestartRequest *keep);
+
+private:
+    /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
+    void resetRulesForNewGame();
 
 public:
     mutable QRecursiveMutex gameMutex;

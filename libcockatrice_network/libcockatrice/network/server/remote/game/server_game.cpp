@@ -1239,7 +1239,6 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
     rules->enterPrompts.clear(); // none carries over into a new game
     rules->manualTappedOnMove.clear();
-    Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
     // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
@@ -1264,14 +1263,24 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         }
     }
 
-    // Only actual starts are timed. The early returns above are no-ops.
-    QElapsedTimer startupTimer;
-    startupTimer.start();
-    players = getPlayers(); // players could have been kicked, get new list of players
+    // Only actual starts are timed (in beginNewGame). The early returns above are no-ops.
     if (lifecycleStrategy->onGameStarting(this) == Server_GameLifecycleStrategy::StartAction::Handled) {
         locker.unlock();
         return;
     }
+
+    locker.unlock();
+    beginNewGame(nullptr);
+}
+
+void Server_Game::beginNewGame(const RestartRequest *keep)
+{
+    Q_UNUSED(keep); // slice A: a restart's keep list is not read yet; every caller passes nullptr
+    QElapsedTimer startupTimer;
+    startupTimer.start();
+    Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
+    QMutexLocker locker(&gameMutex);
+    auto players = getPlayers();
 
     if (shufflePlayers && players.size() > 1) {
         shufflePlayerSeats();
@@ -1320,19 +1329,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     sendGameStateToPlayers();
 
-    activePlayer = -1;
-    turnNumber = 0;
-    dayTime = DayTime::Neither;
-    startingPlayerId = -1;
-    turnsTaken.clear();
-    rolledFirstPlayer = -1;
-    rules->extraTurnQueue.clear();
-    rules->turnsToSkip.clear();
-    rules->pendingTurnControls.clear();
-    rules->turnControlledId = -1;
-    rules->turnControllerId = -1;
-    rules->phaseSkips.clear();
-    rules->lastRegularTurnPlayer = -1;
+    resetRulesForNewGame();
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
     if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
@@ -1350,16 +1347,6 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         rolledFirstPlayer = rollForFirstPlayer(seated, ges);
         ges.sendToGame(this);
     }
-    rules->monarchId = -1;
-    rules->initiativeId = -1;
-    rules->pendingDesignations.clear();
-    rules->citysBlessingHolders.clear();
-    rules->notedPlayers.clear();
-    rules->ignoredEffects.clear();
-    clearResolveHistory();
-    rules->spellsCastThisGame.clear();
-    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
-    combat::discard(this);
     nextTurn();
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
@@ -1372,6 +1359,56 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     gameInfo.set_game_id(gameId);
     gameInfo.set_started(true);
     emit gameInfoChanged(gameInfo);
+}
+
+void Server_Game::resetRulesForNewGame()
+{
+    // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
+    // and turn-control state, the designations, noted players, ignored effects, the resolve history, spell counts, the
+    // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
+    // order, the cast choices, the per-turn spell lists and cast offers, the effect statics and their kept spell
+    // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
+    // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
+    // nextResolveRecordId), the gap recorder, play permissions and the replay bookkeeping.
+    activePlayer = -1;
+    turnNumber = 0;
+    dayTime = DayTime::Neither;
+    startingPlayerId = -1;
+    turnsTaken.clear();
+    rolledFirstPlayer = -1;
+    rules->extraTurnQueue.clear();
+    rules->turnsToSkip.clear();
+    rules->pendingTurnControls.clear();
+    rules->turnControlledId = -1;
+    rules->turnControllerId = -1;
+    rules->phaseSkips.clear();
+    rules->lastRegularTurnPlayer = -1;
+    rules->monarchId = -1;
+    rules->initiativeId = -1;
+    rules->pendingDesignations.clear();
+    rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
+    rules->ignoredEffects.clear();
+    clearResolveHistory();
+    rules->spellsCastThisGame.clear();
+    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
+    combat::discard(this);
+    pendingTriggerEvents.clear();
+    rules->pendingResolve.reset();
+    rules->spliceOffers.clear();
+    rules->stackOrder.clear();
+    rules->pendingCastChoices.clear();
+    rules->spellsCastThisTurn.clear();
+    rules->castOffers.clear();
+    rules->effectStatics.clear();
+    rules->keptSpellCopies.clear();
+    rules->controlEffects.clear();
+    rules->eotBuffs.clear();
+    rules->departedTriggerBuffs.clear();
+    rules->endStepDuties.clear();
+    rules->departedUnearths.clear();
+    rules->extraPhaseQueue.clear();
+    rules->pendingSkippedSeats.clear();
 }
 
 void Server_Game::startGameIfReady(bool forceStartGame)
