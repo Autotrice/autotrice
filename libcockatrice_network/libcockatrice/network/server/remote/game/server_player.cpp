@@ -2905,6 +2905,39 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     return Response::RespOk;
 }
 
+bool Server_Player::chorusApplies(const Server_Card *spell) const
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library || spell->getFaceDown() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        return false;
+    }
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(*library, spell);
+    if (!chosen) {
+        return false;
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    if (spell->getAnnouncedCounts().size() > rules::announcedCosts(face).size()) {
+        return true; // announced while Chorus was out; paying and resolving read that answer
+    }
+    if (!face.types.contains(QLatin1String("Creature"))) {
+        return false;
+    }
+    // Only the caster's own Chorus lets them pay the extra cost (CR 109.5 "you"), never an opponent's.
+    const Server_CardZone *table = getZones().value(ZoneNames::TABLE);
+    for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (card->getFaceDown() || !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFace *held = serverrules::faceOf(*library, card);
+        for (const QString &line : held ? held->keywords : QStringList()) {
+            if (rules::isChorusKeyword(line)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Server_Player::castNumberUnanswered(const Server_Card *spell) const
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -2917,7 +2950,7 @@ bool Server_Player::castNumberUnanswered(const Server_Card *spell) const
     }
     const rules::CardFace &face = chosen.script->faces[chosen.face];
     return (rules::castNumberRange(face) && spell->getAnnouncedNumber() < 0) ||
-           spell->getAnnouncedCounts().size() < rules::announcedCosts(face).size();
+           spell->getAnnouncedCounts().size() < rules::announcedCostsWith(face, chorusApplies(spell)).size();
 }
 
 bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
@@ -2946,7 +2979,8 @@ bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
         }
     } else {
         // How often the next additional cost is paid: any number from 0.
-        const QString cost = rules::announcedCosts(face).at(spell->getAnnouncedCounts().size()).text;
+        const QString cost =
+            rules::announcedCostsWith(face, chorusApplies(spell)).at(spell->getAnnouncedCounts().size()).text;
         pending.spec.kind = PromptSpec::PickAmounts;
         pending.spec.min = 0;
         pending.spec.max = rules::kMaxAnnouncedPayments;
@@ -3233,7 +3267,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         } else {
             QList<int> counts = spell->getAnnouncedCounts();
             const QList<rules::AnnouncedCost> costs =
-                face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
+                face ? rules::announcedCostsWith(*face, chorusApplies(spell)) : QList<rules::AnnouncedCost>();
             if (counts.size() < costs.size()) { // name the cost, so several counts can be told apart
                 announced = QStringLiteral("Announced (%1): %2").arg(costs.at(counts.size()).text).arg(value);
             }
