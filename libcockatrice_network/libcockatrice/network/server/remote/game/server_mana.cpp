@@ -1704,6 +1704,7 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
                                 QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
     token->setActiveFace(activeFace);
     token->setOfferedTriggerSvar(record.riderSvar);
+    token->setRiderActivationIndex(record.limitIndex); // ConditionActivationLimit$ counts this mana ability's turn
     if (record.xPaid >= 0) {
         token->setXPaid(record.xPaid); // MANA-X-SAC: the rider's `Count$xPaid` is the permanents sacrificed
     }
@@ -2897,7 +2898,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exertSet = true;
         record.exertZoneChanges = card->getZoneChanges();
     }
-    if (ability.activationLimit > 0 && limitIndex >= 0) {
+    if ((ability.activationLimit > 0 || ability.riderCountsActivations) && limitIndex >= 0) {
         record.limitIndex = limitIndex;
         record.limitEpoch = game->getTurnEpoch();
         record.limitZoneChanges = card->getZoneChanges();

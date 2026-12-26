@@ -1024,6 +1024,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             if (riderRunnable(face, name, shape.sacSelf)) {
                 mana.riderSvar = name;
                 mana.riderAsks = riderChainHas(face, name, QStringLiteral("DB$ Scry"));
+                mana.riderCountsActivations = riderChainHas(face, name, QStringLiteral("ConditionActivationLimit$"));
             } else {
                 mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:SubAbility"));
             }
@@ -1099,6 +1100,9 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
         mana.unsupported << QStringLiteral("grant:Mana.condition");
     }
     if (mana.activationLimit > 0) { // the count would belong to the grantor's line index, not to the receiver
+        mana.unsupported << QStringLiteral("grant:Mana.limit");
+    }
+    if (mana.riderCountsActivations) { // likewise: the count is the grantor's line index's
         mana.unsupported << QStringLiteral("grant:Mana.limit");
     }
     if (mana.chosenColor) { // the chosen colour is the permanent's own, not the grantor's
