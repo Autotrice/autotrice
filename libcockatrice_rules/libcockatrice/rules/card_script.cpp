@@ -2407,8 +2407,7 @@ CardScript CardScript::parse(const QString &text)
                                          "Controller$ ChosenPlayer | MayChooseTarget$ True | "
                                          "ConditionDefined$ Remembered | ConditionPresent$ Card | "
                                          "SubAbility$ DemonstrateCleanup"));
-        face.svars.insert(QStringLiteral("DemonstrateCleanup"),
-                          QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+        face.svars.insert(QStringLiteral("DemonstrateCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
         face.triggers.append(
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ DemonstrateCopy | "
                                                 "TriggerDescription$ Demonstrate")));

@@ -120,7 +120,8 @@ public:
 const char *kScripts[][2] = {
     {"gravebolt",
      "Name:Test Grave Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\nK:Gravestorm\n"},
-    {"demo", "Name:Test Demo\nManaCost:R\nTypes:Sorcery\nK:Demonstrate\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"demo",
+     "Name:Test Demo\nManaCost:R\nTypes:Sorcery\nK:Demonstrate\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };

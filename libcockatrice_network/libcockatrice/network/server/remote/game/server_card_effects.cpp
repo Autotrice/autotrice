@@ -7400,8 +7400,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         rules::ScriptAbility toRun = link;
         if (link.api == QLatin1String("CopySpellAbility") && rememberedCardGate(link)) {
-            // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was accepted,
-            // so the gate is settled here: the link is left out when it was declined and runs ungated otherwise.
+            // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was
+            // accepted, so the gate is settled here: the link is left out when it was declined and runs ungated
+            // otherwise.
             if (pickGatedOnCopy(link)) {
                 run = false;
             } else {

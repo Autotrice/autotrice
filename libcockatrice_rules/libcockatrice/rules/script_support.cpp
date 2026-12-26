@@ -9698,8 +9698,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
             entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Demonstrate")) {
-            // KW-DEMONSTRATE (CR 702.144a): CardScript::parse writes it as a SpellCast self trigger whose chain makes the
-            // optional copy and the chosen opponent's copy; the trigger and its SVars are checked as ordinary lines.
+            // KW-DEMONSTRATE (CR 702.144a): CardScript::parse writes it as a SpellCast self trigger whose chain makes
+            // the optional copy and the chosen opponent's copy; the trigger and its SVars are checked as ordinary
+            // lines.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
