@@ -337,8 +337,29 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool mixedYouKeyword = playerKeyword.supported() && !youKeyword && grant.supported() &&
                                  !ability.has(QStringLiteral("AffectedDefined")) &&
                                  affectedParam.contains(QLatin1Char(','));
+    // CDA-EXCLUDE-ZONE: `CharacteristicDefining$ True | ExcludeZone$ Battlefield | Affected$ Card.Self | AddType$ ...`
+    // (Grist, the Hunger Tide) never works on the battlefield. The cross-zone type reader applies its types in every
+    // other zone; a base P/T there is not tracked (a card outside the battlefield shows no live P/T), so a plain
+    // number is accepted and a count stays refused.
+    bool excludedCda = false;
+    if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
+        ability.has(QStringLiteral("ExcludeZone")) && ability.has(QStringLiteral("AddType")) &&
+        ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
+        !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
+        TypeGrant::parse(ability, face.svars, true).supported()) {
+        static const QSet<QString> excludedKeys = {"CharacteristicDefining", "ExcludeZone", "Affected", "AddType",
+                                                   "SetPower", "SetToughness", "Description"};
+        excludedCda = true;
+        for (const auto &[key, value] : ability.params) {
+            bool number = true;
+            if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness")) {
+                value.trimmed().toInt(&number);
+            }
+            excludedCda = excludedCda && number && (excludedKeys.contains(key) || isIgnoredParam(key));
+        }
+    }
     for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key)) {
+        if (isIgnoredParam(key) || excludedCda) {
             continue;
         }
         if (hasHandSize && (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
