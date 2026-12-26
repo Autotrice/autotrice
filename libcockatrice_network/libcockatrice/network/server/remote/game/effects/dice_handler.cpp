@@ -250,7 +250,7 @@ public:
     [[nodiscard]] QStringList apis() const override
     {
         return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice"),
-                QStringLiteral("Planeswalk"),  QStringLiteral("ChaosEnsues")};
+                QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override

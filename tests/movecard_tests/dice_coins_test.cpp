@@ -110,11 +110,10 @@ const char *kScripts[][2] = {
      "Name:Test Planar Spell\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ RollPlanarDice | SorcerySpeed$ True | SubAbility$ DBGain | SpellDescription$ Roll the planar die.\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
-    {"planewalk",
-     "Name:Test Planewalk Spell\nManaCost:1\nTypes:Sorcery\n"
-     "A:SP$ Planeswalk | Optional$ True | SubAbility$ DBChaos\n"
-     "SVar:DBChaos:DB$ ChaosEnsues | SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"planewalk", "Name:Test Planewalk Spell\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ Planeswalk | Optional$ True | SubAbility$ DBChaos\n"
+                  "SVar:DBChaos:DB$ ChaosEnsues | SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
