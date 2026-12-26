@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -93,6 +94,18 @@ TEST(BranchConditionSVarB, PieceItTogetherStaysManual)
                   "of cards named Piece It Together in your graveyard, hand, and library by 1.\n");
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_TRUE(support.abilities[0].reasons.contains("param:Branch.BranchConditionSVar"));
+}
+
+TEST(BranchConditionSVarB, AttackingBattleIsNoForANonAttackingCreature)
+{
+    using rules::Match;
+    rules::CardFacts card;
+    card.types = {"Creature"};
+    card.typesKnown = true;
+    card.attacking = false;
+    const rules::ValidSelector sel = rules::ValidSelector::parse("Creature.attackingBattle");
+    ASSERT_TRUE(sel.isSupported());
+    EXPECT_EQ(sel.matches(card), Match::No);
 }
 
 TEST(BranchConditionSVarB, RampagingGeoderm)
