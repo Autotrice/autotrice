@@ -18,10 +18,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -221,12 +221,11 @@ protected:
 
 QStringList reasonsFor(const QString &chooser, const QString &definedPlayer)
 {
-    const QString text = QStringLiteral(
-                             "Name:Oath Test\nManaCost:1 W\nTypes:Enchantment\n"
-                             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ Search | "
-                             "TriggerZones$ Battlefield\n"
-                             "SVar:Search:DB$ ChangeZone | TargetingPlayer$ TriggeredPlayer | ValidTgts$ "
-                             "Player.OpponentOf TriggeredPlayer+withMoreLandsThanTriggeredPlayer | ") +
+    const QString text = QStringLiteral("Name:Oath Test\nManaCost:1 W\nTypes:Enchantment\n"
+                                        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ Search | "
+                                        "TriggerZones$ Battlefield\n"
+                                        "SVar:Search:DB$ ChangeZone | TargetingPlayer$ TriggeredPlayer | ValidTgts$ "
+                                        "Player.OpponentOf TriggeredPlayer+withMoreLandsThanTriggeredPlayer | ") +
                          definedPlayer + chooser +
                          QStringLiteral(" | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | "
                                         "Optional$ True | ShuffleNonMandatory$ True\n");
@@ -241,8 +240,9 @@ QStringList reasonsFor(const QString &chooser, const QString &definedPlayer)
 // Oath of Lieges: the trigger's player searches their own library; the target is only a gate.
 TEST(T8308S2Parser, TriggeredPlayerSearchesTheirOwnLibrary)
 {
-    EXPECT_TRUE(reasonsFor(QStringLiteral(" | Chooser$ TriggeredPlayer"), QStringLiteral("DefinedPlayer$ TriggeredPlayer"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsFor(QStringLiteral(" | Chooser$ TriggeredPlayer"), QStringLiteral("DefinedPlayer$ TriggeredPlayer"))
+            .isEmpty());
     EXPECT_TRUE(reasonsFor(QString(), QStringLiteral("DefinedPlayer$ TriggeredPlayer")).isEmpty());
 }
 
