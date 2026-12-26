@@ -422,7 +422,7 @@ TEST_F(ChangeZoneReturnUntilTest, OnlyTheCardReturningUnderTheExilersControlTrig
     EXPECT_EQ(zoneCards(players[1], ZoneNames::EXILE).size(), 1);
     EXPECT_EQ(zoneCards(players[0], ZoneNames::TABLE).size(), 0);
     EXPECT_EQ(zoneCards(players[1], ZoneNames::TABLE).size(), 0);
-    }
+}
 
 TEST_F(ChangeZoneReturnUntilTest, TwoTargetsWithOneControllerAreRefused)
 {

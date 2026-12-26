@@ -164,7 +164,8 @@ void checkReturnParams(const ScriptAbility &ability, const QMap<QString, QString
                         ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
                         ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
                         !ability.has(QStringLiteral("Hidden"));
-    if (hasAbility && (!linked || !svars || !svars->contains(ability.param(QStringLiteral("ReturnAbility")).trimmed()))) {
+    if (hasAbility &&
+        (!linked || !svars || !svars->contains(ability.param(QStringLiteral("ReturnAbility")).trimmed()))) {
         reasons.append(abilityReason);
     }
     if (hasValid && (!hasAbility || !linked || !returnValidRead(ability.param(QStringLiteral("ReturnValid"))))) {
