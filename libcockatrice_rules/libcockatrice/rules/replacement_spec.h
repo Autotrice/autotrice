@@ -178,6 +178,9 @@ struct ReplacementSpec
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
+        /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
+        EnterLoseLifeLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
@@ -219,6 +222,12 @@ struct ReplacementSpec
         /// `Event$ Scry | ... | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Num | VarValue$
         /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
         ScryAmountLine,
+        /// `Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Num | VarValue$ ReplaceCount$Num/Twice>` (Tekuthal) and `Event$ Explore | ActiveZones$ Battlefield
+        /// | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
+        /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
+        /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
+        RepeatEventLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -240,9 +249,11 @@ struct ReplacementSpec
         /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
         /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
         RemoveCounterEvent = 8192,
-        ConniveEvent = 16384,   ///< Connive: a permanent conniving
-        CopySpellEvent = 32768, ///< CopySpell: copies of a spell being made
-        ScryEvent = 65536,      ///< Scry
+        ConniveEvent = 16384,      ///< Connive: a permanent conniving
+        CopySpellEvent = 32768,    ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,         ///< Scry
+        ProliferateEvent = 131072, ///< Proliferate: a player proliferating
+        ExploreEvent = 262144,     ///< Explore: a creature exploring
     };
 
     Kind kind = Unsupported;
@@ -358,11 +369,14 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        QString newDestination;           ///< `Exile` or `Library` (Forge names)
-        int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
-        bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
-        bool notCycled = false;           ///< `Cycling$ False`: the line skips a card discarded by cycling
-        QString fromZone;                 ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        /// CAST-VIA-MAYPLAY: the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
+        /// a play permission (a may-play static), which the move verdict judges against the cast's sources.
+        bool castMayPlay = false;
+        QString newDestination;  ///< `Exile` or `Library` (Forge names)
+        int libraryPosition = 0; ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
+        bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
+        QString fromZone;        ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
@@ -581,6 +595,9 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
+        /// `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True`: only a source that is a spell on the stack
+        /// targeting the line's holder (Bronze Horse). A permanent's own line only.
+        bool spellTargetsHolder = false;
         /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
         bool sharesColorWithSource = false;
         bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
@@ -756,6 +773,9 @@ struct ReplacementSpec
     /// looked at) adds. The line covers only its controller's own event.
     int eventBonus = 0;
 
+    /// A `RepeatEventLine` makes its event happen this many times in a row (2: "twice instead").
+    int repeatTimes = 1;
+
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
     /// `hellbent` (Blood Scrivener, Phial of Galadriel).
@@ -836,6 +856,8 @@ struct ReplacementSpec
      *   Destination$ Battlefield | Defined$ ReplacedCard | ConditionSVarCompare$ GE<N>>>` with `X:Remembered$Amount`
      *   (Lotus Vale, Kjeldoran Outpost, Scorched Ruins): the card stays only if the controller sacrificed the
      *   permanents; otherwise it goes to its owner's graveyard. @ref paySelector and @ref payAmount are read.
+     *   The same shape with `DB$ Discard | DiscardValid$ <selector> | Mode$ TgtChoose | RememberDiscarded$ True |
+     *   Optional$ True` asks for a card discarded from hand instead (Mox Diamond); @ref payDiscard is then set.
      * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
      */
     struct EnterPrompt
@@ -852,7 +874,7 @@ struct ReplacementSpec
             PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
-        QString svar;        ///< the ReplaceWith$ name
+        QString svar; ///< the ReplaceWith$ name
         /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
         QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
         bool coinFlip = false;
@@ -863,6 +885,9 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayBefore: the payment is a discard from hand (`DB$ Discard | DiscardValid$ <selector>`, Mox Diamond), not a
+        /// sacrifice; @ref paySelector then names the cards that may be discarded.
+        bool payDiscard = false;
         /// PayLife: the SVar capping the life paid (XMax$); empty when only the life total caps it.
         QString payLifeMax;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
@@ -873,6 +898,14 @@ struct ReplacementSpec
         /// Choice: `Defined$ Opponent` (Tribute): an opponent of the controller answers, not the controller.
         bool opponentChooses = false;
     } enterPrompt;
+
+    /// `EnterLoseLife`: the card's own enter line makes its controller lose life as it enters.
+    struct EnterLoseLife
+    {
+        bool present = false;
+        bool allLife = false; ///< `LifeAmount$` is the controller's whole life total (`Count$YourLifeTotal`)
+        int amount = 0;       ///< a fixed amount, when not allLife
+    } enterLoseLife;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
@@ -1235,9 +1268,10 @@ struct ReplacementSpec
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
                kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
                kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
-               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine;
+               kind == EnterLoseLifeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
+               kind == ScryAmountLine || kind == RepeatEventLine;
     }
     [[nodiscard]] QString reason() const
     {

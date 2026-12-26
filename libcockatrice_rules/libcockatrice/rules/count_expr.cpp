@@ -50,6 +50,7 @@ struct CountExpr::Node
         Cards,
         Hand,
         AllHands,
+        LifeLost, ///< Count$AFLifeLost: the life the chain's earlier LoseLife link took
         Domain,
         Ref,
         TargetPower,
@@ -206,6 +207,7 @@ struct CountExpr::Node
         TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
+        TriggeredPlayerAttackedYou,  ///< ...DefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 or 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
@@ -598,6 +600,12 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             continue;
         }
         const bool cmc = node.listProp == QLatin1String("CardManaCost");
+        // A non-creature card (the Sword of the Ages that was sacrificed with its creatures) has no power: Forge adds
+        // 0.
+        if (!cmc && node.listProp == QLatin1String("CardPower") && !card.powerKnown && card.typesKnown &&
+            !card.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
         if (cmc ? !card.cmcKnown : !card.powerKnown) {
             return std::nullopt;
         }
@@ -2279,6 +2287,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = size;
             break;
         }
+        case Node::LifeLost:
+            value = board.lifeLost;
+            break;
         case Node::Domain:
             value = countDomain(board);
             break;
@@ -2769,6 +2780,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (life != board.turnHistory->lifeStarted.constEnd()) {
                     value = *life;
                 }
+            }
+            break;
+        case Node::TriggeredPlayerAttackedYou:
+            // Whether the triggered player's creatures attacked the viewer itself (not a planeswalker or battle of
+            // theirs) this turn (Faramir, Prince of Ithilien).
+            if (board.triggeredPlayerId && board.turnHistory && board.viewerId >= 0) {
+                const auto byDefender = board.turnHistory->attackedDirectlyByPlayer.value(*board.triggeredPlayerId);
+                value = byDefender.value(board.viewerId).isEmpty() ? 0 : 1;
             }
             break;
         case Node::TriggeredPlayerDamageToOpps: {
@@ -3678,7 +3697,8 @@ bool selectorNeedsCombatFacts(const QString &arg)
                                         QStringLiteral("blockedByThisTurn"),
                                         QStringLiteral("gotBlockedThisTurn"),
                                         QStringLiteral("attackedYouThisTurn"),
-                                        QStringLiteral("attackedBattleThisTurn")};
+                                        QStringLiteral("attackedBattleThisTurn"),
+                                        QStringLiteral("attackingBattle")};
     const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
     static const QRegularExpression separators(QStringLiteral("[,.+]"));
     const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -4790,6 +4810,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (const auto lost = lostLifeForm.match(head); lost.hasMatch()) {
         node->kind = Node::PlayersLostLife;
         node->listName = lost.captured(1);
+        return node;
+    }
+    // `PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn`: 1 when the player the trigger is
+    // about attacked the controller this turn, else 0.
+    if (head == QLatin1String("PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn")) {
+        node->kind = Node::TriggeredPlayerAttackedYou;
         return node;
     }
     static const QRegularExpression attackedYouForm{
@@ -6205,6 +6231,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::AllHands;
         return node;
     }
+    if (keyword == QLatin1String("AFLifeLost") && arg.isEmpty()) {
+        node->kind = Node::LifeLost;
+        return node;
+    }
     if (keyword == QLatin1String("Domain")) {
         node->kind = Node::Domain;
         return node;
@@ -7019,6 +7049,11 @@ bool CountExpr::usesParentTarget() const
     return root && nodeUsesParentTarget(*root);
 }
 
+bool CountExpr::usesLifeLost() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::LifeLost; });
+}
+
 bool CountExpr::usesTriggerRememberedCmc() const
 {
     return root && nodeUsesTriggerRememberedCmc(*root);
@@ -7181,7 +7216,7 @@ bool CountExpr::usesTriggeredPlayerNamed() const
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
                       node.kind == Node::TriggeredPlayerDamageToOpps || node.kind == Node::TriggeredPlayerLifeStarted ||
-                      node.kind == Node::HighestNonTriggered ||
+                      node.kind == Node::TriggeredPlayerAttackedYou || node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });
 }

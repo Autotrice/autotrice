@@ -254,7 +254,9 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
             r.reason = QStringLiteral("this Equip is not automated yet; attach it by hand");
         } else if (const QStringList reasons = rules::checkAbilityLink(ability); !reasons.isEmpty()) {
             r.unsupported = true;
-            r.reason = reasons.isEmpty() ? QStringLiteral("this Equip is not automated yet") : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+            r.reason = reasons.isEmpty()
+                           ? QStringLiteral("this Equip is not automated yet")
+                           : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
         }
         return r;
     }
@@ -277,7 +279,9 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     for (const rules::AbilitySupport &a : support.abilities) {
         if (a.source == tag && !a.supported) {
             r.unsupported = true;
-            r.reason = a.reasons.isEmpty() ? QStringLiteral("this ability is not automated yet") : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            r.reason = a.reasons.isEmpty()
+                           ? QStringLiteral("this ability is not automated yet")
+                           : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             return r;
         }
     }
@@ -441,6 +445,105 @@ bool readTapPowerValue(const ScriptAbility &ability,
 } // namespace statics
 } // namespace rules
 
+namespace rules
+{
+namespace statics
+{
+bool readActivations(const ScriptAbility &ability,
+                     int &kind,
+                     int &minLimit,
+                     QString &validCard,
+                     bool &yourTurn,
+                     bool &noneYet,
+                     QStringList &reasons,
+                     const QMap<QString, QString> *svars);
+} // namespace statics
+} // namespace rules
+
+namespace
+{
+/// ACTIVATIONS: how many times @p source's boast (kind 1, each turn) / exhaust (2) / power-up (3) ability may be
+/// activated by @p player now: 1 unless a `Mode$ Activations` static on their battlefield raises it (the largest
+/// MinLimit; -1 lifts the limit, for as long as its condition holds). Never less than 1.
+int activationsAllowed(Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *source,
+                       int kindWanted)
+{
+    Server_Game *game = player->getGame();
+    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+    if (!game || !game->getAutomateCardEffects() || !table) {
+        return 1;
+    }
+    int allowed = 1;
+    for (const Server_Card *host : table->getCards()) {
+        if (host->getFaceDown() || !serverrules::exists(host)) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(library, host);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("Activations")) {
+                continue;
+            }
+            int kind = 0;
+            int minLimit = 0;
+            bool yourTurn = false;
+            bool noneYet = false;
+            QString validCard;
+            QStringList unread;
+            if (!rules::statics::readActivations(ability, kind, minLimit, validCard, yourTurn, noneYet, unread,
+                                                 &face->svars) ||
+                kind != kindWanted || (yourTurn && game->getActivePlayer() != player->getPlayerId())) {
+                continue;
+            }
+            if (!validCard.isEmpty() && rules::ValidSelector::parse(validCard).matches(
+                                            serverrules::factsOf(library, source, true, false)) != rules::Match::Yes) {
+                continue;
+            }
+            if (noneYet) {
+                const auto history = game->getTurnHistory();
+                const std::optional<int> done =
+                    history ? history->countActivations(
+                                  rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl+withExhaust")),
+                                  player->getPlayerId())
+                            : std::nullopt;
+                if (!done || *done > 0) {
+                    continue;
+                }
+            }
+            allowed = minLimit < 0 ? 1000000 : qMax(allowed, minLimit);
+        }
+    }
+    return allowed;
+}
+
+/// How many times @p source has used the once-per-object ability @p key: the key itself and every `key#N`. Counted
+/// over all of them, not a prefix, since taking back an earlier activation leaves a gap.
+int exhaustUses(const Server_Card *source, const QString &key)
+{
+    const QString prefix = key + QLatin1Char('#');
+    int used = source->isExhausted(key) ? 1 : 0;
+    for (const QString &held : source->getExhaustedKeys()) {
+        used += held.startsWith(prefix) ? 1 : 0;
+    }
+    return used;
+}
+
+/// The first of `key`, `key#1`, ... not yet held.
+QString nextExhaustKey(const Server_Card *source, const QString &key)
+{
+    for (int i = 0;; ++i) {
+        const QString candidate = i == 0 ? key : QStringLiteral("%1#%2").arg(key).arg(i);
+        if (!source->isExhausted(candidate)) {
+            return candidate;
+        }
+    }
+}
+} // namespace
+
 int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness)
 {
     // The statics that speak for @p card: its own, and those of the creatures on its controller's battlefield that
@@ -583,7 +686,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false); // PHASING
     }
     const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
-    if (sourceZone == QLatin1String(ZoneNames::TABLE) && player->getGame()->getAutomateCardEffects()) {
+    if ((sourceZone == QLatin1String(ZoneNames::TABLE) || sourceZone == QLatin1String(ZoneNames::GRAVE)) &&
+        player->getGame()->getAutomateCardEffects()) {
         const AbilityLoss loss = abilityLossOf(player->getGame(), library, source);
         if (loss.kind == AbilityLossKind::Lost) {
             return refused(result, QStringLiteral("%1 has lost all abilities").arg(source->getName()), false);
@@ -741,11 +845,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                        false);
     }
     const QString exhaustKey = QStringLiteral("A:%1").arg(abilityIndex);
-    if (restriction.exhaust && source->isExhausted(exhaustKey)) {
+    if (restriction.exhaust && exhaustUses(source, exhaustKey) >= activationsAllowed(player, library, source, 2)) {
         // EXHAUST (CR 702.177): once per object; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
     }
-    if (restriction.powerUp && source->isExhausted(exhaustKey)) {
+    if (restriction.powerUp && exhaustUses(source, exhaustKey) >= activationsAllowed(player, library, source, 3)) {
         // POWER-UP: once per object, like Exhaust; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
     }
@@ -759,7 +863,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             return refused(result, QStringLiteral("%1 can only boast if it attacked this turn").arg(source->getName()),
                            false);
         }
-        if (source->getActivationCount(abilityIndex, epoch) >= 1) {
+        if (source->getActivationCount(abilityIndex, epoch) >= activationsAllowed(player, library, source, 1)) {
             return refused(result, QStringLiteral("%1 already boasted this turn").arg(source->getName()), false);
         }
     }
@@ -838,11 +942,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
     }
     if (restriction.exhaust) {
-        source->exhaust(exhaustKey, token);
+        source->exhaust(nextExhaustKey(source, exhaustKey), token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
     if (restriction.powerUp || restriction.oncePerGame) {
-        source->exhaust(exhaustKey, token);
+        source->exhaust(restriction.powerUp ? nextExhaustKey(source, exhaustKey) : exhaustKey, token);
     }
     noteActivation(player, library, source, token, face, ability, restriction);
     if (combatNumberUnsure) {

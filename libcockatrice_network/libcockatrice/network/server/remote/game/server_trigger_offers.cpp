@@ -181,6 +181,8 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     }
     if (scope.hasTriggeredDefendingPlayer) {
         record.defendingPlayer = event.defenderPlayerId;
+        record.defendingCardId = event.defenderCardId;
+        record.defendingIsPlaneswalker = event.defenderIsPlaneswalker;
     }
     if (scope.hasTriggeredTarget && event.kind == rules::TriggerSpec::Event::DamageDone && event.damageToPlayer) {
         record.damagedPlayer = event.damagedPlayerId;
@@ -945,6 +947,12 @@ void offerTriggers(Server_Game *game,
                 if (names) {
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
+                    if (zoneName == ZoneNames::GRAVE) {
+                        // Yixlid Jailer: a card in a graveyard with no abilities triggers nothing from there.
+                        const AbilityLoss loss = abilityLossOf(game, *library, card);
+                        watcher.printedLost = (loss.kind == AbilityLossKind::Lost);
+                        watcher.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                    }
                     watchers.append(watcher);
                 }
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
@@ -1155,9 +1163,8 @@ void offerTriggers(Server_Game *game,
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
                 }
-                if (const rules::CardFace *swapped =
-                        serverrules::departedSwappedTextBoxFaceOf(game, quintptr(left), event.subjectZoneChanges,
-                                                                  leaversTogether)) {
+                if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
+                        game, quintptr(left), event.subjectZoneChanges, leaversTogether)) {
                     leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
@@ -1917,6 +1924,8 @@ void offerTriggers(Server_Game *game,
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
                 context.destroyed = event.destroyed;
+                context.causerKnown = event.causerId >= 0;
+                context.causerIsYou = event.causerId == watcher.controller->getPlayerId();
                 // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
                 context.sourceChosenKnown = watcher.card != nullptr;
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
@@ -3016,15 +3025,28 @@ void offerTriggers(Server_Game *game,
         if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
             spellCard && !event.spellPaidEvent && !event.faceDown && spellCard->getZone() &&
             spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
-            for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
-                const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
-                if (!granter.face || !granter.face->svars.contains(QString::fromLatin1(rules::kStackCascadeTrigger))) {
+            const GrantedKeywords stackGrants = grantedStackKeywordsOf(game, *library, spellCard);
+            for (int g = 0; g < stackGrants.cascadeGrantors.size(); ++g) {
+                const Server_Card *grantor = stackGrants.cascadeGrantors[g];
+                // The granting line's own face holds the trigger SVar; the grantor's active face does not when an
+                // Effect (Bigger on the Inside) grants it to another permanent's spell.
+                const rules::CardFace *grantFace = stackGrants.cascadeFaces.value(g, nullptr);
+                if (!grantFace) {
+                    grantFace = prepare(grantor->getName(), grantor->getActiveFace()).face;
+                }
+                if (!grantFace || !grantFace->svars.contains(QString::fromLatin1(rules::kStackCascadeTrigger))) {
                     continue;
                 }
+                struct
+                {
+                    const rules::CardFace *face;
+                } granter{grantFace};
                 Watcher watcher{nullptr, -1, event.name, event.providerId, event.activeFace, caster};
                 watcher.granted = true;
                 watcher.grantSvars = {QString::fromLatin1(rules::kStackCascadeTrigger)};
-                watcher.grantName = grantor->getName();
+                // The offer token is named for the card whose script holds the grant (resolve looks its SVars up by
+                // name).
+                watcher.grantName = grantFace->name.isEmpty() ? grantor->getName() : grantFace->name;
                 watcher.grantProviderId = grantor->getProviderId();
                 watcher.effectPrep.face = granter.face;
                 const rules::ScriptAbility trigger =

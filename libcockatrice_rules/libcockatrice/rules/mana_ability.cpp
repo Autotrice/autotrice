@@ -583,13 +583,34 @@ bool riderChainHas(const CardFace &face, const QString &name, const QString &tex
     return false;
 }
 
-bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
+/// T8-445: true when every link of the rider chain at SVar @p name names its player or card by a `Triggered...` word
+/// (or `Self`): a bonus any player's tap can fire runs for the player who tapped, so a link that leaves `Defined$` out
+/// or says `You`/`Opponent` (the trigger's controller, not the tapper) is not read.
+bool riderTapperScoped(const CardFace &face, const QString &name)
+{
+    static const QRegularExpression holderWord(QStringLiteral("\\b(You|Opponent|YouCtrl|OppCtrl)\\b"));
+    QString next = name;
+    for (int depth = 0; !next.isEmpty() && depth <= 8; ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (defined.isEmpty() || holderWord.match(defined).hasMatch()) {
+            return false;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return next.isEmpty();
+}
+
+/// T8-445: with @p bonusContext a TapsForMana bonus's rider is judged in the trigger's own scope (`TriggeredCard` the
+/// tapped permanent, `TriggeredActivator` the player who tapped it), so the final probe is a `T:Mode$ TapsForMana`
+/// trigger instead of a reflexive `SP$ ImmediateTrigger`.
+bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf, bool bonusContext = false)
 {
     // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
     // withdraws them too.
     static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",        "DealDamage", "PutCounter",
                                        "RemoveCounter",    "Mill",     "Poison",      "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger", "RollDice", "ChooseColor", "Scry"};
+                                       "ImmediateTrigger", "RollDice", "ChooseColor", "Scry",       "EndOfTurn"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
@@ -637,7 +658,14 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     probe.statics.clear();
     probe.replacements.clear();
     probe.triggers.clear();
-    probe.abilities.append(ScriptAbility::parse(QStringLiteral("SP$ ImmediateTrigger | Execute$ %1").arg(name)));
+    if (bonusContext) {
+        // T8-445: a TapsForMana trigger (no Static$ True), so checkTrigger walks the rider chain in the trigger's
+        // scope: `TriggeredCard` is the tapped permanent, `TriggeredActivator` the player who tapped it.
+        probe.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ TapsForMana | ValidCard$ Card | Execute$ %1").arg(name)));
+    } else {
+        probe.abilities.append(ScriptAbility::parse(QStringLiteral("SP$ ImmediateTrigger | Execute$ %1").arg(name)));
+    }
     const FaceSupport support = checkSupport(probe);
     return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
 }
@@ -1024,6 +1052,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             if (riderRunnable(face, name, shape.sacSelf)) {
                 mana.riderSvar = name;
                 mana.riderAsks = riderChainHas(face, name, QStringLiteral("DB$ Scry"));
+                mana.riderCountsActivations = riderChainHas(face, name, QStringLiteral("ConditionActivationLimit$"));
             } else {
                 mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:SubAbility"));
             }
@@ -1099,6 +1128,9 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
         mana.unsupported << QStringLiteral("grant:Mana.condition");
     }
     if (mana.activationLimit > 0) { // the count would belong to the grantor's line index, not to the receiver
+        mana.unsupported << QStringLiteral("grant:Mana.limit");
+    }
+    if (mana.riderCountsActivations) { // likewise: the count is the grantor's line index's
         mana.unsupported << QStringLiteral("grant:Mana.limit");
     }
     if (mana.chosenColor) { // the chosen colour is the permanent's own, not the grantor's
@@ -1542,7 +1574,7 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
     if (reflected) {
         // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$
         // You` is that player only when the trigger is limited to its controller's taps.
-        static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
+        static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined", "SubAbility"};
         for (const auto &param : effect.params) {
             if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
                 bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + param.first);
@@ -1564,6 +1596,16 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
         }
         bonus.reflectProduced = true;
         bonus.reflectType = kind == QLatin1String("Type");
+        if (effect.has(QStringLiteral("SubAbility"))) {
+            // MANA-SUB: the reflected bonus's `SubAbility$` rider chain (Barbflare Gremlin's damage) runs with the
+            // mana, judged by the same checks as an activated mana ability's rider.
+            const QString name = effect.param(QStringLiteral("SubAbility")).trimmed();
+            if (riderRunnable(face, name, false, true) && (bonus.activatorYou || riderTapperScoped(face, name))) {
+                bonus.riderSvar = name;
+            } else {
+                bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:SubAbility"));
+            }
+        }
         if (repeat.isValid()) {
             static const QSet<QString> repeatAllowed = {"RepeatCards", "RepeatSubAbility"};
             for (const auto &param : repeat.params) {
@@ -1615,9 +1657,19 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
             bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
         }
     }
-    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
+    for (const QString &key : {QStringLiteral("RestrictValid")}) {
         if (effect.has(key)) {
             bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + key);
+        }
+    }
+    if (effect.has(QStringLiteral("SubAbility"))) {
+        // MANA-SUB: the bonus's `SubAbility$` rider chain runs with the mana, judged by the same checks as an
+        // activated mana ability's rider, but in the trigger's own scope.
+        const QString name = effect.param(QStringLiteral("SubAbility")).trimmed();
+        if (riderRunnable(face, name, false, true) && (bonus.activatorYou || riderTapperScoped(face, name))) {
+            bonus.riderSvar = name;
+        } else {
+            bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:SubAbility"));
         }
     }
     bonus.fixed = parsed.fixed;

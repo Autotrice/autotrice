@@ -334,6 +334,9 @@ struct CardFacts
         /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
         bool attackingPlayerKnown = false;
         bool attackingPlayer = false;
+        /// `attackingBattle`: the attack's defender is a battle (a permanent of the defending player's, typed Battle).
+        bool attackingBattleKnown = false;
+        bool attackingBattle = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;

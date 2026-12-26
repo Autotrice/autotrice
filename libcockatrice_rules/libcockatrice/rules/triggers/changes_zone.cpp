@@ -241,6 +241,10 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.staticCleanup || (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
+    if (spec.causer != TriggerSpec::Causer::Any &&
+        (!context.causerKnown || context.causerIsYou != (spec.causer == TriggerSpec::Causer::You))) {
+        return false;
+    }
     if (spec.excludedDestinations.contains(context.destinationZone) ||
         spec.excludedOrigins.contains(context.originZone)) {
         return false;

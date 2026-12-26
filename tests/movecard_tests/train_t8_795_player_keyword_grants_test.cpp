@@ -511,7 +511,7 @@ TEST_F(T8P795PlayerKeywordGrants, UndoingReproachRemovesTheProtection)
 
 TEST(T8P795PlayerKeywordStatic, KeywordsTheServerDoesNotEnforceStayManual)
 {
-    for (const char *kw : {"Piracy", "Shaman's Trance", "PayLifeInsteadOf:B",
+    for (const char *kw : {"Piracy", "Shaman's Trance",
                            // Only a mana payment to ignore it can be made (Leonin Arbiter), not a sacrifice.
                            "CantSearchLibrary | IgnoreEffectCost$ Sac<1/Permanent>",
                            "You assign combat damage of each creature attacking you.",

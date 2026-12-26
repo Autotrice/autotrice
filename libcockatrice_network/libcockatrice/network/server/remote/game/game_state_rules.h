@@ -325,9 +325,9 @@ inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 {
     return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
            a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
-           a.repeatable == b.repeatable && a.budget == b.budget && a.nameFilter == b.nameFilter &&
-           a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf && a.shownCardIds == b.shownCardIds &&
-           a.shownToAll == b.shownToAll && a.hidesAmounts == b.hidesAmounts &&
+           a.repeatable == b.repeatable && a.budget == b.budget && a.budgeted == b.budgeted &&
+           a.nameFilter == b.nameFilter && a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf &&
+           a.shownCardIds == b.shownCardIds && a.shownToAll == b.shownToAll && a.hidesAmounts == b.hidesAmounts &&
            a.noPromptIfUnanswered == b.noPromptIfUnanswered && rsame(a.options, b.options);
 }
 
@@ -338,12 +338,13 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
     return a.promptId == b.promptId && a.casterId == b.casterId && a.cardId == b.cardId && a.cardName == b.cardName &&
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
-           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice &&
-           a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup &&
-           a.enterAttachHost == b.enterAttachHost && a.enterTapUnlessLife == b.enterTapUnlessLife &&
-           a.enterTapUnlessReveal == b.enterTapUnlessReveal && a.altCostRequest.get() == b.altCostRequest.get() &&
-           a.madness == b.madness && a.miracle == b.miracle && a.miracleKeyword == b.miracleKeyword &&
-           a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
+           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap &&
+           a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour &&
+           a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
+           a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
+           a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
+           a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
+           a.castChoice == b.castChoice;
 }
 
 /// EffectStatic: every field (44).
@@ -558,14 +559,14 @@ struct RuleFields
     }
     static auto turn(auto &r)
     {
-        return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
-                        r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
-                        r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
-                        r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
-                        r.startingExtraTurn, r.currentTurnIsExtra, r.startingExtraTurnSkipUntap,
-                        r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
-                        r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId,
-                        r.pendingTurnControls, r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
+        return std::tie(
+            r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
+            r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops, r.stopsNotifiedThisTurn,
+            r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending, r.untapHolds,
+            r.optionalUntapAsk, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
+            r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue,
+            r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips,
+            r.nextPhaseSkipId, r.pendingTurnControls, r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
     }
     static auto effects(auto &r)
     {

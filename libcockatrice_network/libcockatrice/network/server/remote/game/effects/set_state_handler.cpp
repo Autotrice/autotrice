@@ -766,8 +766,14 @@ public:
                     }
                 }
             }
-            if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
-                !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
+            // A token made from a double-faced token script (an Incubator token) turns over like a card; any other
+            // way of acting on a token stays manual.
+            const bool transformsToken = spec.mode == rules::SetStateSpec::Transform && !turnUp && !turnDown &&
+                                         !card->getTokenScript().isEmpty() && ctx.library &&
+                                         ctx.library->findToken(card->getTokenScript());
+            if ((card->getFaceDown() && !turnUp) ||
+                (!transformsToken && (card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty())) ||
+                card->isOfferedTrigger()) {
                 if (selectorSet) {
                     return {}; // "transform all Humans": a token or face-down permanent can't turn over (CR 701.28c)
                 }
@@ -842,7 +848,9 @@ public:
                 }
                 return {};
             }
-            const auto lookup = ctx.library->find(card->getName());
+            const auto lookup = transformsToken
+                                    ? rules::CardScriptLibrary::Lookup{ctx.library->findToken(card->getTokenScript())}
+                                    : ctx.library->find(card->getName());
             if (!lookup) {
                 if (selectorSet) {
                     return {}; // a permanent with no script has no other face to turn to (CR 701.28c)

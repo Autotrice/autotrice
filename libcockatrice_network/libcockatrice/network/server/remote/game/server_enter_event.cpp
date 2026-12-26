@@ -515,7 +515,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -1491,10 +1493,9 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         }
         if (item.token && (!item.tokenChosenType.isEmpty() || !item.tokenChosenColor.isEmpty())) {
             // The chosen creature type joins the script's type line, the chosen colour replaces its colours.
-            serverrules::applyTokenChosenFacts(item.tokenChosenType.isEmpty()
-                                                   ? QString()
-                                                   : face->types + QLatin1Char(' ') + item.tokenChosenType,
-                                               item.tokenChosenColor, facts);
+            serverrules::applyTokenChosenFacts(
+                item.tokenChosenType.isEmpty() ? QString() : face->types + QLatin1Char(' ') + item.tokenChosenType,
+                item.tokenChosenColor, facts);
         }
         if (!plan.copySourceFace.isEmpty()) {
             if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
@@ -2624,7 +2625,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -3042,7 +3045,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3071,7 +3074,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3090,7 +3093,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
     }
 
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
@@ -3710,7 +3713,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3739,7 +3742,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3758,7 +3761,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     // F2-6: unreadable EntersUntappedLine keeps tapping manual (never taps or asks Shock/Snarl).
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
@@ -4254,6 +4257,39 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 undoSteps->append(step);
             }
         }
+
+        // An enter line that makes the controller lose life as the card enters (Lich: its whole life total).
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterLoseLifeLine || !spec.enterLoseLife.present) {
+                continue;
+            }
+            const QString loseKey = QStringLiteral("enterLoseLife:%1:%2").arg(prof).arg(rIdx);
+            if (plan.usedLines.contains(loseKey)) {
+                continue;
+            }
+            plan.usedLines.insert(loseKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            if (ownAbilitiesUncertain) {
+                plan.manualFallback = true;
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("loses life as it enters"), QStringLiteral("enter")},
+                    ges);
+                continue;
+            }
+            const int loss =
+                spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
+            if (loss > 0 && controller->hasLifeCounter()) {
+                ResolveUndoStep lifeStep;
+                mutators::changeLife(controller, ges, -loss, &lifeStep);
+                if (undoSteps) {
+                    undoSteps->append(lifeStep);
+                }
+            }
+        }
     }
 
     if (plan.manualFallback) {
@@ -4506,25 +4542,81 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
+                        QStringList paidKeys;
+                        bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
-                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
-                            int opponentId = -1;
-                            int opponents = 0;
+                            // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
+                            QList<Server_Player *> opponents;
                             for (Server_Player *p : serverrules::livePlayers(game)) {
                                 if (p != controller) {
-                                    ++opponents;
-                                    opponentId = p->getPlayerId();
+                                    opponents.append(p);
                                 }
                             }
-                            if (opponents != 1) {
+                            if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
                                 plan.manualFallback = true;
-                                plan.deferredNotices.append(
-                                    {QStringLiteral("the opponent to choose is not a single player"),
-                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                plan.deferredNotices.append({QStringLiteral("there is no opponent to choose"),
+                                                             QStringLiteral("enters with a choice"),
+                                                             QStringLiteral("enter-copy")});
                                 break;
                             }
+                            int opponentId = opponents.first()->getPlayerId();
+                            if (opponents.size() > 1) {
+                                PromptSpec who;
+                                who.kind = PromptSpec::PickPlayer;
+                                who.responderId = controller->getPlayerId();
+                                who.min = 1;
+                                who.max = 1;
+                                who.text =
+                                    QStringLiteral("Choose which opponent decides tribute for %1").arg(cardLabel);
+                                for (Server_Player *p : opponents) {
+                                    who.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                        QString::fromStdString(p->getUserInfo()->name()),
+                                                        p->getPlayerId()});
+                                }
+                                QStringList whoKeys;
+                                if (!ask(who, whoKeys)) {
+                                    return false;
+                                }
+                                opponentId = -1;
+                                for (Server_Player *p : opponents) {
+                                    if (whoKeys.value(0) == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                                        opponentId = p->getPlayerId();
+                                    }
+                                }
+                                if (opponentId < 0) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
                             pspec.responderId = opponentId;
+                            // Re-planning after an unchosen opponent left: the recorded "which opponent" answer is
+                            // still the next stored answer, so take it before the pay-or-not question (or the cursor
+                            // desyncs).
+                            if (opponents.size() == 1) {
+                                PromptSpec lone;
+                                lone.kind = PromptSpec::PickPlayer;
+                                lone.responderId = controller->getPlayerId();
+                                lone.min = 1;
+                                lone.max = 1;
+                                lone.noPromptIfUnanswered = true;
+                                lone.options.append({QStringLiteral("p%1").arg(opponentId),
+                                                     QString::fromStdString(opponents.first()->getUserInfo()->name()),
+                                                     opponentId});
+                                for (const QString &name : spec.branchSvars) {
+                                    lone.options.append({name, name});
+                                }
+                                QStringList loneKeys;
+                                if (!ask(lone, loneKeys)) {
+                                    return false;
+                                }
+                                if (loneKeys.size() == 1 && spec.branchSvars.contains(loneKeys.first())) {
+                                    paidKeys = loneKeys; // it was the pay-or-not answer itself
+                                    paidKeysRead = true;
+                                }
+                            }
                         }
                         pspec.min = 1;
                         pspec.max = 1;
@@ -4534,8 +4626,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
                             pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
                         }
-                        QStringList keys;
-                        if (!ask(pspec, keys)) {
+                        QStringList keys = paidKeys;
+                        if (!paidKeysRead && !ask(pspec, keys)) {
                             return false;
                         }
                         if (keys.size() != 1 || !spec.branchSvars.contains(keys.first())) {

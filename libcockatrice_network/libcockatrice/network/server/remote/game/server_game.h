@@ -88,6 +88,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
 struct ResolveUndoStep;
@@ -145,7 +146,7 @@ struct EndStepDuty
     int conditionSourcePlayerId = -1;
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
-    QString source;             ///< the name of the card that made the token, for the game state
+    QString source; ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
     /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
@@ -294,10 +295,11 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;     ///< DestroyScope nesting (#2269)
+    int destroyCauser = -1;   ///< the innermost DestroyScope's causer player (-1 unknown)
+    int resolveUndoDepth = 0; ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
-    bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -372,6 +374,8 @@ public:
 private:
     void holdUntapRestricted();
     void releaseUntapHolds();
+    /// OPTIONAL-UNTAP: untaps the held permanent @p pending names, as the controller chose.
+    void untapOptionalCard(const PendingResolve &pending, GameEventStorage &ges);
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
@@ -675,6 +679,15 @@ public:
     int findResolveRecord(int id) const;
     const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
+    /// popResolveRecord for a rewind that may still be put back: the entry keeps its cards alive until it goes to
+    /// releaseTakenRecords or putBackUndoHistory puts it back. There must be one.
+    ResolveRecord takeResolveRecord();
+    void releaseTakenRecords(const QList<ResolveRecord> &taken);
+    /// What an undo changes and a GameStateSnapshot leaves out: the entries (making a token again renames it in the
+    /// older ones), what came back as what, and the effect lines the clients got last.
+    [[nodiscard]] std::shared_ptr<const KeptUndoHistory> keepUndoHistory() const;
+    /// No entry may have been released since.
+    void putBackUndoHistory(const KeptUndoHistory &kept);
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);
@@ -709,6 +722,8 @@ public:
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
     /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
     std::shared_ptr<const rules::TurnHistory> getTurnHistory() const;
+    /// An activated ability taken back off the stack was not activated: drop its record from this turn's history.
+    void forgetActivation(const QObject *token);
     /// Tells the turn's history how often a cast spell was kicked, known once it is paid (-1: not known any more).
     void noteCastKicks(int casterId, const Server_Card *spell, int timesKicked);
     /// PLAY-PERMISSION: stored play grants, and the count of lands @p playerId has played this turn (in TurnHistory, so
@@ -888,16 +903,20 @@ public:
     class DestroyScope
     {
     public:
-        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        /// @p causerId: the controller of the spell or ability destroying the cards, -1 when not known.
+        explicit DestroyScope(Server_Game *game, bool active = true, int causerId = -1)
+            : game(active ? game : nullptr), savedCauser(game ? game->destroyCauser : -1)
         {
             if (this->game) {
                 ++this->game->destroyDepth;
+                this->game->destroyCauser = causerId;
             }
         }
         ~DestroyScope()
         {
             if (game) {
                 --game->destroyDepth;
+                game->destroyCauser = savedCauser;
             }
         }
         DestroyScope(const DestroyScope &) = delete;
@@ -905,7 +924,13 @@ public:
 
     private:
         Server_Game *game;
+        int savedCauser;
     };
+    /// The player whose spell or ability the live DestroyScope destroys for; -1 when none or not known.
+    int getDestroyCauser() const
+    {
+        return destroyDepth > 0 ? destroyCauser : -1;
+    }
     /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
     bool isDestroying() const
     {
@@ -1015,6 +1040,11 @@ public:
     void openDeferredEnterPrompt(GameEventStorage &ges);
     /// Opens the next miracle offer a draw left waiting (a draw during a resolve can't interrupt it), in turn order.
     void openDeferredMiraclePrompt(GameEventStorage &ges);
+    /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
+    void askOptionalUntaps(GameEventStorage &ges);
+    /// OPTIONAL-UNTAP: applies the answer to an optional-untap prompt (pending.optionalUntap).
+    Response::ResponseCode
+    answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode

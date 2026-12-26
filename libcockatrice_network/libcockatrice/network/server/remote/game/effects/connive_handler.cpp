@@ -61,6 +61,30 @@ const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
 const QString kStage = QStringLiteral("ConniveStage");
 const QString kStageCtrl = QStringLiteral("ConniveCtrl");
 const QString kStageSubject = QStringLiteral("ConniveSubject");
+// Several creatures connive (`Defined$ Convoked`): the ids of those after this one, in order. Each connives after the
+// one before has drawn, discarded and countered, so each asks its own discard against the hand the last one left.
+const QString kStageRest = QStringLiteral("ConniveRest");
+
+QString restParam(const QList<int> &rest)
+{
+    if (rest.isEmpty()) {
+        return {};
+    }
+    QStringList ids;
+    for (int id : rest) {
+        ids.append(QString::number(id));
+    }
+    return QStringLiteral(" | %1$ %2").arg(kStageRest, ids.join(QLatin1Char(',')));
+}
+
+QList<int> restOf(const rules::ScriptAbility &link)
+{
+    QList<int> rest;
+    for (const QString &part : link.param(kStageRest).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        rest.append(part.toInt());
+    }
+    return rest;
+}
 
 class ConniveEffect : public PlannedEffect
 {
@@ -367,14 +391,20 @@ public:
             }
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6")
+            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6%7")
                                    .arg(kStage, kStageCtrl)
                                    .arg(controllerId)
                                    .arg(kStageSubject)
                                    .arg(subjectId)
-                                   .arg(num);
+                                   .arg(num)
+                                   .arg(restParam(restOf(link)));
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
+        }
+        if (link.has(kStageRest)) {
+            return refuse(QStringLiteral("a draw replacement changes how several creatures connive; resolve it by "
+                                         "hand"),
+                          link.api);
         }
         Server_Card *subject = nullptr;
         if (Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
@@ -406,6 +436,21 @@ public:
             return reason;
         }
         const int num = qMax(1, link.param(QStringLiteral("ConniveNum"), QStringLiteral("1")).toInt());
+        // The next creature to connive starts with its own draw once this one has discarded.
+        QList<int> rest = restOf(link);
+        const auto chainNext = [&]() {
+            if (rest.isEmpty()) {
+                return;
+            }
+            const int next = rest.takeFirst();
+            out.continuation = QStringLiteral("DB$ Connive | %1$ Draw | %2$ %3 | %4$ %5 | ConniveNum$ 1%6")
+                                   .arg(kStage, kStageCtrl)
+                                   .arg(controller->getPlayerId())
+                                   .arg(kStageSubject)
+                                   .arg(next)
+                                   .arg(restParam(rest));
+            out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
+        };
         Server_Card *subject = table->getCard(link.param(kStageSubject).toInt());
         const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
                                                                            controller, kPlusCounter, 1, controller)
@@ -421,6 +466,7 @@ public:
             // Nothing to discard, but the creature still connived (CR 701.50a): announce it.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0,
                                                                0));
+            chainNext();
             return {};
         }
         const int count = qMin(num, int(hand->getCards().size()));
@@ -460,6 +506,7 @@ public:
         }
         out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, 0, counters, 0,
                                                            0, 0, rules::TokenAppearance(), true));
+        chainNext();
         return {};
     }
 
@@ -475,6 +522,7 @@ public:
             return planDiscardStage(link, ctx, out);
         }
         const bool recruit = link.api == kRecruit;
+        QList<int> rest; // the creatures after the first, when several connive
         Server_Card *subject = nullptr;
         Server_Player *controller = nullptr;
         if (recruit) {
@@ -500,12 +548,38 @@ public:
                 !reason.isEmpty()) {
                 return reason;
             }
-            if (named.size() != 1) {
-                return named.isEmpty() ? QStringLiteral("no creature is left to connive; resolve it by hand")
-                                       : QStringLiteral("several creatures connive; resolve it by hand");
+            if (named.isEmpty() && defined == QStringLiteral("Convoked")) {
+                return {}; // nobody convoked (or they all left): no creature connives
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("no creature is left to connive; resolve it by hand");
             }
             subject = named.first().card;
             controller = named.first().controller;
+            for (int i = 1; i < named.size(); ++i) {
+                const QString reason = QStringLiteral("several creatures connive and %1; resolve it by hand");
+                const auto refuseMany = [&](const QString &why) {
+                    const QString text = reason.arg(why);
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      text, QStringLiteral("resolve"));
+                    return text;
+                };
+                if (named[i].controller != controller) {
+                    return refuseMany(QStringLiteral("they have different controllers"));
+                }
+                if (ctx.isLeaving && ctx.isLeaving(named[i].card)) {
+                    return refuseMany(QStringLiteral("%1 is leaving the battlefield").arg(nameOf(named[i].card)));
+                }
+                rest.append(named[i].card->getId());
+            }
+            if (!rest.isEmpty() && (link.has(QStringLiteral("ConniveNum")) || !ctx.canPauseAfter)) {
+                const QString text =
+                    QStringLiteral("several creatures connive and the chain can't stop for each discard; resolve it "
+                                   "by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
+                                  QStringLiteral("resolve"));
+                return text;
+            }
         }
         if (!controller || (!recruit && !subject)) {
             return QStringLiteral("the conniving creature is not on the battlefield; resolve it by hand");
@@ -550,6 +624,13 @@ public:
                 return reason;
             }
         }
+        if (!rest.isEmpty() && extra > 0) {
+            const QString text = QStringLiteral("a replacement changes how several creatures connive; resolve it by "
+                                                "hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
+                              QStringLiteral("resolve"));
+            return text;
+        }
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
@@ -576,6 +657,13 @@ public:
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
             return reason;
+        }
+        if (!rest.isEmpty() && (!drawPlan.outcomes.isEmpty() || drawPlan.draws != 1 || deck->getCards().isEmpty())) {
+            const QString text = QStringLiteral("a draw replacement or an empty library changes how several creatures "
+                                                "connive; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
+                              QStringLiteral("resolve"));
+            return text;
         }
         if (!drawPlan.outcomes.isEmpty()) {
             return planReplacedDraw(link, ctx, controller, subject ? subject->getId() : -1, num, num, counters,
@@ -638,12 +726,13 @@ public:
             // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6")
+            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6%7")
                                    .arg(kStage, kStageCtrl)
                                    .arg(controller->getPlayerId())
                                    .arg(kStageSubject)
                                    .arg(subject->getId())
-                                   .arg(num);
+                                   .arg(num)
+                                   .arg(restParam(rest));
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
         }

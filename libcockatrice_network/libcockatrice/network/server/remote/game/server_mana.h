@@ -256,6 +256,18 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// TapForMana (T8-445): one entry per `T:Mode$ TapsForMana` bonus whose `SubAbility$` rider fired (Barbflare
+    /// Gremlin's damage). @c svar is the rider to run, @c sourceId the enchantment holding the trigger, and @c record
+    /// the resolver's record, so undoing the mana undoes the rider too. Kept apart from @c riderSvar: a bonus's source
+    /// is the enchantment, not the tapped permanent.
+    struct BonusRider
+    {
+        QString svar;
+        int sourcePlayerId = -1; ///< who controls that enchantment (not always the player who tapped)
+        int sourceId = -1;
+        std::shared_ptr<ResolveRecord> record;
+    };
+    QList<BonusRider> bonusRiders;
     /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
     /// something: it is then left on the stack as `riderTokenId` for its controller to resolve.
     QString riderFace;
@@ -358,8 +370,7 @@ struct ManaTapResult
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
-    QString produced;  ///< letters added, in order (Done)
-    QString riderNote; ///< MANA-SUB: why the rider did not run (the mana was added), empty when it ran or has none
+    QString produced; ///< letters added, in order (Done)
     ManaRecord record;
 };
 
@@ -449,6 +460,11 @@ private:
     /// record.riderRecord.
     void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
 
+    /// T8-445: resolves a TapsForMana bonus's `SubAbility$` rider through the generic resolver on a throwaway trigger
+    /// token whose source is the enchantment and whose `TriggeredCard` is the tapped permanent, filling
+    /// record.bonusRiderRecord.
+    void runBonusRider(ManaTapResult &checked, GameEventStorage &ges) const;
+
     /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
@@ -513,7 +529,13 @@ struct CostPayRequest
     bool convokeAnswered = false;
     QList<int> convokePicks;
     bool convokePrompt = false; ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
-    bool hasCost = false;       ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
+    /// KW-ASSIST (CR 702.132): the caster named a player (stage 1), who said how much generic mana they pay from their
+    /// own pool (stage 2). Not protocol fields: the server asks with prompts and fills these from the answers.
+    bool assistAnswered = false; ///< both questions are done (a payer of 0 is a valid answer)
+    int assistPayerId = -1;      ///< the player the caster named, -1 for none
+    int assistAmount = 0;        ///< generic mana that player pays
+    int assistStage = 0;  ///< the pending prompt: 1 asks the caster for the player, 2 asks that player for the amount
+    bool hasCost = false; ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     /// F4-S7: what a @c hasCost payment is for, so restricted mana is judged against it: Ability (cycling, unearth: the
     /// card is the source), Foretell or TurnFaceUp (special actions, CR 116). Other leaves every restriction Unknown.
     rules::SpendPurpose::Kind purposeKind = rules::SpendPurpose::Other;
@@ -589,6 +611,8 @@ struct CostPayResult
         bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
         bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
+        int assistStage = 0;    ///< KW-ASSIST: 1 asks the caster which player helps, 2 asks that player how much
+        int responderId = -1;   ///< who answers the question; -1 is the payer
         int count = 1;
         QString text;
         QList<AltPickOption> options;

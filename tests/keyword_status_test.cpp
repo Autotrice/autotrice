@@ -49,7 +49,7 @@ class KeywordStatusTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Extort\n");
+        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Specialize\n");
         library.addScript("stinger",
                           "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
         library.addScript("rograkh",
@@ -60,7 +60,7 @@ protected:
         library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
         library.addScript("bushi",
                           "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
-                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Extort\n");
+                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Specialize\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -88,8 +88,8 @@ TEST_F(KeywordStatusTest, ManualKeywordIsPartialButStillFullyAutomatedForSba)
     const Result r = query("Test Squire");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Extort is not automated")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Extort by hand"))) << qPrintable(r.summary());
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Specialize is not automated")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Specialize by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Test Squire"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
@@ -112,7 +112,7 @@ TEST_F(KeywordStatusTest, GapsAreCountedPerFace)
     EXPECT_EQ(query("Test Bushi", QStringLiteral("Test Bushi")).out.status(), Response_CardSupport::AUTOMATED);
     const Result back = query("Test Bushi", QStringLiteral("Test Kenzo"));
     EXPECT_EQ(back.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(back.hasReason(QStringLiteral("Extort")));
+    EXPECT_TRUE(back.hasReason(QStringLiteral("Specialize")));
 }
 
 TEST_F(KeywordStatusTest, UnknownKeywordIsPartial)
@@ -174,9 +174,6 @@ TEST(KeywordTable, NoByHandRowNamesAKeywordTheServerReads)
             continue;
         }
         EXPECT_FALSE(row.hint.isEmpty()) << row.family.toStdString();
-        if (row.family == QLatin1String("Tribute")) {
-            continue; // the line is read, but with several opponents the server does not ask which one decides
-        }
         for (const char *form : forms) {
             const QString line = row.family + QString::fromLatin1(form);
             const rules::CardFace face = keywordFace(line.toUtf8().constData());
@@ -268,13 +265,11 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
     }
 }
 
-/// With several opponents Tribute is still done by hand, so its card may not show as automated.
-TEST(KeywordTable, TributeIsPartlyAutomated)
+/// With several opponents the controller picks which one decides, so a single Tribute line is fully automated.
+TEST(KeywordTable, TributeIsAutomated)
 {
     const rules::CardFace face = keywordFace("Tribute:2");
-    const auto gaps = rules::keywordGaps(face, rules::checkSupport(face));
-    ASSERT_EQ(gaps.size(), 1);
-    EXPECT_EQ(gaps[0].code, QStringLiteral("manual:partly"));
+    EXPECT_TRUE(rules::keywordGaps(face, rules::checkSupport(face)).isEmpty());
 }
 
 /// The forms of those keywords that the server can't read are still reported.

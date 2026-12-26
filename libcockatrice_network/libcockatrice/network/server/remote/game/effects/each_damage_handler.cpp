@@ -279,13 +279,20 @@ public:
                 }
                 return refuse(QStringLiteral("this effect needs a player as its target"));
             }
+            // t8-844: "target player or planeswalker": a card target (the spec admits only planeswalkers and
+            // battles) is a permanent recipient, a player target a life recipient.
+            const bool cardsAllowed = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).hasCards;
             for (const EffectTarget &each : ctx.targets) {
+                if (each.card && cardsAllowed) {
+                    recipients.append(each);
+                    continue;
+                }
                 if (!each.player || each.card) {
                     return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
                 }
                 playerRecipients.append(each.player);
             }
-            if (playerRecipients.isEmpty()) {
+            if (playerRecipients.isEmpty() && recipients.isEmpty()) {
                 return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
             }
         } else if (definedPlayers) {

@@ -371,7 +371,8 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     // after the dungeon, also a token script.
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
-            return store({script, 0});
+            // A double-faced token script (an Incubator token) shows the face it was turned to.
+            return store({script, qMax(0, script->faceIndex(card->getActiveFace()))});
         }
     }
     // RING-TEMPTS: the Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
@@ -820,7 +821,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
 
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
-        return store(token ? &token->faces[0] : nullptr);
+        return store(token ? &token->faces[qMax(0, token->faceIndex(card->getActiveFace()))] : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
@@ -1052,7 +1053,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         return printed;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() || !exists(card)) {
+    // The battlefield and a graveyard (AffectedZone$ Graveyard removals) are the zones a card can lose abilities in.
+    if (!zone || (zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) || !zone->getPlayer() ||
+        !exists(card)) {
         return printed;
     }
     Server_Game *game = zone->getPlayer()->getGame();
@@ -2744,7 +2747,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
             continue;
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
-        if (onTable) {
+        if (onTable || loss.kind != AbilityLossKind::None) {
             const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
             survival = grantedSurvives(loss, change.timestamp, sameLine);
         }
@@ -3199,6 +3202,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
                 facts.combat.attackingPlayerKnown = true;
                 facts.combat.attackingPlayer = attack->defenderCardId < 0;
+                // `attackingBattle`: the attacked permanent's own types say whether it is a battle.
+                if (attack->defenderCardId < 0) {
+                    facts.combat.attackingBattleKnown = true;
+                } else if (Server_AbstractPlayer *defenderPlayer =
+                               card->getZone()->getPlayer()->getGame()->getPlayer(attack->defenderPlayerId)) {
+                    Server_CardZone *defenderTable = defenderPlayer->getZones().value(ZoneNames::TABLE);
+                    if (const Server_Card *defenderCard =
+                            defenderTable ? defenderTable->getCard(attack->defenderCardId) : nullptr) {
+                        const rules::CardFacts defenderFacts = factsOf(library, defenderCard, false);
+                        if (defenderFacts.typesKnown) {
+                            facts.combat.attackingBattleKnown = true;
+                            facts.combat.attackingBattle = defenderFacts.types.contains(QStringLiteral("Battle"));
+                        }
+                    }
+                }
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
@@ -4280,7 +4298,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 bool namesKnown = true;
                 out.types.known = true;
                 out.names.manaValues.known = true;
+                out.colors.known = true;
                 for (const rules::CardFacts &cf : list) {
+                    out.colors.known = out.colors.known && cf.colorsKnown;
+                    for (const QString &color : cf.colors) {
+                        if (!out.colors.colors.contains(color)) {
+                            out.colors.colors.append(color);
+                        }
+                    }
                     if (cf.nameKnown) {
                         if (!out.names.names.contains(cf.name)) {
                             out.names.names.append(cf.name);
