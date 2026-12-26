@@ -515,7 +515,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -2624,7 +2626,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -3042,7 +3046,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3071,7 +3075,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3090,7 +3094,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
     }
 
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
@@ -3710,7 +3714,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3739,7 +3743,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3758,7 +3762,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     // F2-6: unreadable EntersUntappedLine keeps tapping manual (never taps or asks Shock/Snarl).
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
