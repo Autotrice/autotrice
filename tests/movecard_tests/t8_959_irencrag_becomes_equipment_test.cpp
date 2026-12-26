@@ -447,7 +447,9 @@ TEST_F(T8959IrencragTest, LeavingAndReturningDropsThePermanentBuffAndThePump)
               Response::RespOk);
     EXPECT_EQ(game->getEotBuffs().size(), 0);
     Server_Card *back = put(players[0], "Test Rock", ZoneNames::TABLE);
-    (void)back;
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getName(), QStringLiteral("Test Rock"));
+    EXPECT_EQ(abilityLossOf(game, server.library, back).kind, AbilityLossKind::None);
     GameEventStorage recompute;
     recomputePtStatics(game, server.library, recompute);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));

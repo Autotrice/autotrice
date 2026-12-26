@@ -305,10 +305,6 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
     }
 }
 
-/// `staticAbilities$ A, B`: each name is an SVar holding a `Mode$ Continuous` static that only gives the animated
-/// permanent itself keywords (`Affected$ Card.Self | AddKeyword$ ...`). For the animation's duration that is what
-/// `Keywords$` does, so the keywords join spec.keywords and the buff the server already applies. Any other static
-/// (P/T, types, other affected permanents, conditions) stays manual as `grants:staticAbilities`.
 /// 959: an Equipment-style bonus granted by an Animate: the equipped creature gets a plain +N/+M (no gate, no live
 /// count).
 bool isEquippedPump(const ScriptAbility &line)
@@ -337,6 +333,10 @@ bool isEquippedPump(const ScriptAbility &line)
     return affected.isEmpty() || affected == QLatin1String("Creature");
 }
 
+/// `staticAbilities$ A, B`: each name is an SVar holding a `Mode$ Continuous` static that only gives the animated
+/// permanent itself keywords (`Affected$ Card.Self | AddKeyword$ ...`). For the animation's duration that is what
+/// `Keywords$` does, so the keywords join spec.keywords and the buff the server already applies. Any other static
+/// (P/T, types, other affected permanents, conditions) stays manual as `grants:staticAbilities`.
 void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
