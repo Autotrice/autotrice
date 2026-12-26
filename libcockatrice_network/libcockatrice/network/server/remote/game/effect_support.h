@@ -147,7 +147,7 @@ struct TokenPlan
     bool rememberTokens = false;                    ///< RememberTokens$ True
     bool chosenType = false;                        ///< TokenTypes$ ChosenType: the source's chosen creature type
     bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
-    bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
+    bool rememberSource = false;        ///< RememberSource$: each token remembers the resolving source permanent
     bool addTriggersFromExiled = false; ///< AddTriggersFrom$ ExiledCards
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
@@ -269,6 +269,12 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
 /// key.
 QString
 rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards);
+
+/// `RepeatCards$ Card.IsImprinted` (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't loop
+/// over @p cards, the cards this resolve imprinted; empty when it can. Only a `DigUntil | ImprintFound` may produce
+/// them (rules::imprintedPoolSplicable), and each card must be in a zone with an owner (the resolver pauses first, so
+/// they are where they landed). The result is a gap key.
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards);
 
 /// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
 /// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
