@@ -3389,6 +3389,26 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             mutateHost = candidate;
         }
     }
+    // STATIC-OPTIONAL-COST: a permanent spell whose enters trigger reads "was the additional cost paid" (CastSA>Collected)
+    // asks as it resolves, as any other spell does; the trigger reads the answer off the permanent. Undo returns the
+    // card to the stack, which clears the answer again (Server_Card::moveTo).
+    const int optionalCostBefore = card->getOptionalCostPaid(); // what undo puts back
+    if (!spellCopy && !card->isOfferedTrigger() && !card->isOfferedAbility() && !prompts.castProbe &&
+        game->getAutomateCardEffects()) {
+        const serverrules::FaceChoice askFace = serverrules::chooseFace(library, card);
+        if (askFace && rules::readsOptionalCostPaid(askFace.script->faces[askFace.face])) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Was the additional cost of %1 paid?").arg(card->getName());
+            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
+                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
+        }
+    }
     QList<EnterPlan> plans;
     QString staleError;
     if (game->getAutomateCardEffects() && !mutateHost) {
@@ -3418,6 +3438,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    record.spellSnapshot.rules.optionalCostPaid = optionalCostBefore; // undo asks the question again
     // A spell that enters with a target it lost (bestow, mutate) gets it back on undo.
     record.spellVanishedTargets = card->getVanishedTargets();
     snapshotArrowsOf(game, card, record.spellArrows);

@@ -397,3 +397,48 @@ TEST_F(T8829Test, UnrecordedAnswerNeverRunsTheGatedPart)
     }
     EXPECT_LT(p->getLifeTotal(), 50); // the +10 gated on the unknown answer did not run
 }
+
+TEST_F(T8829Test, ResolvingThePermanentSpellAsksAndTheEntersTriggerReadsTheAnswer)
+{
+    struct Row
+    {
+        int option;
+        int life;
+    };
+    for (const Row &row : {Row{0, 51}, Row{1, 41}}) {
+        startGame();
+        Server_Player *p = players[0];
+        Server_Card *spell = put(p, "Test Sprite", ZoneNames::STACK);
+        GameEventStorage ges;
+        {
+            GameCommand command;
+            command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+            ResponseContainer rc(0);
+            ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the evidence question is asked";
+        {
+            GameCommand command;
+            auto *response = command.MutableExtension(Command_PromptResponse::ext);
+            response->set_prompt_id(game->getPendingResolve()->promptId);
+            response->add_option(row.option);
+            ResponseContainer rc(0);
+            ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+        }
+        EXPECT_EQ(spell->getOptionalCostPaid(), row.option == 0 ? 1 : 0);
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+            offer = card->isOfferedTrigger() ? card : offer;
+        }
+        ASSERT_NE(offer, nullptr);
+        EXPECT_EQ(resolve(p, offer, ges), Response::RespOk);
+        EXPECT_EQ(p->getLifeTotal(), row.life);
+        EXPECT_EQ(undoResolve(p), Response::RespOk);
+        EXPECT_EQ(p->getLifeTotal(), 40);
+        EXPECT_EQ(undoResolve(p), Response::RespOk);
+        EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+        EXPECT_EQ(spell->getOptionalCostPaid(), -1) << "undo restores the unanswered state";
+        delete game;
+        game = nullptr;
+    }
+}
