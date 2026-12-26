@@ -9,6 +9,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_automation.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -72,4 +73,11 @@ TEST(T8KwReflect, ScriptIsSupported)
     for (const KeywordSupport &k : support.keywordLines) {
         EXPECT_TRUE(k.reasons.isEmpty()) << k.reasons.join(',').toStdString();
     }
+}
+
+TEST(T8KwReflect, RemoveKeywordsReflectStripsParameterisedKeyword)
+{
+    EXPECT_TRUE(keywordRemovalMatches(QStringLiteral("Reflect"), QStringLiteral("Reflect:0")));
+    EXPECT_TRUE(keywordRemovalMatches(QStringLiteral("Reflect"), QStringLiteral("Reflect:{1}")));
+    EXPECT_FALSE(keywordRemovalMatches(QStringLiteral("Reflect"), QStringLiteral("Flying")));
 }
