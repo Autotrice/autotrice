@@ -34,11 +34,15 @@ const char *kBendOrBreak =
     "SVar:DBCleanupChosen:DB$ Cleanup | ClearChosenPlayer$ True\n";
 } // namespace
 
-TEST(T8824Test, BendOrBreakIsSupported)
+// Still manual: the server keeps one chosen player per resolve, so a pass's `Chooser$ ChosenPlayer` would read the last
+// pass's pick, and every player must separate before any pile is chosen (CR 101.4). The ChoosePlayer link itself is
+// read, the TwoPiles is the refused one.
+TEST(T8824Test, BendOrBreakStaysManualOnTheChosenPlayerChooser)
 {
     const QStringList r = faceReasons(kBendOrBreak);
-    std::cerr << "error: REASONS " << r.join(QLatin1Char(',')).toStdString() << "\n";
-    EXPECT_TRUE(r.isEmpty()) << "REASONS[" << r.join(QLatin1Char(',')).toStdString() << "]";
+    EXPECT_TRUE(r.contains(QStringLiteral("defined:TwoPiles.ChosenPlayer")))
+        << "REASONS[" << r.join(QLatin1Char(',')).toStdString() << "]";
+    EXPECT_FALSE(r.contains(QStringLiteral("defined:ChoosePlayer.Remembered")));
 }
 
 // Still manual: the ChoosePlayer prompt is asked while the chain expands, before the ChooseCard link has chosen

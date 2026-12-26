@@ -2984,11 +2984,13 @@ void checkParams(const ScriptAbility &ability,
             // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
             // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            // `Chooser$ ChosenPlayer`: the player an earlier ChoosePlayer link of the chain picked.
-            const bool iterationPlayer = isRememberedPlayer(v) || ((playerChosen || triggerScope.hasRememberedPlayer) &&
-                                                                   v == QLatin1String("ChosenPlayer"));
-            // A RepeatEach body's ChoosePlayer link is not seen from here: the handler reads the chosen player the pass
-            // kept and stops the resolve when there is none.
+            // `Chooser$ ChosenPlayer`: the player an earlier ChoosePlayer link of the chain picked. Not inside a
+            // RepeatEach pass: the server keeps one chosen player for the whole resolve, so each pass's pick would be
+            // overwritten by the next before the piles are chosen (and the separations must all happen first, CR
+            // 101.4). A pass's TwoPiles stays manual.
+            const bool iterationPlayer =
+                isRememberedPlayer(v) ||
+                (playerChosen && !triggerScope.hasRememberedPlayer && v == QLatin1String("ChosenPlayer"));
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
             // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
             const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
