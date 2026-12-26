@@ -4564,6 +4564,9 @@ struct ChainFlow
     bool imprints = false;
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    /// t8-989: an earlier RepeatEach over players ran passes that end in `Cleanup | ClearRemembered`, so the links
+    /// after the loop find no remembered player: one that reads only the remembered players does nothing (CR 121).
+    bool loopClearedPlayers = false;
     /// an earlier `RememberDamaged$ True` DealDamage / DamageAll link can hurt players: the arm records them in the
     /// remembered-player set (deal_damage_arm.cpp rememberDamaged), which `Player.IsRemembered` reads.
     bool rememberedDamagedPlayers = false;
@@ -6158,6 +6161,10 @@ void checkChain(const CardFace &face,
         flow.remembers = true;
         flow.votedObjects = true;
     }
+    if (ability.api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("RepeatPlayers")) &&
+        playerLoopClearsRemembered(ability, face.svars)) {
+        flow.loopClearedPlayers = true;
+    }
     if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
         // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
         // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered). The subchain's
@@ -6453,8 +6460,9 @@ void checkChain(const CardFace &face,
             remembered.kind == PlayerSpec::Kind::IsRemembered ||
             (remembered.kind == PlayerSpec::Kind::RememberedPlayers && playerDefinedApis().contains(ability.api) &&
              ability.api != QLatin1String("DealDamage") && !discardsRememberedCards);
-        if (rememberedPlayers && !flow.remembersPlayers && !triggerScope.hasRememberedPlayer &&
-            !readsStoredMemory(face)) {
+        if (rememberedPlayers && !flow.remembersPlayers &&
+            !(flow.loopClearedPlayers && readsOnlyRememberedPlayers(ability, face.svars)) &&
+            !triggerScope.hasRememberedPlayer && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
         }
         if ((remembered.kind == PlayerSpec::Kind::RememberedOwner ||
