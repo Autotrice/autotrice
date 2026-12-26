@@ -100,6 +100,10 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"flyer", "Name:Test Flyer Anthem\nManaCost:2 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
+    {"oppflyer", "Name:Test Opposing Flyer Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Flying\n"},
+    {"shieldwall", "Name:Test Shield Wall\nManaCost:1 G\nTypes:Creature Wall\nPT:0/9\n"
+                   "K:Prevent all damage that would be dealt to CARDNAME.\n"},
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"dmgdoubler", "Name:Test Damage Doubler\nManaCost:2 R\nTypes:Artifact\n"
@@ -124,7 +128,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
-                             "Test Pro Bear", "Test Ogre", "Test Damage Doubler", "Test Fog Static"}) {
+                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre",
+                             "Test Damage Doubler", "Test Fog Static"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -407,10 +412,12 @@ TEST_F(T8607Test, ControlWithNothingInTheWayTheFightResolves)
     EXPECT_EQ(beasts(players[0]).size(), 0);
 }
 
-REFUSAL_CASE(AKeywordStaticOnTheBoardRefusesTheFight, "Test Flyer Anthem", "Test Wall", "keywords would change")
+REFUSAL_CASE(AKeywordStaticOnTheCastersSideRefusesTheFight, "Test Flyer Anthem", "Test Wall", "keywords would change")
 REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", "keyword changes its damage")
-REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", "changes how damage")
-REFUSAL_CASE(APreventionEffectRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage")
+REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", "changes how damage is dealt")
+REFUSAL_CASE(AStaticAffectingTheFighterRefusesTheFight, "Test Opposing Flyer Anthem", "Test Wall", "keywords would change")
+REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
+REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
 REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
 
 } // namespace

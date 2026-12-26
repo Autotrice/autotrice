@@ -367,7 +367,8 @@ public:
         if (tokenPower > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr,
                                                                   ctx.caster->getPlayerId(), target.controller,
                                                                   target.card, tokenPower, false, &preventedBy)) {
-            return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(preventedBy));
+            return refuse(QStringLiteral("%1 stops the token's damage to the fighter; resolve it by hand")
+                              .arg(preventedBy));
         }
         if (ctx.game->preventShieldOf(target.controller->getPlayerId(), target.card->getId()) > 0 ||
             damagecounters::lineActive(*ctx.library, target.card)) {
