@@ -4619,6 +4619,55 @@ static bool costRecordsSacrifice(const ScriptAbility &ability)
     return costRecordsPick(ability, QStringLiteral("Sac"));
 }
 
+/// SAC-X-SELF: an activated ability whose cost is `Sac<1/CARDNAME>` and one `Sac<X/Valid>` (any number of matching
+/// permanents) with `SVar:X:Count$xPaid`, and nothing else the server pick path would count: it sacrifices the source
+/// with the picked permanents and records them all (server_mana.cpp, sacSelfToo).
+static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost")) ||
+        svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid")) {
+        return false;
+    }
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
+    if (cost.mana.xCount() != 0) {
+        return false;
+    }
+    bool self = false;
+    const CostPart *xPart = nullptr;
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
+            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
+            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            return false;
+        }
+        if (part.kind != QLatin1String("Sac")) {
+            continue;
+        }
+        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+            if (self) {
+                return false;
+            }
+            self = true;
+        } else if (part.amountText.trimmed() == QLatin1String("X")) {
+            if (xPart) {
+                return false;
+            }
+            xPart = &part;
+        } else {
+            return false;
+        }
+    }
+    if (!self || !xPart || xPart->selector.contains(QLatin1Char(';'))) {
+        return false;
+    }
+    CostPart one = *xPart;
+    one.amountText = QStringLiteral("1");
+    AltCostPick pick;
+    QStringList why;
+    return AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty() && !pick.self && !pick.originalHost;
+}
+
 static bool costRecordsReturn(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Return"));
@@ -10043,7 +10092,7 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
-        flow.sacRecorded = costRecordsSacrifice(a);
+        flow.sacRecorded = costRecordsSacrifice(a) || costRecordsSacrificeWithSelf(a, face.svars);
         flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         flow.tapRecorded = costRecordsTap(a);

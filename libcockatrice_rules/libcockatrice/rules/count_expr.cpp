@@ -599,6 +599,12 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             continue;
         }
         const bool cmc = node.listProp == QLatin1String("CardManaCost");
+        // A non-creature card (the Sword of the Ages that was sacrificed with its creatures) has no power: Forge adds
+        // 0.
+        if (!cmc && node.listProp == QLatin1String("CardPower") && !card.powerKnown && card.typesKnown &&
+            !card.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
         if (cmc ? !card.cmcKnown : !card.powerKnown) {
             return std::nullopt;
         }
