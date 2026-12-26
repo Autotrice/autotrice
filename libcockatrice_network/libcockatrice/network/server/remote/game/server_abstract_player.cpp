@@ -3212,8 +3212,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
-        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() &&
-        !targetCard->isOfferedTrigger()) {
+        targetZone->getName() == ZoneNames::TABLE && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(),
                             startCard);
     }

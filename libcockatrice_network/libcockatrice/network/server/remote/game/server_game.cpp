@@ -2528,6 +2528,13 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             editTurnHistory().addActivation(activation);
             break;
         }
+        case rules::TriggerSpec::Event::TurnFaceUp: {
+            // TURNED-FACE-UP-THIS-TURN: kept by identity and zone-change count, like the block record.
+            if (const auto *turned = qobject_cast<const Server_Card *>(event.subject.data())) {
+                editTurnHistory().turnedFaceUp.insert(qMakePair(quintptr(turned), turned->getZoneChanges()));
+            }
+            break;
+        }
         case rules::TriggerSpec::Event::LandPlayed: {
             // LANDS-PLAYED-LIST: the land play with the facts and origin zone it had before the move, for
             // `PlayerCountPropertyYou$LandsPlayed <selector>` (Card.inRealZoneExile, Card.!inRealZoneHand, ...).
@@ -9228,6 +9235,14 @@ void Server_Game::noteBlocksLocked(bool locked)
 int Server_Game::getCombatSerial() const
 {
     return rules->combatSerial;
+}
+
+void Server_Game::forgetTurnedFaceUp(const Server_Card *card)
+{
+    const auto key = qMakePair(quintptr(card), card->getZoneChanges());
+    if (rules->turnHistory && rules->turnHistory->turnedFaceUp.contains(key)) {
+        editTurnHistory().turnedFaceUp.remove(key);
+    }
 }
 
 int Server_Game::getTurnHistoryEpoch() const

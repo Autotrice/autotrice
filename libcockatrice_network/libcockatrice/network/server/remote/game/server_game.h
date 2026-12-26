@@ -752,6 +752,8 @@ public:
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// A permanent turned face down again (a Morph payment undone) was not turned face up this turn after all.
+    void forgetTurnedFaceUp(const Server_Card *card);
     /// The number of the last combat that began, counted over the whole game. Unlike TurnHistory::combatsBegun it stays
     /// when an undo of a resolve or of mana puts the turn history back; only going back to a whole earlier state of the
     /// game takes it back.
