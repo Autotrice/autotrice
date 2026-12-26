@@ -76,6 +76,7 @@ struct AltCastSpec
         JumpStart, ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                    ///< (CR 702.133)
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Fuse,      ///< `Fuse`: both halves of a split card may be cast together from hand (CR 702.102)
         Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
                    ///< later turn (CR 702.170)
         Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
@@ -454,6 +455,13 @@ Match freerunningHolds(const TurnHistory &history, int you);
 /// count). A teammate's cast counts too in a two-player team, but the server keeps no teams, so only the caster is
 /// read. Unknown when the history was truncated (a cast may have been dropped).
 Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges);
+
+/// KW-FUSE (CR 702.102): the face a split card has when both halves are cast together from hand: both mana costs
+/// added (a combined cost), the types of both, the left half's spell line then the right half's (the right half
+/// resolves second, as a sub-ability of the left half's chain), and the SVars of both. Empty (with @p reason) when
+/// @p script is not a split card with a Fuse half, a half has no `SP$` line, or the halves use one SVar name for
+/// different values. The face is named after the whole card.
+std::optional<CardFace> fusedFaceOf(const CardScript &script, QString *reason = nullptr);
 
 } // namespace rules
 
