@@ -4603,8 +4603,8 @@ private:
         const QStringList each = rules::eachChangeTypes(valid);
         if (!each.isEmpty() &&
             ((fromHand && destination != QLatin1String(ZoneNames::TABLE)) || fromSideboard ||
-             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
-             spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
+             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl || spec.atRandom ||
+             spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
         QList<rules::ValidSelector> selectors;
@@ -6020,6 +6020,10 @@ private:
             // of this resolve is about to put it in) stands in for the origin of the checks below; the move looks for
             // it when it runs.
             QString origin = originArg;
+            // t8-926: a card an earlier link of this resolve is still about to move off the battlefield (Heart-Shaped
+            // Herb's sacrificed creature, `Origin$ Graveyard,Exile`) is looked for in the graveyard and exile when the
+            // move runs, like `Origin$ All`.
+            bool cardAnyOrigin = anyOrigin;
             if (anyOrigin) {
                 const QString here = card->getZone() ? card->getZone()->getName() : QString();
                 if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE)) {
@@ -6035,6 +6039,11 @@ private:
                 if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE) ||
                     here == QLatin1String(ZoneNames::HAND)) {
                     origin = here;
+                } else if (here == QLatin1String(ZoneNames::TABLE) &&
+                           spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                           spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile)) {
+                    origin = ZoneNames::GRAVE;
+                    cardAnyOrigin = true;
                 } else {
                     return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
@@ -6151,7 +6160,7 @@ private:
                 ctx.markExiledFromGrave(card);
             }
             auto leave = std::make_shared<LeaveRememberedEffect>(
-                ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
+                ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, cardAnyOrigin, taker,
                 spec.withCountersType, rememberedCounterAmount, attachHost, attachHostController, attachPlayer);
             leave->setMovedLog(movedLog);
             out.effects.append(leave);

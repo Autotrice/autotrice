@@ -400,17 +400,20 @@ QStringList reasonsOf(const char *script)
 
 namespace
 {
+// The card's real script (forge-cards nine_lives_familiar.txt), verbatim.
 const char *kNineLivesScript =
-    "Name:Nine-Lives Familiar\nManaCost:2 R\nTypes:Creature Cat\nPT:2/2\n"
-    "K:etbCounter:REVIVAL:8:ValidCard$ Card.Self+wasCastByYou:CARDNAME enters with eight revival counters if you "
-    "cast it.\n"
+    "Name:Nine-Lives Familiar\nManaCost:1 B B\nTypes:Creature Cat\nPT:1/1\n"
+    "K:etbCounter:REVIVAL:8:ValidCard$ Card.Self+wasCastByYou:This creature enters with eight revival counters on it "
+    "if you cast it.\n"
     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self+counters_GE1_REVIVAL | "
-    "Execute$ TrigDelay | TriggerDescription$ When CARDNAME dies, return it at the beginning of the next end step.\n"
-    "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ TriggeredNewCardLKICopy | "
-    "Execute$ TrigReturn\n"
+    "TriggerZones$ Battlefield | Execute$ TrigDelayTrigger | TriggerDescription$ When this creature dies, if it had a "
+    "revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of "
+    "the next end step.\n"
+    "SVar:TrigDelayTrigger:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Execute$ "
+    "TrigReturn | RememberObjects$ TriggeredNewCardLKICopy | TriggerDescription$ Return this creature to the "
+    "battlefield with one fewer revival counter on it at the beginning of the next end step.\n"
     "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
-    "Battlefield "
-    "| GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
+    "Battlefield | GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
     "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n";
 } // namespace
 
