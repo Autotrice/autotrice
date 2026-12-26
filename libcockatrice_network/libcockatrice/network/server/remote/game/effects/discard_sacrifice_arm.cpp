@@ -690,8 +690,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         // are held by pointer and read at plan time, before the discard step runs, so the facts they give a later
         // count are the ones they had in the hand.
         // W23-6: RememberDiscardingPlayers$ remembers each player who really discards at least one card (a player
-        // with an empty hand is not remembered unless they chose to discard: Optional$ yes, CR 701.9), for a later `Draw | Defined$ Remembered`.
-        // Planning-time only, so there is nothing to undo beyond the discard steps themselves.
+        // with an empty hand is not remembered unless they chose to discard: Optional$ yes, CR 701.9), for a later
+        // `Draw | Defined$ Remembered`. Planning-time only, so there is nothing to undo beyond the discard steps
+        // themselves.
         if (discard && link.param(QStringLiteral("RememberDiscardingPlayers")).trimmed() == QLatin1String("True")) {
             remembered.playersProduced = true;
             if ((!chosen.isEmpty() || optedIn) && !remembered.players.contains(p)) {
