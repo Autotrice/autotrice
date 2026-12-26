@@ -37,6 +37,9 @@ TEST(DamageDoubleEffect, RememberedPlayerAndTheirPermanentsIsSupported)
     const EffectStaticSpec spec = parse("Player.IsRemembered,Permanent.ControlledBy Player.IsRemembered");
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     EXPECT_EQ(spec.replacements.size(), 1);
+    // TriggeredTarget names the damaged player here, so the server must not route it as a card.
+    EXPECT_TRUE(spec.remembersPlayer);
+    EXPECT_FALSE(spec.remembersCards);
 }
 
 TEST(DamageDoubleEffect, RememberedPlayerOnlyIsSupported)

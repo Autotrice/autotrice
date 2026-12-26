@@ -1736,10 +1736,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
         bool staticsReadPlayer = false;
         bool staticsReadPlayerCtrl = false;
-        for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
-            const QString line = svars.value(name.trimmed());
-            staticsReadPlayer = staticsReadPlayer || line.contains(QLatin1String("Player.IsRemembered"));
-            staticsReadPlayerCtrl = staticsReadPlayerCtrl || line.contains(QLatin1String("RememberedPlayerCtrl"));
+        // A replacement line of the link reads it the same way (Lightning, Army of One's `ValidTarget$
+        // Player.IsRemembered`).
+        for (const char *key : {"StaticAbilities", "ReplacementEffects"}) {
+            for (const QString &name : link.param(QString::fromLatin1(key)).split(QLatin1Char(','))) {
+                const QString line = svars.value(name.trimmed());
+                staticsReadPlayer = staticsReadPlayer || line.contains(QLatin1String("Player.IsRemembered"));
+                staticsReadPlayerCtrl = staticsReadPlayerCtrl || line.contains(QLatin1String("RememberedPlayerCtrl"));
+            }
         }
         // A `Targeted` card beside the target's owner/controller (Reflector Mage): the target has already moved (or
         // ceased to exist, for a token) when the Effect snapshots it, and the cast restriction reads only live
