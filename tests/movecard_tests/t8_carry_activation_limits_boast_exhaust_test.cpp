@@ -448,4 +448,50 @@ TEST_F(ActivationLimitsTest, ExhaustAgainAfterTheRefuelerLetsTheFirstThrough)
     EXPECT_NE(tryActivate(pathfinder, 0), Response::RespOk); // the one lifted use is spent
 }
 
+TEST_F(ActivationLimitsTest, AnEarlierPowerUpTakenBackLeavesALaterOneCounted)
+{
+    startGame();
+    Server_Card *wonder = put(players[0], QStringLiteral("Test Wonder"));
+    Server_Card *card = put(players[0], QStringLiteral("Test Powerer"));
+    ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
+    Server_Card *first = stackTop();
+    ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
+    // The first (A:0) goes back; the second (A:0#1) stays on the stack.
+    {
+        CardToMove what;
+        what.set_card_id(first->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&what},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    // The static leaves play: one use is still held, so the plain once-per-object limit forbids another.
+    {
+        CardToMove what;
+        what.set_card_id(wonder->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&what},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    EXPECT_NE(tryActivate(card, 0), Response::RespOk);
+}
+
+TEST_F(ActivationLimitsTest, TakingBackTheExhaustActivationLeavesTheRefuelerLiftAvailable)
+{
+    startGame();
+    Server_Card *pathfinder = put(players[0], QStringLiteral("Test Pathfinder"));
+    pathfinder->exhaust(QStringLiteral("A:0"));
+    put(players[0], QStringLiteral("Test Refueler"));
+    ASSERT_EQ(tryActivate(pathfinder, 0), Response::RespOk);
+    CardToMove what;
+    what.set_card_id(stackTop()->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&what}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    // Nothing was activated, so the turn still has no exhaust activation on record.
+    EXPECT_EQ(tryActivate(pathfinder, 0), Response::RespOk);
+}
+
 } // namespace

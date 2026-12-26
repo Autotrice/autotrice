@@ -520,20 +520,27 @@ int activationsAllowed(Server_Player *player,
     return allowed;
 }
 
-/// How many times @p source has used the once-per-object ability @p key: the key itself, then `key#1`, `key#2` ...
+/// How many times @p source has used the once-per-object ability @p key: the key itself and every `key#N`. Counted
+/// over all of them, not a prefix, since taking back an earlier activation leaves a gap.
 int exhaustUses(const Server_Card *source, const QString &key)
 {
-    int used = 0;
-    while (source->isExhausted(used == 0 ? key : QStringLiteral("%1#%2").arg(key).arg(used))) {
-        ++used;
+    const QString prefix = key + QLatin1Char('#');
+    int used = source->isExhausted(key) ? 1 : 0;
+    for (const QString &held : source->getExhaustedKeys()) {
+        used += held.startsWith(prefix) ? 1 : 0;
     }
     return used;
 }
 
+/// The first of `key`, `key#1`, ... not yet held.
 QString nextExhaustKey(const Server_Card *source, const QString &key)
 {
-    const int used = exhaustUses(source, key);
-    return used == 0 ? key : QStringLiteral("%1#%2").arg(key).arg(used);
+    for (int i = 0;; ++i) {
+        const QString candidate = i == 0 ? key : QStringLiteral("%1#%2").arg(key).arg(i);
+        if (!source->isExhausted(candidate)) {
+            return candidate;
+        }
+    }
 }
 } // namespace
 

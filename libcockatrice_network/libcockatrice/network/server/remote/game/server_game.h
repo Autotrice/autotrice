@@ -720,6 +720,8 @@ public:
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
     /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
     std::shared_ptr<const rules::TurnHistory> getTurnHistory() const;
+    /// An activated ability taken back off the stack was not activated: drop its record from this turn's history.
+    void forgetActivation(const QObject *token);
     /// Tells the turn's history how often a cast spell was kicked, known once it is paid (-1: not known any more).
     void noteCastKicks(int casterId, const Server_Card *spell, int timesKicked);
     /// PLAY-PERMISSION: stored play grants, and the count of lands @p playerId has played this turn (in TurnHistory, so

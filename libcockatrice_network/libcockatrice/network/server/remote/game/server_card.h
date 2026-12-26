@@ -1577,6 +1577,10 @@ public:
     {
         return rules.exhausted.contains(key);
     }
+    const QSet<QString> &getExhaustedKeys() const
+    {
+        return rules.exhausted;
+    }
     /// EXHAUST-MANA: a mana ability has no ability token; its ManaRecord keeps what an undo needs.
     void exhaust(const QString &key)
     {

@@ -2382,6 +2382,24 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     noteTriggerEvent(event);
 }
 
+void Server_Game::forgetActivation(const QObject *token)
+{
+    if (!token) {
+        return;
+    }
+    const quintptr id = reinterpret_cast<quintptr>(token);
+    const auto history = getTurnHistory();
+    if (!history) {
+        return;
+    }
+    for (int i = history->activations.size() - 1; i >= 0; --i) {
+        if (history->activations.at(i).token == id) {
+            editTurnHistory().activations.removeAt(i);
+            return;
+        }
+    }
+}
+
 rules::TurnHistory &Server_Game::editTurnHistory()
 {
     if (rules->turnHistory.use_count() > 1) {
@@ -2588,6 +2606,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             activation.fromZone = event.originZone;
             activation.kinds = event.activationKinds;
             activation.facts = event.facts;
+            activation.token = reinterpret_cast<quintptr>(event.abilityToken.data());
             editTurnHistory().addActivation(activation);
             break;
         }
