@@ -192,8 +192,7 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
         case DurationMoment::TurnEnd:
             return duration.kind == Duration::Kind::EndOfTurn || duration.kind == Duration::Kind::EndOfCombat ||
                    ((duration.kind == Duration::Kind::UntilEndOfPlayerTurn ||
-                     duration.kind == Duration::Kind::UntilUpkeep ||
-                     duration.kind == Duration::Kind::UntilUpkeepEnd) &&
+                     duration.kind == Duration::Kind::UntilUpkeep || duration.kind == Duration::Kind::UntilUpkeepEnd) &&
                     duration.playerId == moment.activePlayer && moment.turn > duration.sinceTurn) ||
                    (duration.kind == Duration::Kind::ThisAndNextTurn && moment.turn > duration.sinceTurn);
         case DurationMoment::TurnStart:

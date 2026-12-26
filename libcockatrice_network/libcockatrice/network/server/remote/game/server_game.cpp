@@ -3443,7 +3443,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
         EffectStatic &entry = rules->effectStatics[i];
         bool ended = false;
         bool watchedLeft = false;
-        bool endsWhenEmpty = false; // UntilTargetedUntaps: the effect ends with its last remembered card
+        bool endsWhenEmpty = false;             // UntilTargetedUntaps: the effect ends with its last remembered card
         std::optional<EffectStatic> beforeDrop; // what an undo gets when the effect ends here
         QList<DroppedObject> dropped;           // what an undo gets when it goes on
         const auto drop = [&](int r) {

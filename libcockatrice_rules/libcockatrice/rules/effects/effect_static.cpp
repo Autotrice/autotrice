@@ -3326,9 +3326,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if ((spec.untilUntaps || (spec.asLongAsInPlay && !permissionsOnly)) && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
-    if (spec.untilTargetedUntaps &&
-        (!spec.remembersCards || spec.remembersPlayer || !spec.mayPlay.isEmpty() || !spec.effectAbilities.isEmpty() ||
-         !link.has(QStringLiteral("RememberObjects")))) {
+    if (spec.untilTargetedUntaps && (!spec.remembersCards || spec.remembersPlayer || !spec.mayPlay.isEmpty() ||
+                                     !spec.effectAbilities.isEmpty() || !link.has(QStringLiteral("RememberObjects")))) {
         spec.reasons.append(QStringLiteral("duration:UntilTargetedUntaps")); // it needs remembered cards to watch
     }
     if (spec.thisTurnAndNextTurn && !spec.mayPlay.isEmpty()) {

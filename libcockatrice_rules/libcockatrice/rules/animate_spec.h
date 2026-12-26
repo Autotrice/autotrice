@@ -31,18 +31,18 @@ struct AnimateSpec
 {
     enum Duration
     {
-        EndOfTurn,              ///< no `Duration$`, or `UntilEndOfTurn`
-        Permanent,              ///< `Permanent`
-        UntilHostLeavesPlay,    ///< `UntilHostLeavesPlay`
-        UntilYourNextTurn,      ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
-        UntilUntaps,            ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
-        AsLongAsControl,        ///< `AsLongAsControl`: while the controller controls the source
-        AsLongAsInPlay,         ///< `AsLongAsInPlay`: while the source stays on the battlefield
-        UntilEndOfYourNextTurn, ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
-        UntilYourNextUpkeep,    ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
+        EndOfTurn,                ///< no `Duration$`, or `UntilEndOfTurn`
+        Permanent,                ///< `Permanent`
+        UntilHostLeavesPlay,      ///< `UntilHostLeavesPlay`
+        UntilYourNextTurn,        ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
+        UntilUntaps,              ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
+        AsLongAsControl,          ///< `AsLongAsControl`: while the controller controls the source
+        AsLongAsInPlay,           ///< `AsLongAsInPlay`: while the source stays on the battlefield
+        UntilEndOfYourNextTurn,   ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
+        UntilYourNextUpkeep,      ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
         UntilEndOfYourNextUpkeep, ///< `UntilTheEndOfYourNextUpkeep`: lapses as the controller's next upkeep is over
         UntilAnimatedFaceup,      ///< `UntilAnimatedFaceup`: lasts while the permanent stays face down
-        UntilEndOfCombat        ///< `UntilEndOfCombat`: lapses as the combat phase ends
+        UntilEndOfCombat          ///< `UntilEndOfCombat`: lapses as the combat phase ends
     };
 
     bool present = false; ///< the line is an Animate or AnimateAll

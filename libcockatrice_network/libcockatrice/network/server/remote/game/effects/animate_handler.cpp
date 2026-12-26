@@ -598,7 +598,8 @@ public:
         buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
-        if (spec.duration == rules::AnimateSpec::Permanent || spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
+        if (spec.duration == rules::AnimateSpec::Permanent ||
+            spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.removeCardTypes = spec.removeCardTypes;
