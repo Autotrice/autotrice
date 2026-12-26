@@ -98,12 +98,17 @@ const char *kScripts[][2] = {
     {"tutor",
      "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Cost$ 1 G | Origin$ Library | Destination$ Hand | ChangeType$ Land | ChangeNum$ 1\n"},
+    {"ctutor",
+     "Name:Creature Tutor\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Cost$ 1 B | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | "
+     "Mandatory$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Tutor", "main");
+    deck.addCard("Creature Tutor", "main");
     deck.addCard("Panglacial Wurm", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
@@ -307,6 +312,29 @@ TEST_F(WurmSearchTest, TheSearcherIsOfferedTheCastBeforeChoosing)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_NE(optionWith("Cast Panglacial Wurm"), -1);
     EXPECT_NE(optionWith("Don't cast"), -1);
+}
+
+TEST_F(WurmSearchTest, TheOfferIsHiddenFromOpponents)
+{
+    ASSERT_EQ(resolveTutor(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.hidesAmounts);
+}
+
+TEST_F(WurmSearchTest, TheCastWurmIsNotAMandatoryCreatureSearchPick)
+{
+    Server_Card *ctutor = put(players[0], "Creature Tutor", ZoneNames::STACK);
+    ASSERT_NE(ctutor, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ctutor, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(game, players[0], optionWith("Cast Panglacial Wurm")), Response::RespOk);
+    int guard = 0;
+    while (game->getPendingResolve() && guard++ < 6) {
+        ASSERT_EQ(answer(game, players[0], 0), Response::RespOk);
+    }
+    EXPECT_EQ(inZone(players[0], ZoneNames::STACK, "Panglacial Wurm"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::HAND, "Test Bear") >= 1, true);
 }
 
 TEST_F(WurmSearchTest, CastingPutsTheWurmOnTheStackAndTheSearchResumes)

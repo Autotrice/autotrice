@@ -835,8 +835,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     int castInSearchId = -1;
     if (looks && !otherChooser && ctx.game && ctx.game->getAutomateCardEffects()) {
         QList<Server_Card *> castable;
-        for (Server_Card *card : deck->getCards()) {
-            if (!card->getFaceDown() && cardMayBeCastWhileSearching(*ctx.library, card)) {
+        // Only the cards this search can look at: nothing when searching is forbidden, the top N when it is limited.
+        for (Server_Card *card : pool) {
+            if (card->getZone() == deck && !card->getFaceDown() && cardMayBeCastWhileSearching(*ctx.library, card)) {
                 castable.append(card);
             }
         }
@@ -844,6 +845,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = searcher->getPlayerId();
+            prompt.hidesAmounts = true; // the offer and its size say what the library holds
             prompt.text = QStringLiteral("While searching your library you may cast a card from it: cast it now?");
             PromptOption decline;
             decline.key = QStringLiteral("no");
@@ -905,6 +907,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
+            }
+            if (card->getId() == castInSearchId) {
+                continue; // it is on its way to the stack, not part of the search
             }
             if (chosenCards.contains(card)) {
                 continue; // already taken for an earlier EACH type
