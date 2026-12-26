@@ -1520,6 +1520,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
     out.reveal = reveal;
+    // DISCARD-BATTLEFIELD (Dodecapod, Loxodon Smiter): the card itself, in the hand, enters the battlefield instead.
+    out.activeInHand = r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Hand");
 
     static const QSet<QString> lineKeys = {"Event",      "ValidCard",   "ValidLKI",          "Destination",
                                            "Origin",     "ReplaceWith", "ReplacementResult", "Discard",
@@ -1527,6 +1529,9 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
+        }
+        if (key == QLatin1String("ActiveZones") && out.activeInHand) {
+            continue; // judged with the Battlefield destination below
         }
         if (!lineKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("param.") + key);
@@ -1537,12 +1542,39 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     }
     static const QSet<QString> bodyKeys = {"Defined", "Destination",     "Origin",
                                            "Hidden",  "LibraryPosition", "NoShuffle"};
+    const bool toBattlefield = dest == QLatin1String("Battlefield");
     for (const auto &[key, value] : change.params) {
+        if (toBattlefield && (key == QLatin1String("WithCountersType") || key == QLatin1String("WithCountersAmount"))) {
+            continue; // read below
+        }
         if (!bodyKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("body.") + key);
         }
     }
-    if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
+    if (toBattlefield) {
+        // Only the card's own hand line against an opponent's effect discard (checked once the subject is read).
+        out.enterBattlefield = true;
+        const QString counterType = change.param(QStringLiteral("WithCountersType")).trimmed();
+        const QString counterAmount = change.param(QStringLiteral("WithCountersAmount")).trimmed();
+        if (counterType.isEmpty()) {
+            if (!counterAmount.isEmpty()) {
+                out.reasons.append(QStringLiteral("body.WithCountersAmount"));
+            }
+        } else {
+            bool amountOk = true;
+            int amount = 1;
+            if (!counterAmount.isEmpty()) {
+                amount = counterAmount.toInt(&amountOk);
+            }
+            if (counterType.contains(QLatin1Char(',')) || counterType.contains(QLatin1Char('$')) ||
+                counterType.contains(QLatin1Char(' ')) || !amountOk || amount < 1) {
+                out.reasons.append(QStringLiteral("body.WithCounters"));
+            } else {
+                out.counterType = counterType;
+                out.counterAmount = amount;
+            }
+        }
+    } else if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
         out.reasons.append(QStringLiteral("destination.") + dest);
     }
     if (change.has(QStringLiteral("NoShuffle")) &&
@@ -1600,6 +1632,11 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
                      castMayPlay);
     if (castMayPlay) {
         out.reasons.append(QStringLiteral("valid:MayPlaySource")); // the redirect never reads a cast's permission
+    }
+    if (out.enterBattlefield != out.activeInHand ||
+        (out.enterBattlefield && (!out.selfOnly || !out.effectDiscardOnly || !out.opponentCauseOnly || out.optional ||
+                                  out.reveal))) {
+        out.reasons.append(QStringLiteral("destination.Battlefield")); // only the card's own hand line is read
     }
     return out;
 }

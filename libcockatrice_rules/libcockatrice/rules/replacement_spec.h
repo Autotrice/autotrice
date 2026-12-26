@@ -372,6 +372,12 @@ struct ReplacementSpec
         /// `ValidCause$ SpellAbility.OppCtrl`: only when an opponent of the line's controller causes the discard
         bool opponentCauseOnly = false;
         bool reveal = false; ///< the card is revealed as it is redirected
+        /// `ActiveZones$ Hand`: the card's own line, active while it sits in the hand (Dodecapod)
+        bool activeInHand = false;
+        /// `Destination$ Battlefield` in the body: the discarded card enters instead of reaching the graveyard
+        bool enterBattlefield = false;
+        QString counterType; ///< `WithCountersType$` on an entering card (Dodecapod: P1P1)
+        int counterAmount = 1;
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
