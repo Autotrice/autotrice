@@ -14328,6 +14328,46 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral(
                     "the source of the token's memory is not on the battlefield; create the tokens by hand");
             }
+            // AddTriggersFrom$ ExiledCards: whose triggered abilities the tokens get, read off the cards the cost
+            // exiled. A cost paid by hand leaves nothing to read.
+            QList<QPair<QString, QString>> gainedTriggers;
+            if (tokenPlan.addTriggersFromExiled) {
+                const QList<RememberedObject> exiled = card ? card->getPaidExiledObjects() : QList<RememberedObject>();
+                if (exiled.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the cards the cost exiled are not known"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
+                }
+                for (const RememberedObject &object : exiled) {
+                    // CR 400.7: a card that left exile since the cost is a new object, no longer an exiled card.
+                    if (!serverrules::rememberedObjectPresent(game, object)) {
+                        continue;
+                    }
+                    const rules::CardFace *face = object.object ? serverrules::faceOf(library, object.card) : nullptr;
+                    if (!face) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                          QStringLiteral("an exiled card's abilities are not known"),
+                                          QStringLiteral("resolve"));
+                        return QStringLiteral("an exiled card's abilities are not known; create the tokens by hand");
+                    }
+                    for (int i = 0; i < face->triggers.size(); ++i) {
+                        const rules::ScriptAbility &line = face->triggers.at(i);
+                        const QStringList zones = rules::triggerZoneNames(line);
+                        if (!zones.isEmpty() && !zones.contains(QLatin1String("Battlefield"))) {
+                            continue; // works only elsewhere, so it does nothing on a token
+                        }
+                        if (!rules::checkTriggerLine(*face, line).isEmpty()) {
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              QStringLiteral("a gained trigger can't be run"),
+                                              QStringLiteral("resolve"));
+                            return QStringLiteral(
+                                "an exiled card has a trigger the server can't run; create the tokens by hand");
+                        }
+                        gainedTriggers.append({face->name, QStringLiteral("#T%1").arg(i)});
+                    }
+                }
+            }
             // TokenTypes$ ChosenType / TokenColors$ ChosenColor: the host's own choice, read now. With none made (or an
             // unreadable colour) the token would be the wrong thing, so the link stays manual.
             QString chosenTokenType;
@@ -14399,6 +14439,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.rememberSourceOnTokens = rememberSource;
                 step.tokenChosenType = chosenTokenType;
                 step.tokenChosenColor = chosenTokenColor;
+                step.tokenGainedTriggers = gainedTriggers;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
@@ -15726,6 +15767,10 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                         }
                         undoStep.createdTokenIds.append(token->getId());
+                        if (!step.tokenGainedTriggers.isEmpty()) {
+                            // Before any trigger scan: a gained "enters" trigger fires for this very entry.
+                            token->setGainedTriggers(step.tokenGainedTriggers);
+                        }
                         if (step.tokenGroup >= 0) {
                             tokenGroupCards[step.tokenGroup].append(token);
                         }
