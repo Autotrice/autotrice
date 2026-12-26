@@ -2988,9 +2988,8 @@ void checkParams(const ScriptAbility &ability,
             // RepeatEach pass: the server keeps one chosen player for the whole resolve, so each pass's pick would be
             // overwritten by the next before the piles are chosen (and the separations must all happen first, CR
             // 101.4). A pass's TwoPiles stays manual.
-            const bool iterationPlayer =
-                isRememberedPlayer(v) ||
-                (playerChosen && !triggerScope.hasRememberedPlayer && v == QLatin1String("ChosenPlayer"));
+            const bool iterationPlayer = isRememberedPlayer(v) || (playerChosen && !triggerScope.hasRememberedPlayer &&
+                                                                   v == QLatin1String("ChosenPlayer"));
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
             // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
             const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
@@ -8227,7 +8226,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
     }
     if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Echo") ||
         family == QLatin1String("Embalm") || family == QLatin1String("Encore") || family == QLatin1String("Equip") ||
-        family == QLatin1String("Fortify") || family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
+        family == QLatin1String("Eternalize") || family == QLatin1String("Fortify") ||
+        family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
         return costed();
     }
     if (family == QLatin1String("Blitz")) {
@@ -9309,7 +9309,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Scavenge")) {
             // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
             // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
-            // Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a).
+            // Eternalize (CR 702.128a, 702.129a) are expanded by graveyardTokenCopyAbility.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
