@@ -357,7 +357,8 @@ TEST_F(T8959IrencragTest, CoverageNoLongerReportsStaticGrantsForTheCard)
     QFile real(QString::fromUtf8(forge ? forge : "") + QStringLiteral("/t/the_irencrag.txt"));
     const bool haveReal = forge && real.open(QIODevice::ReadOnly | QIODevice::Text);
     if (forge && !haveReal) {
-        ADD_FAILURE() << "FORGE_CARDSFOLDER is set but the_irencrag.txt cannot be read: " << real.fileName().toStdString();
+        ADD_FAILURE() << "FORGE_CARDSFOLDER is set but the_irencrag.txt cannot be read: "
+                      << real.fileName().toStdString();
     }
     if (haveReal) {
         server.library.addScript(QStringLiteral("the_irencrag"), QString::fromUtf8(real.readAll()));
