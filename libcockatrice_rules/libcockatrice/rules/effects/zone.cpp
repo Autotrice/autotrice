@@ -1317,18 +1317,18 @@ bool acrossBattlefieldPick(const ScriptAbility &ability)
 QStringList
 checkChangeZoneAcrossBattlefield(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",    "Destination", "ChangeNum",   "ChangeType",
+    static const QSet<QString> allowed = {"Origin",    "Destination", "ChangeNum",    "ChangeType",
                                           "Mandatory", "Hidden",      "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") &&
-        who != QLatin1String("Player")) {
+    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") && who != QLatin1String("Player")) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // The pick is forced (nobody may decline) and private, and it only ever goes to exile.
-    if (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") || !ability.has(QStringLiteral("ChangeNum"))) {
+    if (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
+        !ability.has(QStringLiteral("ChangeNum"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
     }
     if (ability.has(QStringLiteral("Hidden")) &&

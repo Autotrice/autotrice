@@ -2439,9 +2439,9 @@ public:
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
             (pickDefined == QLatin1String("Targeted") || pickDefined == QLatin1String("TargetedPlayer")) &&
             spec.chooser == QLatin1String("You");
-        // T8-308 s1: each acting player (the caster, or every player for `DefinedPlayer$ Player`) picks X cards of their
-        // own across the battlefield, hand (and graveyard) and exiles them together (planChosen reads the battlefield
-        // as one more zone of the pool). Only a mandatory pick to exile.
+        // T8-308 s1: each acting player (the caster, or every player for `DefinedPlayer$ Player`) picks X cards of
+        // their own across the battlefield, hand (and graveyard) and exiles them together (planChosen reads the
+        // battlefield as one more zone of the pool). Only a mandatory pick to exile.
         const QString acrossWho = link.param(QStringLiteral("DefinedPlayer")).trimmed();
         const bool acrossBattlefield =
             !ctx.targeted && spec.defined.isEmpty() && spec.chooser.isEmpty() && !link.has(QStringLiteral("Chooser")) &&
@@ -2461,8 +2461,7 @@ public:
             (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick ||
              acrossBattlefield) &&
             (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || acrossBattlefield ||
-             exilePick ||
-             spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+             exilePick || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
@@ -4420,13 +4419,14 @@ private:
         // The other zone(s) of a multi-zone pick, in a fixed order: the hand's cards first, then the graveyard's, then
         // the library's.
         QStringList extraZones;
-        for (const auto &[each, name] : {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)},
-                                         // T8-308 s1: the permanents the holder controls (to exile only; planMove
-                                         // reads the shape).
-                                         std::pair{rules::ZoneMoveSpec::Zone::Battlefield, QString(ZoneNames::TABLE)}}) {
+        for (const auto &[each, name] :
+             {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
+              std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
+              std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
+              std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)},
+              // T8-308 s1: the permanents the holder controls (to exile only; planMove
+              // reads the shape).
+              std::pair{rules::ZoneMoveSpec::Zone::Battlefield, QString(ZoneNames::TABLE)}}) {
             if (spec.origins.contains(each) && name != origin) {
                 extraZones.append(name);
             }
@@ -4491,8 +4491,8 @@ private:
                 for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
                     const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
                     // A permanent already set to leave this resolve can't be picked a second time.
-                    const bool leaving = extraName == QLatin1String(ZoneNames::TABLE) && ctx.isLeaving &&
-                                         ctx.isLeaving(card);
+                    const bool leaving =
+                        extraName == QLatin1String(ZoneNames::TABLE) && ctx.isLeaving && ctx.isLeaving(card);
                     if (!emblem && !leaving && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
