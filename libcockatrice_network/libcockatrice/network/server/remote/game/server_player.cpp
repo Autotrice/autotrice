@@ -3648,6 +3648,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
+    if (pending.openingHand) {
+        return game->answerOpeningHand(pending, keys, ges);
+    }
     if (pending.optionalUntap) {
         return game->answerOptionalUntap(pending, keys, ges);
     }
