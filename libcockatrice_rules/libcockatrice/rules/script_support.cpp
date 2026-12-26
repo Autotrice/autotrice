@@ -5366,7 +5366,10 @@ void checkChain(const CardFace &face,
                 (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending, flow.remembers);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
-                  pausesConditionHere)) {
+                  pausesConditionHere ||
+                  // t8-1039: the resolver pauses before this move, so its gate is read on the board the earlier links
+                  // left (a remembered read still needs a producer: condition:Remembered-without-producer below)
+                  (asksExiledCardMove(ability) && (!remembered || flow.remembers)))) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
@@ -5497,10 +5500,11 @@ void checkChain(const CardFace &face,
         const bool pausedBefore = asksExiledCardMove(ability);
         const bool rememberedReadable =
             (flow.remembers || storedMemory) &&
-            (rememberedOnlyBySize
-                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
-                       (reread || onlyLooksEarlier || pausedBefore));
+            (pausedBefore ||
+             (rememberedOnlyBySize
+                  ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                  : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
+                        (reread || onlyLooksEarlier)));
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }

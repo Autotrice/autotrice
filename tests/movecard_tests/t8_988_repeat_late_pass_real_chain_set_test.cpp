@@ -394,10 +394,10 @@ TEST_F(TaintedPactFixture, D_EmptyLibraryStops)
 {
     startGame();
     Server_Player *p = players[0];
-    stackLibrary(p, {"Test Elk"});
-    thinLibrary(p, 1);
     Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
+    stackLibrary(p, {"Test Elk"});
+    thinLibrary(p, 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     ANSWER(p, 1); // decline the last card
