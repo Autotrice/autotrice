@@ -196,6 +196,8 @@ bool delayedOnlyKey(const QString &key)
                                        "ConditionPresent",
                                        "ConditionCompare",
                                        "ConditionZone",
+                                       "ConditionCheckSVar",
+                                       "ConditionSVarCompare",
                                        "Cost",
                                        "SubAbility",
                                        "SpellDescription",

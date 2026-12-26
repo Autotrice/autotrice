@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -52,4 +54,17 @@ TEST(T8840Singles, DelayedSpellCastTriggerMayCarryTheLinksOwnConditionCheckSVar)
                         "SVar:EffCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n")
                   .toStdString(),
               "");
+}
+
+// The runtime path (trigger offers, effect resolver) builds the stored trigger through effectTriggerLine(): it must
+// drop the link's own ConditionCheckSVar gate too, or the stored Raid trigger is refused and never fires.
+TEST(T8840Singles, StoredDelayedTriggerLineDropsTheLinksConditionGate)
+{
+    const rules::ScriptAbility line = rules::effectTriggerLine(
+        QStringLiteral("DB$ DelayedTrigger | Execute$ EffCopy | ThisTurn$ True | Mode$ SpellCast | "
+                       "ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | ConditionCheckSVar$ RaidTest | "
+                       "ConditionSVarCompare$ GE1"));
+    EXPECT_FALSE(line.has(QStringLiteral("ConditionCheckSVar")));
+    EXPECT_FALSE(line.has(QStringLiteral("ConditionSVarCompare")));
+    EXPECT_EQ(line.api, QStringLiteral("SpellCast"));
 }
