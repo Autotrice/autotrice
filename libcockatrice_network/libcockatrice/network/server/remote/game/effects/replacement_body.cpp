@@ -15,6 +15,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "resolve_arms.h"
 #include "token_replace.h"
 
 #include <QRegularExpression>
@@ -153,6 +154,38 @@ QMap<QString, QString> bindDamageAmounts(const QMap<QString, QString> &svars, in
     }
     return out;
 }
+
+/// t8-911: a Discard link of a draw replacement body: each named player discards the cards they picked at plan time,
+/// through the resolver's own discard step (so discard triggers and the undo come with it).
+class DiscardBodyEffect : public PlannedEffect
+{
+public:
+    DiscardBodyEffect(Server_Game *_game, Server_Player *_player, QList<Server_Card *> _cards, int _causeControllerId)
+        : game(_game), player(_player), cards(std::move(_cards)), causeControllerId(_causeControllerId)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        resolvearms::Step step{resolvearms::Step::Discard, {player}, 0};
+        for (Server_Card *card : cards) {
+            if (hand && hand->getCard(card->getId()) == card) {
+                step.discarded.append(card);
+            }
+        }
+        if (step.discarded.isEmpty()) {
+            return;
+        }
+        step.causeControllerId = causeControllerId;
+        resolvearms::executeDiscardStep(game, step, ges, undoSteps);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *player;
+    QList<Server_Card *> cards;
+    int causeControllerId;
+};
 
 /// t5b: a GainLife link of a DamageDone replacement body.
 class GainLifeBodyEffect : public PlannedEffect
@@ -1674,6 +1707,86 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 for (const auto &effect : plan.effects) {
                     planned.append(std::make_shared<BodyEffect>(outer.game, effect));
                 }
+            }
+        } else if (link.api == QLatin1String("Discard")) {
+            // t8-911: "each opponent discards a card instead": every named player, in seat order, discards the
+            // card(s) they pick from their own hand (all of it when it holds no more than the amount).
+            int amount = 0;
+            if (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+                !effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
+                amount < 1) {
+                return refuse(request, link.api,
+                              QStringLiteral("this discard can't run inside a replacement body; resolve it by hand"));
+            }
+            const QList<Server_Player *> named =
+                ctx.definedPlayers ? ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed())
+                                   : QList<Server_Player *>();
+            if (named.isEmpty()) {
+                return refuse(request, link.api,
+                              QStringLiteral("Discard names no player the server can find; resolve it by hand"));
+            }
+            for (Server_Player *who : named) {
+                const Server_CardZone *hand = who->getZones().value(ZoneNames::HAND);
+                const QList<Server_Card *> candidates = hand ? hand->getCards() : QList<Server_Card *>();
+                // Cards a planned draw puts in the hand are not discardable yet: the body runs instead of the draw.
+                if (candidates.isEmpty()) {
+                    continue;
+                }
+                QList<Server_Card *> picked = candidates;
+                if (candidates.size() > amount) {
+                    PromptSpec prompt;
+                    prompt.kind = PromptSpec::PickCards;
+                    prompt.responderId = who->getPlayerId();
+                    prompt.min = amount;
+                    prompt.max = amount;
+                    prompt.text = QStringLiteral("Discard %1 card(s)").arg(amount);
+                    for (Server_Card *card : candidates) {
+                        PromptOption option;
+                        option.key = QStringLiteral("c%1").arg(card->getId());
+                        option.label = card->getName();
+                        option.playerId = who->getPlayerId();
+                        option.zoneName = ZoneNames::HAND;
+                        option.cardId = card->getId();
+                        prompt.options.append(option);
+                    }
+                    QStringList keys;
+                    if (!ctx.ask) {
+                        return refuse(request, link.api,
+                                      QStringLiteral("this discard needs a choice the server can't ask here; resolve "
+                                                     "it by hand"));
+                    }
+                    if (!ctx.ask(prompt, keys)) {
+                        pending = true;
+                        break; // the resolver reports the question; this plan is redone with the answer
+                    }
+                    picked.clear();
+                    for (const QString &key : keys) {
+                        for (Server_Card *card : candidates) {
+                            if (card->getId() == key.mid(1).toInt() && !picked.contains(card)) {
+                                picked.append(card);
+                            }
+                        }
+                    }
+                    if (picked.size() != amount) {
+                        return refuse(request, link.api,
+                                      QStringLiteral("the discard was not answered with %1 cards; resolve it by hand")
+                                          .arg(amount));
+                    }
+                }
+                for (Server_Card *card : picked) {
+                    // A replacement that moves a discarded card elsewhere (madness, exile) is not run from a body.
+                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        *ctx.library, ctx.players, card, who, who, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                        effectsupport::DiscardCause::Effect, false, {}, controller->getPlayerId());
+                    if (verdict.blocker || !verdict.choices.isEmpty() || verdict.redirector) {
+                        return refuse(request, link.api,
+                                      QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
+                                          .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector)));
+                    }
+                }
+                planned.append(std::make_shared<BodyEffect>(
+                    outer.game,
+                    std::make_shared<DiscardBodyEffect>(outer.game, who, picked, controller->getPlayerId())));
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
                    (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||

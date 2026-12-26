@@ -30,7 +30,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -106,6 +108,16 @@ const char *kScripts[][2] = {
                 "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
+const char *kDiscardScripts[][2] = {
+    // Words of Waste, made up under another name: the next draw makes each opponent discard a card instead.
+    {"waste", "Name:Test Waste\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ Effect | ReplacementEffects$ DrawReplace\n"
+              "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WasteCard | Description$ x\n"
+              "SVar:WasteCard:DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | "
+              "SubAbility$ ExileEffect\n"
+              "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+};
+
 const char *kTokenScripts[][2] = {
     {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -113,7 +125,7 @@ const char *kTokenScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Worship", "Test Wilding", "Test Cantrip", "Test Divination"}) {
+    for (const char *name : {"Test Worship", "Test Wilding", "Test Waste", "Test Cantrip", "Test Divination"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -137,6 +149,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kDiscardScripts) {
             server.library.addScript(path, text);
         }
         for (const auto &[path, text] : kTokenScripts) {
@@ -350,6 +365,79 @@ TEST_F(OnceOnlyDrawBodyTest, MultiCardDrawRunsTheOnceOnlyBodyOnce)
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1) << "the second card is drawn normally";
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 1);
     EXPECT_EQ(heldDrawReplacements(players[0]), 0);
+}
+
+TEST_F(OnceOnlyDrawBodyTest, DiscardBodyMakesEachOpponentDiscardInsteadThenRetiresAndUndoRestores)
+{
+    startGame();
+    Server_Card *waste = put(players[0], "Test Waste", ZoneNames::STACK);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    // One card each, so no opponent has a choice to make.
+    put(players[1], "Forest", ZoneNames::HAND);
+    put(players[2], "Forest", ZoneNames::HAND);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    const int oppHand1 = size(players[1], ZoneNames::HAND);
+    const int oppHand2 = size(players[2], ZoneNames::HAND);
+    const int oppGrave1 = size(players[1], ZoneNames::GRAVE);
+    const int oppGrave2 = size(players[2], ZoneNames::GRAVE);
+
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], waste, cast), Response::RespOk);
+    ASSERT_EQ(heldDrawReplacements(players[0]), 1);
+
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], cantrip, draw), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore) << "the draw was replaced";
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), oppHand1 - 1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), oppHand2 - 1);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), oppGrave1 + 1);
+    EXPECT_EQ(size(players[2], ZoneNames::GRAVE), oppGrave2 + 1);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0) << "the once-only Effect is used up";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), oppHand1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), oppHand2);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), oppGrave1);
+    EXPECT_EQ(size(players[2], ZoneNames::GRAVE), oppGrave2);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 1) << "undo puts the Effect back";
+}
+
+TEST(DrawDiscardBodyParse, WordsOfWasteIsSupportedAndMagusStaysManual)
+{
+    const rules::FaceSupport waste = rules::checkSupport(
+        rules::CardScript::parse(QStringLiteral(
+                                     "Name:Words of Waste\nManaCost:2 B\nTypes:Enchantment\n"
+                                     "A:AB$ Effect | Cost$ 1 | ReplacementEffects$ DrawReplace | SpellDescription$ x\n"
+                                     "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WasteCard | "
+                                     "Description$ x\n"
+                                     "SVar:WasteCard:DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ "
+                                     "TgtChoose | SubAbility$ ExileEffect\n"
+                                     "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | "
+                                     "Destination$ Exile\n"))
+            .faces[0]);
+    EXPECT_FALSE(waste.vetoed) << waste.vetoReasons.join(QLatin1Char(';')).toStdString();
+    ASSERT_EQ(waste.abilities.size(), 1);
+    EXPECT_TRUE(waste.abilities[0].supported);
+
+    const rules::FaceSupport magus = rules::checkSupport(
+        rules::CardScript::parse(
+            QStringLiteral(
+                "Name:Magus of the Chains\nManaCost:1 B\nTypes:Creature Human Wizard\nPT:2/2\n"
+                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Player | ReplaceWith$ DiscardOne | "
+                "NotFirstCardInDrawStep$ True | Description$ x\n"
+                "SVar:DiscardOne:DB$ Discard | Defined$ ReplacedPlayer | Mandatory$ True | NumCards$ 1 | Mode$ "
+                "TgtChoose | RememberDiscarded$ True | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ ReplacedPlayer | ConditionDefined$ Remembered | ConditionPresent$ "
+                "Card | ConditionCompare$ GE1 | NumCards$ 1 | SubAbility$ MillOne\n"
+                "SVar:MillOne:DB$ Mill | NumCards$ 1 | Defined$ ReplacedPlayer | ConditionDefined$ Remembered | "
+                "ConditionPresent$ Card | ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"))
+            .faces[0]);
+    EXPECT_TRUE(magus.vetoed) << "Magus reads the discard result and redraws: stays manual";
 }
 
 } // namespace

@@ -5670,7 +5670,7 @@ const QSet<QString> &bodyAllowFor(const QString &event)
     static const QSet<QString> none;
     static const QSet<QString> drawApis = {"WinsGame",      "LosesGame", "Cleanup",    "Dig",        "DigUntil",
                                            "GenericChoice", "Draw",      "ChangeZone", "PutCounter", "Mill",
-                                           "Token",         "GainLife",  "DealDamage"};
+                                           "Token",         "GainLife",  "DealDamage", "Discard"};
     // t8-832: what a held GameLoss body runs in place of the loss.
     static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
     static const QHash<QString, QSet<QString>> table = {
@@ -5790,6 +5790,20 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                 link.param(QStringLiteral("RevealedDestination")).trimmed() != QLatin1String("Library") ||
                 link.param(QStringLiteral("RevealedLibraryPosition")).trimmed() != QLatin1String("-1") ||
                 !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                return false;
+            }
+        }
+        if (link.api == QLatin1String("Discard")) {
+            // t8-911: "each opponent discards a card instead" (Words of Waste): the named players each pick a card of
+            // their own to discard. Anything that reads the result (Magus of the Chains' RememberDiscarded, which
+            // also draws again into the same replacement) or picks differently stays manual.
+            static const QSet<QString> discardKeys = {"Defined", "NumCards", "Mode", "SubAbility", "SpellDescription",
+                                                      "StackDescription"};
+            bool amountOk = false;
+            const int amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt(&amountOk);
+            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || mode != QLatin1String("TgtChoose") ||
+                who.isEmpty()) {
                 return false;
             }
         }
