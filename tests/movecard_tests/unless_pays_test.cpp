@@ -297,6 +297,13 @@ const char *kScripts[][2] = {
                    "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
                    "UnlessPayer$ You | SubAbility$ DBCleanup\n"
                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // t8-321 (Flash): a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
+    {"flashhand", "Name:Test Flashhand\nManaCost:R\nTypes:Instant\n"
+                  "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                  "ChangeNum$ 1 | RememberChanged$ True | SubAbility$ DBSac\n"
+                  "SVar:DBSac:DB$ SacrificeAll | Defined$ Remembered | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                  "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bigbear", "Name:Test Bigbear\nManaCost:3 G\nTypes:Creature Bear\nPT:3/3\n"},
     {"nocostbear", "Name:Test Nocostbear\nTypes:Creature Bear\nPT:1/1\n"},
     {"freebear", "Name:Test Freebear\nManaCost:no cost\nTypes:Creature Bear\nPT:1/1\n"},
@@ -326,7 +333,8 @@ std::string makeDeck()
           "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
           "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
           "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner",
-          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear",   "Test Nocostbear"}) {
+          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear",   "Test Nocostbear",
+          "Test Flashhand"}) {
         deck.addCard(name, "main");
     }
     // #2351
@@ -933,6 +941,29 @@ TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatR
     EXPECT_EQ(lifeOf(players[0]), life) << "nothing happens before the answer";
     ASSERT_TRUE(answer(players[0], 1)); // decline
     EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromAHandCardPutOntoTheBattlefieldSacrificesItWhenDeclined)
+{
+    // t8-321 (Flash): the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
+    // so declining the {1}{G} sacrifices it instead of refusing as "not on the battlefield".
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Flashhand", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    for (int guard = 0;
+         guard < 4 && game->getPendingResolve() && game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+         ++guard) {
+        ASSERT_TRUE(answer(players[0], 0));
+    }
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("{1}{G}"))) << pending->spec.text.toStdString();
+    ASSERT_TRUE(answer(players[0], 1)); // decline
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithNoManaCostCountsAsDeclinedWithoutAsking)

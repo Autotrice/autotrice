@@ -9147,6 +9147,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.library = &library;
             unlessContext.spell = card;
             unlessContext.svars = &expandedSvars;
+            unlessContext.remembered = &expansionRemembered;
             unlessContext.readLibraryCards = &prompts.readLibraryCards;
             unlessContext.sourcePermanent = sourcePermanent;
             unlessContext.triggeredCard =

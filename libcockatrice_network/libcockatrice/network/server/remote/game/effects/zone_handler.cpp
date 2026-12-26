@@ -5075,6 +5075,10 @@ private:
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
                                                        pickCounterType, pickCounterAmount));
+                // A later link reading the remembered card (a declined unless cost sacrificing it) finds it entering.
+                if (spec.rememberChanged && ctx.remembered) {
+                    ctx.remembered->enteringBattlefield.insert(card, enterer);
+                }
                 // A face-down entry shows no name, so the "enters" notice stays out of the log.
                 if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));
