@@ -38,7 +38,8 @@ bool castModeIsRunImpl(const QString &mode)
 {
     static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",        "Sneak",       "Miracle",
                                         "Harmonize", "Madness",   "Mayhem",       "Flashback",   "Buyback",
-                                        "Dash",      "Spectacle", "Web-slinging", "Freerunning", "Warp"};
+                                        "Dash",      "Spectacle", "Web-slinging", "Freerunning", "Warp",
+                                        "Mutate"};
     return modes.contains(mode);
 }
 

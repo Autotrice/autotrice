@@ -1032,6 +1032,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     if (mode == QLatin1String("Surge")) {
         return surge;
     }
+    if (mode == QLatin1String("Mutate")) {
+        return mutate;
+    }
     return !castMode.isEmpty() && castMode == mode;
 }
 
