@@ -144,10 +144,11 @@ QString selectorWithoutControllers(const QString &selector)
     return alts.join(QLatin1Char(','));
 }
 
-/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield (rules::linkfacts::basicLandsMoved)
-/// include a card @p selector (a Sacrifice's SacValid$ or a count's selector) matches or might match. The parser let
-/// the link by because the selector asks for a colour or another land type; a land that is that colour, or has both
-/// types, is read here from the board as it stands, and a selector the server can't judge counts as matching.
+/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield
+/// (rules::linkfacts::basicLandsMoved) include a card @p selector (a Sacrifice's SacValid$ or a count's selector)
+/// matches or might match. The parser let the link by because the selector asks for a colour or another land type; a
+/// land that is that colour, or has both types, is read here from the board as it stands, and a selector the server
+/// can't judge counts as matching.
 bool basicLandMoveTouches(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Player *caster,
@@ -4989,9 +4990,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
                     landReturnTouchesCount =
                         landReturnTouchesCount ||
-                        (amount.count &&
-                         basicLandMoveTouches(game, library, caster, earlier,
-                                              amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0)));
+                        (amount.count && basicLandMoveTouches(
+                                             game, library, caster, earlier,
+                                             amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0)));
                 }
             }
             if (landReturnTouchesCount || plan.countsDisturbedBy(disturbing)) {
@@ -12329,10 +12330,10 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        const bool boardBlocked = api == QLatin1String("Sacrifice") &&
-                                  ((!boardChangedBy.isEmpty() &&
-                                    (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
-                                   !landMoveBlockedBy.isEmpty());
+        const bool boardBlocked =
+            api == QLatin1String("Sacrifice") &&
+            ((!boardChangedBy.isEmpty() && (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
+             !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
@@ -16633,8 +16634,8 @@ QString runResolveSegment(SegmentContext &seg,
         resume->handChangedByOther = handChangedByOther;
         resume->handChangedBy = handChangedBy;
         // T8-816: the lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
-        resume->boardChangedBy = boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall")
-                                                                                  : boardChangedBy;
+        resume->boardChangedBy =
+            boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall") : boardChangedBy;
         resume->nonDrawStepPlanned = nonDrawStepPlanned;
         resume->nextTokenGroup = nextTokenGroup;
         resume->spellSelfExile = spellSelfExile;

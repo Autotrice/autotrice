@@ -5500,10 +5500,11 @@ void checkChain(const CardFace &face,
             if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
                 !ability.has(QStringLiteral("Condition"))) {
                 // T8-816: kept apart from loopBoard (see ChainFlow::landMoves); the loop check above reads it.
-            } else if (flow.loopBoard.isEmpty() && (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-                                             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
-                                             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-                                             (registered && registered->changesBoard))) {
+            } else if (flow.loopBoard.isEmpty() &&
+                       (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                        api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                        api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                        (registered && registered->changesBoard))) {
                 flow.loopBoard = name;
             }
         }
@@ -5527,8 +5528,8 @@ void checkChain(const CardFace &face,
              api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
              api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
             flow.board.isEmpty()) {
-            if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() && !ability.has(QStringLiteral("Condition")) &&
-                !ability.has(QStringLiteral("ConditionCheckSVar"))) {
+            if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
+                !ability.has(QStringLiteral("Condition")) && !ability.has(QStringLiteral("ConditionCheckSVar"))) {
                 flow.landMoves.append(ability);
             } else {
                 flow.board = name;

@@ -1967,8 +1967,8 @@ bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) cons
         linkfacts::Writes mine;
         for (const ScriptAbility &link : earlier) {
             if (!leavesGraveyardAlone(amount, link) &&
-                !(amount.count && linkfacts::selectorSkipsBasicLands(countedSelector(amount),
-                                                                     linkfacts::basicLandsMoved(link)))) {
+                !(amount.count &&
+                  linkfacts::selectorSkipsBasicLands(countedSelector(amount), linkfacts::basicLandsMoved(link)))) {
                 mine.add(link);
             }
         }
