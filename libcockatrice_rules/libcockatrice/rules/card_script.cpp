@@ -829,6 +829,12 @@ CardScript CardScript::parse(const QString &text)
                                       QLatin1String("Defined$ Remembered"));
                     svarValue.replace(QLatin1String("Defined$ DelayTriggerRemembered"),
                                       QLatin1String("Defined$ Remembered"));
+                    // The same for the damage source (a reflexive trigger's "it deals damage": Thorin, Vivien's
+                    // Invocation).
+                    svarValue.replace(QLatin1String("DamageSource$ DelayTriggerRememberedLKI"),
+                                      QLatin1String("DamageSource$ Remembered"));
+                    svarValue.replace(QLatin1String("DamageSource$ DelayTriggerRemembered"),
+                                      QLatin1String("DamageSource$ Remembered"));
                 }
                 face.svars.insert(value.left(split), svarValue);
             } else {

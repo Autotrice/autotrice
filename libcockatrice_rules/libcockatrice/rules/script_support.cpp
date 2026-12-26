@@ -1436,6 +1436,11 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
     }
+    // ZONE-CHANGE-ENTERED: a zone move whose only destination is the battlefield (a return from the graveyard) is an
+    // entry: the card that moved is on the battlefield and is the triggered card, as for Entered.
+    if (spec.event == TriggerSpec::Event::ZoneChanged && spec.destinationZones == QStringList{QStringLiteral("table")}) {
+        scope.hasTriggeredCard = true;
+    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -3699,7 +3704,9 @@ void checkParams(const ScriptAbility &ability,
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
             // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
             // card an earlier link remembered, chose or imprinted. Any other form stays manual.
-            const QString who = value.trimmed();
+            // ThisTargetedCard is Forge's word for the link's own Targeted card; it reads as Targeted.
+            const QString who = value.trimmed() == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted")
+                                                                                      : value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
