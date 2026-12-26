@@ -4827,6 +4827,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         return true;
     };
+    // t8-990: a mode that is a RepeatEach starts with an empty remembered set when no sibling mode of @c link
+    // remembers or imprints anything (the support check judges the same).
+    const auto charmModeLink = [&](const QString &key) {
+        rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
+        if (rawLink.api == QLatin1String("Charm") && parsed.api == QLatin1String("RepeatEach")) {
+            bool siblingRemembers = false;
+            for (const QString &other : rawLink.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                siblingRemembers = siblingRemembers || (other.trimmed() != key.trimmed() &&
+                                                        rules::chainProducesRemembered(other, expandFace->svars));
+            }
+            if (!siblingRemembers) {
+                parsed.params.append({QString::fromLatin1(rules::kCharmModeFirst), QStringLiteral("True")});
+            }
+        }
+        return parsed;
+    };
     if (halted) {
         return;
     }
@@ -5748,7 +5764,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), 0);
             }
             for (const QString &key : chosen) {
-                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
+                const rules::ScriptAbility parsed = charmModeLink(key);
                 expandLink(state, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
             }
             return;
@@ -5973,7 +5989,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         expandLink(state, effecthandlers::charmMemoryLink(link, keys), depth + 1);
         if (spec.repeatable) {
             for (const QString &picked : keys) { // each pick runs, in the order made
-                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(picked));
+                const rules::ScriptAbility parsed = charmModeLink(picked);
                 expandLink(state, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                 if (halted) {
                     return;
@@ -5982,7 +5998,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         } else {
             for (const PromptOption &o : spec.options) {
                 if (keys.contains(o.key)) {
-                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(o.key));
+                    const rules::ScriptAbility parsed = charmModeLink(o.key);
                     expandLink(state, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed,
                                depth + 1);
                 }

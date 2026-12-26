@@ -6111,6 +6111,19 @@ void checkChain(const CardFace &face,
                 }
                 modeLink = stripModeCost(modeLink); // also drops the mode's Pawprint$
             }
+            if (ability.api == QLatin1String("Charm") && modeLink.api == QLatin1String("RepeatEach")) {
+                // t8-990: a RepeatEach heading a mode starts with an empty remembered set unless a sibling mode
+                // (or its chain) remembers or imprints something.
+                bool siblingRemembers = false;
+                for (const QString &other : modes) {
+                    if (other.trimmed() != name && chainProducesRemembered(other, face.svars)) {
+                        siblingRemembers = true;
+                    }
+                }
+                if (!siblingRemembers) {
+                    modeLink.params.append({QString::fromLatin1(kCharmModeFirst), QStringLiteral("True")});
+                }
+            }
             checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
             flow.plain = flow.plain && modeFlow.plain;
             if (flow.hand.isEmpty()) {
