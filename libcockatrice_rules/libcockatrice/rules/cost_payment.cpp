@@ -193,7 +193,8 @@ int lifeOf(const Cost &cost)
     return life;
 }
 
-/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour first and
+/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (never a {C}
+/// pip: a colourless creature pays generic only, CR 702.51a) first and
 /// generic mana after; @p spend is left with the mana. A literal unit with nothing to pay stays out of both.
 Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &used)
 {
