@@ -465,8 +465,10 @@ public:
     bool runPendingRestart(GameEventStorage &ges);
 
 private:
-    QList<bool> dropKeptCardsFromRebuiltZones(const RestartRequest &keep);
-    void enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander);
+    /// Puts the cards @p keep names into their owners' exile in the rebuilt zones, and returns them.
+    QList<Server_Card *> exileKeptCards(const RestartRequest &keep);
+    /// Puts @p kept onto the activator's battlefield, with their enters replacements.
+    void enterKeptCards(int activatorId, const QList<Server_Card *> &kept);
     /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
     void resetRulesForNewGame();
 
