@@ -420,8 +420,8 @@ TEST(T8_951_ManifestTargetedHandSource, ModeCostLabelsKeepEmDash)
     QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir();
     QString path;
     for (int i = 0; i < 4 && path.isEmpty(); ++i) {
-        const QString cand = dir.absoluteFilePath(QStringLiteral(
-            "libcockatrice_network/libcockatrice/network/server/remote/game/server_card_effects.cpp"));
+        const QString cand = dir.absoluteFilePath(
+            QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/server_card_effects.cpp"));
         if (QFile::exists(cand)) {
             path = cand;
         }
