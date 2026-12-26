@@ -141,6 +141,9 @@ struct DefinedSpec
         /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
         /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
         PaidTapped,
+        /// `TriggeredSpellAbility>TappedCards`: the permanents the triggering ability's `tapXType` cost tapped (an
+        /// AbilityCast trigger's `RememberObjects$`, Vodalian War Machine). Only Bookkeeping reads it.
+        TriggeredSpellTapped,
         /// `Convoked`: the creatures tapped to convoke the spell (Venerated Loxodon), as the objects they are. Only
         /// PutCounter reads it.
         Convoked,

@@ -1406,6 +1406,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::AbilityActivated:
             scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            scope.hasTriggeredTappedCards = true; // its tapXType cost's cards, read off the token
             // The activator is the event's controller, and only a permanent's controller may activate
             // its ability, so the source card's controller is that player too.
             scope.hasTriggeredActivator = true;
@@ -6429,6 +6430,10 @@ void checkChain(const CardFace &face,
             flow.lkiRecorded =
                 flow.lkiRecorded || (ability.api == QLatin1String("Destroy") && key == QLatin1String("RememberLKI"));
             if (key == QLatin1String("RememberObjects")) {
+                if (DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSpellTapped &&
+                    !triggerScope.hasTriggeredTappedCards) {
+                    reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+                }
                 // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a
                 // trigger's player, a chosen player). The resolve keeps those in its remembered-player set, so a
                 // later `Player.IsRemembered` link reads them. Only the forms that name a player and nothing else
@@ -8469,6 +8474,20 @@ bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
 {
     return staticLineRuns(face, trigger, TriggerSpec::parse(trigger));
+}
+
+bool triggerReadsTappedCards(const CardFace &face, const ScriptAbility &trigger)
+{
+    QString name = trigger.param(QStringLiteral("Execute")).trimmed();
+    for (int depth = 0; !name.isEmpty() && depth < 16 && face.svars.contains(name); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(name));
+        if (DefinedSpec::parse(link.param(QStringLiteral("RememberObjects"))).kind ==
+            DefinedSpec::TriggeredSpellTapped) {
+            return true;
+        }
+        name = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
 }
 
 bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers)

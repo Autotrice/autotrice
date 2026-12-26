@@ -9143,6 +9143,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
             spell->setPaidTapped(std::optional<QList<rules::CardFacts>>(paidFacts), paidObjects);
             record.paidRecorded = true;
+            // The cards the cost tapped are chosen now: a static AbilityCast line that remembers them runs on this
+            // second note of the activation (its first was made before they were known).
+            if (Server_Card *activated = spell->getOfferedTriggerSource()) {
+                noteAbilityActivated(player, *library, activated, spell, {}, false, true);
+            }
         } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
                                      altPickSpec->kind == rules::AltCostPick::Reveal ||
                                      altPickSpec->kind == rules::AltCostPick::Behold)) {
