@@ -359,9 +359,7 @@ QString appendEquip(const EffectPlanContext &ctx,
     EffectPlan choicePlan;
     for (const QString &svar : svars) {
         rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
-        choice.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("SubAbility");
-        });
+        choice.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("SubAbility"); });
         const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
         if (!handler) {
             return QStringLiteral("the choice of %1 can't be planned; attach it by hand")
