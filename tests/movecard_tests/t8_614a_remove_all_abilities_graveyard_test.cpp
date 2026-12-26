@@ -131,6 +131,8 @@ const char *kScripts[][2] = {
              "Execute$ TrigLife | TriggerDescription$ When CARDNAME dies, you gain 1 life.\n"
              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"unearther", "Name:Test Unearther\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\nK:Unearth:1 B\n"},
+    {"granter", "Name:Test Granter\nManaCost:1 B\nTypes:Creature Human\nPT:1/1\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:B\n"},
     {"gwatch", "Name:Test Watcher\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
                "TriggerZones$ Graveyard | Execute$ TrigLife | TriggerDescription$ Graveyard watcher.\n"
@@ -147,6 +149,7 @@ std::string makeDeck()
         deck.addCard("Test Dier", "main");
         deck.addCard("Test Unearther", "main");
         deck.addCard("Test Watcher", "main");
+        deck.addCard("Test Granter", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -384,10 +387,49 @@ TEST_F(JailerTest, UnearthIsRefusedFromTheGraveyardWhileTheJailerStays)
     auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
     cmd->set_card_id(card->getId());
     cmd->set_zone(ZoneNames::GRAVE);
+    cmd->set_unearth(true);
     cmd->set_pay_cost(false);
     GameEventStorage ges;
     EXPECT_NE(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(card->getId()), card) << "it stays in the graveyard";
+}
+
+TEST_F(JailerTest, AnUnearthGrantedAfterTheJailerIsRunAndOneGrantedBeforeItIsRefused)
+{
+    startGame();
+    auto unearth = [&](Server_Card *card) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_zone(ZoneNames::GRAVE);
+        cmd->set_unearth(true);
+        cmd->set_pay_cost(false);
+        GameEventStorage ges;
+        return players[0]->processGameCommand(command, rc, ges);
+    };
+    // CR 613.7: the later timestamp wins, so a grant made after the Jailer entered survives its removal.
+    place(players[0], "Test Jailer", ZoneNames::TABLE);
+    place(players[0], "Test Granter", ZoneNames::TABLE);
+    Server_Card *later = toGrave(players[0], "Test Bear");
+    EXPECT_EQ(unearth(later), Response::RespOk) << "granted after the removal: the Unearth stays";
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(later->getId()), later) << "it left the graveyard";
+}
+
+TEST_F(JailerTest, AnUnearthGrantedBeforeTheJailerIsLost)
+{
+    startGame();
+    place(players[0], "Test Granter", ZoneNames::TABLE);
+    place(players[0], "Test Jailer", ZoneNames::TABLE);
+    Server_Card *bear = toGrave(players[0], "Test Bear");
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(bear->getId());
+    cmd->set_zone(ZoneNames::GRAVE);
+    cmd->set_unearth(true);
+    cmd->set_pay_cost(false);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(bear->getId()), bear);
 }
 
 TEST_F(JailerTest, ASpellCastFromTheGraveyardHasNoPrintedFlashbackUnderTheJailer)
