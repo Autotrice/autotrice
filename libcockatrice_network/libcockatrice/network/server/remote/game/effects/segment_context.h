@@ -138,6 +138,11 @@ struct SegmentContext
     /// far, and the question count), so an unless the plan reaches late carries on from them.
     QMap<int, rules::ManaPool> unlessPoolLeft;
     int unlessQuestions = 0;
+    /// t8-818a: the roll / offer / random-charm counters the expansion ended on, so a later Repeat pass expanded at
+    /// its marker reads fresh rolls (the card keeps each roll under its index) instead of the first pass's.
+    int rollsPlanned = 0;
+    int offersPlanned = 0;
+    int randomCharmsPlanned = 0;
 };
 
 } // namespace resolvesegment

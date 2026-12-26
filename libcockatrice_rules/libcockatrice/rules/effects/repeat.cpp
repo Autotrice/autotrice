@@ -21,6 +21,8 @@
 #include "../script_support.h"
 #include "../static_condition.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -80,7 +82,7 @@ bool splicedPassBlocker(const ScriptAbility &link)
     if (asksRememberedExileMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
-    static const QSet<QString> rolls = {"RollDice", "FlipCoin", "Clash", "GenericChoice", "RepeatEach", "Repeat"};
+    static const QSet<QString> rolls = {"Clash", "RepeatEach", "Repeat"};
     if (rolls.contains(link.api)) {
         return true;
     }
@@ -89,6 +91,14 @@ bool splicedPassBlocker(const ScriptAbility &link)
         return true;
     }
     return false;
+}
+
+/// t8-818a: an API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
+/// the resolver expands the later passes at the marker (`__RepeatLate`) instead of splicing the raw SVars.
+bool lateExpandableApi(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin") ||
+           link.api == QLatin1String("GenericChoice");
 }
 
 /// Planned remembered producers: which Remember/Imprint keys a pass link may use, by API.
@@ -324,6 +334,18 @@ bool checkStop(const ScriptAbility &repeat,
             break;
         }
     }
+    const bool lateExpanded =
+        std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) { return lateExpandableApi(link); });
+    if (lateExpanded) {
+        // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
+        // not modelled by that expansion.
+        for (const ScriptAbility &link : pass) {
+            if (link.has(QStringLiteral("ValidTgts"))) {
+                reasons << QStringLiteral("repeat:late-pass:ValidTgts");
+                break;
+            }
+        }
+    }
     bool setCheck = false;
     if (!svarKey.isEmpty() && (!defined.isEmpty() || !present.isEmpty())) {
         refuse(QStringLiteral("both")); // the SVar check and a RepeatDefined$/RepeatPresent$ check are not combined
@@ -416,7 +438,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                                           // T8-514: a pass, then "repeat?" between passes
                                           "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
-                                          "__RepeatPass", "__RepeatLinks"};
+                                          "__RepeatPass", "__RepeatLinks", "__RepeatLate"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString head = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
     QList<ScriptAbility> pass;
@@ -445,7 +467,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     if (repeatOptional) {
         // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
         for (const ScriptAbility &link : pass) {
-            if (splicedPassBlocker(link) || !plainInOptionalPass(link.api)) {
+            if (splicedPassBlocker(link) || lateExpandableApi(link) || !plainInOptionalPass(link.api)) {
                 reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
             }
         }
