@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -353,6 +354,18 @@ TEST(T8CipherScript, ExpandsIntoEncodeAndCombatDamageTriggers)
     EXPECT_TRUE(face.svars.value(QStringLiteral("CipherCast")).contains(QStringLiteral("CopyCard$ True")));
 }
 
+TEST(T8CipherScript, EncodingIsUntargetedAndOptionalAndTheCastGoesToTheCreaturesController)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
+    const rules::CardFace &face = script.faces[0];
+    const QString encode = face.svars.value(QStringLiteral("CipherExile"));
+    EXPECT_FALSE(encode.contains(QStringLiteral("ValidTgts")));
+    EXPECT_TRUE(encode.contains(QStringLiteral("Optional$ True")));
+    const rules::TriggerSpec cast = rules::TriggerSpec::parse(face.triggers[1]);
+    EXPECT_TRUE(cast.unsupported.isEmpty()) << cast.unsupported.join(",").toStdString();
+    EXPECT_EQ(cast.optionalDecider, rules::TriggerSpec::TriggerPlayer::TriggeredSourceController);
+}
+
 TEST(T8CipherScript, ASpellCipherIsSupportedAndACreatureCipherStaysManual)
 {
     const rules::CardScript spell = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
@@ -382,13 +395,31 @@ TEST_F(CipherTest, ResolvingTheSpellOffersTheEncodeAndTheLinkNamesTheCreature)
 
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr) << "the resolved spell offers the encode";
-    ASSERT_EQ(arrow(players[0], offer, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    answerPrompt(players[0], 0); // yes, encode
+    answerPrompt(players[0], 0); // the creature
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     const auto links = hauntLinks(game);
     ASSERT_EQ(links.size(), 1);
     EXPECT_EQ(links.first().first, bear->getId());
+}
+
+TEST_F(CipherTest, EncodingIsOptionalAndTheControllerMayDecline)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    put(players[0], QStringLiteral("Test Cipher"), ZoneNames::HAND);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Cipher"), ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << "no target arrow is needed to encode";
+    answerPrompt(players[0], 1); // no
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
 
 TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyard)
@@ -416,9 +447,10 @@ TEST_F(CipherTest, TheEncodedCreatureDealingCombatDamageToAPlayerOffersAFreeCopy
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     Server_Card *encode = offerOn(players[0]);
     ASSERT_NE(encode, nullptr);
-    ASSERT_EQ(arrow(players[0], encode, bear), Response::RespOk);
     GameEventStorage encodeGes;
     ASSERT_EQ(resolve(players[0], encode, encodeGes), Response::RespOk);
+    answerPrompt(players[0], 0); // yes, encode
+    answerPrompt(players[0], 0); // the creature
     ASSERT_EQ(hauntLinks(game).size(), 1);
 
     game->setActivePhase(5); // declare attackers
@@ -467,9 +499,10 @@ TEST_F(CipherTest, AnUnencodedCreatureDealingDamageOffersNothing)
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     Server_Card *encode = offerOn(players[0]);
     ASSERT_NE(encode, nullptr);
-    ASSERT_EQ(arrow(players[0], encode, bear), Response::RespOk);
     GameEventStorage encodeGes;
     ASSERT_EQ(resolve(players[0], encode, encodeGes), Response::RespOk);
+    answerPrompt(players[0], 0); // yes, encode
+    answerPrompt(players[0], 0); // the creature
 
     game->setActivePhase(5);
     Command_DeclareAttacker attack;
