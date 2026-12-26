@@ -371,7 +371,8 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     // after the dungeon, also a token script.
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
-            return store({script, 0});
+            // A double-faced token script (an Incubator token) shows the face it was turned to.
+            return store({script, qMax(0, script->faceIndex(card->getActiveFace()))});
         }
     }
     // RING-TEMPTS: the Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
@@ -820,7 +821,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
 
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
-        return store(token ? &token->faces[0] : nullptr);
+        return store(token ? &token->faces[qMax(0, token->faceIndex(card->getActiveFace()))] : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
@@ -4280,7 +4281,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 bool namesKnown = true;
                 out.types.known = true;
                 out.names.manaValues.known = true;
+                out.colors.known = true;
                 for (const rules::CardFacts &cf : list) {
+                    out.colors.known = out.colors.known && cf.colorsKnown;
+                    for (const QString &color : cf.colors) {
+                        if (!out.colors.colors.contains(color)) {
+                            out.colors.colors.append(color);
+                        }
+                    }
                     if (cf.nameKnown) {
                         if (!out.names.names.contains(cf.name)) {
                             out.names.names.append(cf.name);
