@@ -3668,11 +3668,12 @@ QString ManaTapper::undo(Server_Game *game,
                                           : nullptr;
         Server_CardZone *companionIn =
             record.companionRecorded ? player->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
-        const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
-                                   : companionIn           ? companionIn->getCard(record.cardId)
-                                   : foretoldIn            ? foretoldIn->getCard(record.cardId)
-                                   : stack                 ? stack->getCard(record.cardId)
-                                                           : nullptr;
+        const Server_Card *spell = record.turnedUpRecorded || record.unlockedRecorded
+                                       ? (table ? table->getCard(record.cardId) : nullptr)
+                                   : companionIn ? companionIn->getCard(record.cardId)
+                                   : foretoldIn  ? foretoldIn->getCard(record.cardId)
+                                   : stack       ? stack->getCard(record.cardId)
+                                                 : nullptr;
         if (record.foretoldRecorded && (!spell || !spell->getFaceDown() || spell->getForetoldEpoch() < 0)) {
             return QStringLiteral("the foretold card is no longer in exile");
         }
@@ -3684,6 +3685,9 @@ QString ManaTapper::undo(Server_Game *game,
         }
         if (record.turnedUpRecorded && (!spell || spell->getName() != record.cardName)) {
             return QStringLiteral("the permanent turned face up is no longer on the battlefield");
+        }
+        if (record.unlockedRecorded && (!spell || spell->getName() != record.cardName)) {
+            return QStringLiteral("the Room is no longer on the battlefield");
         }
         if (record.turnedUpRecorded && spell->getFaceDown()) {
             return QStringLiteral("%1 was turned face down since").arg(record.cardName);
@@ -4134,6 +4138,15 @@ QString ManaTapper::undo(Server_Game *game,
             event.set_card_id(permanent->getId());
             event.set_face_down(true);
             ges.enqueueGameEvent(event, player->getPlayerId());
+        }
+    }
+    if (record.unlockedRecorded && record.kind == ManaRecord::PayCost && table) {
+        // ROOM-UNLOCK: the door closes again and the Room shows the face it showed before.
+        if (Server_Card *room = table->getCard(record.cardId); room && room->getUnlockedDoors() != record.doorsBefore) {
+            room->setUnlockedDoors(record.doorsBefore);
+            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, room->getId(), AttrActiveFace,
+                                      record.doorFaceBefore);
+            serverrules::invalidateActiveEvalCache(game);
         }
     }
     // KW-MAYFLASHSAC: the mark is only ever set by a payment, so undoing the payment takes it back.
