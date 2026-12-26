@@ -24,6 +24,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_cant_actions.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -486,8 +487,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        if (hand->getCards().isEmpty()) {
-            // Nothing to discard, but the creature still connived (CR 701.50a): announce it.
+        if (hand->getCards().isEmpty() || !serverrules::canDiscard(controller, ctx.caster)) {
+            // Nothing to discard (or a "can't discard" static stops this cause making the player), but the creature
+            // still connived (CR 701.50a): announce it.
             out.effects.append(
                 std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0, 0));
             chainNext();
@@ -759,6 +761,14 @@ public:
                                    .arg(restParam(rest));
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
+        }
+        if (!serverrules::canDiscard(controller, ctx.caster)) {
+            // The discard can't be asked up front here; a "can't discard" static stops it, so it stays manual.
+            const QString reason = QStringLiteral("a static stops %1 discarding; resolve it by hand")
+                                       .arg(controller->getPlayerName());
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         QList<int> discardIds;
         int drawnDiscards = 0;
