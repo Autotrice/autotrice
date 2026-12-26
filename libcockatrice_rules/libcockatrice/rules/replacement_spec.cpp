@@ -2943,6 +2943,33 @@ static bool parseRepeatEvent(const CardFace &face, const ScriptAbility &r, int &
     return true;
 }
 
+/// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar> | ReplacementResult$
+/// Updated` whose body is the one-land pick from the exiled cards onto the battlefield tapped (Averna). Any other body
+/// or recipient is not read.
+static bool parseCascadeLand(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Description", "ReplacementResult"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Cascade") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Hidden", "Origin", "ChooseFromDefined", "ChangeNum", "Destination", "Tapped"};
+    const auto is = [&](const QString &key, const QString &value) {
+        return body.param(key).trimmed() == value;
+    };
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           onlyKeys(body, bodyKeys) && is(QStringLiteral("Hidden"), QStringLiteral("True")) &&
+           is(QStringLiteral("Origin"), QStringLiteral("Exile")) &&
+           is(QStringLiteral("ChooseFromDefined"), QStringLiteral("ReplacedCards.Land")) &&
+           is(QStringLiteral("ChangeNum"), QStringLiteral("1")) &&
+           is(QStringLiteral("Destination"), QStringLiteral("Battlefield")) &&
+           is(QStringLiteral("Tapped"), QStringLiteral("True"));
+}
+
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
 /// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
 static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
@@ -5126,6 +5153,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Mill", MillEvent},
         {"Proliferate", ProliferateEvent},
         {"Explore", ExploreEvent},
+        {"Cascade", CascadeEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -5335,6 +5363,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseRepeatEvent(face, line, spec.repeatTimes)) {
         spec.kind = RepeatEventLine;
+        return spec;
+    }
+
+    if (parseCascadeLand(face, line)) {
+        spec.kind = CascadeLandLine;
         return spec;
     }
 

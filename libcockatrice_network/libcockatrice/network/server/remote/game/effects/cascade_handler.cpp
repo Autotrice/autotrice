@@ -16,6 +16,8 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -29,6 +31,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -44,6 +47,56 @@ const QString kFamily = QStringLiteral("Cascade");
 constexpr int kMaxRevealed = 150;
 const QString kCastKey = QStringLiteral("cast");
 const QString kDeclineKey = QStringLiteral("decline");
+const QString kNoLandKey = QStringLiteral("noland");
+const QString kLandKeyPrefix = QStringLiteral("land:");
+
+/// t8-638b: what the cascade replacement lines in play say about @p player's cascade. `landLine` is true when a
+/// face-up battlefield `CascadeLandLine` of @p player's own offers the land pick; `unknown` names a holder of any
+/// other line for the Cascade event (or an Effect's), which keeps the cascade manual.
+struct CascadeLines
+{
+    bool landLine = false;
+    const Server_Card *unknown = nullptr;
+};
+
+CascadeLines cascadeLinesOf(const EffectPlanContext &ctx, const Server_Player *player)
+{
+    CascadeLines out;
+    if (ctx.players.isEmpty() || !ctx.players.first()->getGame()) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(ctx.players.first()->getGame(), *ctx.library);
+    for (Server_Player *holder : ctx.players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*ctx.library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & rules::ReplacementSpec::CascadeEvent) || spec.isInert()) {
+                    continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::CascadeLandLine) {
+                    out.landLine = out.landLine || holder == player; // `ValidPlayer$ You`: only its holder's cascade
+                } else {
+                    out.unknown = out.unknown ? out.unknown : permanent;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source :
+         serverrules::effectReplacementSources(ctx.players.first()->getGame(), *ctx.library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if ((spec.events & rules::ReplacementSpec::CascadeEvent) && !spec.isInert()) {
+                out.unknown = out.unknown ? out.unknown : source.card; // an Effect's line is never applied
+            }
+        }
+    }
+    return out;
+}
 
 QVariantList toVariants(const QList<int> &ids)
 {
@@ -121,6 +174,8 @@ struct CascadeResult
     QStringList revealedNames; ///< their names, for the public notice
     int foundId = -1;
     QString foundName;
+    QString landName;
+    int landId = -1; ///< the land put onto the battlefield tapped (a CascadeLandLine); not bottomed
     bool cast = false; ///< the found card is cast (onto the stack) rather than put on the bottom
 };
 
@@ -156,11 +211,29 @@ public:
         }
         effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
         QList<int> rest = result.revealed;
+        if (result.landId >= 0) {
+            rest.removeAll(result.landId);
+        }
         if (result.cast && result.foundId >= 0) {
             rest.removeAll(result.foundId);
         }
         for (int id : result.revealed) {
             moveFromLibrary(player, ges, id, exile, 0);
+        }
+        bool landPlaced = false;
+        if (result.landId >= 0) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (table && exile->getCard(result.landId)) {
+                CardToMove move;
+                move.set_card_id(result.landId);
+                move.set_tapped(true);
+                landPlaced = mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) ==
+                                 Response::RespOk &&
+                             table->getCard(result.landId) != nullptr;
+            }
+            if (!landPlaced) {
+                rest.append(result.landId); // it stays among the cards that go to the bottom
+            }
         }
         bool found = false;
         QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
@@ -199,6 +272,7 @@ public:
         step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("found"), found ? result.foundId : -1);
         step.data.insert(QStringLiteral("foundZone"), foundZone);
+        step.data.insert(QStringLiteral("land"), landPlaced ? result.landId : -1);
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
         QStringList offers;
         for (const auto &offer : castOffers) {
@@ -218,6 +292,9 @@ public:
         QString reason = QStringLiteral("%1 exiled %2 (%3)")
                              .arg(player->getPlayerName(), QString::number(result.revealed.size()),
                                   result.revealedNames.join(QStringLiteral(", ")));
+        if (landPlaced) {
+            reason += QStringLiteral(", put %1 onto the battlefield tapped").arg(result.landName);
+        }
         if (found) {
             reason += QStringLiteral(" and cast %1 for free").arg(result.foundName);
         } else if (result.foundId >= 0) {
@@ -295,8 +372,47 @@ public:
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
         }
+        const CascadeLines lines = cascadeLinesOf(ctx, player);
+        if (lines.unknown) {
+            return QStringLiteral("%1 changes how cascade works; resolve it by hand").arg(nameOf(lines.unknown));
+        }
         CascadeResult result;
         result.player = player;
+        if (lines.landLine) {
+            // As you cascade, after the last card is exiled and before the cast question (Averna): a land among them.
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = player->getPlayerId();
+            spec.min = 1;
+            spec.max = 1;
+            spec.text = QStringLiteral("Cascade: put a land card from among the exiled cards onto the battlefield tapped?");
+            QMap<QString, const Server_Card *> landByKey;
+            for (const Server_Card *card : revealed) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                if (!facts.types.contains(QStringLiteral("Land"))) {
+                    continue;
+                }
+                PromptOption option;
+                option.key = kLandKeyPrefix + QString::number(card->getId());
+                option.label = QStringLiteral("Put %1 onto the battlefield tapped").arg(card->getName());
+                spec.options.append(option);
+                landByKey.insert(option.key, card);
+            }
+            if (!landByKey.isEmpty()) { // no land among them: the optional step is skipped without a question
+                PromptOption none;
+                none.key = kNoLandKey;
+                none.label = QStringLiteral("Don't put a land onto the battlefield");
+                spec.options.append(none);
+                QStringList keys;
+                if (!ctx.ask(spec, keys)) {
+                    return {};
+                }
+                if (const Server_Card *land = landByKey.value(keys.value(0))) {
+                    result.landId = land->getId();
+                    result.landName = land->getName();
+                }
+            }
+        }
         if (found) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
@@ -341,6 +457,13 @@ public:
                 return QStringLiteral("the cascaded card has left %1").arg(p->getPlayerName());
             }
         }
+        const int land = step.data.value(QStringLiteral("land"), -1).toInt();
+        if (land >= 0) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            if (!table || !table->getCard(land)) {
+                return QStringLiteral("the land put onto the battlefield by the cascade has left it");
+            }
+        }
         const QList<int> library = libraryIds(deck);
         const QList<int> restIds = fromVariants(step.data.value(QStringLiteral("rest")));
         for (int id : restIds) {
@@ -377,6 +500,10 @@ public:
         if (found >= 0) {
             Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
             moveToLibrary(p, ges, zone, found, 0);
+        }
+        const int land = step.data.value(QStringLiteral("land"), -1).toInt();
+        if (land >= 0) {
+            moveToLibrary(p, ges, p->getZones().value(ZoneNames::TABLE), land, 0);
         }
         arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("revealed"))));
     }
