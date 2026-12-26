@@ -40,10 +40,9 @@ TEST(RepeatEachRememberedT8819, ActivatedAbilityHeadIsNotStale)
 
 TEST(RepeatEachRememberedT8819, SubAbilityStillStale)
 {
-    const QStringList r =
-        reasonsOf("SP$ Draw | NumCards$ 1 | SubAbility$ Loop",
-                  (QByteArray("SVar:Loop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ ShuffleHand\n") +
-                   kBody)
-                      .constData());
+    const QStringList r = reasonsOf(
+        "SP$ Draw | NumCards$ 1 | SubAbility$ Loop",
+        (QByteArray("SVar:Loop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ ShuffleHand\n") + kBody)
+            .constData());
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:Remembered.stale"))) << r.join(",").toStdString();
 }
