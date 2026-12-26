@@ -4625,9 +4625,15 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             int value = asked.number.min;
                             if (asked.number.random) {
                                 // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
-                                value = plan.chosenNumber
-                                            ? *plan.chosenNumber
-                                            : static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                // The plan is rebuilt after each later answer, so the draw is kept on the card.
+                                if (item.card && item.card->getPendingEnterDraw()) {
+                                    value = *item.card->getPendingEnterDraw();
+                                } else {
+                                    value = static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                    if (item.card) {
+                                        item.card->setPendingEnterDraw(value);
+                                    }
+                                }
                             } else if (asked.number.unbounded || asked.number.min != asked.number.max) {
                                 const PromptSpec pspec =
                                     effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
@@ -5023,6 +5029,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenParity.isEmpty()) {
             effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
         }
+        card->setPendingEnterDraw(std::nullopt);
         if (plan.chosenNumber) {
             effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
                                               undoSteps);

@@ -1625,6 +1625,8 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
                 // t8-765: `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
+                // The context is reused across watchers, so reset it for each one.
+                context.spell.card.chosenEvenOdd.reset();
                 if (watcher.card && !watcher.card->getChosenParity().isEmpty()) {
                     context.spell.card.chosenEvenOdd = watcher.card->getChosenParity() == QLatin1String("Even");
                 }

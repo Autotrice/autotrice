@@ -194,7 +194,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         return Response::RespOk;
     }
     if (spec.evenOddChoice) {
-        if (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even")) {
+        if (keys.isEmpty() || (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even"))) {
             return Response::RespContextError;
         }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);

@@ -48,8 +48,14 @@ class QuietRng : public RNG_Abstract
 {
 public:
     bool high = false;
+    int calls = 0;
+    bool counting = false; ///< every draw is one higher than the last, so a re-draw shows
     unsigned int rand(int min, int max) override
     {
+        ++calls;
+        if (counting) {
+            return static_cast<unsigned int>(min + (calls - 1) % (max - min + 1));
+        }
         return static_cast<unsigned int>(high ? max : min);
     }
 };
@@ -106,6 +112,14 @@ const char *kScripts[][2] = {
     {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:4/4\n"},
+    {"watcher", "Name:Test Parity Watcher\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                "T:Mode$ SpellCast | ValidCard$ Card.cmcChosenEvenOdd | ValidActivatingPlayer$ Opponent | "
+                "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                "SVar:TrigDraw:DB$ Draw | Defined$ You\n"},
+    {"drawthenask", "Name:Test Draw Then Ask\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                    "K:ETBReplacement:Other:ChooseNum\n"
+                    "SVar:ChooseNum:DB$ ChooseNumber | Min$ 1 | Max$ 9 | Defined$ You | Random$ True\n"
+                    "K:Devour:1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -122,7 +136,8 @@ QString forgeScript(const char *path)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Zap One",
+    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Parity Watcher", "Test Draw Then Ask",
+                             "Test Zap One",
                              "Test Zap Two", "Test Zap Four", "Test Raise", "Test Bear"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
@@ -557,6 +572,66 @@ TEST_F(ChosenAttributeTest, GollumsTriggerReadsTheParityItStored)
     Server_Card *even = place(players[1], "Test Zap Two", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[1], even, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     EXPECT_EQ(offers(), 1);
+
+    // The offered trigger resolves: its Charm modes are asked and the picked one runs.
+    Server_Card *offered = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offered = card;
+        }
+    }
+    ASSERT_NE(offered, nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offered), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the Charm asks for a mode";
+    ASSERT_EQ(pick("Draw a card."), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+}
+
+// One cast event, two watchers: the one that stored a parity must not hand it to the one that stored none.
+TEST_F(ChosenAttributeTest, AWatcherWithoutAStoredParityDoesNotReadAnotherWatchersParity)
+{
+    startGame();
+    Server_Card *gollum = enter("Gollum, Riddle Master");
+    ASSERT_NE(gollum, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(pick("Even"), Response::RespOk);
+    ASSERT_NE(place(players[0], "Test Parity Watcher", ZoneNames::TABLE), nullptr) << "chose nothing";
+
+    Server_Card *even = place(players[1], "Test Zap Two", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], even, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const QList<Server_Card *> found = offers(players[0]);
+    ASSERT_EQ(found.size(), 1) << "only the Gollum has a parity to compare";
+}
+
+// A random draw is kept when another choice on the same permanent pauses the entry and the plan is rebuilt.
+TEST_F(ChosenAttributeTest, ARandomDrawSurvivesTheEntryBeingReplanned)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *spell = place(players[0], "Test Draw Then Ask", ZoneNames::STACK);
+    testRng.counting = true;
+    const int callsBefore = testRng.calls;
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the devour is asked";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    Server_Card *card = onTable(players[0], "Test Draw Then Ask");
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(card->getChosenNumber().has_value());
+    EXPECT_EQ(testRng.calls - callsBefore, 1) << "one draw, however often the entry was planned";
+}
+
+TEST_F(ChosenAttributeTest, HaktosKeepsTheLowestDrawnValueToo)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *haktos = enter("Haktos the Unscarred");
+    ASSERT_NE(haktos, nullptr);
+    EXPECT_EQ(haktos->getChosenNumber(), std::optional<int>(2));
+    EXPECT_EQ(protectionOf(server, haktos), "Protection:Card.cmcNE2,Emblem");
+    EXPECT_FALSE(mayTarget("Test Zap One", haktos));
+    EXPECT_TRUE(mayTarget("Test Zap Two", haktos));
+    EXPECT_FALSE(mayTarget("Test Zap Four", haktos));
 }
 
 TEST_F(ChosenAttributeTest, HaktosDrawsItsNumberAndKeepsOnlyThatManaValue)
