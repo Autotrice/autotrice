@@ -125,7 +125,8 @@ TEST(T8738Despoiler, TheRealCardHasNoReason)
     if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(f.readAll())).faces[0]);
+    const rules::FaceSupport support =
+        rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(f.readAll())).faces[0]);
     QStringList reasons = support.vetoReasons;
     for (const rules::AbilitySupport &a : support.abilities) {
         reasons.append(a.reasons);

@@ -6770,9 +6770,9 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
 }
 
 /// A `Static$ True` ChangesZone line on the permanent itself as it enters the battlefield whose chain is one
-/// `AB$ PutCounter` on that permanent paying a Cost$ ("As CARDNAME enters, you may pay ...: it enters with N counters").
-/// The server offers it as an ordinary enters trigger, so the cost prompt is the usual one. Any other chain (a
-/// target, a SubAbility, another effect) is not this shape and keeps the static refusal.
+/// `AB$ PutCounter` on that permanent paying a Cost$ ("As CARDNAME enters, you may pay ...: it enters with N
+/// counters"). The server offers it as an ordinary enters trigger, so the cost prompt is the usual one. Any other chain
+/// (a target, a SubAbility, another effect) is not this shape and keeps the static refusal.
 bool staticEntersCostOffer(const CardFace &face, const ScriptAbility &trigger)
 {
     static const QSet<QString> lineKeys = {"Origin",  "Destination",        "ValidCard", "Static",
@@ -6792,7 +6792,8 @@ bool staticEntersCostOffer(const CardFace &face, const ScriptAbility &trigger)
     if (!origin.isEmpty() && origin != QLatin1String("Any")) {
         return false;
     }
-    const ScriptAbility root = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    const ScriptAbility root =
+        ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
     static const QSet<QString> rootKeys = {"Cost", "Defined", "CounterType", "CounterNum", "SpellDescription"};
     if (!root.isValid() || root.kind != QLatin1String("AB") || root.api != QLatin1String("PutCounter") ||
         root.param(QStringLiteral("Cost")).trimmed().isEmpty() ||
