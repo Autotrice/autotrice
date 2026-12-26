@@ -364,6 +364,10 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// `RememberCostMana$ True` (Jeweled Amulet): the mana CostPayer spent on the last activation, one count per type in
+    /// `WUBRGC` order (as manaSpent; empty: none noted), read by `Produced$ Special LastNotedType`. Overwritten by each
+    /// note. Z: as chosenColor; R: no; U: yes (whole-struct snapshot).
+    QList<int> notedMana;
     /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
     /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
     int chosenPlayerId = -1;
@@ -2141,6 +2145,14 @@ public:
     const QString &getChosenType() const
     {
         return rules.chosenType;
+    }
+    const QList<int> &getNotedMana() const
+    {
+        return rules.notedMana;
+    }
+    void setNotedMana(const QList<int> &noted)
+    {
+        rules.notedMana = noted;
     }
     const QString &getChosenColor() const
     {

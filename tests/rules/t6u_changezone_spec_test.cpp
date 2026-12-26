@@ -61,7 +61,9 @@ TEST(T6uChangezoneTest, SideboardWishWithUnreadParametersStaysManual)
     // Taking control only reads a move onto the battlefield.
     EXPECT_FALSE(supported("Origin$ Sideboard | Destination$ Hand | ChangeType$ Card.YouOwn | ChangeNum$ 1 | "
                            "GainControl$ True | Hidden$ True"));
-    // Two origins at once (outside the game or exile) are read one zone at a time only.
-    EXPECT_FALSE(supported("Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Artifact.YouOwn | "
+    // One pick from outside the game or exile is read since #4072 (Karn, the Great Creator), but only to the hand.
+    EXPECT_TRUE(supported("Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Artifact.YouOwn | "
+                          "ChangeNum$ 1 | Hidden$ True"));
+    EXPECT_FALSE(supported("Origin$ Sideboard,Exile | Destination$ Battlefield | ChangeType$ Artifact.YouOwn | "
                            "ChangeNum$ 1 | Hidden$ True"));
 }

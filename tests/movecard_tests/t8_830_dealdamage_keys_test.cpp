@@ -377,17 +377,19 @@ TEST(T8830, SelfDestruct)
     expectNoReason("s/self_destruct.txt", "DamageSource");
 }
 
-// Still manual: a reflexive trigger's `Spawner>TriggeredCardLKICopy` and a dying creature's last-known copy (the server
-// keeps no last-known information, so it could only ever refuse at resolve).
-TEST(T8830, HalanaAndStalkingVengeanceStayRefused)
+// Still manual: a reflexive trigger's `Spawner>TriggeredCardLKICopy`.
+TEST(T8830, HalanaStaysRefused)
 {
-    for (const char *file : {"h/halana_kessig_ranger.txt", "s/stalking_vengeance.txt"}) {
-        const QString text = realScript(QString::fromLatin1(file));
-        if (text.isEmpty()) {
-            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-        }
-        EXPECT_TRUE(reasonsOfText(text).join(QLatin1Char(' ')).contains(QLatin1String("DamageSource"))) << file;
+    const QString text = realScript(QStringLiteral("h/halana_kessig_ranger.txt"));
+    if (text.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
+    EXPECT_TRUE(reasonsOfText(text).join(QLatin1Char(' ')).contains(QLatin1String("DamageSource")));
+}
+// A creature that died deals the damage as it last was, read since #4048.
+TEST(T8830, StalkingVengeance)
+{
+    expectNoReason("s/stalking_vengeance.txt", "DamageSource");
 }
 TEST(T8830, ThorinMountainKing)
 {
