@@ -4333,8 +4333,8 @@ std::optional<int> costTally(const rules::CostModifier &mod,
                     continue;
                 }
                 const auto *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
-                rules::CardFacts facts = serverrules::factsOf(library, target, owner == controller,
-                                                              target == source, false, source);
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, target, owner == controller, target == source, false, source);
                 facts.ownerKnown = true;
                 facts.youOwn = owner == controller;
                 const rules::Match match = mod.tallySelector.matches(facts);

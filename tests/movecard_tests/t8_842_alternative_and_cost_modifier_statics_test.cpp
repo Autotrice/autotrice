@@ -32,12 +32,13 @@ QString reasonsOf(const char *text)
 // Battlefield Thaumaturge: one less for each creature the spell targets.
 TEST(T8842Statics, ReduceCostPerTargetedCreatureIsRead)
 {
-    EXPECT_EQ(reasonsOf("Name:A\nManaCost:1 U\nTypes:Creature Human Wizard\n"
-                        "S:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl,Sorcery.YouCtrl | Relative$ True | Type$ Spell | "
-                        "Amount$ ReduceCost | EffectZone$ All | Description$ x\n"
-                        "SVar:ReduceCost:TargetedObjectsDistinct$Valid Creature.inZoneBattlefield\n")
-                  .toStdString(),
-              "");
+    EXPECT_EQ(
+        reasonsOf("Name:A\nManaCost:1 U\nTypes:Creature Human Wizard\n"
+                  "S:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl,Sorcery.YouCtrl | Relative$ True | Type$ Spell | "
+                  "Amount$ ReduceCost | EffectZone$ All | Description$ x\n"
+                  "SVar:ReduceCost:TargetedObjectsDistinct$Valid Creature.inZoneBattlefield\n")
+            .toStdString(),
+        "");
 }
 
 TEST(T8842Statics, TargetedSelectorTallyKeepsItsSelector)
@@ -75,11 +76,12 @@ TEST(T8842Statics, FiveColorCostForYourSpellsIsRead)
 // Dream Halls: a battlefield permanent's discard cost for any spell is read.
 TEST(T8842Statics, DiscardCostForAnySpellIsRead)
 {
-    EXPECT_EQ(reasonsOf("Name:A\nManaCost:3 U U\nTypes:Enchantment\n"
-                        "S:Mode$ AlternativeCost | ValidSA$ Spell | Cost$ Discard<1/Card.SharesColorWith/color sharing> | "
-                        "Description$ x\n")
-                  .toStdString(),
-              "");
+    EXPECT_EQ(
+        reasonsOf("Name:A\nManaCost:3 U U\nTypes:Enchantment\n"
+                  "S:Mode$ AlternativeCost | ValidSA$ Spell | Cost$ Discard<1/Card.SharesColorWith/color sharing> | "
+                  "Description$ x\n")
+            .toStdString(),
+        "");
 }
 
 // Still refused: a Command-zone source (Vanguard), two discard picks (Foil), and activated-ability alternatives.
