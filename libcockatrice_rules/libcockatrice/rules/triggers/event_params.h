@@ -121,9 +121,8 @@ inline bool playerFilter(const QString &text,
         // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
         // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
         return false;
-    } else if (words == PlayerWords::Base ||
-               ((words == PlayerWords::Event || words == PlayerWords::Cast) &&
-                base == QLatin1String("Player.EnchantedController"))) {
+    } else if (words == PlayerWords::Base || ((words == PlayerWords::Event || words == PlayerWords::Cast) &&
+                                              base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
     } else if (base == QLatin1String("Player.isMonarch")) {
         out = TriggerSpec::PlayerFilter::Monarch;
