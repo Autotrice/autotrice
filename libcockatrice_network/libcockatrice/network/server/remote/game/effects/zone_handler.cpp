@@ -135,6 +135,32 @@ bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &c
     if (spec.withCountersAmountExpr.isEmpty()) {
         return true;
     }
+    // t8-926: `Spawner>TriggeredCard$CardCounters.TYPE[/Minus.N]` inside a delayed trigger's chain: the counters the
+    // card that set off the spawning trigger had (its last-known information), less N, never below 0 (Nine-Lives
+    // Familiar). The delayed trigger's own event has no card, so evalAmount can't read it.
+    if (ctx.spell && ctx.spell->hasSpawnerEvent() && ctx.spell->getSpawnerEvent().cardLki) {
+        const QString text = spec.withCountersAmountExpr.trimmed();
+        const rules::CardFace *spellFace =
+            ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
+        static const QRegularExpression shape(
+            QStringLiteral("^Spawner>TriggeredCard\\$CardCounters\\.(\\w+)(?:/(Minus|Plus)\\.(\\d+))?$"));
+        const QRegularExpressionMatch match = shape.match(body);
+        if (match.hasMatch()) {
+            const rules::CardFacts &lki = *ctx.spell->getSpawnerEvent().cardLki;
+            if (!lki.countersKnown) {
+                return false;
+            }
+            int value = lki.counters.value(match.captured(1), 0);
+            if (!match.captured(2).isEmpty()) {
+                const int delta = match.captured(3).toInt();
+                value += match.captured(2) == QLatin1String("Minus") ? -delta : delta;
+            }
+            amount = std::max(value, 0);
+            return true;
+        }
+    }
     if (!effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &amount)) {
         return false;
     }
