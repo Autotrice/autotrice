@@ -274,7 +274,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     if (source->getFaceDown()) {
                         continue;
                     }
-                    const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                    const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
                     if (face) {
                         collectRemovers(player, source, face);
                     }
@@ -292,7 +292,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                         if (source->getFaceDown()) {
                             continue;
                         }
-                        const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                        const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
                         if (face) {
                             collectOffBoardRemovers(player, source, face, zoneWord);
                         }

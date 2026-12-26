@@ -181,7 +181,9 @@ QStringList keywordsSoFar(Server_Game *game,
 {
     QStringList list;
     if (loss.kind == AbilityLossKind::None) {
-        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
+        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
             list = chosen.script->faces[qMax(0, chosen.face)].keywords;
         }
     }
@@ -238,7 +240,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
 {
     const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
     const bool ownPermanentLine =
-        !line.effect && line.source && serverrules::printedFaceOf(library, line.source) == line.face;
+        !line.effect && line.source && serverrules::textBoxFaceOf(library, line.source) == line.face;
 
     if (rules::isChosenColorProtection(keyword)) {
         if (!ownPermanentLine) {
@@ -372,6 +374,11 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
 
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    const Server_CardZone *zone = card->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+        return swapped->keywords; // EXCHANGE-TEXT-BOX
+    }
     if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
         return chosen.script->faces[qMax(0, chosen.face)].keywords;
     }
@@ -503,7 +510,7 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
                                                   ? nullptr
-                                                  : serverrules::printedFaceOf(library, source);
+                                                  : serverrules::textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }

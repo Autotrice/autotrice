@@ -4910,7 +4910,7 @@ int loseManaConvertFor(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -6089,7 +6089,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
             if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -9814,6 +9814,16 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+QList<TextBoxSwap> &Server_Game::textBoxSwaps()
+{
+    return rules->textBoxSwaps;
+}
+
+const QList<TextBoxSwap> &Server_Game::textBoxSwaps() const
+{
+    return rules->textBoxSwaps;
 }
 
 void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)

@@ -25,6 +25,7 @@ struct ZoneBatchCard
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
     rules::CardFacts facts; ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
+    int zoneChanges = -1;   ///< its zone-change count before the move (a swap's LKI key); -1 unknown
     int controllerId = -1;  ///< the battlefield it was on or went to; else its owner; -1 unknown
     int ownerId = -1;       ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
 };

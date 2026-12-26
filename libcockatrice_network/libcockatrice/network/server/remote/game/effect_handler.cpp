@@ -112,6 +112,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeChangeTextHandler());
+    add(effecthandlers::makeExchangeTextBoxHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makeAttackEnlistHandler());

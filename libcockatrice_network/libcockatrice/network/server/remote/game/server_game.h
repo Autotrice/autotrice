@@ -81,6 +81,7 @@ enum class DutyMoment;
 struct CombatAdvance;
 struct EffectsBeforeDeaths;
 struct EffectStatic;
+struct TextBoxSwap;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
@@ -1276,6 +1277,10 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
+    /// ignored by serverrules::faceOf.
+    QList<TextBoxSwap> &textBoxSwaps();
+    const QList<TextBoxSwap> &textBoxSwaps() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
     /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an
