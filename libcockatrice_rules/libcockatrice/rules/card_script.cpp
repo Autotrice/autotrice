@@ -829,6 +829,112 @@ void rewriteAnnouncedCosts(CardFace &face)
     face = rewritten;
 }
 
+/// HAND-EXILE-DISCOUNT (the March cycle): "as an additional cost to cast this spell, you may exile any number of
+/// <valid> cards from your hand. This spell costs {2} less to cast for each card exiled this way." Forge writes it as
+/// `Announce$ N` on the one spell line (`SVar:N:Number$0`), a self `RaiseCost` of `ExileFromHand<Y/<valid>/...>` with
+/// `SVar:Y:SVar$N`, and a self `Relative$ True` `ReduceCost` whose amount is `SVar:Z:SVar$Y/Times.2`. It becomes
+/// `K:HandExileDiscount:<valid>`: the payer picks the cards as the spell is paid, each one covers {2} generic, and N
+/// reads the number exiled (the count the payment records as the convoked number, which no spell with this keyword
+/// can otherwise have). A shape this can't write is left as it was.
+void rewriteHandExileDiscount(CardFace &face)
+{
+    int spellIndex = -1;
+    int spells = 0;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        if (face.abilities[i].kind == QLatin1String("SP")) {
+            spellIndex = i;
+            ++spells;
+        }
+    }
+    if (spells != 1 || hasCountedCost(face)) {
+        return;
+    }
+    for (const QString &keyword : std::as_const(face.keywords)) {
+        const QString word = keyword.section(QLatin1Char(':'), 0, 0);
+        if (word == QLatin1String("Convoke") || word == QLatin1String("Delve") || word == QLatin1String("Improvise") ||
+            word == QLatin1String("HandExileDiscount")) {
+            return;
+        }
+    }
+    const QString name = face.abilities[spellIndex].param(QStringLiteral("Announce")).trimmed();
+    if (name.isEmpty() || name.contains(QLatin1Char(',')) ||
+        face.svars.value(name).trimmed() != QLatin1String("Number$0")) {
+        return;
+    }
+    static const QSet<QString> readKeys = {
+        QStringLiteral("Mode"),        QStringLiteral("ValidCard"), QStringLiteral("Type"),
+        QStringLiteral("Cost"),        QStringLiteral("Amount"),    QStringLiteral("EffectZone"),
+        QStringLiteral("Description"), QStringLiteral("Relative"),  QStringLiteral("Secondary")};
+    const auto selfSpell = [](const ScriptAbility &st) {
+        bool plain = st.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+                     st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell") &&
+                     st.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All");
+        for (const auto &pair : st.params) {
+            plain = plain && readKeys.contains(pair.first);
+        }
+        return plain;
+    };
+    int raiseIndex = -1;
+    int reduceIndex = -1;
+    for (int i = 0; i < face.statics.size(); ++i) {
+        const ScriptAbility &st = face.statics[i];
+        if (st.api == QLatin1String("RaiseCost") && selfSpell(st) && !st.has(QStringLiteral("Amount"))) {
+            if (raiseIndex >= 0) {
+                return;
+            }
+            raiseIndex = i;
+        } else if (st.api == QLatin1String("ReduceCost") && selfSpell(st) &&
+                   st.param(QStringLiteral("Relative")).trimmed() == QLatin1String("True")) {
+            if (reduceIndex >= 0) {
+                return;
+            }
+            reduceIndex = i;
+        }
+    }
+    if (raiseIndex < 0 || reduceIndex < 0) {
+        return;
+    }
+    // Cost$ ExileFromHand<Y/<valid>/<description>>: the whole cost, Y the announced name.
+    const QString cost = face.statics[raiseIndex].param(QStringLiteral("Cost")).trimmed();
+    static const QString prefix = QStringLiteral("ExileFromHand<");
+    if (!cost.startsWith(prefix) || !cost.endsWith(QLatin1Char('>'))) {
+        return;
+    }
+    const QStringList fields = cost.mid(prefix.size(), cost.size() - prefix.size() - 1).split(QLatin1Char('/'));
+    if (fields.size() < 2 || fields.size() > 3) {
+        return;
+    }
+    const QString count = fields[0].trimmed();
+    const QString valid = fields[1].trimmed();
+    if (face.svars.value(count).trimmed() != QLatin1String("SVar$") + name || valid.isEmpty() ||
+        valid.contains(QLatin1Char(';')) || valid.contains(QLatin1Char(':')) || valid.contains(QLatin1Char('|'))) {
+        return;
+    }
+    const QString amount = face.statics[reduceIndex].param(QStringLiteral("Amount")).trimmed();
+    if (face.svars.value(amount).trimmed() != QLatin1String("SVar$") + count + QLatin1String("/Times.2")) {
+        return;
+    }
+    // The valid selector must be one a hand pick reads whole (`Card.Blue`).
+    const Cost parsedCost = Cost::parse(QStringLiteral("ExileFromHand<1/%1>").arg(valid));
+    AltCostPick pick;
+    QStringList why;
+    if (parsedCost.parts.size() != 1 || !AltCostPick::fromAbilityCostPart(parsedCost.parts.first(), pick, why) ||
+        pick.kind != AltCostPick::ExileFromHand || pick.cmcEqualsX || pick.self || !pick.alternates.isEmpty()) {
+        return;
+    }
+    // Remove the later index first so the earlier one stays valid.
+    face.statics.removeAt(qMax(raiseIndex, reduceIndex));
+    face.statics.removeAt(qMin(raiseIndex, reduceIndex));
+    face.keywords.append(QStringLiteral("HandExileDiscount:") + valid);
+    face.svars[name] = QStringLiteral("Count$Convoked$Amount");
+    auto &params = face.abilities[spellIndex].params;
+    for (qsizetype i = params.size() - 1; i >= 0; --i) {
+        if (params.at(i).first == QLatin1String("Announce")) {
+            params.removeAt(i);
+        }
+    }
+}
+
 } // namespace
 
 CardScript CardScript::parse(const QString &text)
@@ -1432,6 +1538,10 @@ CardScript CardScript::parse(const QString &text)
     // reads `Count$AnnouncedNumber.<index>`. All names must fit, or the face is left as it was.
     for (CardFace &face : script.faces) {
         rewriteAnnouncedCosts(face);
+    }
+    // HAND-EXILE-DISCOUNT: the March cycle's "exile any number of <colour> cards from your hand, {2} less each".
+    for (CardFace &face : script.faces) {
+        rewriteHandExileDiscount(face);
     }
     // KW-EVOLVE (CR 702.100a): "whenever a creature enters the battlefield under your control, if that creature's
     // power is greater than this creature's power or that creature's toughness is greater than this creature's
