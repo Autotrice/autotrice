@@ -34,6 +34,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_prerelease_deck_validation.h"
@@ -3998,6 +3999,11 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     bool unsupported = true;
     rules::AltCastSpec spec;
     const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    // Yixlid Jailer: a card in a graveyard with no abilities has no printed Unearth. A granted one is judged by its
+    // own timestamp against the removal (CR 613.7), so it is read before the loss refuses.
+    const AbilityLoss graveLoss = card->getFaceDown() || !game->getAutomateCardEffects()
+                                      ? AbilityLoss{}
+                                      : abilityLossInGraveyardOf(game, *library, card);
     if (card->getFaceDown()) {
         refusal = QStringLiteral("face-down cards are unearthed by hand");
     } else if (!choice.script) {
@@ -4005,16 +4011,25 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     } else if (!choice) {
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
     } else {
-        spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        if (graveLoss.kind == AbilityLossKind::None) {
+            spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        }
         if (spec.kind == rules::AltCastSpec::None) {
             // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
             spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
         }
         if (spec.kind == rules::AltCastSpec::None) {
-            refusal = QStringLiteral("this card has no unearth the server can run");
-            unsupported = false;
-            for (const QString &line : choice.script->faces[choice.face].keywords) {
-                unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+            if (graveLoss.kind == AbilityLossKind::Lost) {
+                refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+                unsupported = false;
+            } else if (graveLoss.kind == AbilityLossKind::Unknown) {
+                refusal = QStringLiteral("%1 may have lost its abilities; unearth it by hand").arg(cardName);
+            } else {
+                refusal = QStringLiteral("this card has no unearth the server can run");
+                unsupported = false;
+                for (const QString &line : choice.script->faces[choice.face].keywords) {
+                    unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+                }
             }
         }
     }

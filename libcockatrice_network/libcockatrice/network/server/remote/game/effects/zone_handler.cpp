@@ -174,23 +174,7 @@ QSet<QString> creatureSubtypesForLimit(const EffectPlanContext &ctx, const Serve
 /// off the stack counts its front face). False when it can't be told (no script).
 bool manaValueForLimit(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
-    if (!ctx.library) {
-        return false;
-    }
-    if (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty() && !card->getFaceDown()) {
-        const auto lookup = ctx.library->find(card->getName());
-        const Server_CardZone *zone = card->getZone();
-        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (lookup && lookup.script->faces.size() == 2 &&
-            (lookup.script->alternateMode == QLatin1String("DoubleFaced") ||
-             (lookup.script->alternateMode == QLatin1String("Modal") && !onTable))) {
-            value = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
-            return true;
-        }
-    }
-    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
-    value = facts.cmc;
-    return facts.cmcKnown;
+    return effectsupport::pickManaValue(ctx, card, value);
 }
 
 bool hasTypeWord(const rules::CardFace *face, const QString &type)
@@ -2465,6 +2449,14 @@ public:
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
             unsupported.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
         }
+        // WITH-TOTAL-CMC: an untargeted pick of the caster's hand, graveyard or library bounds the summed mana value of
+        // the cards it takes (planChosen, planLibrarySearch); no other form reads it.
+        if (picking && !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+            (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
+            unsupported.removeAll(QStringLiteral("zone-param:WithTotalCMC"));
+        }
         // I-009: a targeted link naming the stack takes a spell off it (alone, or with the battlefield).
         const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
         if (stackLink) {
@@ -4313,6 +4305,15 @@ private:
             wanted < 0) {
             return manual;
         }
+        // WITH-TOTAL-CMC: the picked cards' mana values may add up to this at most.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+            return manual;
+        }
+        if (hasCmcLimit && !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
+            return manual; // an EACH pick asks once per type: the limit is on all of them together
+        }
         Server_Player *caster =
             who ? who : ctx.caster; // CHANGEZONE-V5: DefinedPlayer$ names whose zone and choice it is
         Server_CardZone *source = caster ? caster->getZones().value(origin) : nullptr;
@@ -4704,7 +4705,7 @@ private:
             (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
-        const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
+        const bool forced = !spec.atRandom && !hasCmcLimit && mustChoose && candidates.size() <= wanted;
         Server_Player *decider = nullptr;
         // Q2d: a card taken from another player's hand under the caster's control (GainControl$ True) is chosen by the
         // caster, not by the hand's owner.
@@ -4849,6 +4850,14 @@ private:
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
                 }
+                if (hasCmcLimit) {
+                    prompt.min = 0;
+                    prompt.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                    if (!effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, offered)) {
+                        return QStringLiteral("a card's mana value can't be read, so the WithTotalCMC$ limit can't be "
+                                              "checked; resolve it by hand");
+                    }
+                }
                 QStringList keys;
                 if (!askAbout(prompt, offered, keys)) {
                     return {}; // the resolver reports the question, or why the stored answer no longer fits
@@ -4870,6 +4879,20 @@ private:
                 if (chosen.size() > (type + 1) * wanted) {
                     return QStringLiteral("more cards were chosen than the effect allows");
                 }
+            }
+        }
+        if (hasCmcLimit) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                int value = 0;
+                if (!effectsupport::pickManaValue(ctx, picked, value)) {
+                    return QStringLiteral("a chosen card's mana value can't be read, so the WithTotalCMC$ limit can't "
+                                          "be checked");
+                }
+                total += value;
+            }
+            if (total > cmcLimit) {
+                return QStringLiteral("the chosen cards' mana values total %1, more than %2").arg(total).arg(cmcLimit);
             }
         }
         if (minTotalCmc > 0) {

@@ -107,18 +107,14 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
     return candidates;
 }
 
-/// KW-TRIBUTE: the one opponent of @p controller still in the game, or -1 when there are none or several.
-int soleOpponentId(Server_Game *game, const Server_Player *controller)
+/// KW-TRIBUTE: the opponents of @p controller still in the game.
+QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *controller)
 {
-    int found = -1;
+    QList<Server_Player *> found;
     for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p == controller) {
-            continue;
+        if (p != controller) {
+            found.append(p);
         }
-        if (found >= 0) {
-            return -1;
-        }
-        found = p->getPlayerId();
     }
     return found;
 }
@@ -251,6 +247,39 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
+        // KW-TRIBUTE: the controller named which opponent decides; that opponent now gets the pay-or-not question.
+        if (spec.opponentChooses() && pending.spec.kind == PromptSpec::PickPlayer) {
+            int chosenId = -1;
+            for (Server_Player *p : liveOpponents(game, controller)) {
+                if (keys.first() == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                    chosenId = p->getPlayerId();
+                }
+            }
+            if (chosenId < 0) {
+                // A well-formed player key that is no longer a live opponent: they left, so close the stale prompt.
+                bool wellFormed = false;
+                if (keys.first().startsWith(QLatin1Char('p'))) {
+                    keys.first().mid(1).toInt(&wellFormed);
+                }
+                if (wellFormed) {
+                    game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen opponent left the game"),
+                                      ges);
+                }
+                return Response::RespContextError;
+            }
+            PendingResolve next = pending;
+            next.responderId = chosenId;
+            next.spec.kind = PromptSpec::PickMode;
+            next.spec.options.clear();
+            next.spec.text = QStringLiteral("Pay tribute for %1?").arg(card->getName());
+            for (const QString &name : spec.branchSvars) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
+                next.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+            }
+            next.deadline = game->promptDeadline();
+            game->openPrompt(next, ges); // same prompt id: the card's queue entry keeps waiting on it
+            return Response::RespOk;
+        }
         rules::CopySpec branchSpec;
         const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(keys.value(0)));
         // KW-RIOT: a branch that gives the card a counter or haste as it enters instead of changing its form.
@@ -1324,17 +1353,27 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
         if (spec.opponentChooses()) {
-            // KW-TRIBUTE: the opponent answers. Two players only: with several opponents the controller would pick
-            // which one, which the server does not ask yet, so the card stays manual.
-            const int opponentId = soleOpponentId(game, controller);
-            if (opponentId < 0) {
-                refuse(game, controller, card, QStringLiteral("the opponent to choose is not a single player"), ges,
-                       what);
+            // KW-TRIBUTE: the opponent answers. With several opponents the controller first picks which one decides.
+            const QList<Server_Player *> opponents = liveOpponents(game, controller);
+            if (opponents.isEmpty()) {
+                refuse(game, controller, card, QStringLiteral("there is no opponent to choose"), ges, what);
                 settled = true;
                 refused = true;
                 return std::nullopt;
             }
-            pending.responderId = opponentId;
+            if (opponents.size() > 1) {
+                pending.enterChoice = true;
+                pending.spec.kind = PromptSpec::PickPlayer;
+                pending.spec.min = 1;
+                pending.spec.max = 1;
+                pending.spec.text = QStringLiteral("Choose which opponent decides tribute for %1").arg(card->getName());
+                for (Server_Player *p : opponents) {
+                    pending.spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                }
+                return pending;
+            }
+            pending.responderId = opponents.first()->getPlayerId();
         }
         pending.enterChoice = true;
         pending.spec.kind = PromptSpec::PickMode;

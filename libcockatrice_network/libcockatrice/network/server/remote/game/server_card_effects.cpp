@@ -35,6 +35,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_mana.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -14183,6 +14184,26 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!hurtPlayers.isEmpty() && (amount > 0 || !link.has(QStringLiteral("DivideEvenly")))) {
                     reason = damagePlayers(hurtPlayers, amount);
                 }
+            } else if (rules::DefinedSpec::isAttackedDefenderForm(defined)) {
+                // The attacked player, or the planeswalker it attacks instead (a planeswalker's controller is not
+                // hurt). A battle, or a record without the attack, is dealt by hand.
+                if (!card->isOfferedTrigger() || card->getOfferedEvent().defendingPlayer < 0) {
+                    return QStringLiteral("there is no attack to read the defender from; deal the damage by hand");
+                }
+                const TriggerEventRecord &attack = card->getOfferedEvent();
+                auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(attack.defendingPlayer));
+                if (attack.defendingCardId >= 0 && !attack.defendingIsPlaneswalker) {
+                    return QStringLiteral("the attacked permanent is a battle; deal the damage by hand");
+                }
+                if (attack.defendingCardId >= 0) {
+                    Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *walker = table ? table->getCard(attack.defendingCardId) : nullptr;
+                    if (walker && serverrules::exists(walker)) {
+                        reason = damageCard(walker, defender, amount);
+                    }
+                } else if (defender && !defender->getConceded()) {
+                    reason = damagePlayers({defender}, amount);
+                }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
                 if (hit.card) {
                     reason = damageCard(hit.card, hit.controller, amount);
@@ -15336,12 +15357,20 @@ QString runResolveSegment(SegmentContext &seg,
         // graveyard. A redirect to exile that already applies stays the one that is announced.
         // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
         // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start the card was granted in the graveyard counts too.
+        // Yixlid Jailer: a card that had no abilities in the graveyard was not cast with its printed ones.
+        const bool printedLostInGrave = card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+                                        game->getAutomateCardEffects() &&
+                                        abilityLossInGraveyardOf(game, library, card).kind == AbilityLossKind::Lost;
         const bool graveyardKeywordCast =
             card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
-            (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind != rules::AltCastSpec::None ||
+            (!printedLostInGrave && (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind !=
+                                         rules::AltCastSpec::None) ||
              grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
@@ -16855,16 +16884,19 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
         // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
+        const bool printedLostInGrave =
+            spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && game->getAutomateCardEffects() &&
+            abilityLossInGraveyardOf(game, *libraryPtr, spell).kind == AbilityLossKind::Lost;
         const bool graveyardKeywordCast =
             st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
-            (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
-                 rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
-                 rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
-                 rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Aftermath).kind !=
-                 rules::AltCastSpec::None ||
+            (!printedLostInGrave && (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
+                                         rules::AltCastSpec::None ||
+                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Aftermath).kind !=
+                                         rules::AltCastSpec::None) ||
              grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::JumpStart).kind !=

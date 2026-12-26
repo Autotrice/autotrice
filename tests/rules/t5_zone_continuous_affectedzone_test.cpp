@@ -91,9 +91,11 @@ TEST(T5ZoneContinuousAffectedZoneTest, AStackGrantWithAKeyTheZoneReaderCannotTak
 
 TEST(T5ZoneContinuousAffectedZoneTest, AGraveyardLineWithNoZoneReaderStaysManual)
 {
-    // Nothing reads RemoveAllAbilities$ on cards in a graveyard.
+    // RemoveAllAbilities$ on cards in a graveyard is read (t8-614a); a P/T change on the same line is not.
     const QString line = graveyardLine(QStringLiteral("RemoveAllAbilities$ True"));
-    EXPECT_TRUE(vetoOf(line).contains(zoneReason("Graveyard"))) << vetoOf(line).join(',').toStdString();
+    EXPECT_FALSE(vetoOf(line).contains(zoneReason("Graveyard"))) << vetoOf(line).join(',').toStdString();
+    const QString withPt = graveyardLine(QStringLiteral("RemoveAllAbilities$ True | AddPower$ 1"));
+    EXPECT_FALSE(vetoOf(withPt).isEmpty());
 }
 
 TEST(T5ZoneContinuousAffectedZoneTest, AllIsReadByTheCrossZoneTypeReader)
