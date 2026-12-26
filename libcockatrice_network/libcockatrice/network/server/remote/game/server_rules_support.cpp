@@ -5329,6 +5329,35 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
+    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
+    // creature cards among them). Left unknown unless the spell's controller is known.
+    if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
+                                 ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer())
+                                 : nullptr) {
+        if (caster->ownsCommander(card)) {
+            spell.card.ownerKnown = true;
+            spell.card.youOwn = true;
+        }
+        rules::CardFacts::CreatureTypeRef &ref = spell.card.commanderTypeRef;
+        ref.known = true;
+        for (const Server_Card *commander : caster->getCommanders()) {
+            const rules::CardFacts facts = factsOf(library, commander, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                ref.known = false;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Creature"))) {
+                continue; // only a creature card's types can be shared (CR 205.3m)
+            }
+            ref.changeling = ref.changeling || facts.changeling;
+            for (const QString &type : facts.types) {
+                if (!ref.types.contains(type)) {
+                    ref.types.append(type);
+                }
+            }
+        }
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;

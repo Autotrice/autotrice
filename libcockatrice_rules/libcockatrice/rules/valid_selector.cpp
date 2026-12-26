@@ -1369,7 +1369,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1675,6 +1675,9 @@ QStringList creatureSubtypesOf(const QStringList &types)
 
 const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QString &ref)
 {
+    if (ref == QLatin1String("Commander")) {
+        return &card.commanderTypeRef;
+    }
     if (ref == QLatin1String("Targeted")) {
         return &card.targetedTypeRef;
     }

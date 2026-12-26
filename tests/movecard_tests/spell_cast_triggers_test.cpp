@@ -39,15 +39,18 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -178,6 +181,18 @@ const char *kScripts[][2] = {
                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
                   "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | "
                   "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ 2\n"},
+    // MANA-SPENT-COMMANDER (t8-1002): the commander-reading shapes of Path of Ancestry and Study Hall.
+    {"cmdr", "Name:Test Elf Commander\nManaCost:1 G\nTypes:Legendary Creature Elf Warrior\nPT:2/2\n"},
+    {"elfscout", "Name:Test Elf Scout\nManaCost:1 G\nTypes:Creature Elf Scout\nPT:1/1\n"},
+    {"ancestry", "Name:Test Ancestry Land\nTypes:Land\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigScry\n"
+                 "SVar:TrigScry:Mode$ SpellCast | ValidCard$ Creature.sharesCreatureTypeWith Commander | "
+                 "Execute$ DBScry\nSVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
+    {"studyhall", "Name:Test Study Land\nTypes:Land\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
+                  "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.IsCommander+YouOwn | ValidActivatingPlayer$ You | "
+                  "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ X\n"
+                  "SVar:X:TriggeredCard$CommanderCastFromCommandZone\n"},
     {"bigspell", "Name:Test Big Spell\nManaCost:5 G\nTypes:Sorcery\n"},
     {"midspell", "Name:Test Mid Spell\nManaCost:4 G\nTypes:Sorcery\n"},
     {"dragon", "Name:Test Dragon\nManaCost:1 G\nTypes:Creature Dragon\nPT:2/2\n"},
@@ -251,6 +266,10 @@ std::string makeDeck()
                              "Test Spent Scry",
                              "Test Big Spell",
                              "Test Mid Spell",
+                             "Test Elf Commander",
+                             "Test Elf Scout",
+                             "Test Ancestry Land",
+                             "Test Study Land",
                              "Test Dragon"}) {
         deck.addCard(name, "main");
     }
@@ -280,6 +299,7 @@ protected:
     bool haveDefiler = false;
     bool haveTyrant = false;
     bool haveDecimator = false;
+    bool commanderRules = false;
 
     void SetUp() override
     {
@@ -341,7 +361,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         for (auto *ui : uis) {
@@ -1083,4 +1103,155 @@ TEST(SpentTriggerCoverage, TheRunnableSpellCastShapesAreSupportedAndAnUnrunnable
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | Execute$ TrigBody",
                         "DB$ Draw")
                     .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+}
+
+// ---- MANA-SPENT-COMMANDER (t8-1002): a spent-mana trigger that reads the caster's commander ----
+
+class SpentCommanderTest : public SpellCastTriggersTest
+{
+protected:
+    void SetUp() override
+    {
+        commanderRules = true;
+        SpellCastTriggersTest::SetUp();
+    }
+
+    /// Registers a hand copy of the commander and parks it in the command zone.
+    Server_Card *commanderInCommandZone()
+    {
+        Server_Card *card = place(players[0], "Test Elf Commander", ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        GameEventStorage reg;
+        players[0]->registerCommander(card, &reg, false);
+        EXPECT_EQ(moveCmd(players[0], card, ZoneNames::HAND, ZoneNames::COMMAND), Response::RespOk);
+        for (Server_Card *c : zone(players[0], ZoneNames::COMMAND)->getCards()) {
+            if (c->getName() == QLatin1String("Test Elf Commander")) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Casts the commander from the command zone and pays it with @p source and @p forests Forests (its {1}{G}
+    /// plus {2} of tax for each earlier cast).
+    Server_Card *castCommander(Server_Card *commander, Server_Card *source, int forests)
+    {
+        EXPECT_EQ(moveCmd(players[0], commander, ZoneNames::COMMAND, ZoneNames::STACK), Response::RespOk);
+        Server_Card *spell = onStack(players[0], "Test Elf Commander");
+        if (!spell) {
+            ADD_FAILURE() << "commander not cast";
+            return nullptr;
+        }
+        QList<Server_Card *> sources{source};
+        for (int i = 0; i < forests; ++i) {
+            sources.append(place(players[0], "Forest", ZoneNames::TABLE));
+        }
+        EXPECT_EQ(payWith(players[0], spell, sources), Response::RespOk);
+        return spell;
+    }
+
+    /// Resolves @p offer and returns how many cards the scry prompt shows.
+    int scryOptions(Server_Card *offer)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(offer->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        int options = -1;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                options = event.GetExtension(Event_PromptRequest::ext).prompt().options_size();
+            }
+        }
+        ges.sendToGame(game);
+        return options;
+    }
+};
+
+TEST_F(SpentCommanderTest, PathOfAncestryScriesOnACreatureSharingATypeWithTheCommander)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(commanderInCommandZone(), nullptr);
+    Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Elf Scout", source, 1), nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1) << "the Elf shares a creature type with the Elf commander";
+    EXPECT_EQ(scryOptions(mine[0]), 1);
+}
+
+TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANonSharingCreature)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(commanderInCommandZone(), nullptr);
+    Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
+    EXPECT_TRUE(source->getTapped());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Dragon shares nothing with an Elf";
+}
+
+TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANoncreatureSpell)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(commanderInCommandZone(), nullptr);
+    Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Growth", source, 0), nullptr);
+    EXPECT_TRUE(source->getTapped());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an instant is not a creature spell";
+}
+
+TEST_F(SpentCommanderTest, StudyHallScriesForTheNumberOfCommanderCastsIncludingThisOne)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *commander = commanderInCommandZone();
+    ASSERT_NE(commander, nullptr);
+    Server_Counter *tax = players[0]->getCounters().value(players[0]->getCommanderTaxCounterId(commander), nullptr);
+    ASSERT_NE(tax, nullptr);
+    GameCommand setTax; // one earlier cast
+    auto *setCmd = setTax.MutableExtension(Command_SetCounter::ext);
+    setCmd->set_counter_id(tax->getId());
+    setCmd->set_value(Server_Player::COMMANDER_TAX_PER_CAST);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(setTax, rc, ges), Response::RespOk);
+    ASSERT_EQ(tax->getCount(), Server_Player::COMMANDER_TAX_PER_CAST);
+    Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
+    ASSERT_NE(castCommander(commander, source, 3), nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(scryOptions(mine[0]), 2) << "the second cast from the command zone scries 2";
+}
+
+TEST_F(SpentCommanderTest, StudyHallOffersNothingForAnotherCard)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(commanderInCommandZone(), nullptr);
+    Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Elf Scout", source, 1), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "only the commander counts";
+}
+
+TEST(SpentCommanderCoverage, TheRealPathOfAncestryAndStudyHallNoLongerReportTheSpentTag)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    for (const char *path : {"/p/path_of_ancestry.txt", "/s/study_hall.txt"}) {
+        QFile file(folder + QLatin1String(path));
+        if (folder.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+            GTEST_SKIP() << "no Forge card folder";
+        }
+        const rules::FaceSupport support =
+            rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]);
+        QStringList reasons = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            reasons << a.reasons;
+        }
+        EXPECT_FALSE(reasons.contains(QStringLiteral("param:Mana.TriggersWhenSpent"))) << path;
+    }
 }
