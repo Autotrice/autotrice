@@ -121,8 +121,8 @@ QString realScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Permeating Mass", "The Flood of Mars", "Test Bear", "Test Bear", "Test Ogre",
-                             "Dryad Arbor", "Test Typer"}) {
+    for (const char *name :
+         {"Permeating Mass", "The Flood of Mars", "Test Bear", "Test Bear", "Test Ogre", "Dryad Arbor", "Test Typer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
