@@ -12973,6 +12973,11 @@ QString runResolveSegment(SegmentContext &seg,
                         facts.rememberedKnown = true;
                         facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
                     }
+                    // T8-820: `Card.IsImprinted` is the cards earlier links of this plan imprinted (a pass's
+                    // Bookkeeping ImprintCards$) plus any the source permanent kept.
+                    facts.imprintedKnown = true;
+                    facts.isImprinted = remembered.imprinted.contains(permanent) ||
+                                        (sourcePermanent && sourcePermanent->getImprintedCards().contains(permanent));
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
