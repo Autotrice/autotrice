@@ -942,6 +942,7 @@ void Server_Player::clearZones()
     drawOffers.clear();
     miracleCasts.clear();
     deferredMiracles.clear();
+    madnessQueue.clear();
 }
 
 void Server_Player::addCounter(Server_Counter *counter)
