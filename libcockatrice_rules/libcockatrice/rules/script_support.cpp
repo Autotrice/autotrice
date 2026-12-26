@@ -8906,9 +8906,8 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (sentences.contains(text)) {
         return true;
     }
-    // ISSUE-3154: OPTIONAL-UNTAP - the server does not prompt in untap step, so flag manual
+    // OPTIONAL-UNTAP: the server asks the controller in the untap step (Server_Game::askOptionalUntaps).
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
-        reason = QStringLiteral("keyword:%1.manual").arg(family);
         return true;
     }
     return false;
