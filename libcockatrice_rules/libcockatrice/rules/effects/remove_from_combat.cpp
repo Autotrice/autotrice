@@ -79,9 +79,8 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
     return reasons;
 }
 
-QStringList checkChangeCombatants(const ScriptAbility &ability,
-                                  bool playerChosen,
-                                  const QMap<QString, QString> *svars = nullptr)
+QStringList
+checkChangeCombatants(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attacking"};
     ScriptAbility rest = ability;

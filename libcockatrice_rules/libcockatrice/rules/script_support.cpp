@@ -5199,8 +5199,8 @@ void checkChain(const CardFace &face,
         // MADE-CARD-ATTACKING: "the made card is still yours" gate of the ChangeCombatants after a MakeCard holds by
         // construction (the card is conjured under the caster's control); the server does not read it.
         const ScriptAbility ungifted = changeCombatantsAfterMadeCard(ability, face.svars) ? LinkGate::without(ability)
-                                       : giftGateOf(ability) != GiftGate::None           ? withoutGiftGate(ability)
-                                                                                         : ability;
+                                       : giftGateOf(ability) != GiftGate::None            ? withoutGiftGate(ability)
+                                                                                          : ability;
         const LinkGate gate = LinkGate::parse(ungifted);
         if (gate.present) {
             // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the

@@ -210,7 +210,8 @@ public:
     }
 
     /// Every player other than @p controller and every planeswalker of theirs, except what @p attack (the creature's
-    /// current attack, null for a card that is not attacking yet) already attacks. A reason when the board can't be read.
+    /// current attack, null for a card that is not attacking yet) already attacks. A reason when the board can't be
+    /// read.
     static QString collectDefenders(const EffectPlanContext &ctx,
                                     const Server_Player *controller,
                                     const CombatAttack *attack,

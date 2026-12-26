@@ -262,8 +262,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
         return false;
     }
     const ScriptAbility set = linkAfter(make, svars);
-    static const QSet<QString> setKeys = {"Defined", "Attacking", "ConditionDefined", "ConditionPresent",
-                                          "SubAbility"};
+    static const QSet<QString> setKeys = {"Defined", "Attacking", "ConditionDefined", "ConditionPresent", "SubAbility"};
     if (!set.isValid() || set.api != QLatin1String("ChangeCombatants") || !onlyKeys(set, setKeys) ||
         set.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
         set.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True")) {
@@ -301,7 +300,8 @@ bool changeCombatantsAfterMadeCard(const ScriptAbility &ability, const QMap<QStr
             continue;
         }
         const ScriptAbility next = linkAfter(make, svars);
-        if (next.isValid() && next.api == ability.api && LinkGate::without(next).params == LinkGate::without(ability).params &&
+        if (next.isValid() && next.api == ability.api &&
+            LinkGate::without(next).params == LinkGate::without(ability).params &&
             makeCardEntersAttacking(make, svars)) {
             return true;
         }

@@ -1,6 +1,6 @@
 /** @file t8_707_s2_remembered_into_combat_attacking_test.cpp
- *  @brief `MakeCard | RememberMade$ True` then `ChangeCombatants | Defined$ Remembered | Attacking$ True`: the made card
- *         enters the battlefield attacking the player its controller picks (CR 508.4), and undo takes it back out of
+ *  @brief `MakeCard | RememberMade$ True` then `ChangeCombatants | Defined$ Remembered | Attacking$ True`: the made
+ * card enters the battlefield attacking the player its controller picks (CR 508.4), and undo takes it back out of
  *         combat. Every other use of the made card stays refused. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -101,14 +101,13 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"spirit", "Name:Test Spirit\nManaCost:1 R\nTypes:Creature Spirit\nPT:1/1\n"},
     // Stormforged Armor's shape, made up: when this attacks, a card is conjured tapped and attacking.
-    {"raider",
-     "Name:Test Raider\nManaCost:2 R\nTypes:Creature Goblin\nPT:2/2\n"
-     "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigConjure\n"
-     "SVar:TrigConjure:DB$ MakeCard | Conjure$ True | Name$ Test Spirit | Zone$ Battlefield | Tapped$ True | "
-     "RememberMade$ True | SubAbility$ DBSetAttacking\n"
-     "SVar:DBSetAttacking:DB$ ChangeCombatants | Defined$ Remembered | ConditionDefined$ Remembered | "
-     "ConditionPresent$ Card.YouCtrl | Attacking$ True | SubAbility$ DBCleanup\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"raider", "Name:Test Raider\nManaCost:2 R\nTypes:Creature Goblin\nPT:2/2\n"
+               "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigConjure\n"
+               "SVar:TrigConjure:DB$ MakeCard | Conjure$ True | Name$ Test Spirit | Zone$ Battlefield | Tapped$ True | "
+               "RememberMade$ True | SubAbility$ DBSetAttacking\n"
+               "SVar:DBSetAttacking:DB$ ChangeCombatants | Defined$ Remembered | ConditionDefined$ Remembered | "
+               "ConditionPresent$ Card.YouCtrl | Attacking$ True | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
