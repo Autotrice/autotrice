@@ -639,6 +639,66 @@ QString firebendingAmount(const QString &line, const QMap<QString, QString> &sva
     return ok && n >= 1 && line.count(QLatin1Char(':')) == 1 ? QString::number(n) : QString();
 }
 
+QString StickerSpec::label() const
+{
+    if (kind == QLatin1String("Name")) {
+        return QStringLiteral("Name:") + word;
+    }
+    if (kind == QLatin1String("Ability")) {
+        return QStringLiteral("Ability:") + text;
+    }
+    if (kind == QLatin1String("PT")) {
+        return QStringLiteral("PT:%1/%2").arg(power).arg(toughness);
+    }
+    return kind;
+}
+
+QList<StickerSpec> parseStickerSheet(const QString &line, const QMap<QString, QString> &svars)
+{
+    if (line.section(QLatin1Char(':'), 0, 0).trimmed() != QLatin1String("StickerSheet")) {
+        return {};
+    }
+    QList<StickerSpec> sheet;
+    const QStringList names = line.section(QLatin1Char(':'), 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &rawName : names) {
+        const QString name = rawName.trimmed();
+        if (!svars.contains(name)) {
+            return {};
+        }
+        StickerSpec spec;
+        spec.svar = name;
+        for (const QString &part : svars.value(name).split(QLatin1Char('|'))) {
+            const qsizetype dollar = part.indexOf(QLatin1Char('$'));
+            if (dollar < 0) {
+                continue;
+            }
+            const QString key = part.left(dollar).trimmed();
+            const QString value = part.mid(dollar + 1).trimmed();
+            if (key == QLatin1String("Kind")) {
+                spec.kind = value;
+            } else if (key == QLatin1String("Word")) {
+                spec.word = value;
+            } else if (key == QLatin1String("Tickets")) {
+                spec.tickets = value.toInt();
+            } else if (key == QLatin1String("Power")) {
+                spec.power = value.toInt();
+            } else if (key == QLatin1String("Toughness")) {
+                spec.toughness = value.toInt();
+            } else if (key == QLatin1String("Text")) {
+                spec.text = value;
+            } else if (key == QLatin1String("Keywords")) {
+                spec.keywords = value;
+            }
+        }
+        static const QSet<QString> kinds = {"Name", "Art", "Ability", "PT"};
+        if (!kinds.contains(spec.kind)) {
+            return {};
+        }
+        sheet.append(spec);
+    }
+    return sheet;
+}
+
 QString graveyardTokenCopyAbility(const QString &family, const QString &cost)
 {
     const bool embalm = family == QLatin1String("Embalm");

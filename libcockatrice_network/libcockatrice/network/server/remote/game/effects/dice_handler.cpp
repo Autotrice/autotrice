@@ -139,11 +139,17 @@ public:
             auto svars = std::make_shared<QMap<QString, QString>>(ctx.svars ? *ctx.svars : QMap<QString, QString>());
             if (!dice.resultSVar.isEmpty()) {
                 svars->insert(dice.resultSVar, QStringLiteral("Number$%1").arg(value));
+                if (ctx.setSVar) {
+                    ctx.setSVar(dice.resultSVar, QStringLiteral("Number$%1").arg(value));
+                }
             }
             for (const QString &pair : stored.split(',', Qt::SkipEmptyParts)) {
                 const int eq = pair.indexOf('=');
                 if (eq > 0) {
                     svars->insert(pair.left(eq), QStringLiteral("Number$%1").arg(pair.mid(eq + 1).toInt()));
+                    if (ctx.setSVar) {
+                        ctx.setSVar(pair.left(eq), QStringLiteral("Number$%1").arg(pair.mid(eq + 1).toInt()));
+                    }
                 }
             }
             ctx.svars = svars.get();
@@ -318,6 +324,9 @@ public:
         }
         auto svars = std::make_shared<QMap<QString, QString>>(std::move(map));
         svars->insert(name, QStringLiteral("Number$%1").arg(value));
+        if (ctx.setSVar) {
+            ctx.setSVar(name, QStringLiteral("Number$%1").arg(value));
+        }
         ctx.svars = svars.get();
         ctx.rolledSvars = svars;
         return {};

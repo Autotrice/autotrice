@@ -82,7 +82,7 @@ bool splicedPassBlocker(const ScriptAbility &link)
     if (asksRememberedExileMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
-    static const QSet<QString> rolls = {"Clash", "RepeatEach", "Repeat"};
+    static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
     if (rolls.contains(link.api)) {
         return true;
     }
@@ -98,7 +98,7 @@ bool splicedPassBlocker(const ScriptAbility &link)
 bool lateExpandableApi(const ScriptAbility &link)
 {
     return link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin") ||
-           link.api == QLatin1String("GenericChoice");
+           link.api == QLatin1String("GenericChoice") || link.api == QLatin1String("RepeatEach");
 }
 
 /// Planned remembered producers: which Remember/Imprint keys a pass link may use, by API.
@@ -468,7 +468,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     if (repeatOptional) {
         // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
         for (const ScriptAbility &link : pass) {
-            if (splicedPassBlocker(link) || lateExpandableApi(link) || !plainInOptionalPass(link.api)) {
+            if (splicedPassBlocker(link) || !(lateExpandableApi(link) || plainInOptionalPass(link.api))) {
                 reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
             }
         }
