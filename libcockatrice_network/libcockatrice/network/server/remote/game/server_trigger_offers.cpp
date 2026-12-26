@@ -1507,6 +1507,7 @@ void offerTriggers(Server_Game *game,
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
         context.scryBottomKnown = event.kind == rules::TriggerSpec::Event::Scry && event.scryBottom >= 0;
         context.scryBottom = event.scryBottom;
+        context.randomChoice = event.kind == rules::TriggerSpec::Event::FacesDilemma && event.eventAmount > 0;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.activationKinds = event.activationKinds;

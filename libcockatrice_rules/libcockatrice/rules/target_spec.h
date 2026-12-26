@@ -151,6 +151,7 @@ struct StackTargetKinds
         bool hasSelector = false;
         ValidSelector selector;
         bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
+        int minTargets = 0;        ///< `.numTargets GE1`: it must have at least this many targets
         Targeting targeting = Targeting::None;
     };
     /// What a caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
@@ -158,6 +159,7 @@ struct StackTargetKinds
     {
         bool spellAbilityBase = false; ///< `SpellAbility` (a spell, an activated or a triggered ability)
         bool singleTarget = false;     ///< `.singleTarget` / `.numTargets EQ1`
+        bool minTargets = false;       ///< `.numTargets GE1` (a stack object with one or more targets)
         bool isTargeting = false;      ///< `+IsTargeting Self` / `+IsTargeting You`
     };
 

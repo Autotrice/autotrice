@@ -108,6 +108,8 @@ struct TriggerContext
     /// Scry events: `ToBottom$ True/False` judged from whether any card went to the bottom; -1 unknown.
     bool scryBottomKnown = false;
     int scryBottom = -1;
+    /// FacesDilemma events: the modes were chosen at random (`AtRandom$`), for `Random$ True`.
+    bool randomChoice = false;
     bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
     /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
     bool sourceCardKnown = false;
