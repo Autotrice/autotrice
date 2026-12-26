@@ -167,6 +167,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral("server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
+                        "for this move\");"),
+         QStringLiteral("the companion action is once per game (CR 116.2g): a rules outcome, not a gap")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
          QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
