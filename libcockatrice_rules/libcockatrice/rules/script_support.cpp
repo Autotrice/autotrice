@@ -5486,7 +5486,8 @@ void checkChain(const CardFace &face,
         }
         if (!flow.earlier.isEmpty()) {
             // `PlayerCountDefinedTriggeredAttackedTarget$HasPropertylife<op>X` (Breena): the attacked player is fixed
-            // by the trigger event, so only a life change by an earlier link could move the answer.
+            // by the trigger event, but the answer is re-read live at resolution (intervening-if), so it is only
+            // stable when no earlier link writes life; a change made in response is covered by that live re-read.
             const auto attackedLifeStable = [&flow](const QString &text) {
                 static const QRegularExpression form(QStringLiteral(
                     "^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(EQ|NE|GE|GT|LE|LT)\\S+$"));

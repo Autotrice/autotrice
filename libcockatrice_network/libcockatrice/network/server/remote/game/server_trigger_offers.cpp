@@ -25,6 +25,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <optional>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -2275,7 +2276,7 @@ void offerTriggers(Server_Game *game,
                         // `Opponent.lifeGTX`: the attacked player's life against the number or SVar (read as the
                         // watcher's controller sees the board, now, when the attack is declared).
                         into.attackedLifeHolds.clear();
-                        if (defender && prep.face) {
+                        if (defender && prep.face && !isPlaneswalker && !isBattle) {
                             QStringList lifeProps;
                             for (const rules::TriggerSpec &lifeSpec : prep.specs) {
                                 for (const QString &prop : lifeSpec.attacks.attacked.lifeProps()) {
