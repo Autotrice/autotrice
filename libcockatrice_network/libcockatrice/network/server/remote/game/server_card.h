@@ -265,8 +265,9 @@ struct CardRulesState
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
     /// What clients were last told is applied to the permanent (eot_buffs / granted_keywords,
-    /// Event_CardEffectsChanged), so a change is sent once. Z: any reset; R: both (recomputed from the board); U: no,
-    /// kept live (recomputed after the undo).
+    /// Event_CardEffectsChanged), so a change is sent once. Z: any reset; R: both (recomputed from the board); U: a
+    /// resolve undo keeps them live and the recompute after it sends the difference; a snapshot undo or rewind may put
+    /// them back, and the full state that follows notes the values it carries.
     QString eotBuffsReported;
     QStringList grantedKeywordsReported;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute

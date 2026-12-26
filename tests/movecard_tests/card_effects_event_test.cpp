@@ -369,6 +369,29 @@ TEST_F(CardEffectsEventTest, AGrantedKeywordComesAndGoesWithItsSource)
     expectSameAsRejoining();
 }
 
+TEST_F(CardEffectsEventTest, ACardThatComesBackStartsWithoutEffects)
+{
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *wings = put(players[0], "Test Wings", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(wings, nullptr);
+    moveByCommand(players[0], bear, ZoneNames::GRAVE);
+    moveByCommand(players[0], wings, ZoneNames::GRAVE);
+    for (auto *ui : uis) {
+        ui->shown.clear(); // what a client does as the cards leave the battlefield
+    }
+    forgetCounts();
+    moveByCommand(players[0], bear, ZoneNames::TABLE);
+    for (auto *ui : uis) {
+        EXPECT_EQ(ui->events, 0);
+    }
+    expectSameAsRejoining();
+    // With the source back it is told again, although it was told the same before it left.
+    moveByCommand(players[0], wings, ZoneNames::TABLE);
+    expectAllShow(bear, QString(), {"Flying"});
+    expectSameAsRejoining();
+}
+
 TEST_F(CardEffectsEventTest, NothingIsSentWhileNothingChanges)
 {
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);

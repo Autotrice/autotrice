@@ -160,14 +160,15 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
+    // eotBuffsReported and grantedKeywordsReported are left out on purpose: they only say what clients were told, and a
+    // card that differs in nothing else must not become part of an undo entry.
     if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
         return false;
     }
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
-           same(a.hasteReported, b.hasteReported) && same(a.eotBuffsReported, b.eotBuffsReported) &&
-           same(a.grantedKeywordsReported, b.grantedKeywordsReported) && same(a.damage, b.damage) &&
-           same(a.copyOf, b.copyOf) && same(a.departedCopyOf, b.departedCopyOf) &&
-           same(a.departedZoneChanges, b.departedZoneChanges) && same(a.departedAttachedTo, b.departedAttachedTo) &&
+           same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
+           same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
+           same(a.departedAttachedTo, b.departedAttachedTo) &&
            same(a.departedAttachedToZoneChanges, b.departedAttachedToZoneChanges) &&
            same(a.departedAttachedToHostZoneChanges, b.departedAttachedToHostZoneChanges) &&
            same(a.copyMods, b.copyMods) && same(a.tempCopy, b.tempCopy) &&
