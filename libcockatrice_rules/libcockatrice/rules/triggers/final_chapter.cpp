@@ -16,8 +16,8 @@ namespace
 {
 
 /// General Mode$ AbilityTriggered: "whenever a creature entering / attacking causes a triggered ability of that
-/// creature to trigger". The server raises the event when it puts a permanent's own trigger on a stack for an Entered or
-/// Attacks event; only that form (TriggeredOwnAbility$ True) and those two events are read, the rest stays manual.
+/// creature to trigger". The server raises the event when it puts a permanent's own trigger on a stack for an Entered
+/// or Attacks event; only that form (TriggeredOwnAbility$ True) and those two events are read, the rest stays manual.
 void parseAbilityTriggered(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::AbilityTriggered;
@@ -25,8 +25,8 @@ void parseAbilityTriggered(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidMode", "ValidDestination", "ValidSource", "TriggeredOwnAbility", "Execute",
                               "TriggerZones", "OptionalDecider"});
     static const QSet<QString> raised = {"Attacks", "ChangesZone"};
-    static const QSet<QString> tolerated = {"Attacks", "AttackersDeclared", "AttackersDeclaredOneTarget",
-                                            "ChangesZone", "ChangesZoneAll"};
+    static const QSet<QString> tolerated = {"Attacks", "AttackersDeclared", "AttackersDeclaredOneTarget", "ChangesZone",
+                                            "ChangesZoneAll"};
     const QString modeReason = QStringLiteral("trigger-param:AbilityTriggered.ValidMode");
     for (const QString &raw : trigger.param(QStringLiteral("ValidMode")).split(QLatin1Char(','))) {
         const QString name = raw.trimmed();
@@ -47,8 +47,8 @@ void parseAbilityTriggered(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.param(QStringLiteral("TriggeredOwnAbility")).trimmed() != QLatin1String("True")) {
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityTriggered.TriggeredOwnAbility"));
     }
-    spec.validCard = eventparams::cardSelector(trigger.param(QStringLiteral("ValidSource")), spec,
-                                               QStringLiteral("ValidSource"));
+    spec.validCard =
+        eventparams::cardSelector(trigger.param(QStringLiteral("ValidSource")), spec, QStringLiteral("ValidSource"));
 }
 
 void parseFinalChapter(const ScriptAbility &trigger, TriggerSpec &spec)

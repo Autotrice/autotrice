@@ -303,12 +303,12 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     if (scope.hasTriggeredSourceSA) {
         // STACK-OBJECTS: the source spell ability of the event (Defined$ TriggeredSourceSA). A BecomesTarget event
         // names the targeting spell or ability, an activated-ability event the ability token, the rest the subject.
-        record.sourceSa = qobject_cast<Server_Card *>(
-            event.kind == rules::TriggerSpec::Event::BecomesTarget      ? event.sourceCard.data()
-            : event.kind == rules::TriggerSpec::Event::AbilityActivated ||
-                    event.kind == rules::TriggerSpec::Event::AbilityTriggered
-                ? event.abilityToken.data()
-                                                                        : event.subject.data());
+        record.sourceSa =
+            qobject_cast<Server_Card *>(event.kind == rules::TriggerSpec::Event::BecomesTarget ? event.sourceCard.data()
+                                        : event.kind == rules::TriggerSpec::Event::AbilityActivated ||
+                                                event.kind == rules::TriggerSpec::Event::AbilityTriggered
+                                            ? event.abilityToken.data()
+                                            : event.subject.data());
     }
     if (scope.hasTriggeredCards) {
         for (int idx : matchedBatch) {
