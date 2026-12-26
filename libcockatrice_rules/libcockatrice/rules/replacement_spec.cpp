@@ -2165,9 +2165,12 @@ bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, Repla
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+    // A permanent's own line (`ActiveZones$ Battlefield`, "each other creature you control enters with ...") is judged
+    // against the cards entering while it is on the battlefield; the Effect form is held in the command zone.
+    if (!zones.isEmpty() && zones != QLatin1String("Command") && zones != QLatin1String("Battlefield")) {
         return false;
     }
+    out.battlefieldHeld = zones == QLatin1String("Battlefield");
     const QString origin = r.param(QStringLiteral("Origin")).trimmed();
     if (!origin.isEmpty() && origin != QLatin1String("Stack")) {
         return false;
@@ -3642,6 +3645,9 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             out.redirectTo = ReplacementSpec::DamageBody::Controller;
         } else if (redirect == QLatin1String("ReplacedSourceController")) {
             out.redirectTo = ReplacementSpec::DamageBody::SourceController;
+        } else if (redirect == QLatin1String("ReplacedTargetController")) {
+            // t8-904: Treacherous Link sends damage to the damaged card's controller.
+            out.redirectTo = ReplacementSpec::DamageBody::VictimController;
         } else if (redirect == QLatin1String("Remembered")) {
             out.redirectTo = ReplacementSpec::DamageBody::Remembered;
         } else if (redirect == QLatin1String("Enchanted") || redirect == QLatin1String("Equipped")) {
@@ -3685,12 +3691,19 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         out.filter.condition = gate;
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
+    const bool redirectToSourceController = redirect == QLatin1String("ReplacedSourceController");
     const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer ||
                            f.targetChosenPlayer || f.targetChosenCtrl || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
-    if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
+    // t8-904: an Effect's redirect to the damage source's controller may name no victim (Reverberation: damage from
+    // the remembered source to anything); the source is what it filters.
+    const bool victimless =
+        effectHost && f.anyTarget && redirectToSourceController && r.has(QStringLiteral("ValidSource")) && !hasVictim;
+    const bool redirectToVictimController = redirect == QLatin1String("ReplacedTargetController");
+    if ((!victimless && (f.anyTarget || !hasVictim)) || (f.hasTargetCard && redirect.isEmpty()) ||
+        (redirectToVictimController && (!f.hasTargetCard || effectHost)) ||
         (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||
-        (f.hasTargetCard && !redirectToRemembered && !effectHost)) {
+        (f.hasTargetCard && !redirectToRemembered && !redirectToVictimController && !effectHost)) {
         return false;
     }
     if (!redirect.isEmpty()) {
@@ -5670,7 +5683,7 @@ const QSet<QString> &bodyAllowFor(const QString &event)
     static const QSet<QString> none;
     static const QSet<QString> drawApis = {"WinsGame",      "LosesGame", "Cleanup",    "Dig",        "DigUntil",
                                            "GenericChoice", "Draw",      "ChangeZone", "PutCounter", "Mill",
-                                           "Token",         "GainLife",  "DealDamage"};
+                                           "Token",         "GainLife",  "DealDamage", "Discard"};
     // t8-832: what a held GameLoss body runs in place of the loss.
     static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
     static const QHash<QString, QSet<QString>> table = {
@@ -5790,6 +5803,20 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                 link.param(QStringLiteral("RevealedDestination")).trimmed() != QLatin1String("Library") ||
                 link.param(QStringLiteral("RevealedLibraryPosition")).trimmed() != QLatin1String("-1") ||
                 !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                return false;
+            }
+        }
+        if (link.api == QLatin1String("Discard")) {
+            // t8-911: "each opponent discards a card instead" (Words of Waste): the named players each pick a card of
+            // their own to discard. Anything that reads the result (Magus of the Chains' RememberDiscarded, which
+            // also draws again into the same replacement) or picks differently stays manual.
+            static const QSet<QString> discardKeys = {"Defined",    "NumCards",         "Mode",
+                                                      "SubAbility", "SpellDescription", "StackDescription"};
+            bool amountOk = false;
+            const int amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt(&amountOk);
+            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || mode != QLatin1String("TgtChoose") ||
+                who.isEmpty()) {
                 return false;
             }
         }

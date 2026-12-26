@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -102,12 +103,20 @@ const char *kScripts[][2] = {
                  "S:Mode$ ReduceCost | ValidCard$ Card.Self | ValidSpell$ Activated.Equip | Amount$ 2\n"
                  "A:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
     {"plain", "Name:Test Plain Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:3\n"},
+    {"anew", "Name:Test Anew\nManaCost:2 W\nTypes:Enchantment\n"
+             "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+             "SVarCompare$ LT1 | Condition$ PlayerTurn | Description$ x\n"
+             "SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n"},
+    {"bruenor", "Name:Test Bruenor\nManaCost:2 R W\nTypes:Legendary Creature Dwarf Warrior\nPT:5/3\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+                "SVarCompare$ LT1 | Description$ x\n"
+                "SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Discount Blade", "Test Plain Blade"}) {
+    for (const char *name : {"Test Discount Blade", "Test Plain Blade", "Test Anew", "Test Bruenor"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -283,4 +292,131 @@ TEST_F(EquipPricingTest, AnotherCardsEquipAbilityIsNotPriced)
     const Response_PayCost equip = previewActivation(players[0], plain, 0);
     EXPECT_FALSE(hasIssue(equip, "may be changed"));
     EXPECT_EQ(equip.cost(), "3");
+}
+
+namespace
+{
+rules::FaceSupport supportOfLines(const QString &lines)
+{
+    const rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:Sample\nManaCost:1\nTypes:Enchantment\n") + lines);
+    return rules::checkSupport(script.faces.first());
+}
+} // namespace
+
+TEST(EquipFirstFreeSupport, TheFirstEquipFreeLineIsRead)
+{
+    const QString x = QStringLiteral("SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n");
+    for (const char *line :
+         {"S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+          "SVarCompare$ LT1 | Description$ d\n",
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+          "SVarCompare$ LT1 | Condition$ PlayerTurn | Description$ d\n"}) {
+        const auto support = supportOfLines(QString::fromLatin1(line) + x);
+        EXPECT_FALSE(support.vetoedByStatic) << line << support.vetoReasons.join(QLatin1Char(',')).toStdString();
+    }
+}
+
+TEST(EquipFirstFreeSupport, OtherFormsStayRefused)
+{
+    const QString x = QStringLiteral("SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n");
+    for (const char *line :
+         {// not the first-activation check
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+          "SVarCompare$ LT2 | Description$ d\n",
+          // no check at all: every equip would be free
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | Description$ d\n",
+          // a paid alternative
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 1 | CheckSVar$ X | "
+          "SVarCompare$ LT1 | Description$ d\n",
+          // another ability kind
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Cycling | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+          "SVarCompare$ LT1 | Description$ d\n",
+          // another condition
+          "S:Mode$ AlternativeCost | ValidSA$ Activated.Equip | ValidPlayer$ You | Cost$ 0 | CheckSVar$ X | "
+          "SVarCompare$ LT1 | Condition$ Hellbent | Description$ d\n"}) {
+        const auto support = supportOfLines(QString::fromLatin1(line) + x);
+        EXPECT_TRUE(support.vetoedByStatic) << line;
+    }
+}
+
+TEST(EquipFirstFreeSupport, TheCountOfEquipActivationsIsRead)
+{
+    const auto support =
+        supportOfLines(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X | Description$ d\n"
+                                      "SVar:X:Count$ThisTurnActivated_Activated.Equip+YouCtrl\n"));
+    EXPECT_FALSE(support.vetoedByStatic);
+}
+
+TEST_F(EquipPricingTest, TheFirstEquipOfTheTurnIsFreeAndTheSecondIsNot)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bruenor"), nullptr);
+    Server_Card *blade = put(players[0], "Test Discount Blade");
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    ASSERT_TRUE(blade && plain);
+    const Response_PayCost first = previewActivation(players[0], plain, 0);
+    EXPECT_EQ(first.cost(), "0");
+    const Response_PayCost second = previewActivation(players[0], blade, 1);
+    EXPECT_EQ(second.cost(), "1"); // the discount blade's own reduction only
+}
+
+TEST_F(EquipPricingTest, ANonEquipAbilityIsNeverFree)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bruenor"), nullptr);
+    Server_Card *blade = put(players[0], "Test Discount Blade");
+    ASSERT_NE(blade, nullptr);
+    EXPECT_EQ(previewActivation(players[0], blade, 0).cost(), "2");
+}
+
+TEST_F(EquipPricingTest, WithoutTheStaticEquipCostsItsPrice)
+{
+    startGame();
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
+}
+
+TEST_F(EquipPricingTest, TakingBackTheFirstEquipMakesTheNextOneFreeAgain)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bruenor"), nullptr);
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    Server_Card *blade = put(players[0], "Test Discount Blade");
+    ASSERT_TRUE(plain && blade);
+    EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "0");
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    game->forgetActivation(stack.last());
+    EXPECT_EQ(previewActivation(players[0], blade, 1).cost(), "0");
+}
+
+TEST_F(EquipPricingTest, AnOpponentsStaticDoesNotMakeMyEquipFree)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Bruenor"), nullptr);
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
+}
+
+TEST_F(EquipPricingTest, AYourTurnStaticIsFreeOnlyOnItsControllersTurn)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Anew"), nullptr);
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    ASSERT_NE(plain, nullptr);
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
+}
+
+TEST_F(EquipPricingTest, AYourTurnStaticIsFreeOnItsControllersTurn)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Anew"), nullptr);
+    Server_Card *plain = put(players[0], "Test Plain Blade");
+    ASSERT_NE(plain, nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "0");
 }

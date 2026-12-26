@@ -3860,8 +3860,12 @@ void checkParams(const ScriptAbility &ability,
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
-                (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
-                triggerScope.hasTriggeredCard;
+                ((who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
+                 triggerScope.hasTriggeredCard) ||
+                // T8-914: the creature that died deals the damage as it last was (its departed facts ride on the
+                // offer); only the LKI form names it, plain TriggeredCard is the new graveyard object.
+                (who == QLatin1String("TriggeredCardLKICopy") && triggerScope.triggeredCardDied &&
+                 triggerScope.hasTriggeredCardFacts);
             const bool attached = who == QLatin1String("Enchanted") || who == QLatin1String("Equipped");
             const bool damaged =
                 (who == QLatin1String("TriggeredTarget") || who == QLatin1String("TriggeredTargetLKICopy")) &&
