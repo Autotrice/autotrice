@@ -48,12 +48,19 @@ QList<const Server_Card *> faceUpPermanents(const Server_Player *player)
     return cards;
 }
 
-/// True when any face-up permanent has a static of mode @p mode, or (with @p typeChanging) one that changes types.
+/// True when any face-up permanent has a static of mode @p mode, or (with @p typeChanging) one that changes types and
+/// isn't settled by its controller's devotion.
 bool anyStatic(const QList<Server_Player *> &players,
                const rules::CardScriptLibrary &library,
                const QString &mode,
                bool typeChanging)
 {
+    const auto counts = [&](const rules::CardFace &face, const rules::ScriptAbility &ability,
+                            const Server_Player *controller) {
+        return typeChanging ? rules::changesTypes(ability) &&
+                                  !serverrules::typeSettledByDevotion(ability, face.svars, controller, library)
+                            : ability.api == mode;
+    };
     if (!players.isEmpty()) {
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
             serverrules::ensureStaticIndex(*cache);
@@ -63,7 +70,7 @@ bool anyStatic(const QList<Server_Player *> &players,
                     continue;
                 }
                 for (const rules::ScriptAbility &ability : face->statics) {
-                    if (typeChanging ? rules::changesTypes(ability) : ability.api == mode) {
+                    if (counts(*face, ability, ref.player)) {
                         return true;
                     }
                 }
@@ -79,7 +86,7 @@ bool anyStatic(const QList<Server_Player *> &players,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (typeChanging ? rules::changesTypes(ability) : ability.api == mode) {
+                if (counts(*face, ability, player)) {
                     return true;
                 }
             }
