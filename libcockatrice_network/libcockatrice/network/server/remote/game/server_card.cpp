@@ -1017,7 +1017,20 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     }
 }
 
-void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
+bool Server_Card::isOfferedSourcePublic() const
+{
+    const Server_Card *source = getOfferedTriggerSource();
+    if (!source || !source->getZone()) {
+        return true;
+    }
+    if (!source->getFaceDown() && source->getZone()->getType() == ServerInfo_Zone::PublicZone) {
+        return true;
+    }
+    // The object that made the ability: everyone saw it turn face down, or it was face down all along.
+    return source->getZoneChanges() == rules.offeredSourceZoneChanges;
+}
+
+void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knowsAbilitySource)
 {
     // DIG-WITHMAYLOOK: a player allowed to look at the face-down card gets its face, as if it were turned up.
     const bool hidden = facedown && !revealFaceDown;
@@ -1055,7 +1068,8 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
     }
     if (isOfferedTrigger()) {
         info->set_ability_token(true);
-        if (const Server_Card *source = getOfferedTriggerSource()) {
+        if (const Server_Card *source = getOfferedTriggerSource();
+            source && (knowsAbilitySource || isOfferedSourcePublic())) {
             info->set_ability_source_id(source->getId());
         }
         if (offeredAbility >= 0) {
