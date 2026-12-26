@@ -6184,7 +6184,8 @@ void Server_Game::holdUntapRestricted()
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> marked;
         for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
-            if (card->getReturnAtUntap()) {
+            // One that is still phased out doesn't exist for this step (CR 702.26): it stays and keeps its mark.
+            if (card->getReturnAtUntap() && serverrules::exists(card)) {
                 marked.append(card);
             }
         }

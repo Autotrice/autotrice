@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -379,6 +380,70 @@ TEST_F(ReturnAtUntapTest, ALandAnotherPlayerOwnsReturnsToThatPlayersHand)
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(id), nullptr) << "left the battlefield";
     EXPECT_EQ(inHand(players[0]), ownersBefore + 1);
     EXPECT_EQ(inHand(players[1]), controllersBefore);
+}
+
+TEST_F(ReturnAtUntapTest, ALandThatIsStillPhasedOutStaysAndKeepsItsMark)
+{
+    startGame();
+    toTurnOf(0);
+    Server_Card *land = put(players[0], "Test Paradise");
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(tap(players[0], land), Response::RespOk);
+    const int id = land->getId();
+    land->setPhasedOut(true);
+    land->setPhasedOutHeld(true); // an effect holds it out: the untap step doesn't phase it in
+    game->nextTurn();
+    toTurnOf(0);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), land) << "phased out, so it doesn't exist (CR 702.26)";
+    EXPECT_TRUE(land->getPhasedOut());
+    EXPECT_TRUE(land->getReturnAtUntap());
+    land->setPhasedOut(false);
+    game->nextTurn();
+    toTurnOf(0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr) << "back in play, it returns";
+}
+
+TEST_F(ReturnAtUntapTest, UndoOfTheTurnChangePutsTheLandBackWithItsMark)
+{
+    startGame();
+    toTurnOf(0);
+    Server_Card *land = put(players[0], "Test Paradise");
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(tap(players[0], land), Response::RespOk);
+    const int id = land->getId();
+    toTurnOf(2);
+    const auto passTurn = [&] {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        ResponseContainer passRc(0);
+        GameEventStorage ges;
+        return players[2]->processGameCommand(command, passRc, ges);
+    };
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr);
+
+    int turnEntry = -1;
+    for (int i = 0; i < game->resolveRecordCount(); ++i) {
+        if (game->resolveRecordAt(i).spellName == QLatin1String("Next turn")) {
+            turnEntry = game->resolveRecordAt(i).id;
+        }
+    }
+    ASSERT_GE(turnEntry, 0);
+    Command_UndoResolve undo;
+    undo.set_to_record_id(turnEntry);
+    ResponseContainer undoRc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[2]->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    const Server_Card *back = zone(players[0], ZoneNames::TABLE)->getCard(id);
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(back->getTapped());
+    EXPECT_TRUE(back->getReturnAtUntap());
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr) << "the same turn change returns it again";
 }
 
 TEST_F(ReturnAtUntapTest, MarkIsGoneAfterTheLandLeftAndCameBack)
