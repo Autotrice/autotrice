@@ -630,7 +630,8 @@ public:
             }
         }
         QList<Server_Player *> receivers;
-        if (ctx.targeted && !link.has(QStringLiteral("Defined"))) {
+        if (ctx.targeted && (!link.has(QStringLiteral("Defined")) ||
+                             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted"))) {
             receivers.append(ctx.targetPlayer); // W23-3: "target player adds {mana}"
         } else if (link.has(QStringLiteral("Defined")) &&
                    link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
