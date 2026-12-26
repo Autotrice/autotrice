@@ -1580,7 +1580,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     reasons.append(counterShapeReasons(ability,
                                        {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All")},
                                        QStringLiteral("Battlefield"), svars));
-    const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    // A remembered card returned to the battlefield with no `Origin$` ("return it at the next end step", Cosmic
+    // Intervention) is wherever the earlier link left it, the same as the flicker's `Origin$ All`.
+    const bool unnamedOrigin = !ability.has(QStringLiteral("Origin")) &&
+                               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    const QString origin = unnamedOrigin ? QStringLiteral("All")
+                                         : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.
