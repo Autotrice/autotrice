@@ -3171,7 +3171,8 @@ void Server_AbstractPlayer::sendCreateTokenEvents(Server_CardZone *zone,
             ges.enqueueGameEvent(event, playerId);
             return;
         }
-        // Only this player may know which face-down card the ability came from.
+        // Only this player may know which face-down card the ability came from. Another player who may know it (the
+        // source's controller, when that is someone else) is told with the next full state.
         ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToOthers, playerId);
         ges.enqueueGameEvent(makeCreateTokenEvent(zone, card, xCoord, yCoord, false, true), playerId,
                              GameEventStorageItem::SendToPrivate, playerId);

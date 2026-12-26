@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -142,6 +143,16 @@ const char *kScripts[][2] = {
                 "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+faceUp+withDisguise\n"},
+    // Lagrella's exile, on a creature that can be cloaked.
+    {"jailer", "Name:Test Jailer\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/3\nK:Disguise:3\n"
+               "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.Other | "
+               "Duration$ UntilHostLeavesPlay | ReturnAbility$ DBReturn\n"
+               "SVar:DBReturn:DB$ PutCounter | Defined$ TriggeredCardLKICopy | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"runner", "Name:Test Runner\nManaCost:1 R\nTypes:Creature Scout\nPT:1/1\n"
+               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
+               "SubAbility$ DBImm\n"
+               "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigGain\n"
+               "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     // Shaped like Wall of Deceit: it turns face down where it is.
     {"wall", "Name:Test Wall\nManaCost:1 U\nTypes:Creature Wall\nPT:0/5\n"
              "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ TurnFaceDown\nK:Morph:U\n"},
@@ -217,7 +228,7 @@ protected:
         ASSERT_NE(opponent, nullptr);
         for (Server_Player *player : {me, opponent}) {
             DeckList deck;
-            for (const char *name : {"Test Mask", "Test Culprit", "Test Wall"}) {
+            for (const char *name : {"Test Mask", "Test Culprit", "Test Wall", "Test Jailer", "Test Runner"}) {
                 deck.addCard(name, "main");
             }
             for (int i = 0; i < 20; ++i) {
@@ -422,6 +433,49 @@ TEST_F(AbilitySourceSecrecyTest, ASourceBackInItsOwnersHandIsNotNamedToOthers)
     EXPECT_EQ(sourcesForALateSpectator(), QList<int>{-1});
     EXPECT_EQ(sourcesAfterRejoin(opponent, 1), QList<int>{-1});
     EXPECT_EQ(sourcesAfterRejoin(me, 0), QList<int>{mask->getId()});
+}
+
+// The offer is made after its source left and was cloaked: the create event must not name it either.
+TEST_F(AbilitySourceSecrecyTest, AReturnTriggerOfACloakedHostNamesItOnlyToItsController)
+{
+    Server_Card *jailer = put("Test Jailer", ZoneNames::TABLE);
+    Server_Card *wall = put("Test Wall", ZoneNames::TABLE);
+    ASSERT_NE(jailer, nullptr);
+    ASSERT_NE(wall, nullptr);
+    Server_Card *exile = activate(jailer);
+    ASSERT_NE(exile, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(me->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(exile->getId());
+    arrow.set_target_player_id(me->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(wall->getId());
+    ASSERT_EQ(send(arrow), Response::RespOk);
+    ASSERT_EQ(resolve(exile), Response::RespOk);
+    ASSERT_EQ(wall->getZone(), zone(me, ZoneNames::EXILE));
+    clearSources();
+
+    ASSERT_NO_FATAL_FAILURE(cloak(jailer));
+    ASSERT_EQ(wall->getZone(), zone(me, ZoneNames::TABLE)) << "the host left, so the card is back";
+    EXPECT_EQ(uis[0]->sources, QList<int>{jailer->getId()});
+    EXPECT_EQ(uis[1]->sources, QList<int>{-1});
+    EXPECT_EQ(uis[2]->sources, QList<int>{-1});
+}
+
+TEST_F(AbilitySourceSecrecyTest, AReflexiveTriggerDoesNotNameASourceItsChainPutInAHand)
+{
+    Server_Card *runner = put("Test Runner", ZoneNames::TABLE);
+    ASSERT_NE(runner, nullptr);
+    Server_Card *ability = activate(runner);
+    ASSERT_NE(ability, nullptr);
+    clearSources();
+
+    ASSERT_EQ(resolve(ability), Response::RespOk);
+    ASSERT_EQ(runner->getZone(), zone(me, ZoneNames::HAND));
+    EXPECT_EQ(uis[0]->sources, QList<int>{runner->getId()});
+    EXPECT_EQ(uis[1]->sources, QList<int>{-1});
+    EXPECT_EQ(uis[2]->sources, QList<int>{-1});
 }
 
 // Everyone watched this permanent turn face down, and it kept its id: there is nothing to hide.
