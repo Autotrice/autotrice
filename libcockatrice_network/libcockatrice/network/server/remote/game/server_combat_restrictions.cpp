@@ -1782,13 +1782,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 }
                                 auto *defendingPlayer = qobject_cast<Server_Player *>(
                                     game->getPlayers().value(attack.defenderPlayerId, nullptr));
-                                for (const Server_Card *candidate :
-                                     defendingPlayer ? serverrules::permanentsOf(defendingPlayer)
-                                                     : QList<Server_Card *>()) {
+                                for (const Server_Card *candidate : defendingPlayer
+                                                                        ? serverrules::permanentsOf(defendingPlayer)
+                                                                        : QList<Server_Card *>()) {
                                     if (!attack.blockers.contains({attack.defenderPlayerId, candidate->getId()}) &&
                                         !blockingNow.contains({attack.defenderPlayerId, candidate->getId()}) &&
-                                        ableToBlock(game, library, attack, attacker, candidate,
-                                                    attack.defenderPlayerId, blockingNow)) {
+                                        ableToBlock(game, library, attack, attacker, candidate, attack.defenderPlayerId,
+                                                    blockingNow)) {
                                         ++possible;
                                     }
                                 }

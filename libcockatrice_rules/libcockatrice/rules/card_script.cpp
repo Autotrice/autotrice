@@ -2261,12 +2261,13 @@ CardScript CardScript::parse(const QString &text)
     // KW-DECAYED (CR 702.147): Decayed is "can't block" plus an Attacks trigger that sets up an end-of-combat sacrifice
     // of itself; each instance has its own SVars, and a second sacrifice of a card that is already gone is a no-op.
     for (CardFace &face : script.faces) {
-        static const QSet<QString> sentences = {QStringLiteral("CARDNAME can't attack or block."),
-                                                QStringLiteral("CARDNAME must be blocked if able."),
-                                                QStringLiteral("All creatures able to block CARDNAME do so."),
-                                                QStringLiteral("CARDNAME must be blocked by two or more creatures if able."),
-                                                QStringLiteral("CARDNAME must be blocked by exactly one creature if able."),
-                                                QStringLiteral("CARDNAME can only attack alone.")};
+        static const QSet<QString> sentences = {
+            QStringLiteral("CARDNAME can't attack or block."),
+            QStringLiteral("CARDNAME must be blocked if able."),
+            QStringLiteral("All creatures able to block CARDNAME do so."),
+            QStringLiteral("CARDNAME must be blocked by two or more creatures if able."),
+            QStringLiteral("CARDNAME must be blocked by exactly one creature if able."),
+            QStringLiteral("CARDNAME can only attack alone.")};
         int decayed = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString text = keyword.trimmed();
