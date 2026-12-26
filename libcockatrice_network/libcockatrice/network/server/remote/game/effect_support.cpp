@@ -2376,8 +2376,10 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 markSource = table->getCard(snap.offeredTriggerSourceId);
             }
         }
+        // With the source as it was then, so the create event doesn't take a later face-down card for the same one.
         owner->setNextTokenMark(AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
-                                                 snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
+                                                 snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger, nullptr,
+                                                 snap.rules.offeredSourceZoneChanges});
     }
     ResponseContainer rc(0);
     // Back under the id and on the slot it had.

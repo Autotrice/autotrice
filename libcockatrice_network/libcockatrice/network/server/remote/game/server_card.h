@@ -2582,6 +2582,9 @@ public:
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
     }
+    /// Whether anyone may be told which card this ability came from. False once the source has become a new object that
+    /// is face down or in a hidden zone: its id would say which card that is.
+    [[nodiscard]] bool isOfferedSourcePublic() const;
     /// R6a: the grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
     Server_Card *getOriginalHost() const
     {
@@ -2933,8 +2936,9 @@ public:
     QString setAttribute(CardAttribute attribute, const QString &avalue, Event_SetCardAttr *event = nullptr);
 
     /// @p revealFaceDown shows the card's face to a player allowed to look at it (DIG-WITHMAYLOOK), as if it were
-    /// face up, without changing the card itself.
-    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false);
+    /// face up, without changing the card itself. @p knowsAbilitySource gives an ability's source id even when
+    /// isOfferedSourcePublic() is false.
+    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
