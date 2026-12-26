@@ -195,6 +195,10 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't block unless at least two other creatures block.)", K::Read);
     add(R"(CARDNAME can't block unless a creature with greater power also blocks.)", K::Read);
     add(R"(CARDNAME can't block alone.)", K::Read);
+    add(R"(You may assign CARDNAME's combat damage divided as you choose among defending player and/or any number of creatures they control.)",
+        K::Read);
+    add(R"(If CARDNAME is unblocked, you may have it assign its combat damage to a creature defending player controls.)",
+        K::Read);
     add(R"(CARDNAME can't attack unless at least two other creatures attack.)", K::Read);
     add(R"(CARDNAME can't attack unless a creature with greater power also attacks.)", K::Read);
     add(R"(CARDNAME can't attack unless a black or green creature also attacks.)", K::Read);
@@ -299,7 +303,8 @@ QString knownProblemSentence(const KnownProblem &problem)
     return QStringLiteral("Known problem, see issue #%1: %2.").arg(problem.issue).arg(problem.action);
 }
 
-QList<KeywordGap> knownProblemGaps(const CardFace &face, const FaceSupport &support, const QList<KnownProblem> &problems)
+QList<KeywordGap>
+knownProblemGaps(const CardFace &face, const FaceSupport &support, const QList<KnownProblem> &problems)
 {
     QList<KeywordGap> gaps;
     QSet<QString> seen;
