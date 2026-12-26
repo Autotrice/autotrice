@@ -6904,3 +6904,50 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 }
 
 } // namespace effectsupport
+
+namespace effectsupport
+{
+
+bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)
+{
+    if (!ctx.library) {
+        return false;
+    }
+    if (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty() && !card->getFaceDown()) {
+        const auto lookup = ctx.library->find(card->getName());
+        const Server_CardZone *zone = card->getZone();
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
+        if (lookup && lookup.script->faces.size() == 2 &&
+            (lookup.script->alternateMode == QLatin1String("DoubleFaced") ||
+             (lookup.script->alternateMode == QLatin1String("Modal") && !onTable))) {
+            value = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
+            return true;
+        }
+    }
+    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+    value = facts.cmc;
+    return facts.cmcKnown;
+}
+
+bool budgetPromptByManaValue(PromptSpec &prompt,
+                             int limit,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards)
+{
+    QList<int> weights;
+    for (int i = 0; i < prompt.options.size() && i < cards.size(); ++i) {
+        int w = 0;
+        if (!pickManaValue(ctx, cards[i], w)) {
+            return false;
+        }
+        weights.append(w);
+    }
+    prompt.budget = limit;
+    prompt.budgeted = true;
+    for (int i = 0; i < weights.size(); ++i) {
+        prompt.options[i].weight = weights[i];
+    }
+    return true;
+}
+
+} // namespace effectsupport

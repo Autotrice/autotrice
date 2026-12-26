@@ -1053,6 +1053,36 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         return trueFlag;
     }
+    if (key == QLatin1String("WithTotalCMC")) {
+        // WITH-TOTAL-CMC: the summed mana value of the picked cards may not exceed this amount. The server reads
+        // the same amount through amountOf at resolve and enforces it on the set the player picks: ChangeZone's
+        // untargeted pick (graveyard, library or hand) and library search, Dig and Play. A random pick and a
+        // targeted or Defined$ move have no set picker to constrain, so they stay manual.
+        if (ability.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True")) {
+            return false;
+        }
+        if (ability.api == QLatin1String("ChangeZone")) {
+            const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+            if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+                (origin != QLatin1String("Graveyard") && origin != QLatin1String("Library") &&
+                 origin != QLatin1String("Hand"))) {
+                return false;
+            }
+        } else if (ability.api != QLatin1String("Dig") && ability.api != QLatin1String("DigMultiple") &&
+                   ability.api != QLatin1String("Play")) {
+            return false;
+        }
+        const QString value = ability.param(key).trimmed();
+        if (isInteger(value)) {
+            return value.toInt() >= 0;
+        }
+        if (!svars) {
+            return false;
+        }
+        const CountExpr amount = CountExpr::parseAmount(value, *svars);
+        return amount.isSupported() && !amount.usesTarget() && !amount.usesTriggerLifeAmount() &&
+               !amount.usesTriggerDamageAmount() && !amount.usesTriggerAmount() && !amount.usesTriggeredCard();
+    }
     shared = false;
     return false;
 }
