@@ -1493,13 +1493,14 @@ void Server_Game::resetRulesForNewGame()
     // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
     // Also reset: the enter prompts and manual-tap marks, the play permission book (grants, cast keywords, allowances
     // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
-    // untap and held-hop holds, combat advance, stack bookkeeping, resolve depths, effect offers, saga bookkeeping,
-    // the token batch and the command journal.
-    // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
-    // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
-    // record and the published resolve ids. Of the players: the once-per-game companion action.
-    // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
-    // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    // untap and held-hop holds, the optional untaps still to be asked, the command-zone emblems and exchanged text
+    // boxes (both name cards by ids the new game gives out again), a started extra phase, combat advance, stack
+    // bookkeeping, resolve depths, effect offers, saga bookkeeping, the token batch and the command journal. Also
+    // reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and their
+    // sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap record and
+    // the published resolve ids. Of the players: the once-per-game companion action. Match-scoped and kept on purpose:
+    // the id counters (nextEffectId, nextTimestamp, nextPromptId, nextResolveRecordId), the gap recorder and the replay
+    // bookkeeping.
     for (Server_AbstractPlayer *participant : getPlayers()) {
         if (auto *player = qobject_cast<Server_Player *>(participant)) {
             player->setCompanionActionUsed(false);
@@ -1515,6 +1516,10 @@ void Server_Game::resetRulesForNewGame()
     rules->stateTriggerLatches.clear();
     rules->stateTriggerResolvesSeen = 0;
     rules->untapHolds.clear();
+    rules->optionalUntapAsk.clear();
+    rules->abilityEmblems.clear();
+    rules->textBoxSwaps.clear();
+    rules->startingExtraPhase = {};
     rules->heldHopPhase = -1;
     rules->heldHopEpoch = -1;
     rules->combatAdvance.reset();
@@ -4311,16 +4316,7 @@ bool Server_Game::hasPendingRestart() const
 
 bool Server_Game::restartReady() const
 {
-    if (!rules->pendingRestart || !gameStarted || rules->pendingResolve) {
-        return false;
-    }
-    for (Server_AbstractPlayer *player : getPlayers()) {
-        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        if (stack && !stack->getCards().isEmpty()) {
-            return false; // the stack still resolves: the restart would delete the objects being resolved
-        }
-    }
-    return true;
+    return rules->pendingRestart && gameStarted;
 }
 
 bool Server_Game::runPendingRestart(GameEventStorage &ges)
@@ -4328,6 +4324,17 @@ bool Server_Game::runPendingRestart(GameEventStorage &ges)
     if (!restartReady()) {
         return false;
     }
+    // CR 727.1: the game ends here, with whatever is left on the stack. An open question goes with it, without what
+    // closing it would do in the old game (asking the next one, moving a card).
+    if (rules->pendingResolve) {
+        Event_PromptClosed closed;
+        closed.set_prompt_id(rules->pendingResolve->promptId);
+        closed.set_reason(Event_PromptClosed::CANCELLED);
+        ges.enqueueGameEvent(closed, rules->pendingResolve->casterId);
+        rules->pendingResolve.reset();
+    }
+    rules->spliceOffers.clear();
+    syncSpliceOffers(ges); // tells the casters that were sent one
     ges.flushToGame(this); // what the command queued belongs to the game that ends: send it before the new one starts
     // Take the request first: beginNewGame resets the rules state, and the request must run exactly once.
     const RestartRequest request = *rules->pendingRestart;
