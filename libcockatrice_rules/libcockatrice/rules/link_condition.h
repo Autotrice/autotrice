@@ -65,12 +65,14 @@ inline bool readsChosenCard(const ScriptAbility &link)
 }
 
 /// True when @p link's gate counts the remembered cards that are the chosen card (`ConditionDefined$ Remembered` with
-/// exactly `Card.ChosenCard+inZoneBattlefield` EQ0, the chosen card's zone alone): the form that reads the recorded moves of isRecordedChosenMove.
+/// exactly `Card.ChosenCard+inZoneBattlefield` EQ0, the chosen card's zone alone): the form that reads the recorded
+/// moves of isRecordedChosenMove.
 inline bool readsChosenMoves(const ScriptAbility &link)
 {
     return onlyChosenCardConditions(link) &&
            link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-           link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card.ChosenCard+inZoneBattlefield") &&
+           link.param(QStringLiteral("ConditionPresent")).trimmed() ==
+               QLatin1String("Card.ChosenCard+inZoneBattlefield") &&
            link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
 }
 

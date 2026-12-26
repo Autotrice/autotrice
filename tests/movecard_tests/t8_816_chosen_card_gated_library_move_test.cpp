@@ -342,8 +342,8 @@ TEST(ChosenCardGatedMoveSupport, AGuardedMoveStaysManual)
 TEST(ChosenCardGatedMoveSupport, AGateBeyondTheZoneStaysManual)
 {
     // Break Out's hand gate also names a card type: not only the chosen card's zone.
-    EXPECT_FALSE(variantReasons("Card.ChosenCard+inZoneBattlefield", "Card.Creature+ChosenCard+inZoneBattlefield")
-                     .empty());
+    EXPECT_FALSE(
+        variantReasons("Card.ChosenCard+inZoneBattlefield", "Card.Creature+ChosenCard+inZoneBattlefield").empty());
     EXPECT_FALSE(variantReasons("ConditionDefined$ Remembered | ConditionPresent$ Card.ChosenCard+inZoneBattlefield",
                                 "ConditionPlayerTurn$ True | ConditionDefined$ Remembered | "
                                 "ConditionPresent$ Card.ChosenCard+inZoneBattlefield")
