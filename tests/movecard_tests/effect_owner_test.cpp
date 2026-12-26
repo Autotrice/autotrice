@@ -116,19 +116,21 @@ const char *kScripts[][2] = {
                 "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
                 "EffectOwner$ ImprintedOwner\n"
                 "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"suspendopp", "Name:Test Suspend Opp\nManaCost:1 R W\nTypes:Instant\n"
-                   "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
-                   "SubAbility$ DBEffect\n"
-                   "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
-                   "EffectOwner$ ImprintedOwner.Opponent\n"
-                   "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"suspendopp",
+     "Name:Test Suspend Opp\nManaCost:1 R W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
+     "EffectOwner$ ImprintedOwner.Opponent\n"
+     "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"suspendreal",
      "Name:Test Suspend Real\nManaCost:1 R W\nTypes:Instant\n"
      "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | ThisDefinedAndTgts$ TopOfLibrary | Destination$ Exile | "
      "RememberChanged$ True | SubAbility$ DBRepeatEach\n"
      "SVar:DBRepeatEach:DB$ RepeatEach | UseImprinted$ True | DefinedCards$ Remembered | RepeatSubAbility$ DBEffect | "
      "SubAbility$ DBCleanup\n"
-     "SVar:DBEffect:DB$ Effect | StaticAbilities$ SusPlay | Duration$ UntilTheEndOfYourNextTurn | ExileOnMoved$ Exile | "
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ SusPlay | Duration$ UntilTheEndOfYourNextTurn | ExileOnMoved$ Exile "
+     "| "
      "RememberObjects$ Imprinted | EffectOwner$ ImprintedOwner\n"
      "SVar:SusPlay:Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | MayPlayPlayer$ CardOwner | "
      "AffectedZone$ Exile | Description$ x\n"
