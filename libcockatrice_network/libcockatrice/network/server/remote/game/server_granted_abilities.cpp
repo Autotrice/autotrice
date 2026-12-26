@@ -714,7 +714,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn,
+                               gains.manaConversion});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
