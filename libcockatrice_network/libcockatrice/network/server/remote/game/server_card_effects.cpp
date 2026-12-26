@@ -5999,7 +5999,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (adjust.isSupported()) {
                         adjusters.append({permanent, adjust});
                     } else if (adjust.present) {
-                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(permanent), {}, QStringLiteral("RollDiceIncrement"),
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(permanent), {},
+                                          QStringLiteral("RollDiceIncrement"),
                                           QStringLiteral("unsupported roll adjustment"), QStringLiteral("resolve"));
                         refuseRoll(QStringLiteral("%1 changes the result of a die in a way that isn't automated; "
                                                   "resolve it by hand")
