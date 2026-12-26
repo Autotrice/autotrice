@@ -176,7 +176,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Recover)", K::Read);
     add(R"(Compleated)", K::Read);
     add(R"(Offering)", K::Manual, R"(sacrifice the creature and work out the reduced cost)");
-    add(R"(Demonstrate)", K::Manual, R"(make the copies / free casts)");
+    add(R"(Demonstrate)", K::Read, R"(make the copies / free casts)");
     add(R"(CARDNAME can't attack or block alone.)", K::Read);
     add(R"(Ripple)", K::Read);
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
