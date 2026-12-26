@@ -7190,12 +7190,8 @@ int Server_Game::handSizeLimit(Server_Player *player)
                            rules::Match::Yes;
             };
             for (Server_Player *controller : players) {
-                const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
                 const bool isSelf = controller == player;
-                for (const Server_Card *card : table->getCards()) {
+                for (const Server_Card *card : serverrules::permanentsOf(controller)) {
                     if (card->getFaceDown() || card->isOfferedTrigger()) {
                         continue;
                     }

@@ -130,6 +130,41 @@ const char *kScripts[][2] = {
                        "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"odd_step", "Name:Test Odd Step\nManaCost:2 B\nTypes:Enchantment\n"
                  "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ NoSuchPhaseAtAll | Skip$ True\n"},
+    // #3913: permanents that change an event while they are there (Rest in Peace, Furnace of Rath, Doubling Season,
+    // Spider-Punk and others), and Teferi's Protection.
+    {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
+             "ReplaceWith$ Exile\n"
+             "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card | ValidTarget$ Permanent,Player | "
+                "ReplaceWith$ DmgTwice\n"
+                "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"season", "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+               "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
+               "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
+               "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"helm", "Name:Test Helm\nManaCost:2 W\nTypes:Artifact\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"defiance", "Name:Test Defiance\nManaCost:1 R\nTypes:Enchantment\n"
+                 "R:Event$ Counter | ValidSA$ Spell,Activated,Triggered | Layer$ CantHappen | "
+                 "ActiveZones$ Battlefield\n"},
+    {"odd_draw", "Name:Test Odd Draw\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
+    {"returner", "Name:Test Returner\nManaCost:2 U\nTypes:Creature Spirit\nPT:2/2\n"
+                 "T:Mode$ PhaseIn | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                 "TriggerDescription$ When CARDNAME phases in, gain 1 life.\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"shelter", "Name:Test Shelter\nManaCost:2 W\nTypes:Instant\n"
+                "A:SP$ Effect | Duration$ UntilYourNextTurn | StaticAbilities$ STCantChange | SubAbility$ DBPump\n"
+                "SVar:DBPump:DB$ Pump | Defined$ You | Duration$ UntilYourNextTurn | KW$ Protection from everything | "
+                "SubAbility$ DBPhases\n"
+                "SVar:STCantChange:Mode$ CantChangeLife | ValidPlayer$ You\n"
+                "SVar:DBPhases:DB$ Phases | Defined$ Valid Permanent.YouCtrl | SubAbility$ DBChange\n"
+                "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -1235,11 +1270,11 @@ TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGrou
 class PhasedOutTurnTest : public UndoSnapshotEntriesTest
 {
 protected:
-    /// Puts a card that isn't in the deck on the battlefield of @p player.
-    Server_Card *make(Server_Player *player, const QString &name)
+    /// Puts a card that isn't in the deck on the battlefield of @p player (or in their zone @p to).
+    Server_Card *make(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *table = player->getZones().value(to);
         auto *card = new Server_Card({name, QString()}, player->newCardId(), 0, 0);
         hand->insertCard(card, -1, 0);
         const QList<Server_Card *> before = table->getCards();
@@ -1270,6 +1305,29 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
         return run(active(), command);
+    }
+
+    QList<Server_Player *> everyone() const
+    {
+        return {players[0], players[1]};
+    }
+
+    /// The zone a card of @p player going from the battlefield to the graveyard is sent to instead; empty: none.
+    QString sentInsteadOfGraveyard(const Server_Card *card, const Server_Player *player) const
+    {
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(server.library, everyone(), card, player, player, QStringLiteral("Battlefield"),
+                                       QStringLiteral("Graveyard"));
+        EXPECT_EQ(verdict.blocker, nullptr);
+        return verdict.zone;
+    }
+
+    /// What 3 noncombat damage from @p source to its own controller comes to.
+    int threeDamageBecomes(const Server_Card *source) const
+    {
+        const Server_AbstractPlayer *controller = source->getZone()->getPlayer();
+        return effectsupport::replacedDamageAmount(game, server.library, source, controller->getPlayerId(),
+                                                   players[controller->getPlayerId()], nullptr, 3, false);
     }
 
     int lastEntryCalled(const QString &name) const
@@ -1407,4 +1465,149 @@ TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantReadDoesNotHoldASkipBack)
     game->setActivePhase(1);
     game->setActivePhase(2);
     EXPECT_EQ(game->getActivePhase(), 3);
+}
+
+// #3913: each of these read the phased-out permanent's line as if it were there.
+TEST_F(PhasedOutTurnTest, APhasedOutGraveyardReplacementExilesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *rest = make(mine, QStringLiteral("Test Rest"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString(ZoneNames::EXILE));
+    setAttr(rest, AttrPhasedOut, true);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString());
+    setAttr(rest, AttrPhasedOut, false);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString(ZoneNames::EXILE));
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutDamageDoublerDoublesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *furnace = make(mine, QStringLiteral("Test Furnace"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(threeDamageBecomes(bear), 6);
+    setAttr(furnace, AttrPhasedOut, true);
+    EXPECT_EQ(threeDamageBecomes(bear), 3);
+    setAttr(furnace, AttrPhasedOut, false);
+    EXPECT_EQ(threeDamageBecomes(bear), 6);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCounterDoublerDoublesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *season = make(mine, QStringLiteral("Test Season"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto twoCountersBecome = [&] {
+        return effectsupport::replacedCounterCount(server.library, everyone(), bear, mine, QStringLiteral("P1P1"), 2,
+                                                   mine);
+    };
+    EXPECT_EQ(twoCountersBecome(), 4);
+    setAttr(season, AttrPhasedOut, true);
+    EXPECT_EQ(twoCountersBecome(), 2);
+    setAttr(season, AttrPhasedOut, false);
+    EXPECT_EQ(twoCountersBecome(), 4);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPreventionLinePreventsNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *helm = make(mine, QStringLiteral("Test Helm"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto prevented = [&] {
+        QString by;
+        return effectsupport::effectPreventsDamage(game, server.library, bear, mine->getPlayerId(), mine, nullptr, 3,
+                                                   false, &by);
+    };
+    EXPECT_TRUE(prevented());
+    setAttr(helm, AttrPhasedOut, true);
+    EXPECT_FALSE(prevented());
+    setAttr(helm, AttrPhasedOut, false);
+    EXPECT_TRUE(prevented());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCantBeCounteredLineShieldsNoSpellAndNoAbility)
+{
+    Server_Player *mine = active();
+    Server_Card *defiance = make(mine, QStringLiteral("Test Defiance"));
+    Server_Card *spell = put(mine, "Test Gain1", ZoneNames::STACK);
+    Server_Card *elf = put(mine, "Test Elf", ZoneNames::HAND);
+    ASSERT_EQ(run(mine, moveCommand(mine, ZoneNames::HAND, ZoneNames::TABLE, elf)), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : mine->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    for (const Server_Card *object : {spell, ability}) {
+        const auto shielded = [&] {
+            return effectsupport::counterShieldMatch(game, server.library, everyone(), object, nullptr);
+        };
+        EXPECT_EQ(shielded(), rules::Match::Yes);
+        setAttr(defiance, AttrPhasedOut, true);
+        EXPECT_EQ(shielded(), rules::Match::No);
+        setAttr(defiance, AttrPhasedOut, false);
+        EXPECT_EQ(shielded(), rules::Match::Yes);
+    }
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantApplyLeavesNoEventToThePlayers)
+{
+    Server_Player *mine = active();
+    Server_Card *odd = make(mine, QStringLiteral("Test Odd Draw"));
+    const auto drawAllowed = [&] {
+        return effectsupport::eventGate(game, server.library, everyone(), rules::ReplacementSpec::DrawEvent).allowed();
+    };
+    EXPECT_FALSE(drawAllowed());
+    setAttr(odd, AttrPhasedOut, true);
+    EXPECT_TRUE(drawAllowed());
+    setAttr(odd, AttrPhasedOut, false);
+    EXPECT_FALSE(drawAllowed());
+}
+
+// Teferi's Protection: the whole board stops acting, undo brings it back acting, and at its controller's next untap
+// step it phases in, with its "phases in" trigger.
+TEST_F(PhasedOutTurnTest, ABoardPhasedOutByASpellDoesNothingUntilItIsBack)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *rest = make(mine, QStringLiteral("Test Rest"));
+    Server_Card *furnace = make(mine, QStringLiteral("Test Furnace"));
+    Server_Card *returner = make(mine, QStringLiteral("Test Returner"));
+    Server_Card *theirs = put(other, "Test Bear", ZoneNames::TABLE);
+    Server_Card *shelter = make(mine, QStringLiteral("Test Shelter"), ZoneNames::STACK);
+    const auto expectActing = [&](bool acting) {
+        for (const Server_Card *card : {rest, furnace, returner}) {
+            EXPECT_EQ(card->getPhasedOut(), !acting) << card->getName().toStdString();
+        }
+        EXPECT_FALSE(theirs->getPhasedOut());
+        EXPECT_EQ(sentInsteadOfGraveyard(theirs, other), acting ? QString(ZoneNames::EXILE) : QString());
+        EXPECT_EQ(threeDamageBecomes(theirs), acting ? 6 : 3);
+    };
+    expectActing(true);
+    const QStringList before = dump();
+
+    ASSERT_EQ(run(mine, resolveCommand(shelter)), Response::RespOk);
+    expectActing(false);
+    ASSERT_EQ(undo(mine), Response::RespOk);
+    expectSame(before);
+    expectActing(true);
+
+    ASSERT_EQ(run(mine, resolveCommand(shelter)), Response::RespOk);
+    expectActing(false);
+    // A creature that arrived later is destroyed: it goes to the graveyard, not to exile.
+    Server_Card *late = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *doom = put(mine, "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(run(mine, aimCommand(mine, doom, late)), Response::RespOk);
+    ASSERT_EQ(run(mine, resolveCommand(doom)), Response::RespOk);
+    EXPECT_TRUE(mine->getZones().value(ZoneNames::GRAVE)->getCards().contains(late));
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    expectActing(false);
+    EXPECT_EQ(stackSize(mine), 0);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    expectActing(true);
+    EXPECT_EQ(stackSize(mine), 1) << "its \"phases in\" trigger is offered";
 }

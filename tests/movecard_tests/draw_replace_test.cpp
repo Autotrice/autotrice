@@ -491,6 +491,22 @@ TEST_F(DrawReplaceTest, MonarchWithThoughtReflectionDrawsTwo)
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
 }
 
+// #3913: a phased-out Laboratory Maniac changes no draw, so the empty library is announced.
+TEST_F(DrawReplaceTest, AnEmptyLibraryIsAnnouncedWhileTheReplacerIsPhasedOut)
+{
+    startGame(true);
+    Server_Card *maniac = put(players[0], "Test Maniac");
+    leaveInLibrary(players[0], 0);
+    for (const bool phasedOut : {false, true}) {
+        maniac->setPhasedOut(phasedOut);
+        uis[0]->notices.clear();
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->drawCards(ges, 1), Response::RespOk);
+        ges.sendToGame(game);
+        EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), phasedOut ? 1 : 0);
+    }
+}
+
 TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
 {
     startGame(true);
