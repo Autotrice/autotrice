@@ -9881,14 +9881,11 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
-/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice, in a shape the server does not run.
 static bool rollsAsItEnters(const CardFace &face)
 {
-    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
-        const QStringList parts = keyword.split(QLatin1Char(':'));
-        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
-               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
-    });
+    const EtbRollPt roll = EtbRollPt::parse(face);
+    return roll.present && !roll.isValid();
 }
 
 struct CachedFaceSupport
