@@ -3974,7 +3974,7 @@ static const QSet<QString> &damageChainApis()
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
                                        "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
-                                       "HealDamage", "Cleanup",       "Destroy",    "Sacrifice"};
+                                       "HealDamage", "Cleanup",       "Destroy",    "Sacrifice",  "LosesGame"};
     return apis;
 }
 
@@ -3985,6 +3985,35 @@ static bool isSelfExileTailLink(const ScriptAbility &link)
            link.params.size() == 3 && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
+/// t8-963: the operand of a `ConditionSVarCompare$ <GE|LT><operand>` whose checked SVar reads @p count, or an empty
+/// string when the gate is not that one. `Count$ValidGraveyard Card.YouOwn` / `Count$ValidExile Card.IsRemembered`
+/// are the only counts a DamageDone chain can measure.
+static QString damageGateOperand(const CardFace &face, const ScriptAbility &link, const QString &count, const char *op)
+{
+    const QString compare = link.param(QStringLiteral("ConditionSVarCompare")).trimmed();
+    if (face.svars.value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed() != count ||
+        !compare.startsWith(QLatin1String(op)) || !damageBodyAmountOk(face, compare.mid(2))) {
+        return {};
+    }
+    return compare.mid(2);
+}
+
+/// t8-963: Nefarious Lich's gated move: `ChangeZone | Origin$ Graveyard | Destination$ Exile | DefinedPlayer$
+/// ReplacedTarget | RememberChanged$ True | ConditionCheckSVar$ <graveyard size> | ConditionSVarCompare$ GE<X>`. The
+/// move runs only when the graveyard holds at least X cards.
+static bool isGatedGraveyardExile(const CardFace &face, const ScriptAbility &link)
+{
+    return link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ConditionCheckSVar")) &&
+           link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+           link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+           link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("ReplacedTarget") &&
+           link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") &&
+           link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+           !damageGateOperand(face, link, QStringLiteral("Count$ValidGraveyard Card.YouOwn"), "GE").isEmpty() &&
+           damageGateOperand(face, link, QStringLiteral("Count$ValidGraveyard Card.YouOwn"), "GE") ==
+               link.param(QStringLiteral("ChangeNum")).trimmed();
 }
 
 /// t5b: one link of a DamageDone run chain: a PutCounter / RemoveCounter / GainLife / Draw / Token / Dig / Mill /
@@ -4074,8 +4103,29 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                                           "Enchanted", "Remembered",   "ReplacedTarget"};
         TriggerScope scope;
         scope.replacementBody = true;
+        // t8-963: the gate is read by the planner, so the move is judged without it.
+        if (isGatedGraveyardExile(face, link)) {
+            ScriptAbility bare = link;
+            bare.params.clear();
+            for (const auto &[key, value] : link.params) {
+                if (key != QLatin1String("ConditionCheckSVar") && key != QLatin1String("ConditionSVarCompare")) {
+                    bare.params.append({key, value});
+                }
+            }
+            QSet<QString> gatedKeys = keys;
+            gatedKeys.unite({"ConditionCheckSVar", "ConditionSVarCompare"});
+            return onlyKeys(link, gatedKeys) && checkAbilityLink(bare, false, &face.svars, scope).isEmpty();
+        }
         return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
                checkAbilityLink(link, false, &face.svars, scope).isEmpty();
+    }
+    if (link.api == QLatin1String("LosesGame")) {
+        // t8-963: "if fewer cards than that were exiled, you lose the game" (damageChainOk checks what the count
+        // reads). The player is the holder's controller.
+        static const QSet<QString> keys = {"Defined",          "ConditionCheckSVar", "ConditionSVarCompare",
+                                           "SubAbility",       "SpellDescription",   "StackDescription"};
+        return onlyKeys(link, keys) && whoOk({"You"}) && link.has(QStringLiteral("ConditionCheckSVar")) &&
+               !damageGateOperand(face, link, QStringLiteral("Count$ValidExile Card.IsRemembered"), "LT").isEmpty();
     }
     if (link.api == QLatin1String("HealDamage")) {
         // Heals the damage marked on the card it names (Wolverine, Fierce Fighter). The replacement still deals
@@ -4197,6 +4247,8 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     QSet<QString> seen;
     ScriptAbility link = first;
     bool removedRemembered = false;
+    bool gatedExile = false;
+    QString gatedExileCount;
     for (int count = 0; link.isValid(); ++count) {
         if (count >= 8 || !damageChainLinkOk(face, link)) {
             return false;
@@ -4207,6 +4259,18 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("RememberRemoved"))) {
             removedRemembered = true;
+        }
+        // t8-963: the loss reads what the gated exile before it remembered, against the same amount.
+        if (link.api == QLatin1String("LosesGame")) {
+            if (!gatedExile ||
+                damageGateOperand(face, link, QStringLiteral("Count$ValidExile Card.IsRemembered"), "LT") !=
+                    gatedExileCount) {
+                return false;
+            }
+        }
+        if (isGatedGraveyardExile(face, link)) {
+            gatedExile = true;
+            gatedExileCount = link.param(QStringLiteral("ChangeNum")).trimmed();
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {

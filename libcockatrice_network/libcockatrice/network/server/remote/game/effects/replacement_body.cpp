@@ -1415,6 +1415,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ChainLibraryUse ownChainUse;
     ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     QSet<QString> seen;
+    // t8-963: what a gated graveyard exile was asked for and managed, read by the loss link after it.
+    int gatedExileWanted = 0;
+    int gatedExiled = 0;
     rules::ScriptAbility link = request.spec.runChain->body;
     for (int count = 1; !pending; ++count) {
         if (!link.isValid() || link.kind != QLatin1String("DB")) {
@@ -1712,6 +1715,68 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     return refuse(
                         request, link.api,
                         QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+                }
+                for (const auto &effect : plan.effects) {
+                    planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+                }
+            }
+        } else if ((link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("LosesGame")) &&
+                   link.has(QStringLiteral("ConditionCheckSVar"))) {
+            // t8-963 (Nefarious Lich): "exile that many cards from your graveyard instead; if you can't, you lose the
+            // game". The gated move runs when the graveyard holds the damage's worth of cards (the player picks them
+            // through the move handler); otherwise nothing is exiled and the loss link runs, since fewer cards than
+            // that were exiled. The parser only lets these two gates through.
+            const bool move = link.api == QLatin1String("ChangeZone");
+            int amount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &amount, QStringLiteral("1")) &&
+                move) {
+                return refuse(request, link.api,
+                              QStringLiteral("this exile has an amount the server can't read; resolve it by hand"));
+            }
+            if (!move) {
+                amount = gatedExileWanted;
+            }
+            bool run = false;
+            if (move) {
+                const QList<Server_Player *> named =
+                    ctx.definedPlayers ? ctx.definedPlayers(QStringLiteral("ReplacedTarget"))
+                                       : QList<Server_Player *>();
+                const Server_CardZone *yard = named.size() == 1 ? named.first()->getZones().value(ZoneNames::GRAVE)
+                                                                 : nullptr;
+                if (!yard || named.first() != controller || amount < 1) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this exile names a graveyard the body's controller does not own; "
+                                                 "resolve it by hand"));
+                }
+                gatedExileWanted = amount;
+                run = yard->getCards().size() >= amount;
+                gatedExiled = run ? amount : 0;
+            } else {
+                run = gatedExiled < gatedExileWanted;
+            }
+            if (run) {
+                rules::ScriptAbility bare = link;
+                bare.params.clear();
+                for (const auto &[key, value] : link.params) {
+                    if (key != QLatin1String("ConditionCheckSVar") && key != QLatin1String("ConditionSVarCompare") &&
+                        key != QLatin1String("RememberChanged")) {
+                        bare.params.append({key, value});
+                    }
+                }
+                const EffectHandler *handler = EffectHandlerRegistry::instance().find(bare.api);
+                if (!handler || !handler->handles(bare)) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("%1 can't run inside a replacement body; resolve it by hand")
+                                      .arg(link.api));
+                }
+                EffectPlan plan;
+                if (const QString reason = handler->plan(bare, ctx, plan); !reason.isEmpty()) {
+                    return refuse(request, link.api, reason);
+                }
+                if (plan.placesSpell) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("%1 would move the replacing permanent; resolve it by hand")
+                                      .arg(link.api));
                 }
                 for (const auto &effect : plan.effects) {
                     planned.append(std::make_shared<BodyEffect>(outer.game, effect));
