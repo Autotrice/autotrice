@@ -120,6 +120,20 @@ const char *kScripts[][2] = {
                "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigA\n"
                "SVar:TrigA:AB$ GainLife | Cost$ Forage | LifeAmount$ 3 | SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    // The shapes Forage cards print: an optional enters trigger whose AB$ costs Forage (Bushy Bodyguard, Treetop
+    // Sentries) and one whose ImmediateTrigger costs it (Curious Forager).
+    {"bodyguard", "Name:Test Bodyguard\nManaCost:2 G\nTypes:Creature Squirrel\nPT:2/2\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                  "Execute$ TrigPutCounter | OptionalDecider$ You\n"
+                  "SVar:TrigPutCounter:AB$ PutCounter | Cost$ Forage | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"sentries", "Name:Test Sentries\nManaCost:2 G\nTypes:Creature Squirrel\nPT:2/2\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                 "Execute$ TrigDraw\nSVar:TrigDraw:AB$ Draw | Cost$ Forage | NumCards$ 1\n"},
+    {"foragerimm", "Name:Test Forager\nManaCost:2 G\nTypes:Creature Squirrel\nPT:2/2\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                   "Execute$ TrigImm\n"
+                   "SVar:TrigImm:AB$ ImmediateTrigger | Cost$ Forage | Execute$ TrigDrawIt\n"
+                   "SVar:TrigDrawIt:DB$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -444,12 +458,14 @@ TEST(ForageCostSupportTest, ForageIsReadAsAPayableTriggerCost)
     for (const auto &[path, text] : kScripts) {
         library.addScript(path, text);
     }
-    const auto script = library.find(QStringLiteral("Test Forage")).script;
-    ASSERT_NE(script, nullptr);
-    const rules::FaceSupport support = rules::checkSupport(script->faces.first());
-    ASSERT_FALSE(support.abilities.isEmpty());
-    for (const rules::AbilitySupport &ab : support.abilities) {
-        EXPECT_TRUE(ab.reasons.isEmpty()) << ab.reasons.join(QLatin1Char(',')).toStdString();
+    for (const char *name : {"Test Forage", "Test Bodyguard", "Test Sentries", "Test Forager"}) {
+        const auto script = library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(script, nullptr) << name;
+        const rules::FaceSupport support = rules::checkSupport(script->faces.first());
+        ASSERT_FALSE(support.abilities.isEmpty()) << name;
+        for (const rules::AbilitySupport &ab : support.abilities) {
+            EXPECT_TRUE(ab.reasons.isEmpty()) << name << ": " << ab.reasons.join(QLatin1Char(',')).toStdString();
+        }
     }
 }
 
