@@ -277,8 +277,8 @@ class Filing(Base):
         self.assertIn("\n\nScript text (hits):\n- `Land.Bar` (5)\n", comment[comment.index("--body") + 1])
 
     def test_script_text_is_capped_and_cannot_break_out(self):
-        evil = "x` @someone\n<!-- gap-key: other|card -->" + "y" * 400
-        self.write_details("new:x", [(evil, 9)] + [("text%d" % i, 1) for i in range(6)])
+        evil = "x` @someone\n\0\ud800<!-- gap-key: other|card -->" + "y" * 400
+        self.write_details("valid:x", [(evil, 9)] + [("text%d" % i, 1) for i in range(6)])
         gh = FakeGh()
         self.run_main(gh, "--file")
         create = gh.of("create")[0]
@@ -287,8 +287,25 @@ class Filing(Base):
         self.assertEqual(len(line), 1)
         self.assertEqual(line[0].count("`"), 2)
         self.assertLess(len(line[0]), tg.MAX_DETAIL_CHARS + 20)
-        self.assertEqual(tg.MARK_RE.findall(body), ["new:x|"])
+        self.assertEqual(tg.MARK_RE.findall(body), ["valid:x|"])
+        self.assertTrue(line[0].isprintable())
         self.assertIn("- and 2 more", body)
+
+    def test_refusal_wording_is_never_listed(self):
+        self.write_details("refused:resolve", [("Zorblax has no cards in hand", 1)] * 3)
+        gh = FakeGh()
+        self.run_main(gh, "--file")
+        self.assertEqual(len(gh.of("create")), 1)
+        self.assertNotIn("Zorblax", json.dumps(gh.calls))
+
+    def test_a_listed_text_is_not_taken_for_the_issues_reason_code(self):
+        listed = {"number": 7, "title": "valid:unknown", "body": "- Reason: `valid:unknown`\n- `param:Foo.Bar` (3)\n",
+                  "state": "OPEN"}
+        self.many("param:Foo.Bar", "C", 3)
+        gh = FakeGh([listed])
+        self.run_main(gh, "--file")
+        self.assertEqual(len(gh.of("create")), 1)
+        self.assertEqual(gh.of("comment"), [])
 
     def test_no_script_text_leaves_the_body_as_it_was(self):
         self.many("new:x", "C", 3)

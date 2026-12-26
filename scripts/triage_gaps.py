@@ -66,14 +66,18 @@ def run_gh(args):
     return p.stdout
 
 
+# Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player (#4092).
+SCRIPT_TEXT_CODES = ("valid:", "amount:")
+DETAIL_LINE_RE = re.compile(r"^- `[^`]*` \(\d+\)$", re.M)
 MAX_DETAILS = 5
 MAX_DETAIL_CHARS = 160
 
 
 def _detail_text(v):
     """The script text of a gap as one line that is safe inside a code span: report text is data, so it can't end the
-    span, mention anyone or fake a dedupe marker."""
-    text = " ".join(str(v or "").split()).replace("`", "'").replace("<!--", "<!- -")
+    span, mention anyone, fake a dedupe marker or hold a character that can't be passed to gh."""
+    text = "".join(c if c.isprintable() else " " for c in str(v or ""))
+    text = " ".join(text.split()).replace("`", "'").replace("<!--", "<!- -")
     return text if len(text) <= MAX_DETAIL_CHARS else text[:MAX_DETAIL_CHARS - 3] + "..."
 
 
@@ -166,7 +170,7 @@ def load_groups(source):
             grp["players"].update(hashlib.sha1(p.encode()).hexdigest() for p in players + _names(g.get("player_key")))
             hits = int(g.get("count") or 1)
             grp["count"] += hits
-            detail = _detail_text(g.get("detail"))
+            detail = _detail_text(g.get("detail")) if str(code).startswith(SCRIPT_TEXT_CODES) else ""
             if detail:
                 grp["details"][detail] = grp["details"].get(detail, 0) + hits
     return groups
@@ -501,7 +505,8 @@ def classify(groups, plan_text, audit_text, issues, state):
             issue = {"number": state[key]["issue"], "state": "?"}
         if issue is None:
             for it in issues:
-                if code in (it.get("title") or "") or code in (it.get("body") or ""):
+                # A script text listed in another group's issue can itself look like a reason code.
+                if code in (it.get("title") or "") or code in DETAIL_LINE_RE.sub("", it.get("body") or ""):
                     issue = it
                     break
         in_plan, in_audit = code in plan_text, code in audit_text
