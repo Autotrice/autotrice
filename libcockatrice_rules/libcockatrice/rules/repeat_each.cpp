@@ -966,6 +966,31 @@ QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, 
     return before;
 }
 
+/// @p before with the body chain of every earlier player loop (`RepeatEach | RepeatPlayers$`) added: the server expands
+/// those bodies into the resolve's links before the loop marker, so a dig in such a body imprints before the marker
+/// (Guff Rewrites History). A loop over cards or types is not expanded that way and adds nothing.
+QList<ScriptAbility> withPlayerLoopBodies(const QList<ScriptAbility> &before, const QMap<QString, QString> &svars)
+{
+    QList<ScriptAbility> all = before;
+    for (const ScriptAbility &link : before) {
+        if (link.api != QLatin1String("RepeatEach") || !link.has(QStringLiteral("RepeatPlayers"))) {
+            continue;
+        }
+        QString name = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+        QSet<QString> seen;
+        while (!name.isEmpty() && !seen.contains(name) && svars.contains(name)) {
+            seen.insert(name);
+            const ScriptAbility body = ScriptAbility::parse(svars.value(name));
+            if (!body.isValid()) {
+                break;
+            }
+            all << body;
+            name = body.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
+    return all;
+}
+
 /// How a `RepeatCards$` selector uses the resolve's memory.
 enum class PoolMemory
 {
@@ -1253,7 +1278,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 plan.deferred = true;
                 plan.fromRemembered = true;
                 plan.cardStats = true;
-            } else if (const QList<ScriptAbility> before = linksBefore(link, svars);
+            } else if (const QList<ScriptAbility> before = withPlayerLoopBodies(linksBefore(link, svars), svars);
                        memory == PoolMemory::Imprinted &&
                        imprintedPoolSplicable(before, int(before.size()), plan.zones)) {
                 // The server pauses before the marker and splices one pass per card the dig imprinted
