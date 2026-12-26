@@ -47,7 +47,8 @@ bool parseStrippedCdaSide(const QString &side, int &value)
 namespace
 {
 
-LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard);
+LoseAbilitiesStatic
+parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard);
 
 } // namespace
 
@@ -65,7 +66,8 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parseGraveyard(const ScriptAbility &abi
 namespace
 {
 
-LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard)
+LoseAbilitiesStatic
+parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard)
 {
     LoseAbilitiesStatic result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -73,8 +75,9 @@ LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<
         return result;
     }
     // A static that works on cards in another zone does not change what is on the battlefield.
-    const QString zoneWord =
-        ability.has(QStringLiteral("AffectedZone")) ? ability.param(QStringLiteral("AffectedZone")).trimmed() : QString();
+    const QString zoneWord = ability.has(QStringLiteral("AffectedZone"))
+                                 ? ability.param(QStringLiteral("AffectedZone")).trimmed()
+                                 : QString();
     if (graveyard ? zoneWord != QLatin1String("Graveyard")
                   : (!zoneWord.isEmpty() && zoneWord != QLatin1String("Battlefield"))) {
         return result;
@@ -128,9 +131,8 @@ LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<
         result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
     }
 
-    if (!graveyard &&
-        (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
-        ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")))) {
+    if (!graveyard && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
+                       ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")))) {
         // Strip RemoveAllAbilities so PtStatic::parse does not recurse back into LoseAbilitiesStatic::parse.
         ScriptAbility rest = ability;
         rest.params.clear();
