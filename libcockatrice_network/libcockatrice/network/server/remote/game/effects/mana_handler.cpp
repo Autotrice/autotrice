@@ -526,6 +526,9 @@ public:
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() > 1)) {
             return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
+        const bool receiverIsTarget =
+            ctx.targeted && (!link.has(QStringLiteral("Defined")) ||
+                             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted"));
         const QString produced = link.param(QStringLiteral("Produced")).trimmed();
         const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         int amount = 1;
@@ -555,6 +558,9 @@ public:
                 prompt.min = 1;
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a color of mana to add");
+                if (receiverIsTarget && ctx.targetPlayer) {
+                    prompt.responderId = ctx.targetPlayer->getPlayerId(); // the player adding the mana chooses
+                }
                 const QList<QPair<QString, QString>> colours = {
                     {"W", "White"}, {"U", "Blue"}, {"B", "Black"}, {"R", "Red"}, {"G", "Green"}};
                 for (const auto &c : colours) {
@@ -590,6 +596,9 @@ public:
                 prompt.min = amount == 1 ? 1 : 0;
                 prompt.max = amount == 1 ? 1 : amount;
                 prompt.total = amount;
+                if (receiverIsTarget && ctx.targetPlayer) {
+                    prompt.responderId = ctx.targetPlayer->getPlayerId();
+                }
                 prompt.text = amount == 1 ? QStringLiteral("Choose a color of mana to add")
                                           : QStringLiteral("Divide %1 mana among the colors").arg(amount);
                 for (const QChar c : colours) {
@@ -630,8 +639,7 @@ public:
             }
         }
         QList<Server_Player *> receivers;
-        if (ctx.targeted && (!link.has(QStringLiteral("Defined")) ||
-                             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted"))) {
+        if (receiverIsTarget) {
             receivers.append(ctx.targetPlayer); // W23-3: "target player adds {mana}"
         } else if (link.has(QStringLiteral("Defined")) &&
                    link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
