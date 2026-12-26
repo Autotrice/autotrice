@@ -339,8 +339,9 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
            a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap &&
-           a.openingHand == b.openingHand && a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice &&
-           a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
+           a.openingHand == b.openingHand && a.openingHandExile == b.openingHandExile &&
+           a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour &&
+           a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
            a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
            a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
            a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
@@ -380,18 +381,18 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
 
-/// EndOfTurnBuff: every field (64).
+/// EndOfTurnBuff: every field (65).
 inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
            rsame(a.targetCard, b.targetCard) && rsame(a.targetZoneChanges, b.targetZoneChanges) &&
            rsame(a.recordedPlayerId, b.recordedPlayerId) && rsame(a.recordedCardId, b.recordedCardId) &&
            rsame(a.addPower, b.addPower) && rsame(a.addToughness, b.addToughness) &&
-           rsame(a.addKeywords, b.addKeywords) && rsame(a.removeKeywords, b.removeKeywords) &&
-           rsame(a.removeAllAbilities, b.removeAllAbilities) && rsame(a.removedAbilityIndex, b.removedAbilityIndex) &&
-           rsame(a.revertCost, b.revertCost) && rsame(a.enchantKeywords, b.enchantKeywords) &&
-           rsame(a.goadedBy, b.goadedBy) && rsame(a.detainedBy, b.detainedBy) &&
-           rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
+           rsame(a.addKeywords, b.addKeywords) && rsame(a.controllerTurnKeywords, b.controllerTurnKeywords) &&
+           rsame(a.removeKeywords, b.removeKeywords) && rsame(a.removeAllAbilities, b.removeAllAbilities) &&
+           rsame(a.removedAbilityIndex, b.removedAbilityIndex) && rsame(a.revertCost, b.revertCost) &&
+           rsame(a.enchantKeywords, b.enchantKeywords) && rsame(a.goadedBy, b.goadedBy) &&
+           rsame(a.detainedBy, b.detainedBy) && rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
            rsame(a.mustBlockAttackerCardId, b.mustBlockAttackerCardId) &&
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&

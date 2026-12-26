@@ -512,8 +512,35 @@ public:
         return true;
     }
 
-    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    QString plan(const rules::ScriptAbility &linkArg, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        rules::ScriptAbility link = linkArg;
+        // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
+        // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).
+        if (link.api == QLatin1String("ChangeZoneAll") && !link.has(QStringLiteral("UseAllOriginZones")) &&
+            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") &&
+            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+            !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("LibraryPosition")) &&
+            !link.has(QStringLiteral("RandomOrder"))) {
+            QSet<QString> seen;
+            bool shape = false;
+            const QStringList listed = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+            if (listed.size() >= 2 && listed.size() <= 3) {
+                shape = true;
+                for (const QString &raw : listed) {
+                    const QString z = raw.trimmed();
+                    if ((z != QLatin1String("Hand") && z != QLatin1String("Graveyard") &&
+                         z != QLatin1String("Battlefield")) ||
+                        seen.contains(z)) {
+                        shape = false;
+                    }
+                    seen.insert(z);
+                }
+            }
+            if (shape) {
+                link.params.append({QStringLiteral("UseAllOriginZones"), QStringLiteral("True")});
+            }
+        }
         auto recordRefusal = [&](const QString &why) -> QString {
             if (!why.isEmpty()) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,

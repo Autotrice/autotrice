@@ -465,8 +465,10 @@ public:
     bool runPendingRestart(GameEventStorage &ges);
 
 private:
-    QList<bool> dropKeptCardsFromRebuiltZones(const RestartRequest &keep);
-    void enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander);
+    /// Puts the cards @p keep names into their owners' exile in the rebuilt zones, and returns them.
+    QList<Server_Card *> exileKeptCards(const RestartRequest &keep);
+    /// Puts @p kept onto the activator's battlefield, with their enters replacements.
+    void enterKeptCards(int activatorId, const QList<Server_Card *> &kept);
     /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
     void resetRulesForNewGame();
 
@@ -1075,6 +1077,10 @@ public:
     /// KW-OPENING-HAND: opens one question for all queued cards of the next player. The others don't see which cards or
     /// how many.
     void askOpeningHand(GameEventStorage &ges);
+    /// KW-OPENING-HAND: asks @p owner which card of the hand to exile (Gemstone Caverns' form); no cancel.
+    void openOpeningHandExile(Server_Player *owner, Server_CardZone *hand, GameEventStorage &ges);
+    /// KW-OPENING-HAND: exiles the hand card @p key of @p ownerId.
+    void exileFromOpeningHand(int ownerId, const QString &key, GameEventStorage &ges);
     /// KW-OPENING-HAND: applies the answer (pending.openingHand): the chosen cards go onto the battlefield.
     Response::ResponseCode
     answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);

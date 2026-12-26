@@ -599,8 +599,8 @@ void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
 {
-    if (commanderDamageCounters.contains(commander)) {
-        return;
+    if (getConceded() || commanderDamageCounters.contains(commander)) {
+        return; // a player who has left has no counters; returning sets them up again
     }
     // Reattach the counter kept from before the owner conceded, if it is still there.
     const QPair<int, QString> key{owner->getPlayerId(), commander->getName()};
@@ -3293,14 +3293,14 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         spell->setExtraCostChoice(index);
         if (const serverrules::FaceChoice chosenFace =
                 serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
-            // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
+            // KW-BARGAIN / KW-TEAMWORK / CASUALTY / CONSPIRE: "Don't pay" is final. "Pay" is only the plan: CostPayer
+            // records it once the sacrifice or the tap is made. Without that it stays unknown, never paid.
             const rules::ExtraCostChoice answered =
                 rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
             if (answered.teamworkPower > 0) {
-                spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
+                spell->setTeamwork(index == 0 ? -1 : 0);
             } else if (answered.optional) {
-                // Casualty: the copy needs the sacrifice itself, so it is recorded when the payment makes it.
-                spell->setBargained(index == 0 && !answered.casualty ? 1 : 0);
+                spell->setBargained(index == 0 ? -1 : 0);
             }
         }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
@@ -5135,6 +5135,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     rc.setResponseExtension(re);
 
     if (result.outcome == CostPayResult::Refused) {
+        if (!cmd.preview()) {
+            reaskOptionalCost(spell, result, ges);
+        }
         return Response::RespContextError;
     }
     if (result.outcome == CostPayResult::Paid) {
@@ -5146,6 +5149,16 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
     }
     return Response::RespOk;
+}
+
+void Server_Player::reaskOptionalCost(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
+{
+    // A second payment of a spell whose sacrifice or tap is already made changes nothing.
+    if (result.optionalCostGone && !game->getPendingResolve() && spell->getBargained() <= 0 &&
+        spell->getTeamwork() <= 0) {
+        spell->reopenExtraCostChoice();
+        openCastChoice(spell, ges);
+    }
 }
 
 bool Server_Player::openCostPrompt(Server_Card *spell,
@@ -5652,6 +5665,7 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
     notice.set_reason(QStringLiteral("the alternative cost was not paid: %1").arg(notPaid).toStdString());
     game->enqueueRefusal(notice, playerId, spell, ges);
+    reaskOptionalCost(spell, result, ges);
     return Response::RespContextError;
 }
 

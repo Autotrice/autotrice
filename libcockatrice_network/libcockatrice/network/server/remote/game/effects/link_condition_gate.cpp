@@ -148,9 +148,64 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
             return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
                                                                                                 : ctx.triggeredSpell);
+        case Kind::Sacrificed:
+            // T8-935: the cards an earlier link of this resolve sacrificed and remembered (a switched `UnlessCost$ Sac`
+            // payment); none when it was declined. Cost-paid facts are read before this is reached.
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = true;
+                out.append(ctx.remembered->cards);
+                return {};
+            }
+            return manual;
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
-                return manual;
+                // t8-927: tokens a targeted CopyPermanent will make copy the target's types: read those. Every
+                // pending group must be one of them, and nothing else may have been remembered.
+                QList<Server_Card *> predicted;
+                for (int group : ctx.remembered->pendingTokenGroups) {
+                    if (!ctx.remembered->predictedTokenSources.contains(group)) {
+                        return manual;
+                    }
+                    predicted += ctx.remembered->predictedTokenSources.value(group);
+                }
+                if (predicted.isEmpty() || ctx.remembered->produced) {
+                    return manual;
+                }
+                // CR 707.2: the tokens copy copiable values, but the facts read here include what statics and
+                // effects change on the target (layer 4). With any type-changer around, don't judge from them.
+                if (ctx.library && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
+                    return manual;
+                }
+                // Also any type a static grants the target (a subtype, or a grant decided in layer order) shows up
+                // in factsOf: the copy has only the printed types, so a difference means it can't be judged here.
+                for (const Server_Card *source : predicted) {
+                    const rules::CardFace *printed =
+                        ctx.library ? serverrules::printedFaceOf(*ctx.library, source) : nullptr;
+                    if (!printed || source->getFaceDown()) {
+                        return manual;
+                    }
+                    QStringList printedTypes = printed->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    QStringList nowTypes =
+                        serverrules::factsOf(*ctx.library, source,
+                                             source->getZone() && source->getZone()->getPlayer() == ctx.caster)
+                            .types;
+                    printedTypes.sort();
+                    nowTypes.sort();
+                    if (printedTypes != nowTypes) {
+                        return manual;
+                    }
+                }
+                for (const Server_Card *source : predicted) {
+                    auto *owner = source && source->getZone() ? source->getZone()->getPlayer() : nullptr;
+                    QStringList scratch;
+                    if (owner && owner->getGame() &&
+                        owner->getGame()->eotApplyTypes(owner->getPlayerId(), source->getId(), scratch)) {
+                        return manual;
+                    }
+                }
+                remembered = true;
+                out.append(predicted);
+                return {};
             }
             if (ctx.remembered && ctx.remembered->produced) {
                 remembered = true;
@@ -799,7 +854,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        if (gate.sacrificed || gate.returned || gate.discarded || gate.tapped) {
+        // T8-935: no cost recorded a sacrifice, but an earlier link of this resolve remembered the card it sacrificed
+        // (a switched `UnlessCost$ Sac<..>` payment): read that memory like any remembered card, an empty one meaning
+        // nothing was sacrificed.
+        const bool sacrificedFromMemory = gate.sacrificed && !(ctx.spell && ctx.spell->getPaidSacrificed()) &&
+                                          ctx.remembered && ctx.remembered->produced;
+        if (!sacrificedFromMemory && (gate.sacrificed || gate.returned || gate.discarded || gate.tapped)) {
             // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
             // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
             // manual, never false.

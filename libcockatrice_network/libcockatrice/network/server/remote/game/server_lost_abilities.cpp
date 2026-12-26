@@ -85,7 +85,7 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
                                 const rules::CardScriptLibrary &library)
 {
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+        if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return true;
         }
     }

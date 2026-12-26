@@ -104,6 +104,11 @@ struct PlayPermission
     /// An Effect's grant made for a card lying face down in exile: the only kind that lets another player's face-down
     /// card be cast.
     bool faceDownCard = false;
+    /// `ImprintOnHost$ True`: the permanent whose ability made this grant, and its zone-change count then. The grant
+    /// is that host's imprint: its next `Defined$ Imprinted | Origin$ Command | Destination$ Exile` ends it, and a host
+    /// that left (and so cleared its imprint) no longer reaches it. Null: not imprinted.
+    QPointer<QObject> imprintHost = {};
+    int imprintHostChanges = -1;
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
