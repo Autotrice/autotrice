@@ -616,7 +616,7 @@ void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<i
 {
     rules.rememberedCards = records(cards);
     rules.rememberedPlayers = players;
-    rules.rememberedKnown = known;
+    rules.rememberedKnown = known && !rules.rememberedMissed; // undoing an older write brings back no missed one
 }
 
 void Server_Card::rerecordImprintedCards(const QList<Server_Card *> &cards)

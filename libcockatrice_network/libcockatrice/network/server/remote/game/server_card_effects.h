@@ -708,6 +708,17 @@ void restore(Server_Game *game, const QList<ResolveTableSlot> &tableSlots, GameE
 
 /// Damage marked on creatures, shared by spells (CardEffectResolver) and combat damage (CombatResolver):
 /// the lethal-damage pass and the undo of what it records (docs/forge-rules.md, "Damage").
+namespace serverrules
+{
+/// The permanents whose memory is unknown once a player does the offered trigger or ability @p card by hand: the
+/// source of the offer first, then those of the members merged into it. Empty when the offer's chain remembers nothing
+/// that another ability reads; an entry is null when that permanent left the battlefield.
+QList<QPointer<Server_Card>> memoryKeepersOf(Server_Game *game,
+                                             const rules::CardScriptLibrary &library,
+                                             const Server_Card *card,
+                                             const QString &faceName = {});
+} // namespace serverrules
+
 namespace creaturedamage
 {
 /// A creature an automated action has just marked damage on (the damage is already on the card).

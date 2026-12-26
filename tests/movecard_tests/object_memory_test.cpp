@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -183,6 +184,11 @@ const char *kReadScripts[][2] = {
                  "A:AB$ ImmediateTrigger | Cost$ 0 | ConditionDefined$ RememberedLKI | ConditionPresent$ Card | "
                  "Execute$ DBGain\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"},
+    // exiles a card as it enters and remembers it (Living Lore's shape); ability 0 reads it back
+    {"lorer", "Name:Test Lorer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\nK:ETBReplacement:Copy:ChooseSpell\n"
+              "SVar:ChooseSpell:DB$ ChangeZone | ChangeType$ Instant.YouOwn | ChangeNum$ 1 | Hidden$ True | "
+              "Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | Mandatory$ True\n"
+              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
 };
 
 std::string makeDeck()
@@ -197,6 +203,7 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Lorer", "main"); // last, so the other tests draw the same cards
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1262,3 +1269,82 @@ TEST_F(ObjectMemoryTest, ImmediateTriggerRememberedLKIGateOffersTheTrigger)
 }
 
 } // namespace
+
+// #3928: a player who takes an offer off the stack did its effect by hand (or skipped it): the memory is unknown.
+TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Gater");
+    ASSERT_NE(source, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(source->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    const int offerId = zone(players[0], ZoneNames::STACK)->getCards().last()->getId();
+    EXPECT_FALSE(source->isRememberedMissed());
+
+    Command_MoveCard move;
+    move.set_start_player_id(players[0]->getPlayerId());
+    move.set_start_zone(ZoneNames::STACK);
+    move.mutable_cards_to_move()->add_card()->set_card_id(offerId);
+    move.set_target_player_id(players[0]->getPlayerId());
+    move.set_target_zone(ZoneNames::GRAVE);
+    ASSERT_EQ(players[0]->cmdMoveCard(move, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCard(offerId), nullptr);
+    EXPECT_TRUE(source->isRememberedMissed());
+
+    const int before = life(players[0]);
+    GameEventStorage readGes;
+    EXPECT_EQ(activateAndResolve(source, 1, readGes), Response::RespContextError);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+// #3928: undoing an older write puts back what was remembered before it, but the step missed since stays missed.
+TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Gater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_TRUE(source->isRememberedKnown());
+    source->markRememberedMissed(); // a third time, done by hand
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(source->isRememberedMissed());
+    EXPECT_FALSE(source->isRememberedKnown());
+    GameEventStorage readGes;
+    EXPECT_EQ(activateAndResolve(source, 1, readGes), Response::RespContextError);
+}
+
+// #3928: the server records the step done as a permanent enters even when it exiled nothing.
+TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Lorer");
+    ASSERT_NE(source, nullptr);
+    EXPECT_TRUE(source->isRememberedKnown());
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before);
+}
+
+// #3928: when the server did not do that step, a player did it by hand: unknown, while a permanent whose remembering
+// ability simply was not used yet remembers nothing.
+TEST_F(ObjectMemoryTest, StepNotDoneByTheServerAsItEntersIsUnknown)
+{
+    startGame(false, false);
+    Server_Card *lorer = put(players[0], "Test Lorer");
+    Server_Card *gater = put(players[0], "Test Gater");
+    ASSERT_NE(lorer, nullptr);
+    ASSERT_NE(gater, nullptr);
+    EXPECT_FALSE(serverrules::storedMemoryCards(server.library, lorer, game).has_value());
+    const auto unused = serverrules::storedMemoryCards(server.library, gater, game);
+    ASSERT_TRUE(unused.has_value());
+    EXPECT_TRUE(unused->isEmpty());
+}
