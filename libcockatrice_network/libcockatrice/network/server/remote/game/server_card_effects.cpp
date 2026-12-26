@@ -3227,6 +3227,20 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
+        if (step.isValid() && step.api == QLatin1String("GenericChoice") &&
+            links.at(i).api != QLatin1String("GenericChoice")) {
+            // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
+            // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
+            for (const QString &choice : step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice.trimmed()));
+                const rules::ScriptAbility pass = rules::ScriptAbility::parse(
+                    face.svars.value(branch.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+                if (rules::isOptionalRepeat(branch) && pass.isValid() && pass.api == links.at(i).api) {
+                    step = branch;
+                    break;
+                }
+            }
+        }
         bool asksInPass = false; // a stop-checked Repeat whose pass asks: planned and run like an optional one
         if (step.api == QLatin1String("Repeat")) {
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
@@ -3282,6 +3296,9 @@ bool pausableChain(const rules::CardFace &face,
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
+                    // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
+                    // plain link (the choice that follows is asked as the chain is planned).
+                    !(i == 0 && step.api == QLatin1String("Shuffle")) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||

@@ -119,16 +119,17 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalNeedsAPassTheResolverCanPauseAfter)
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-pass:Clash"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceStaysManual)
+TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceIsAskedBetweenPasses)
 {
-    // Dance with Calamity's shape: the loop is one arm of a choice, where the resolver doesn't pause.
+    // Dance with Calamity's shape: the loop is one arm of a caster's choice; the choice is asked while the chain is
+    // planned, so the picked arm's loop pauses between passes (t8-1034).
     const QStringList r =
         reasonsOf("GenericChoice | Choices$ DBRepeat,DBLose | Defined$ You",
                   kLosePass + QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | "
                                              "RepeatOptional$ True | SpellDescription$ Exile a card.\n"
                                              "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | "
                                              "DestinationZone$ Exile\n"));
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
+    EXPECT_FALSE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)

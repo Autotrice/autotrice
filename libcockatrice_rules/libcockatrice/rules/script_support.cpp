@@ -6117,6 +6117,24 @@ void checkChain(const CardFace &face,
                 modeFlow.tempChooser = true;
                 modeFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             }
+            if (ability.api == QLatin1String("GenericChoice") && oneMode) {
+                // t8-1034: the caster's own choice is asked while the chain is planned, and the picked branch is
+                // spliced in after it, so an optional Repeat heading the branch pauses between its passes like one
+                // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
+                // Play) finds an empty set there when the branch with the loop was not picked.
+                if (isOptionalRepeat(modeLink)) {
+                    modeFlow.plain = true;
+                } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
+                    for (const QString &other : modes) {
+                        if (other.trimmed() != name && chainProducesRemembered(other, face.svars) &&
+                            isOptionalRepeat(ScriptAbility::parse(face.svars.value(other.trimmed())))) {
+                            modeFlow.remembers = true;
+                            modeFlow.remembersCards = true;
+                            modeFlow.rememberedPlanned = true;
+                        }
+                    }
+                }
+            }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
                 const ModeCostSpec modeCost = ModeCostSpec::parse(modeLink);
