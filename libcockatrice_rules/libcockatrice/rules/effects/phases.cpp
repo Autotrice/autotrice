@@ -11,7 +11,8 @@
 // (`RememberAffected$`, `RememberValids$`); "phases out until ..." (`WontPhaseInNormal$ True`: the untap step leaves
 // it phased out) and the link that ends it (`Defined$ Remembered | PhaseInOrOut$ True`, optionally `Tapped$ True` on
 // what phases in). Everything else on the link is refused with its own reason: other AllValid$, PhaseInOrOut$,
-// WontPhaseInNormal$ and Tapped$ forms, UnlessCost$, Condition*.
+// WontPhaseInNormal$, AnyNumber$ and Tapped$ forms (Tapped$ only on the remembered toggle), UnlessCost$, Condition*.
+// The refusals are pinned in t8_691d_phases_refusal_tests_test.cpp.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
