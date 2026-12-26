@@ -398,8 +398,9 @@ TEST(GraveCostParse, ScavengeExpandsToASupportedAbility)
 
 TEST(GraveCostParse, EternalizeAndADiscardCostStayManual)
 {
-    // Eternalize is not written as an ability yet. Embalm is: see t8_553a1_embalm_token_copy_test.cpp.
-    for (int i = 2; i < 4; ++i) {
+    // Eternalize with no discard cost is written as an ability (t8_553a2_eternalize_token_copy_test.cpp). A discard
+    // cost is not, so only the Striker fixture (index 3) stays manual.
+    for (int i = 3; i < 4; ++i) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[i][1]));
         EXPECT_TRUE(script.faces[0].abilities.isEmpty()) << kScripts[i][0];
         const rules::FaceSupport support = rules::checkSupport(script.faces[0]);

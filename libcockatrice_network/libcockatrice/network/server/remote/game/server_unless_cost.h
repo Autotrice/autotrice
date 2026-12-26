@@ -91,7 +91,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Player *caster,
                                  const Server_Card *sourcePermanent,
                                  const TriggerEventRecord *triggerEvent = nullptr,
-                                 const Server_Card *alsoExiled = nullptr)
+                                 const Server_Card *alsoExiled = nullptr,
+                                 int plannedEnergy = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -122,10 +123,11 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // G9b: a player who never had energy has none to pay.
         for (const Server_Counter *counter : payer->getCounters()) {
             if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
-                return counter->getCount() >= part.amount;
+                // t8-796b: energy an earlier link of the resolve plans to give (or take) counts as held.
+                return counter->getCount() + plannedEnergy >= part.amount;
             }
         }
-        return false;
+        return plannedEnergy >= part.amount;
     }
     if (part.kind == QLatin1String("Blight")) {
         // A creature the payer controls to put the counters on; with none they can't pay (rule 118.3). A permanent
@@ -485,7 +487,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Player *payer,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
-                              const TriggerEventRecord *triggerEvent = nullptr)
+                              const TriggerEventRecord *triggerEvent = nullptr,
+                              int plannedEnergy = 0)
 {
     // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
     // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
@@ -499,8 +502,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
         if (each.kind == QLatin1String("GainControl") && !unless.perCounter.isEmpty()) {
             each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
         }
-        if (each.amount >= 1 &&
-            !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled)) {
+        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent,
+                                                      alsoExiled, plannedEnergy)) {
             return false;
         }
     }
@@ -514,14 +517,15 @@ inline int unlessPartCapacity(rules::CostPart part,
                               const Server_Player *payer,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
-                              const TriggerEventRecord *triggerEvent = nullptr)
+                              const TriggerEventRecord *triggerEvent = nullptr,
+                              int plannedEnergy = 0)
 {
     int low = 0;
     int high = 4096;
     while (low < high) {
         const int middle = (low + high + 1) / 2;
         part.amount = middle;
-        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent, triggerEvent)) {
+        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent, triggerEvent, nullptr, plannedEnergy)) {
             low = middle;
         } else {
             high = middle - 1;

@@ -115,6 +115,9 @@ struct ExpansionState
     bool lateUnlessAllowed = true;
     /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
     bool noFollowSubs = false;
+    /// t8-796b: the caster's energy the plan so far holds (what earlier planned links gave or took), for the late link:
+    /// its chain starts empty, so the earlier links are not summed from it.
+    int plannedEnergyBase = 0;
 
     /// Asks @p spec; false (and halted) when there is no stored answer.
     bool ask(const PromptSpec &spec, QStringList &keys);
