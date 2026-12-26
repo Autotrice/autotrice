@@ -688,9 +688,11 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
         const Server_Card *token = game->endStepDutyCard(duty);
         if (token) {
-            const char *what = duty.what() == EndStepDuty::What::Exile       ? "exiled"
-                               : duty.what() == EndStepDuty::What::Sacrifice ? "sacrificed"
-                                                                             : "destroyed";
+            const char *what = duty.what() == EndStepDuty::What::Exile            ? "exiled"
+                               : duty.what() == EndStepDuty::What::Sacrifice      ? "sacrificed"
+                               : duty.what() == EndStepDuty::What::RemoveCounters ? "stripped of its counters"
+                               : duty.what() == EndStepDuty::What::ReturnToHand   ? "returned to its owner's hand"
+                                                                                  : "destroyed";
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"

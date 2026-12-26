@@ -185,7 +185,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser"}},
+          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
+          // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
+          "RemovePhase"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -2322,6 +2324,24 @@ void checkParams(const ScriptAbility &ability,
                  bool hasTarget = false,
                  bool loneParentTarget = false)
 {
+    if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("RemovePhase"))) {
+        // RemovePhase$ End of Turn: the counters this put gives come off at the next end step (an end-step duty on
+        // each target). Only a targeted put of +1/+1 or -1/-1 counters is run that way; Cleanup (after the end step,
+        // so a spell cast in the end step would be run wrongly) and every other shape stay manual.
+        const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+        for (const char *other : {"Defined", "Choices", "Subtract", "UpTo", "Placer", "CounterNumPerDefined",
+                                  "CounterTypes", "CounterTypePerDefined", "ValidCards"}) {
+            if (ability.has(QString::fromLatin1(other))) {
+                reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+                break;
+            }
+        }
+        if (ability.param(QStringLiteral("RemovePhase")).trimmed() != QLatin1String("End of Turn") ||
+            !ability.has(QStringLiteral("ValidTgts")) ||
+            (kind != QLatin1String("P1P1") && kind != QLatin1String("M1M1"))) {
+            reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+        }
+    }
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
@@ -3660,9 +3680,15 @@ void checkParams(const ScriptAbility &ability,
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
             // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            // Over the library the look has already shown the cards by then, so it is refused up front.
+            const bool readsLibrary = SharedKeywordSpec::parse(ability).zones.contains(QStringLiteral("Library"));
             for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
                 const QString name = part.trimmed();
                 QStringList unsupported;
+                if (readsLibrary && (name == QLatin1String("Protection") || name == QLatin1String("Landwalk"))) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                    continue;
+                }
                 if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
                     pumpKeywords(name, &unsupported).isEmpty()) {
                     reasons.append(QStringLiteral("pump-param:KW.") + name);

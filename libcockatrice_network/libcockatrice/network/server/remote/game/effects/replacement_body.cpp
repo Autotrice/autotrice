@@ -965,6 +965,68 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
     if (link.api == QLatin1String("DealDamage")) {
         // t5b: the reflected damage goes to a player the body names; a creature's damage keeps its own path.
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        // t8-831: a link gated on the damage's source being a creature / a noncreature (Comeuppance). The source's
+        // types are read from the card dealing the damage; a damage source with no card (an emblem) is no creature.
+        const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        const bool sourceIsCreature = [&]() {
+            if (!request.replacedSourceCard || !request.outer.library) {
+                return false;
+            }
+            const rules::CardFacts facts =
+                serverrules::factsOf(*request.outer.library, request.replacedSourceCard, true);
+            return facts.typesKnown && facts.types.contains(QStringLiteral("Creature"));
+        }();
+        if (!present.isEmpty()) {
+            if (request.replacedSourceCard) {
+                const rules::CardFacts sourceFacts =
+                    request.outer.library
+                        ? serverrules::factsOf(*request.outer.library, request.replacedSourceCard, true)
+                        : rules::CardFacts();
+                if (!request.outer.library || !sourceFacts.typesKnown) {
+                    return QStringLiteral("this damage reads its source's types, which the server can't read; deal it "
+                                          "by hand");
+                }
+            }
+            if ((present == QLatin1String("Card.Creature")) != sourceIsCreature) {
+                return {}; // the gate is closed: this link deals nothing
+            }
+        }
+        if (who == QLatin1String("ReplacedSource")) {
+            Server_Card *const victimCard = request.replacedSourceCard;
+            Server_CardZone *const zone = victimCard ? victimCard->getZone() : nullptr;
+            Server_Player *const owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!victimCard || !owner || zone->getName() != QLatin1String(ZoneNames::TABLE) || !request.source ||
+                !request.controller) {
+                return {}; // the creature left the battlefield: nothing to damage
+            }
+            int cardAmount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &cardAmount) || cardAmount <= 0) {
+                return QStringLiteral("this damage has an amount the server can't work out; deal it by hand");
+            }
+            effectsupport::KeywordDamage sourceKeywords;
+            if (request.outer.library) {
+                const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, request.source);
+                QStringList keywords = sourceFace ? sourceFace->keywords : QStringList();
+                if (serverrules::witherDamageActive(request.outer.game, *request.outer.library)) {
+                    keywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+                }
+                sourceKeywords = effectsupport::keywordDamageOf(keywords);
+            }
+            if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            // The creature joins the resolve's lethal-damage pass, planned before this effect runs.
+            if (request.outer.markDamaged) {
+                request.outer.markDamaged(victimCard, cardAmount);
+            }
+            out.append(std::make_shared<BodyEffect>(
+                request.outer.game,
+                std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library, request.source,
+                                                       request.controller->getPlayerId(), victimCard, cardAmount, false,
+                                                       sourceKeywords)));
+            return {};
+        }
         const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
         if (named.size() != 1) {
             return QStringLiteral("this reflected damage names no single player; deal it by hand");

@@ -47,7 +47,8 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::ValidSelector &restrictions,
                                 const Server_Player *you,
                                 const Server_Card *source,
-                                const QString &keyword);
+                                const QString &keyword,
+                                const QList<Server_Card *> *remembered = nullptr);
 
 /**
  * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts

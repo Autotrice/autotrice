@@ -122,8 +122,9 @@ QString planPumpArm(PlanArmContext &arm,
         QStringList kept;
         for (const QString &part : link.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             const QString name = part.trimmed();
-            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones, shared.restrictions,
-                                                        caster, sourcePermanent, name);
+            const rules::Match has = sharedKeywordAmong(
+                handlerContext.game, library, shared.zones, shared.restrictions, caster, sourcePermanent, name,
+                handlerContext.remembered ? &handlerContext.remembered->cards : nullptr);
             if (has == rules::Match::Unknown) {
                 return QStringLiteral("can't tell which keywords are shared; resolve it by hand");
             }
