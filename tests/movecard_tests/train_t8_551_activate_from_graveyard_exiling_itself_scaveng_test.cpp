@@ -396,10 +396,10 @@ TEST(GraveCostParse, ScavengeExpandsToASupportedAbility)
     expectKeywordSupported(kScripts[0][1]);
 }
 
-TEST(GraveCostParse, EmbalmEternalizeAndADiscardCostStayManual)
+TEST(GraveCostParse, EternalizeAndADiscardCostStayManual)
 {
-    // The token of Embalm and Eternalize has no mana cost (CR 702.128a, 702.129a) and CopySpec can't say so yet.
-    for (int i = 1; i < 4; ++i) {
+    // Eternalize is not written as an ability yet. Embalm is: see t8_553a1_embalm_token_copy_test.cpp.
+    for (int i = 2; i < 4; ++i) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[i][1]));
         EXPECT_TRUE(script.faces[0].abilities.isEmpty()) << kScripts[i][0];
         const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
