@@ -161,12 +161,21 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         // The Execute chain: nothing remembered. A target is chosen when the offer resolves, like a printed trigger's.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+        // A memory the chain itself fills (`RememberChanged$ True` on a Dig, then an Effect reading
+        // `RememberObjects$ Remembered`, then the Cleanup) is the resolve's own set, so it may be read after the link
+        // that made it; a read with nothing earlier in the chain remembering stays refused.
+        bool chainRemembers = false;
         for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
             const QString link = svars.value(execute);
-            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(ScriptAbility::parse(link))) {
+            const ScriptAbility parsedLink = ScriptAbility::parse(link);
+            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(parsedLink) && !chainRemembers) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
-            execute = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
+            for (const QString &key : {QStringLiteral("RememberChanged"), QStringLiteral("RememberTargets"),
+                                       QStringLiteral("RememberMilled"), QStringLiteral("RememberDrawn")}) {
+                chainRemembers = chainRemembers || parsedLink.param(key).trimmed() == QLatin1String("True");
+            }
+            execute = parsedLink.param(QStringLiteral("SubAbility")).trimmed();
         }
         spec.triggers.append(name);
     }

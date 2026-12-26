@@ -199,6 +199,7 @@ struct Server_Game::RulesState
     bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
+    QList<int> optionalUntapAsk; ///< OPTIONAL-UNTAP: held permanents of the active player still to be asked about
     QList<PendingExtraTurn> extraTurnQueue;
     /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.
     struct TurnControl

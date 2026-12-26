@@ -3565,6 +3565,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
+    if (pending.optionalUntap) {
+        return game->answerOptionalUntap(pending, keys, ges);
+    }
     if (pending.enterTapUnlessLife > 0 || pending.enterTapUnlessReveal) {
         return game->answerEnterTapUnlessLife(pending, keys, ges);
     }
@@ -4947,9 +4950,10 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     PendingResolve pending;
     pending.promptId = game->newPromptId();
     pending.casterId = playerId;
-    pending.responderId = playerId;
+    pending.responderId = result.altPick.responderId >= 0 ? result.altPick.responderId : playerId;
+    pending.spec.responderId = pending.responderId;
     pending.cardId = spell->getId();
-    pending.cardName = result.cardName;
+    pending.cardName = result.altPick.assistStage > 0 ? QString() : result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
     pending.spec.min = result.altPick.convoke || result.altPick.anyNumber
                            ? 0
@@ -4969,6 +4973,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     }
     pending.deadline = game->promptDeadline();
     request.convokePrompt = result.altPick.convoke;
+    request.assistStage = result.altPick.assistStage;
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
     return true;
@@ -5375,6 +5380,11 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
 Response::ResponseCode
 Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
+    if (pending.casterId != playerId) {
+        // KW-ASSIST: the helper answered; the spell and the payment are the caster's.
+        auto *caster = qobject_cast<Server_Player *>(game->getPlayer(pending.casterId));
+        return caster ? caster->answerAltCostPay(pending, keys, ges) : Response::RespContextError;
+    }
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -5383,7 +5393,20 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     CostPayRequest request = *pending.altCostRequest;
-    if (request.convokePrompt) {
+    if (request.assistStage == 1) {
+        // KW-ASSIST: the caster named a player (or none); a named one is asked how much they pay next.
+        request.assistStage = 0;
+        if (keys.isEmpty()) {
+            request.assistAnswered = true;
+            request.assistAmount = 0;
+        } else {
+            request.assistPayerId = keys.first().mid(1).toInt();
+        }
+    } else if (request.assistStage == 2) {
+        request.assistStage = 0;
+        request.assistAnswered = true;
+        request.assistAmount = keys.isEmpty() ? 0 : keys.first().mid(1).toInt();
+    } else if (request.convokePrompt) {
         // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
         request.convokePrompt = false;
         request.convokeAnswered = true;
