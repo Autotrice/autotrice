@@ -111,6 +111,8 @@ private:
     void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife = true);
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;
+    /// Hidden agenda / Double agenda: moves such conspiracies from the deck to the command zone with a secret name.
+    void seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone *sbZone, Server_CardZone *commandZone);
     void seedCommanderFromDeck(Server_CardZone *deckZone,
                                Server_CardZone *sbZone,
                                Server_CardZone *commandZone,

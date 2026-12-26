@@ -140,6 +140,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNameSecret = false;
         chosenNames.clear();
         chosenNumber.reset();
         chosenNumberSecret = false;
@@ -405,7 +406,7 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor, chosenName, chosenParity}) {
+    for (const QString &part : {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }

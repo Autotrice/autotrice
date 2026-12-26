@@ -254,7 +254,89 @@ void Server_Player::setupZones()
         }
     }
 
+    seedHiddenAgendas(deckZone, sbZone, commandZone);
+
     deckZone->shuffle();
+}
+
+void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone *sbZone, Server_CardZone *commandZone)
+{
+    // Hidden agenda / Double agenda (CR 717.2): the conspiracy starts face up in the command zone with a card name
+    // chosen secretly. The name is stored on the card and never sent to the other players. The server picks it
+    // (the deck's most numerous creature, the AI's BestCreatureInComputerDeck rule); a typed pre-game name is manual.
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    const auto agendaCount = [&](const QString &cardName) {
+        const rules::CardScriptLibrary::Lookup lookup = library->find(cardName);
+        if (!lookup || lookup.script->faces.isEmpty()) {
+            return 0;
+        }
+        for (const QString &keyword : lookup.script->faces.value(qMax(0, lookup.face)).keywords) {
+            if (keyword.trimmed().compare(QLatin1String("Hidden agenda"), Qt::CaseInsensitive) == 0) {
+                return 1;
+            }
+            if (keyword.trimmed().compare(QLatin1String("Double agenda"), Qt::CaseInsensitive) == 0) {
+                return 2;
+            }
+        }
+        return 0;
+    };
+    QList<Server_Card *> agendas;
+    QHash<QString, int> copies;
+    QStringList order;
+    for (Server_Card *card : deckZone->getCards()) {
+        if (agendaCount(card->getName()) > 0) {
+            agendas.append(card);
+            continue;
+        }
+        const rules::CardScriptLibrary::Lookup lookup = library->find(card->getName());
+        if (lookup && !lookup.script->faces.isEmpty() &&
+            lookup.script->faces.value(qMax(0, lookup.face))
+                .types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                .contains(QStringLiteral("Creature"))) {
+            if (!copies.contains(card->getName())) {
+                order.append(card->getName());
+            }
+            ++copies[card->getName()];
+        }
+    }
+    if (sbZone) {
+        for (Server_Card *card : sbZone->getCards()) {
+            if (agendaCount(card->getName()) > 0) {
+                agendas.append(card);
+            }
+        }
+    }
+    if (agendas.isEmpty()) {
+        return;
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [&copies](const QString &a, const QString &b) { return copies.value(a) > copies.value(b); });
+    if (!commandZone) {
+        commandZone = new Server_CardZone(this, ZoneNames::COMMAND, false, ServerInfo_Zone::PublicZone);
+        addZone(commandZone);
+    }
+    for (Server_Card *agenda : agendas) {
+        Server_CardZone *from = agenda->getZone();
+        if (!from) {
+            continue;
+        }
+        const int index = from->getCards().indexOf(agenda);
+        if (index < 0) {
+            continue;
+        }
+        Server_Card *card = from->getCard(index, nullptr, true);
+        commandZone->insertCard(card, -1, 0);
+        const int wanted = agendaCount(card->getName());
+        QStringList names = order.mid(0, wanted);
+        if (!names.isEmpty()) {
+            card->setChosenName(names.first());
+            card->setChosenNames(names);
+            card->setChosenNameSecret(true);
+        }
+    }
 }
 
 namespace
@@ -5416,8 +5498,8 @@ QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, b
     }
     while (!payments.isEmpty()) {
         const int serial = manaHistory.last().serial;
-        const QString problem = newerToo || payments.contains(serial) ? undoNewestMana(ges)
-                                                                      : QStringLiteral("other mana was spent since");
+        const QString problem =
+            newerToo || payments.contains(serial) ? undoNewestMana(ges) : QStringLiteral("other mana was spent since");
         if (!problem.isEmpty()) {
             return QStringLiteral("its payment can't be taken back: %1").arg(problem);
         }
