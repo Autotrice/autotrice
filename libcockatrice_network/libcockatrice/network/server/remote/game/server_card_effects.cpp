@@ -5800,6 +5800,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             gate->memoryReadable = memoryReadable;
             branchGates.append(gate);
         }
+        // t8-1007b: the arm links of this Branch share one verdict, keyed on where the Branch starts in the chain.
+        const QString pausedBranchId = QString::number(chain.size());
         for (const rules::ScriptAbility &sideLink : branch.links) {
             const int before = int(chain.size());
             // t8-1008: an arm link's "may" waits until the plan reads the Branch on the live board.
@@ -5815,7 +5817,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // verdict for the arm's later links (a planned RemoveCounter must not flip the rest of the arm).
                 for (int i = before; i < int(chain.size()); ++i) {
                     if (!chain[i].has(rules::pausedBranchKey())) {
-                        chain[i].params.append({rules::pausedBranchKey(), QStringLiteral("1")});
+                        chain[i].params.append({rules::pausedBranchKey(), pausedBranchId});
                     }
                 }
             }
@@ -13720,9 +13722,11 @@ QString runResolveSegment(SegmentContext &seg,
         if (link.has(rules::pausedBranchKey()) && link.has(QStringLiteral("ConditionCheckSVar"))) {
             const QString side = link.param(rules::BranchPlan::sideKey()).trimmed();
             const bool trueSide = side.startsWith(QLatin1String("true "));
-            const QString count = side.section(QLatin1Char(' '), 1);
+            // One verdict per Branch (its id in the chain), not per count: two Branches on one count with different
+            // thresholds must not share it.
+            const QString branchId = link.param(rules::pausedBranchKey()).trimmed();
             bool branchHolds = false;
-            if (const auto found = pausedBranchVerdicts.constFind(count); found != pausedBranchVerdicts.constEnd()) {
+            if (const auto found = pausedBranchVerdicts.constFind(branchId); found != pausedBranchVerdicts.constEnd()) {
                 branchHolds = *found;
             } else {
                 const rules::ScriptAbility branchGate = rules::BranchPlan::withoutArmGate(link);
@@ -13735,7 +13739,7 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
                 }
                 branchHolds = trueSide ? *holds : !*holds;
-                pausedBranchVerdicts.insert(count, branchHolds);
+                pausedBranchVerdicts.insert(branchId, branchHolds);
             }
             if (branchHolds != trueSide) {
                 ++supportedEffects;
@@ -13834,6 +13838,9 @@ QString runResolveSegment(SegmentContext &seg,
                 desc = api == QLatin1String("RemoveCounter")
                            ? QStringLiteral("remove the %1 counters from %2").arg(kind, where)
                            : QStringLiteral("put %1 counters on %2").arg(kind, where);
+            }
+            if (!caster) {
+                return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
             }
             PromptSpec may;
             may.kind = PromptSpec::Confirm;

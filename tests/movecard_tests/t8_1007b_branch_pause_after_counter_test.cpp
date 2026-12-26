@@ -119,6 +119,16 @@ const char *kScripts[][2] = {
                    "Creature.YouCtrl+counters_GE2_CHARGE\nSVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBTap:DB$ TapAll | "
                    "ValidCards$ Creature.YouCtrl | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
     // A two-link arm: the TapAll after the gated GainLife runs on the same verdict.
+    // Two Branches on one count with different thresholds: the second must never borrow the first's verdict.
+    {"pauserpair",
+     "Name:Test Pauser Pair\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\n"
+     "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBGain | "
+     "SubAbility$ DBBranch2\nSVar:DBBranch2:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE2 | "
+     "TrueSubAbility$ DBGainMore\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE2_CHARGE\n"
+     "SVar:Y:Count$Valid Creature.YouCtrl\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | "
+     "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\nSVar:DBGainMore:DB$ GainLife | Defined$ You | "
+     "LifeAmount$ 5 | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
     {"pausertwo",
      "Name:Test Pauser Two\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\n"
@@ -152,6 +162,7 @@ std::string makeDeck()
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Pauser Two", "main");
     }
+    deck.addCard("Test Pauser Pair", "main");
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -552,5 +563,27 @@ TEST_F(T8BranchPauseTest, RefusedWhenThePlanCannotPause)
         << refusalOf(ges).toStdString() << " / " << gaps().join('\n').toStdString();
     EXPECT_FALSE(bear->getTapped());
     EXPECT_EQ(charge(bear), 1);
+    // The plan loop's own refusal (not expandLink's): it records the arm link it stopped at.
+    bool planLoopGap = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        planLoopGap = planLoopGap || (gap.code == QStringLiteral("refused:resolve") && gap.api == QStringLiteral("TapAll") &&
+                                      gap.detail == QStringLiteral("branch:after-putcounter"));
+    }
+    EXPECT_TRUE(planLoopGap) << gaps().join('\n').toStdString();
+}
+
+// One bear going from one CHARGE counter to two: X is 1, so the GE1 Branch holds and the GE2 one does not. The second
+// Branch stays manual today (an arm of another Branch is ahead of it); either way it never runs on the first's verdict.
+TEST_F(T8BranchPauseTest, ASecondBranchOnTheSameCountNeverBorrowsTheFirstVerdict)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("CHARGE"), 1));
+    CAST(spell, "Test Pauser Pair", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_NE(players[0]->getLifeTotal(), 40 + 2 + 5) << gaps().join('\n').toStdString();
+    EXPECT_NE(players[0]->getLifeTotal(), 40 + 5);
 }
 } // namespace

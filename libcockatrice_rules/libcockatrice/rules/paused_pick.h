@@ -395,7 +395,7 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
 
 /// t8-1007b: the hidden key the resolver puts on each arm link of a Branch planned after a pause (branchPausable): the
 /// Branch's gate is read once, at the first arm link the plan reaches, and that verdict holds for the arm's later
-/// links. It ends in Description, so it is ignored as text everywhere else.
+/// links. Its value names the Branch (where it starts in the chain). It ends in Description, so it is ignored as text.
 inline QString pausedBranchKey()
 {
     return QStringLiteral("BranchPausedDescription");
