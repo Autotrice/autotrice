@@ -96,6 +96,10 @@ struct UnlessSpec
     /// unit cost in `cost` that many times. @c timesMax is `AnnounceMax$` (-1 for none).
     bool manaTimes = false;
     int timesMax = -1;
+    /// t8-1037: `Waterbend<N>` (CR 118.12 with the waterbend keyword action): the payer pays {N} generic with mana
+    /// and/or by tapping untapped artifacts and creatures they control, each tapped permanent paying {1}. @c cost is
+    /// the {N} mana alone; the server lowers it by the permanents the payer taps. Zero for every other cost.
+    int waterbend = 0;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;

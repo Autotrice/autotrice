@@ -2627,12 +2627,22 @@ public:
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
         // wherever the trigger left it: planCards finds each card's zone when it runs. A listed origin of the zones
         // such a card can be in (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile) reads the same.
+        // t8-930: a chosen card put onto the battlefield from the hand or the top of the library (Eladamri, Korvecdal:
+        // `Origin$ Library,Hand`; Chief Montgomery Scott's second link names no origin): each card is read from
+        // whichever of the two holds it when the move is planned.
+        const bool chosenFromHandOrLibrary =
+            !ctx.targeted && spec.defined == QLatin1String("ChosenCard") &&
+            spec.destination == rules::ZoneMoveSpec::Zone::Battlefield &&
+            (spec.origins.isEmpty() ||
+             (spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+              spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)));
         const bool definedOriginList =
             !spec.defined.isEmpty() &&
-            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [&](rules::ZoneMoveSpec::Zone zone) {
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
                        zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any ||
-                       zone == rules::ZoneMoveSpec::Zone::Command;
+                       zone == rules::ZoneMoveSpec::Zone::Command ||
+                       (chosenFromHandOrLibrary && zone == rules::ZoneMoveSpec::Zone::Library);
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
@@ -2922,6 +2932,11 @@ public:
         const bool chosenGraveCounters = !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
                                          destination == QLatin1String(ZoneNames::TABLE) &&
                                          definedKind == rules::DefinedSpec::ChosenCard;
+        // t8-930: a card an earlier ChooseCard link chose, put onto the battlefield from the hand or the top of the
+        // library with counters (Chief Montgomery Scott): the hand and library moves below place them as it enters.
+        const bool chosenHandCounters = !ctx.targeted && definedKind == rules::DefinedSpec::ChosenCard &&
+                                        destination == QLatin1String(ZoneNames::TABLE) &&
+                                        (chosenFromHandOrLibrary || origin == QLatin1String(ZoneNames::HAND));
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
         // T8-417: a library search that puts the found card onto the battlefield with counters: planLibrarySearch
         // places them after the move (the other library paths do not read them).
@@ -2949,11 +2964,11 @@ public:
         const bool battlefieldPickCounters =
             picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
             destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
-        if (hasCounters &&
-            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
-               chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
-               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
+                              definedGraveCounters || chosenGraveCounters || chosenHandCounters ||
+                              triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters ||
+                              searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -3751,7 +3766,9 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (origin == QLatin1String(ZoneNames::HAND)) {
+            } else if (chosenFromHandOrLibrary
+                           ? (each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::HAND))
+                           : origin == QLatin1String(ZoneNames::HAND)) {
                 // `Defined$ Self` leaving the hand, or a `ValidHand <selector>` that names hand cards directly.
                 if (handSelf && each.controller != ctx.caster) {
                     return QStringLiteral(
@@ -3810,7 +3827,9 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, taker ? taker : each.controller, QString(), false,
                                                            spec.tapped, spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::DECK)) {
+            } else if (chosenFromHandOrLibrary
+                           ? (each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::DECK))
+                           : origin == QLatin1String(ZoneNames::DECK)) {
                 // Q2b: a named card leaves the library. LeaveRememberedEffect addresses a hidden zone by position and
                 // records where the card came from, so undo puts it back at its slot.
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
