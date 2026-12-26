@@ -873,6 +873,7 @@ public:
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
         // A commander put onto the battlefield from the command zone by an ability was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
+        const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
             CardToMove move;
@@ -892,6 +893,9 @@ public:
             moveCards(ges, enterer, hand, {card}, to, x);
         }
         owner->commanderMoveIsNotACast = false;
+        // Entering a command zone designates the card as a commander (tax and damage counters included); this
+        // resolve made it one, so undo takes the designation back after moving the card out again.
+        const bool becameCommander = !wasCommander && card->isCommander() && enterer->ownsCommander(card);
         if (foretold) {
             // `Foretold$ True` (CR 702.143): castable from exile on a later turn; a move out of exile clears it.
             card->setForetoldEpoch(game->getTurnEpoch());
@@ -938,6 +942,15 @@ public:
             undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
         }
         undoSteps.append(undoStep);
+        if (becameCommander) {
+            ResolveUndoStep commanderStep;
+            commanderStep.kind = ResolveUndoStep::Handler;
+            commanderStep.handler = QStringLiteral("AlterAttribute");
+            commanderStep.playerId = enterer->getPlayerId();
+            commanderStep.cardId = card->getId();
+            commanderStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Commander"));
+            undoSteps.append(commanderStep);
+        }
     }
 
 private:
@@ -4800,6 +4813,8 @@ private:
                         ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
                     : destination == QLatin1String(ZoneNames::GRAVE)
                         ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
+                    : destination == QLatin1String(ZoneNames::COMMAND)
+                        ? QStringLiteral("Choose %1 from %2 to put into the command zone").arg(what, where)
                         : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
                               .arg(what, where,
                                    x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),

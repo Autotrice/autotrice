@@ -324,6 +324,10 @@ TEST_F(CommandDestinationTest, HandPickGoesToCommandZoneAsCommanderAndUndoes)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     const Event_PromptRequest pick = requestOf(ges);
     ASSERT_TRUE(pick.has_prompt());
+    const QString promptText = QString::fromStdString(pick.prompt().text());
+    EXPECT_TRUE(promptText.contains("command zone")) << promptText.toStdString();
+    EXPECT_FALSE(promptText.contains("library")) << promptText.toStdString();
+    const int countersBefore = p->getCounters().size();
     GameEventStorage done;
     ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, done), Response::RespOk);
     EXPECT_EQ(handSize(p), handBefore - 1);
@@ -335,4 +339,8 @@ TEST_F(CommandDestinationTest, HandPickGoesToCommandZoneAsCommanderAndUndoes)
     ASSERT_EQ(undoResolve(p, done), Response::RespOk);
     EXPECT_EQ(handSize(p), handBefore);
     EXPECT_EQ(zone(p, ZoneNames::COMMAND)->getCards().size(), commandBefore);
+    EXPECT_FALSE(legend->isCommander());
+    EXPECT_FALSE(p->ownsCommander(legend));
+    EXPECT_EQ(p->getCommanderTaxCounterId(legend), -1);
+    EXPECT_EQ(p->getCounters().size(), countersBefore);
 }
