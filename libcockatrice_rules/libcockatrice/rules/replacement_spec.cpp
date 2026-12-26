@@ -931,8 +931,8 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
-    // "As this enters, choose an opponent" (Canker Abomination): the controller picks a player the permanent keeps, then
-    // `PutCounter | ETB$ True` counts what that player controls. Any other follow-up stays manual.
+    // "As this enters, choose an opponent" (Canker Abomination): the controller picks a player the permanent keeps,
+    // then `PutCounter | ETB$ True` counts what that player controls. Any other follow-up stays manual.
     if (body.api == QLatin1String("ChoosePlayer") && layer.isEmpty()) {
         if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
             return false;
