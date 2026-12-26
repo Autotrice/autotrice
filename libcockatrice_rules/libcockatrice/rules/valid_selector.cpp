@@ -4401,11 +4401,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                    prop == QLatin1String("attackingBattle")) {
             // attackingBattle: the attack's defender is a Battle permanent, unknown unless the facts read the combat.
             // The others are accepted where the caller reads combat, but the facts carry no record to judge them from.
-            m = prop != QLatin1String("attackingBattle")                    ? Match::Unknown
-                : !card.attacking                                           ? Match::No
-                : !card.combat.attackingBattleKnown                         ? Match::Unknown
-                : card.combat.attackingBattle                               ? Match::Yes
-                                                                            : Match::No;
+            m = prop != QLatin1String("attackingBattle") ? Match::Unknown
+                : !card.attacking                        ? Match::No
+                : !card.combat.attackingBattleKnown      ? Match::Unknown
+                : card.combat.attackingBattle            ? Match::Yes
+                                                         : Match::No;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
