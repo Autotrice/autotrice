@@ -3699,7 +3699,9 @@ void checkParams(const ScriptAbility &ability,
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
             // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
             // card an earlier link remembered, chose or imprinted. Any other form stays manual.
-            const QString who = value.trimmed();
+            // ThisTargetedCard is Forge's word for the link's own Targeted card; it reads as Targeted.
+            const QString who =
+                value.trimmed() == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
