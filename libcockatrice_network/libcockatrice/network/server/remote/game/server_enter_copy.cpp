@@ -256,6 +256,15 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 }
             }
             if (chosenId < 0) {
+                // A well-formed player key that is no longer a live opponent: they left, so close the stale prompt.
+                bool wellFormed = false;
+                if (keys.first().startsWith(QLatin1Char('p'))) {
+                    keys.first().mid(1).toInt(&wellFormed);
+                }
+                if (wellFormed) {
+                    game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen opponent left the game"),
+                                      ges);
+                }
                 return Response::RespContextError;
             }
             PendingResolve next = pending;
@@ -1359,9 +1368,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                 pending.spec.max = 1;
                 pending.spec.text = QStringLiteral("Choose which opponent decides tribute for %1").arg(card->getName());
                 for (Server_Player *p : opponents) {
-                    pending.spec.options.append(
-                        {QStringLiteral("p%1").arg(p->getPlayerId()),
-                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                    pending.spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
                 }
                 return pending;
             }

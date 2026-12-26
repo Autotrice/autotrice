@@ -19,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -325,7 +326,6 @@ int p1p1(const Server_Card *card)
     return card->getCounter(const_cast<Server_Card *>(card)->counterIdForType(QStringLiteral("+1/+1")));
 }
 
-
 TEST_F(TributeThreeTest, TheControllerPicksWhichOpponentDecidesThenThatOpponentAnswers)
 {
     Server_Card *fanatic = put(players[0], "Test Fanatic");
@@ -359,6 +359,49 @@ TEST_F(TributeThreeTest, TheChosenOpponentDecliningRunsTheNotPaidBody)
     EXPECT_EQ(p1p1(fanatic), 0);
     EXPECT_TRUE(fanatic->isTributeDeclined());
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TributeThreeTest, ThePickedOpponentLeavingBeforeTheControllerAnswersClosesThePrompt)
+{
+    Server_Card *fanatic = put(players[0], "Test Fanatic");
+    ASSERT_NE(fanatic, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    EXPECT_NE(answer(players[0], {1}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the stale pick is closed, not left open";
+}
+
+TEST_F(TributeThreeTest, AnUnpickedOpponentLeavingMidSpellResolveKeepsThePickedOpponentsAnswer)
+{
+    Server_Card *inHand = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QStringLiteral("Test Fanatic")) {
+            inHand = card;
+        }
+    }
+    if (!inHand) {
+        Server_Card *onTable = put(players[0], "Test Fanatic");
+        ASSERT_NE(onTable, nullptr);
+        answer(players[0], {0});
+        answer(players[1], {0});
+        inHand = move(players[0], onTable, ZoneNames::HAND);
+    }
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    Server_Card *spell = move(players[0], inHand, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], {0}), Response::RespOk); // opponent B
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(answer(players[1], {0}), Response::RespOk) << "B paid; C leaving must not stale the answer";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Fanatic"), 1);
 }
 
 } // namespace

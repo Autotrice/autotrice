@@ -1491,10 +1491,9 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         }
         if (item.token && (!item.tokenChosenType.isEmpty() || !item.tokenChosenColor.isEmpty())) {
             // The chosen creature type joins the script's type line, the chosen colour replaces its colours.
-            serverrules::applyTokenChosenFacts(item.tokenChosenType.isEmpty()
-                                                   ? QString()
-                                                   : face->types + QLatin1Char(' ') + item.tokenChosenType,
-                                               item.tokenChosenColor, facts);
+            serverrules::applyTokenChosenFacts(
+                item.tokenChosenType.isEmpty() ? QString() : face->types + QLatin1Char(' ') + item.tokenChosenType,
+                item.tokenChosenColor, facts);
         }
         if (!plan.copySourceFace.isEmpty()) {
             if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
@@ -4506,6 +4505,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
+                        QStringList paidKeys;
+                        bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
                             // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
                             QList<Server_Player *> opponents;
@@ -4529,7 +4530,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 who.responderId = controller->getPlayerId();
                                 who.min = 1;
                                 who.max = 1;
-                                who.text = QStringLiteral("Choose which opponent decides tribute for %1").arg(cardLabel);
+                                who.text =
+                                    QStringLiteral("Choose which opponent decides tribute for %1").arg(cardLabel);
                                 for (Server_Player *p : opponents) {
                                     who.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                                         QString::fromStdString(p->getUserInfo()->name()),
@@ -4553,6 +4555,31 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                             }
                             pspec.responderId = opponentId;
+                            // Re-planning after an unchosen opponent left: the recorded "which opponent" answer is
+                            // still the next stored answer, so take it before the pay-or-not question (or the cursor
+                            // desyncs).
+                            if (opponents.size() == 1) {
+                                PromptSpec lone;
+                                lone.kind = PromptSpec::PickPlayer;
+                                lone.responderId = controller->getPlayerId();
+                                lone.min = 1;
+                                lone.max = 1;
+                                lone.noPromptIfUnanswered = true;
+                                lone.options.append({QStringLiteral("p%1").arg(opponentId),
+                                                     QString::fromStdString(opponents.first()->getUserInfo()->name()),
+                                                     opponentId});
+                                for (const QString &name : spec.branchSvars) {
+                                    lone.options.append({name, name});
+                                }
+                                QStringList loneKeys;
+                                if (!ask(lone, loneKeys)) {
+                                    return false;
+                                }
+                                if (loneKeys.size() == 1 && spec.branchSvars.contains(loneKeys.first())) {
+                                    paidKeys = loneKeys; // it was the pay-or-not answer itself
+                                    paidKeysRead = true;
+                                }
+                            }
                         }
                         pspec.min = 1;
                         pspec.max = 1;
@@ -4562,8 +4589,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
                             pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
                         }
-                        QStringList keys;
-                        if (!ask(pspec, keys)) {
+                        QStringList keys = paidKeys;
+                        if (!paidKeysRead && !ask(pspec, keys)) {
                             return false;
                         }
                         if (keys.size() != 1 || !spec.branchSvars.contains(keys.first())) {
