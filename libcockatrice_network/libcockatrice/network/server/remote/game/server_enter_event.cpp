@@ -4507,22 +4507,50 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
                         if (spec.opponentChooses()) {
-                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
-                            int opponentId = -1;
-                            int opponents = 0;
+                            // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
+                            QList<Server_Player *> opponents;
                             for (Server_Player *p : serverrules::livePlayers(game)) {
                                 if (p != controller) {
-                                    ++opponents;
-                                    opponentId = p->getPlayerId();
+                                    opponents.append(p);
                                 }
                             }
-                            if (opponents != 1) {
+                            if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
                                 plan.manualFallback = true;
-                                plan.deferredNotices.append(
-                                    {QStringLiteral("the opponent to choose is not a single player"),
-                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                plan.deferredNotices.append({QStringLiteral("there is no opponent to choose"),
+                                                             QStringLiteral("enters with a choice"),
+                                                             QStringLiteral("enter-copy")});
                                 break;
+                            }
+                            int opponentId = opponents.first()->getPlayerId();
+                            if (opponents.size() > 1) {
+                                PromptSpec who;
+                                who.kind = PromptSpec::PickPlayer;
+                                who.responderId = controller->getPlayerId();
+                                who.min = 1;
+                                who.max = 1;
+                                who.text = QStringLiteral("Choose which opponent decides tribute for %1").arg(cardLabel);
+                                for (Server_Player *p : opponents) {
+                                    who.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                        QString::fromStdString(p->getUserInfo()->name()),
+                                                        p->getPlayerId()});
+                                }
+                                QStringList whoKeys;
+                                if (!ask(who, whoKeys)) {
+                                    return false;
+                                }
+                                opponentId = -1;
+                                for (Server_Player *p : opponents) {
+                                    if (whoKeys.value(0) == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                                        opponentId = p->getPlayerId();
+                                    }
+                                }
+                                if (opponentId < 0) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
                             }
                             pspec.responderId = opponentId;
                         }
