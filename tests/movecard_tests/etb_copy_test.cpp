@@ -161,11 +161,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy",
-                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Grave Copy",
-                             "Test Grave Own", "Test Grave Opp", "Test Grave Perm", "Test Instant", "Test Sorcery",
-                             "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy", "Test Giant", "Test Elf",
-                             "Test Reflection"}) {
+    for (const char *name :
+         {"Test Bear",       "Test Bear",        "Test Clone",       "Test Clone",       "Test Mandatory",
+          "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
+          "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
+          "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
+          "Test Giant",      "Test Elf",         "Test Reflection"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -690,11 +691,11 @@ TEST_F(EtbCopyTest, RealCardsWithExceptionsAreReadable)
         QStringList keywords;
         int power; // -1: not set
     };
-    // An added type (Copy Artifact), an added type and keyword (Deceptive Frostkite), keywords (Dack's Duplicate), set P/T.
-    for (const Expect &e : {Expect{"Copy Artifact", {"Enchantment"}, {}, -1},
-                            Expect{"Deceptive Frostkite", {"Dragon"}, {"Flying"}, -1},
-                            Expect{"Dack's Duplicate", {}, {"Haste", "Dethrone"}, -1},
-                            Expect{"Quicksilver Gargantuan", {}, {}, 7}}) {
+    // An added type (Copy Artifact), an added type and keyword (Deceptive Frostkite), keywords (Dack's Duplicate), set
+    // P/T.
+    for (const Expect &e :
+         {Expect{"Copy Artifact", {"Enchantment"}, {}, -1}, Expect{"Deceptive Frostkite", {"Dragon"}, {"Flying"}, -1},
+          Expect{"Dack's Duplicate", {}, {"Haste", "Dethrone"}, -1}, Expect{"Quicksilver Gargantuan", {}, {}, 7}}) {
         const auto lookup = real.find(e.name);
         ASSERT_TRUE(lookup) << e.name;
         const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(lookup.script->faces[lookup.face]);
@@ -837,20 +838,21 @@ protected:
     /// Moves @p names from the hand of @p player to the battlefield in one event.
     QList<Server_Card *> enterTogether(Server_Player *player, const QStringList &names)
     {
-        QList<CardToMove> moves(names.size());
-        QList<const CardToMove *> pointers;
         QList<Server_Card *> cards;
-        for (int i = 0; i < names.size(); ++i) {
-            Server_Card *card = toHand(player, names[i]);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        for (const QString &name : names) {
+            Server_Card *card = toHand(player, name);
             cards.append(card);
-            moves[i].set_card_id(card->getId());
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
         }
-        for (const CardToMove &move : moves) {
-            pointers.append(&move);
-        }
-        GameEventStorage ges;
-        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), pointers, zone(player, ZoneNames::TABLE), 0, 0),
-                  Response::RespOk);
+        EXPECT_EQ(send(player, command), Response::RespOk);
         return cards;
     }
 };
@@ -897,7 +899,7 @@ TEST_F(EffectEnterCopyServerTest, UndoPutsTheCreatureBackAndRestoresTheEffect)
     const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
     ASSERT_EQ(giant->getCopyOf(), QString("Test Bear"));
     ASSERT_TRUE(game->getEffectStatics().isEmpty());
-    for (int i = 0; i < 4 && game->getEffectStatics().isEmpty() && game->hasResolveHistory(); ++i) {
+    for (int i = 0; i < 6 && game->hasResolveHistory(); ++i) {
         GameCommand undo;
         undo.MutableExtension(Command_UndoResolve::ext);
         ASSERT_EQ(send(players[1], undo), Response::RespOk);

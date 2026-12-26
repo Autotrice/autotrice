@@ -3441,12 +3441,12 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
 /// card of the one event copies and a later entry does not. False when the card must stay manual (a refusal is shown).
 static bool applyEffectEnterCopy(Server_Game *game,
-                          const rules::CardScriptLibrary &library,
-                          Server_Player *controller,
-                          Server_Card *card,
-                          const rules::CardFace *face,
-                          EnterPlan &plan,
-                          GameEventStorage &ges)
+                                 const rules::CardScriptLibrary &library,
+                                 Server_Player *controller,
+                                 Server_Card *card,
+                                 const rules::CardFace *face,
+                                 EnterPlan &plan,
+                                 GameEventStorage &ges)
 {
     for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
         const QString key = QStringLiteral("effcopy:%1").arg(source.effectId);
@@ -5627,6 +5627,31 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                            face && !rules::checkSupport(*face).etbVetoed) {
                     item.card->setEtbReplacementApplied(true);
                 }
+            }
+        }
+        // t8-958b: an Effect's enter-as-a-copy line copied every matching card above; it is used up once, here.
+        QList<int> usedEffects;
+        for (PendingItem &item : batch) {
+            for (int effectId : item.plan.retireEffectIds) {
+                if (!usedEffects.contains(effectId)) {
+                    usedEffects.append(effectId);
+                }
+            }
+            item.plan.retireEffectIds.clear();
+        }
+        if (!usedEffects.isEmpty()) {
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enter-as-a-copy effect used up");
+            record.casterPlayerId = batch.first().controller->getPlayerId();
+            for (int effectId : usedEffects) {
+                ResolveUndoStep step;
+                if (effectsupport::retireEffectStatic(game, effectId, step)) {
+                    record.steps.append(step);
+                }
+            }
+            if (!record.steps.isEmpty()) {
+                game->pushResolveRecord(record);
             }
         }
         for (const PendingItem &item : batch) {
