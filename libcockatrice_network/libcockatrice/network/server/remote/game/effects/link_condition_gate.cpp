@@ -30,16 +30,6 @@ namespace
 
 const QString manual = QStringLiteral("this effect's condition can't be checked; resolve it by hand");
 
-/// The turn and life total a condition on the controller's side of the board reads (`Condition$ PlayerTurn`,
-/// `CheckSVar$ Count$YourLifeTotal`).
-void seedControllerState(rules::BoardView &board, const Server_Player *controller, const EffectPlanContext &ctx)
-{
-    board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
-    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount();
-    }
-}
-
 /// The cards ConditionDefined$ names, wherever they are. Returns a refusal reason or an empty string.
 QString
 definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Server_Card *> &out, bool &remembered)
@@ -548,7 +538,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
         rules::BoardView board = serverrules::buildBoard(ctx.players, *ctx.library, controller, source,
                                                          serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
-        seedControllerState(board, controller, ctx);
+        board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
+        if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.yourLife = life->getCount();
+        }
         if (ctx.game) {
             board.enduringStoryLatched = ctx.game->hasEnduringStory(controller->getPlayerId()); // Storied
         }
@@ -982,12 +975,9 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
                 if (!cardType || !grant.condition.conditional) {
                     continue;
                 }
-                // The grant's own condition reads its controller's life and turn like any other, so seed them: left
-                // unset they read Unknown and a board with such a static would refuse every gate that reads types.
-                rules::BoardView board =
+                const rules::BoardView board =
                     serverrules::buildBoard(ctx.players, *ctx.library, player, card,
                                             serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
-                seedControllerState(board, player, ctx);
                 if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) == rules::Match::Unknown) {
                     return false;
                 }

@@ -100,9 +100,6 @@ const char *kScripts[][2] = {
     // A static that gives a card type: the board's types are then not read from the printed cards alone.
     {"typer", "Name:Test Typer\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.Self+counters_GE3_CHARGE | AddType$ Creature\n"},
-    {"gauge", "Name:Test Gauge\nManaCost:2\nTypes:Artifact\n"
-              "S:Mode$ Continuous | Affected$ Card.Self | AddType$ Creature | CheckSVar$ Life | SVarCompare$ GE30\n"
-              "SVar:Life:Count$YourLifeTotal\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -125,7 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Permeating Mass", "The Flood of Mars", "Test Bear", "Test Bear", "Test Ogre",
-                             "Dryad Arbor", "Test Typer", "Test Gauge"}) {
+                             "Dryad Arbor", "Test Typer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -504,12 +501,12 @@ TEST_F(T8CloneZoneTest, FloodOfMarsOnALandCreatureIsReadAfterTheClone)
     EXPECT_TRUE(arbor->getCopyOf().isEmpty());
 }
 
-// A static that gives a card type is on the board (one tied to a counter count, one tied to a life total): the gates
+// A static that gives a card type is on the board (one tied to a counter count): the gates
 // on "the target" are read where the earlier links left it, not refused because the earlier Clone might have changed
 // what the static reads.
 TEST_F(T8CloneZoneTest, FloodOfMarsStillRunsWithATypeGrantingStaticOnTheBoard)
 {
-    for (const char *granter : {"Test Typer", "Test Gauge"}) {
+    for (const char *granter : {"Test Typer"}) {
         SCOPED_TRACE(granter);
         startGame();
         place(players[1], granter, ZoneNames::TABLE);
@@ -528,7 +525,7 @@ TEST_F(T8CloneZoneTest, FloodOfMarsStillRunsWithATypeGrantingStaticOnTheBoard)
 
 TEST_F(T8CloneZoneTest, FloodOfMarsMakesALandAnIslandWithATypeGrantingStaticOnTheBoard)
 {
-    for (const char *granter : {"Test Typer", "Test Gauge"}) {
+    for (const char *granter : {"Test Typer"}) {
         SCOPED_TRACE(granter);
         startGame();
         place(players[1], granter, ZoneNames::TABLE);

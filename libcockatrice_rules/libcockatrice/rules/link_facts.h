@@ -432,7 +432,12 @@ struct Writes
             }
         } else {
             written = Facts::everything();
-            written.bits |= Types;
+            // Only an effect that can change what a permanent is: a copy, an animation, a type or colour change.
+            if (api == QLatin1String("Clone") || api == QLatin1String("Animate") ||
+                api == QLatin1String("AnimateAll") || api == QLatin1String("BecomesCreature") ||
+                api == QLatin1String("Morph") || api == QLatin1String("SetState")) {
+                written.bits |= Types;
+            }
             // A registered effect that says it leaves the battlefield alone doesn't change who is on it.
             const EffectCheck *registered = EffectRegistry::instance().find(api);
             if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&
