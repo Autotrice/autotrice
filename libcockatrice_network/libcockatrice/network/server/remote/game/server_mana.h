@@ -158,6 +158,7 @@ struct ManaRecord
         quint64 timestamp = 0;
     };
     QList<UnattachedForCost> unattachedForCost;
+    bool casualtyRecorded = false; ///< PayCost: the payment recorded the casualty sacrifice; undoing it clears that
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool mutateRecorded =
@@ -578,7 +579,8 @@ struct CostPayResult
     rules::ManaPool restrictedPool; ///< floating mana whose restriction forbids this payment
     bool xCharged = false;          ///< the cost had X and the request's x is in the plan
     int xValue = 0;
-    bool giftCharged = false; ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
+    bool casualtyCharged = false; ///< the casualty sacrifice is in the plan: paying it records the bargained state
+    bool giftCharged = false;     ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
     int giftValue = -1;
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;

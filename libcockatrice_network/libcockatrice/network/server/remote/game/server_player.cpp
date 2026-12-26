@@ -3298,7 +3298,8 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
             if (answered.teamworkPower > 0) {
                 spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
             } else if (answered.optional) {
-                spell->setBargained(index == 0 ? 1 : 0);
+                // Casualty: the copy needs the sacrifice itself, so it is recorded when the payment makes it.
+                spell->setBargained(index == 0 && !answered.casualty ? 1 : 0);
             }
         }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");

@@ -10282,6 +10282,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
             }
+        } else if (entry.family == QLatin1String("Casualty")) {
+            // CASUALTY (CR 702.153): the optional sacrifice is asked as the spell is cast (ExtraCostChoice); the
+            // copy trigger is written by CardScript::parse.
+            entry.recognised = true;
+            if (!ExtraCostChoice::forFace(face).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Casualty.shape"));
+            }
         } else if (entry.family == QLatin1String("Teamwork")) {
             // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
             // (ExtraCostChoice); the spell reads whether it was paid through Card.Self+Teamwork / Count$Teamwork.
