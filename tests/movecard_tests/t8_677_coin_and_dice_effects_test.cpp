@@ -398,8 +398,8 @@ TEST_F(DicePtExchangeTest, AStaticThatSetsBasePtKeepsTheRollManual)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// The real card's size comes from rolls made as it enters, which nothing runs yet: the face must stay uncovered.
-TEST_F(DicePtExchangeTest, AFaceThatRollsAsItEntersStaysUncovered)
+// The real card's size comes from rolls made as it enters (t8_677_etb_roll_chain_test.cpp): its face is covered.
+TEST_F(DicePtExchangeTest, AFaceThatRollsAsItEntersIsCovered)
 {
     const auto reasons = [](const char *name) {
         for (const auto &script : kScripts) {
@@ -410,7 +410,7 @@ TEST_F(DicePtExchangeTest, AFaceThatRollsAsItEntersStaysUncovered)
         return QStringList{QStringLiteral("no script")};
     };
     EXPECT_EQ(reasons("swapper"), QStringList{});
-    EXPECT_EQ(reasons("whacker"), QStringList{QStringLiteral("keyword:ETBReplacement.roll")});
+    EXPECT_EQ(reasons("whacker"), QStringList{});
 }
 
 } // namespace

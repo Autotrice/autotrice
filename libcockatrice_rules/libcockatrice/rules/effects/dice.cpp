@@ -309,6 +309,64 @@ static bool branchesRead(const DiceSpec &spec, const QMap<QString, QString> &sva
     return false;
 }
 
+EtbRollPt EtbRollPt::parse(const CardFace &face)
+{
+    EtbRollPt out;
+    for (const QString &keyword : face.keywords) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        if (parts.value(0).trimmed() != QLatin1String("ETBReplacement")) {
+            continue;
+        }
+        const auto link = [&](const QString &name) { return ScriptAbility::parse(face.svars.value(name.trimmed())); };
+        const ScriptAbility first = link(parts.value(2));
+        if (first.api != QLatin1String("RollDice")) {
+            continue;
+        }
+        out.present = true;
+        if (parts.size() != 3 || parts.value(1).trimmed() != QLatin1String("Other")) {
+            return out;
+        }
+        const auto plainRoll = [](const ScriptAbility &roll, QString &result, QString &next) {
+            const DiceSpec dice = DiceSpec::parse(roll);
+            if (roll.api != QLatin1String("RollDice") || !dice.reasons.isEmpty() || dice.sides != 6 ||
+                dice.amount != 1 || dice.modifier != 0 || dice.resultSVar.isEmpty() || !dice.ranges.isEmpty() ||
+                !dice.elseName.isEmpty() || roll.has(QStringLiteral("Defined")) ||
+                roll.has(QStringLiteral("ResultSubAbilities")) || roll.has(QStringLiteral("StackDescription")) ||
+                roll.has(QStringLiteral("UseHighestRoll")) || roll.has(QStringLiteral("ChosenSVar"))) {
+                return false;
+            }
+            result = dice.resultSVar;
+            next = roll.param(QStringLiteral("SubAbility")).trimmed();
+            return !next.isEmpty();
+        };
+        QString power;
+        QString toughness;
+        QString next;
+        QString animateName;
+        if (!plainRoll(first, power, next)) {
+            return out;
+        }
+        const ScriptAbility second = link(next);
+        if (!plainRoll(second, toughness, animateName) || power == toughness) {
+            return out;
+        }
+        const ScriptAbility animate = link(animateName);
+        if (animate.api != QLatin1String("Animate") || animate.param(QStringLiteral("Defined")).trimmed() != "Self" ||
+            animate.param(QStringLiteral("Power")).trimmed() != power ||
+            animate.param(QStringLiteral("Toughness")).trimmed() != toughness ||
+            animate.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent") ||
+            animate.has(QStringLiteral("SubAbility")) || animate.has(QStringLiteral("Types")) ||
+            animate.has(QStringLiteral("Keywords")) || animate.has(QStringLiteral("Colors")) ||
+            animate.has(QStringLiteral("RemoveAllAbilities"))) {
+            return out;
+        }
+        out.powerSvar = power;
+        out.toughnessSvar = toughness;
+        return out;
+    }
+    return out;
+}
+
 void declareRollResults(CardFace &face)
 {
     QList<ScriptAbility> links = face.abilities;

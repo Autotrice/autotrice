@@ -16,14 +16,17 @@
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -64,6 +67,82 @@ bool choosesAsItEnters(const rules::CardFace &face)
         }
     }
     return false;
+}
+
+/// "As it enters, roll two dice; its base power and toughness become the results" (Vedalken Squirrel-Whacker): the
+/// roller (the controller) rolls two six-sided dice, each announced like any roll, and the permanent's base power and
+/// toughness are set for good through the same buff an Animate makes. A permanent that changes how dice are rolled
+/// (an exchange, an advantage line) would change these rolls, which isn't automated: the rolls are then left by hand.
+void applyEtbRollPt(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    const rules::CardFace &face,
+                    GameEventStorage &ges,
+                    const QSet<const Server_Card *> &enteringSet)
+{
+    if (!rules::EtbRollPt::parse(face).isValid() || !game->getAutomateCardEffects()) {
+        return;
+    }
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>()) {
+            if (other == card || enteringSet.contains(other) || other->getFaceDown() || !serverrules::exists(other)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, other);
+            for (const rules::ScriptAbility &line : printed ? printed->replacements : QList<rules::ScriptAbility>()) {
+                if (line.api != QLatin1String("RollDice")) {
+                    continue;
+                }
+                gaplog::recordGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
+                                  QStringLiteral("%1 changes how dice are rolled").arg(other->getName()),
+                                  QStringLiteral("enter"));
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_id(card->getId());
+                notice.set_card_name(card->getName().toStdString());
+                notice.set_zone_name(ZoneNames::TABLE);
+                notice.set_reason(QStringLiteral("%1 changes how dice are rolled: roll two dice by hand for the base "
+                                                 "power and toughness of %2")
+                                      .arg(other->getName(), card->getName())
+                                      .toStdString());
+                ges.enqueueGameEvent(notice, controller->getPlayerId());
+                return;
+            }
+        }
+    }
+    QList<int> results;
+    for (int die = 0; die < 2; ++die) {
+        const int value = static_cast<int>(rng->rand(1, 6));
+        results.append(value);
+        Event_RollDie event;
+        event.set_sides(6);
+        event.set_value(static_cast<uint32_t>(value));
+        event.add_values(static_cast<uint32_t>(value));
+        ges.enqueueGameEvent(event, controller->getPlayerId());
+        TriggerEvent noted;
+        noted.kind = rules::TriggerSpec::Event::RolledDie;
+        noted.controllerId = controller->getPlayerId();
+        noted.eventAmount = value;
+        noted.rollSides = 6;
+        noted.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(noted);
+        TriggerEvent once = noted;
+        once.kind = rules::TriggerSpec::Event::RolledDieOnce;
+        once.rollHighest = value;
+        game->noteTriggerEvent(once);
+    }
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = controller->getPlayerId();
+    buff.targetCardId = card->getId();
+    buff.setsPT = true;
+    buff.setsPower = true;
+    buff.setsToughness = true;
+    buff.setPower = results.at(0);
+    buff.setToughness = results.at(1);
+    buff.duration = serverrules::Duration::permanent();
+    game->addEotBuffs({buff});
 }
 } // namespace
 
@@ -343,6 +422,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
+    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet);
     card->setEtbCountersApplied(true);
 }
 
