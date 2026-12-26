@@ -258,6 +258,10 @@ struct PendingResolve
     /// untap step" untaps now (PICK_MODE, options `untap` and `keep`). casterId is the controller, cardId the
     /// permanent. Cancelling or timing out untaps it.
     bool optionalUntap = false;
+    /// KW-OPENING-HAND: the question is which cards with MayEffectFromOpeningHand (a Leyline) begin the game on the
+    /// battlefield (PICK_CARDS from the hand, none is fine). casterId is the owner. cardId is the card when it is the
+    /// only one. The other players see neither the cards nor how many there are.
+    bool openingHand = false;
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;

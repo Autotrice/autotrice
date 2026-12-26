@@ -140,6 +140,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNameSecret = false;
         chosenNames.clear();
         chosenNumber.reset();
         chosenNumberSecret = false;
@@ -405,7 +406,7 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor, chosenName, chosenParity}) {
+    for (const QString &part : {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }
@@ -616,7 +617,7 @@ void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<i
 {
     rules.rememberedCards = records(cards);
     rules.rememberedPlayers = players;
-    rules.rememberedKnown = known;
+    rules.rememberedKnown = known && !rules.rememberedMissed; // undoing an older write brings back no missed one
 }
 
 void Server_Card::rerecordImprintedCards(const QList<Server_Card *> &cards)

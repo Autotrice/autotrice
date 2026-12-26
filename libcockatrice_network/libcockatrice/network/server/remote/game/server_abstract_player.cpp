@@ -49,6 +49,7 @@
 #include <QMapIterator>
 #include <QObject>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSharedPointer>
 #include <QVariant>
@@ -652,6 +653,7 @@ struct PreMoveLki
     bool hasAbilityLoss = false;
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
+    QList<DepartedGrant> grants; ///< AddTrigger$ lines statics gave the card on the battlefield (it is judged after)
 };
 
 /// COUNTERS-REMAIN: the card's own line says its counters stay through a zone change. Read before the card leaves its
@@ -739,6 +741,14 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
             if (!toTable) {
                 lki.hasDiesFacts = true;
                 lki.diesFacts = serverrules::factsOf(*library, card, true, true);
+                if (!lki.abilitiesLost && !lki.abilitiesLossUnknown) {
+                    for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(game, *library, card).lines) {
+                        if (!grant.gained && grant.grantor && grant.face) {
+                            lki.grants.append({QPointer<QObject>(const_cast<Server_Card *>(grant.grantor)), grant.face,
+                                               grant.svars, grant.hostPlayers, grant.hostPlayersKnown});
+                        }
+                    }
+                }
             }
         }
         if (preMoveLkiOut) {
@@ -1044,6 +1054,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     diesEv.abilitiesLost = lki->abilitiesLost;
                     diesEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
                 }
+                if (lki) {
+                    diesEv.departedGrants = lki->grants;
+                }
                 game->noteTriggerEvent(diesEv);
             }
             if (startzone->getName() != targetzone->getName()) {
@@ -1072,6 +1085,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     if (fromTable && lki && lki->hasAbilityLoss) {
                         zcEv.abilitiesLost = lki->abilitiesLost;
                         zcEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
+                        zcEv.departedGrants = lki->grants;
                     }
                 }
                 game->noteTriggerEvent(zcEv);
@@ -2355,6 +2369,31 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
     for (int i = 0; i < cmd.cards_to_move().card_size(); ++i) {
         cardsToMove.append(&cmd.cards_to_move().card(i));
     }
+
+    // An offered trigger or ability that remembers, taken off the stack by hand: a player did it by hand (or skipped
+    // it), so what its permanent remembers is unknown from now on, never empty. Declining an optional one is not that.
+    QHash<int, QList<QPointer<Server_Card>>> memoryKeepers;
+    if (startZone->getName() == ZoneNames::STACK && game->getRoom()) {
+        const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+        for (const CardToMove *move : cardsToMove) {
+            if (const Server_Card *offer = library ? startZone->getCard(move->card_id()) : nullptr) {
+                memoryKeepers.insert(offer->getId(), serverrules::memoryKeepersOf(game, *library, offer, {}, true));
+            }
+        }
+    }
+    const auto noteTakenOffByHand = qScopeGuard([this, startZone, targetZone, &memoryKeepers] {
+        for (auto it = memoryKeepers.cbegin(); it != memoryKeepers.cend(); ++it) {
+            if (startZone->getCard(it.key()) || targetZone->getName() == ZoneNames::STACK) {
+                continue; // still on a stack: nothing was done yet
+            }
+            for (const QPointer<Server_Card> &keeper : it.value()) {
+                if (keeper) {
+                    keeper->markRememberedMissed();
+                    serverrules::invalidateActiveEvalCache(game);
+                }
+            }
+        }
+    });
 
     // B6: dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
     // instead, noted as discarded, and its owner is asked whether to cast it. Other manual moves are untouched.

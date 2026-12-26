@@ -89,6 +89,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         maxFields = 4;
     } else if (name == QLatin1String("Flashback")) {
         spec.kind = Flashback;
+    } else if (name == QLatin1String("Beam me up")) {
+        spec.kind = BeamMeUp;
     } else if (name == QLatin1String("Unearth")) {
         spec.kind = Unearth;
     } else if (name == QLatin1String("Escape")) {
@@ -852,6 +854,18 @@ bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out)
 
 bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out)
 {
+    if (spec.kind == AltCastSpec::BeamMeUp) {
+        CostPart ret;
+        ret.kind = QStringLiteral("Return");
+        ret.amountText = QStringLiteral("1");
+        ret.amount = 1;
+        ret.selector = QStringLiteral("Creature.YouCtrl");
+        ret.raw = QStringLiteral("Return<1/Creature.YouCtrl>");
+        out = AltCostPick();
+        out.kind = AltCostPick::ReturnToHand;
+        QStringList retReasons;
+        return readPickBody(ret, out, retReasons, false);
+    }
     if (spec.kind != AltCastSpec::Retrace && spec.kind != AltCastSpec::JumpStart) {
         return false;
     }

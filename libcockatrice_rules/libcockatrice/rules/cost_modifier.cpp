@@ -111,7 +111,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         const QString suffix = head.mid(slash + 1).trimmed();
         bool ok = suffix == QLatin1String("Twice");
         if (suffix.startsWith(QLatin1String("Minus."))) {
-            // `TargetedObjects$Amount/Minus.1` ("for each target beyond the first")
+            // `TargetedObjects$Amount/Minus.1` ("for each target beyond the first"); Fireball is pinned by
+            // t8_789_dealdamage_divide_forms_v2_test
             offset = -suffix.mid(6).toInt(&ok);
             ok = ok && offset < 0;
         } else if (ok) {

@@ -1220,8 +1220,7 @@ public:
                 const rules::ValidSelector selector =
                     rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
-                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
                         if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                             continue;
                         }
@@ -1269,7 +1268,11 @@ public:
                 cards.append(attacker);
             } else if (form == QLatin1String("Self")) {
                 Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
-                if (!selfInPlace(self)) {
+                // KW-EPIC: a resolving spell remembers itself (the upkeep copy reads it after it has left the stack).
+                const bool resolvingSpell = self && self == ctx.spell && !self->isOfferedTrigger() &&
+                                            !self->isOfferedAbility() && self->getZone() &&
+                                            self->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+                if (!selfInPlace(self) && !resolvingSpell) {
                     return QStringLiteral(
                         "the permanent this effect remembers has left the battlefield; apply it by hand");
                 }

@@ -1188,6 +1188,31 @@ void offerTriggers(Server_Game *game,
             if (event.kind != rules::TriggerSpec::Event::Dies && event.kind != rules::TriggerSpec::Event::ZoneChanged) {
                 continue;
             }
+            // CONT-ADDTRIGGER: a trigger a static gave the card on the battlefield ("when this dies"), read before the
+            // move (Assemble the Rank and Vile). Judged like the board's granted watcher.
+            for (const DepartedGrant &grant : event.departedGrants) {
+                const auto *grantor = qobject_cast<const Server_Card *>(grant.grantor.data());
+                if (!grantor || !grant.face) {
+                    continue;
+                }
+                Watcher watcher{nullptr, e, event.name, event.providerId, event.activeFace, player};
+                watcher.granted = true;
+                watcher.grantHostPlayers = grant.hostPlayers;
+                watcher.grantHostPlayersKnown = grant.hostPlayersKnown;
+                watcher.grantSvars = grant.svars;
+                watcher.grantName = grantor->getName();
+                watcher.grantProviderId = grantor->getProviderId();
+                watcher.effectPrep.face = grant.face;
+                for (const QString &name : grant.svars) {
+                    const rules::ScriptAbility trigger = grantedTriggerLineOf(*grant.face, name);
+                    rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
+                    if (!rules::checkTriggerLine(*grant.face, trigger).isEmpty()) {
+                        spec.unsupported.append(QStringLiteral("chain")); // never matches
+                    }
+                    watcher.effectPrep.specs.append(spec);
+                }
+                watchers.append(watcher);
+            }
             for (const auto &departed : game->getDepartedTriggerBuffs()) {
                 const EndOfTurnBuff &buff = departed.second;
                 if (departed.first != event.subjectKey || buff.targetPlayerId != event.controllerId) {
@@ -1827,7 +1852,7 @@ void offerTriggers(Server_Game *game,
                             qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId))) {
                         if (Server_CardZone *table = subjectPlayer->getZones().value(ZoneNames::TABLE)) {
                             for (Server_Card *card : table->getCards()) {
-                                if (card) {
+                                if (serverrules::exists(card)) {
                                     context.subjectControlled.append(serverrules::factsOf(*library, card, true));
                                 }
                             }
@@ -1943,6 +1968,9 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenKnown = watcher.card != nullptr;
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
+                // `Creature.NamedCard`: the name the trigger's own source chose (Adriana's Valor, Hidden agenda).
+                context.facts.sourceChosenKnown = watcher.card != nullptr;
+                context.facts.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());

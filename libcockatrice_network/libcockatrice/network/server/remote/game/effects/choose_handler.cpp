@@ -1519,7 +1519,8 @@ public:
                         }
                         if (Server_CardZone *zone = player->getZones().value(name)) {
                             for (Server_Card *card : zone->getCards()) {
-                                if (zoneName == QLatin1String("Exile") && card->getFaceDown()) {
+                                if (!serverrules::exists(card) ||
+                                    (zoneName == QLatin1String("Exile") && card->getFaceDown())) {
                                     continue;
                                 }
                                 if (!pool.contains(card)) {
@@ -1957,7 +1958,8 @@ public:
             for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::STACK}) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
+                        (ctx.isLeaving && ctx.isLeaving(card))) {
                         continue;
                     }
                     const rules::CardFacts facts =

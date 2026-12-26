@@ -2759,8 +2759,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
         }
     }
     for (Server_Player *p : noReplacementForEvents ? QList<Server_Player *>() : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(p)) {
             if (permanent->getFaceDown()) {
                 continue;
             }
@@ -2918,8 +2917,7 @@ rules::Match counterShieldMatch(Server_Game *game,
         const bool activated = spell->isOfferedAbility();
         rules::Match result = rules::Match::No;
         for (Server_Player *p : players) {
-            const Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *permanent : serverrules::permanentsOf(p)) {
                 const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -2965,8 +2963,7 @@ rules::Match counterShieldMatch(Server_Game *game,
     if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
         // A face-up permanent granting it.
         for (Server_Player *p : players) {
-            const Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *permanent : serverrules::permanentsOf(p)) {
                 const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -3153,8 +3150,7 @@ template <typename Fn>
 void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players, Fn &&fn)
 {
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             if (holder->getFaceDown()) {
                 continue;
             }
@@ -3737,8 +3733,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         return false;
     };
     for (Server_Player *p : noReplacementForEvents ? QList<Server_Player *>() : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(p)) {
             if (permanent->getFaceDown()) {
                 continue;
             }
@@ -4561,9 +4556,10 @@ bool effectPreventsDamage(Server_Game *game,
     // A face-up permanent's own supported `Prevent$ True` line.
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        if (!holderPlayer || holderPlayer->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             const rules::CardFace *face =
                 (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -4898,8 +4894,10 @@ int replacedDamageAmount(Server_Game *game,
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
             Server_CardZone *zone = holderPlayer->getZones().value(zoneName);
             for (const Server_Card *holder : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face =
-                    (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+                if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+                    continue;
+                }
+                const rules::CardFace *face = faceOf(library, holder);
                 for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     if (!activeInHolderZone(holder, line)) {
                         continue;
@@ -5446,7 +5444,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                 continue;
             }
             const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
@@ -6466,6 +6464,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         out.draws = count;
         return out;
     }
+    const serverrules::BoardEvalScope evalScope(game, library); // read-only: a plan is made, nothing is drawn yet
 
     const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK);
     const Server_CardZone *hand = drawer->getZones().value(ZoneNames::HAND);

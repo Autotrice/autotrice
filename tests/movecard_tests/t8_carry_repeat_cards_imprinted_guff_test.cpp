@@ -94,11 +94,15 @@ public:
     }
 };
 
+/// The real script from the Forge cardsfolder, or an empty string when FORGE_CARDSFOLDER is unset.
 QString guffText()
 {
-    QFile file(QStringLiteral("C:/Users/Danie/Documents/Projects/forge/forge-gui/res/cardsfolder/g/"
-                              "guff_rewrites_history.txt"));
-    EXPECT_TRUE(file.open(QIODevice::ReadOnly));
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        return {};
+    }
+    QFile file(folder + QStringLiteral("/g/guff_rewrites_history.txt"));
+    EXPECT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
     return QString::fromUtf8(file.readAll());
 }
 
@@ -133,7 +137,11 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addScript("guff", guffText());
+        const QString guff = guffText();
+        if (guff.isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+        server.library.addScript("guff", guff);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("alpha", "Name:Test Alpha\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("beta", "Name:Test Beta\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n");
@@ -301,7 +309,11 @@ protected:
 
 TEST(GuffParser, TheRealCardIsAutomated)
 {
-    const rules::CardScript script = rules::CardScript::parse(guffText());
+    const QString guff = guffText();
+    if (guff.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const rules::CardScript script = rules::CardScript::parse(guff);
     const rules::FaceSupport support = rules::checkSupport(script.faces.first());
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(",").toStdString();

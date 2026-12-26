@@ -225,14 +225,10 @@ public:
             if (!(attack && attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
                 candidates.append(whole);
             }
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
             if (!ctx.library) {
                 return QStringLiteral("no card scripts; change the defender by hand");
             }
-            for (Server_Card *permanent : table->getCards()) {
+            for (Server_Card *permanent : serverrules::permanentsOf(player)) {
                 const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
                 if (!facts.typesKnown) {
                     continue;

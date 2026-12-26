@@ -865,6 +865,9 @@ public:
                     hasPlaneswalker = true;
                 } else {
                     for (Server_Card *permanent : table->getCards()) {
+                        if (!serverrules::exists(permanent)) {
+                            continue;
+                        }
                         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
                         if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
                             hasPlaneswalker = true;

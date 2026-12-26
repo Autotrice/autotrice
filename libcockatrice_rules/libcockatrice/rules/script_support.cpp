@@ -8761,9 +8761,10 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
-        family == QLatin1String("Cipher") || family == QLatin1String("Decayed") ||
-        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") ||
-        family == QLatin1String("Storm") || family == QLatin1String("Gravestorm")) {
+        family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
+        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
     if (family == QLatin1String("Vanishing")) {
@@ -9804,6 +9805,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Paradigm")) {
                 entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
+            }
+        } else if (entry.family == QLatin1String("Epic")) {
+            // KW-EPIC: CardScript::parse expands the bare keyword on an instant or sorcery with one spell line into the
+            // permanent cast lock and the upkeep copy. Any other shape stays manual.
+            entry.recognised = true;
+            const bool spell =
+                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+            if (line.trimmed() != QLatin1String("Epic") || !spell ||
+                !face.svars.contains(QStringLiteral("EpicEffect"))) {
+                entry.reasons.append(QStringLiteral("keyword:Epic.shape"));
             }
         } else if (entry.family == QLatin1String("Cipher")) {
             // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution

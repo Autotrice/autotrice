@@ -724,6 +724,10 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         untapOptionalCard(pending, ges);
         askOptionalUntaps(ges);
     }
+    // KW-OPENING-HAND: no answer declines; the next player is asked.
+    if (pending.openingHand && reason != Event_PromptClosed::ANSWERED) {
+        askOpeningHand(ges);
+    }
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
@@ -1521,6 +1525,8 @@ void Server_Game::resetRulesForNewGame()
     rules->stopsNotifiedThisTurn = 0;
     rules->mainTwoEndedThisTurn = false;
     rules->beginChainHeld = false;
+    rules->openingHandOffered = false;
+    rules->openingHandAsk.clear();
     rules->turnStartPending = false;
     serverUntapTurn = -1;
     serverUntapKeptTapped.clear();
@@ -3159,6 +3165,10 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
         return;
     }
     askOptionalUntaps(ges);
+    if (rules->pendingResolve) {
+        return;
+    }
+    askOpeningHand(ges);
     if (rules->pendingResolve) {
         return;
     }
@@ -5107,6 +5117,7 @@ UnspentManaSummary
 unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *target)
 {
     UnspentManaSummary out;
+    const serverrules::BoardEvalScope evalScope(game, library); // read-only: ends before any pool is emptied
     const auto consider = [&](const rules::ScriptAbility &ability, const Server_Player *controller,
                               const Server_Card *card) {
         if (ability.api == QLatin1String("ManaBurn")) {
@@ -5189,6 +5200,15 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
+            if (!printed || std::none_of(printed->statics.cbegin(), printed->statics.cend(),
+                                         [](const rules::ScriptAbility &ability) {
+                                             return ability.api == QLatin1String("UnspentMana") ||
+                                                    ability.api == QLatin1String("ManaBurn");
+                                         })) {
+                continue;
+            }
             const rules::CardFace *face = serverrules::faceOf(library, card);
             if (!face) {
                 continue;
@@ -5263,6 +5283,9 @@ void emptyManaPools(Server_Game *game)
     std::optional<bool> loseManaBlocked;
     GameEventStorage ges;
     for (Server_Player *player : live) {
+        if (!player->hasManaToEmpty(0)) {
+            continue; // nothing to lose even if no static kept it: the board isn't read
+        }
         const UnspentManaSummary retention = library ? unspentManaFor(game, *library, player) : UnspentManaSummary{};
         if (!player->hasManaToEmpty(retention.retainedMask)) {
             continue;
@@ -6226,6 +6249,135 @@ void Server_Game::holdUntapRestricted()
     ges.sendToGame(this);
 }
 
+void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
+{
+    if (rules->openingHandOffered || !automateCardEffects || !gameStarted) {
+        return;
+    }
+    rules->openingHandOffered = true;
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    // CR 103.6a: starting with the starting player and going in turn order.
+    QList<int> order = seatOrder;
+    if (turnOrderReversed) {
+        std::reverse(order.begin(), order.end());
+    }
+    const int startAt = order.indexOf(activePlayer);
+    if (startAt > 0) {
+        std::rotate(order.begin(), order.begin() + startAt, order.end());
+    }
+    for (const int ownerId : order) {
+        Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = serverrules::faceOf(*library, card);
+            for (const QString &line : face ? face->keywords : QStringList()) {
+                if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
+                    continue;
+                }
+                // The Leyline form: "you may begin the game with it on the battlefield". Other forms (reveal it, an
+                // effect at the first upkeep, a condition such as !PlayFirst, or sub-abilities such as Gemstone
+                // Caverns' counter and exile) stay manual.
+                const QString effect = face->svars.value(line.section(QLatin1Char(':'), 1, 1));
+                if (line.section(QLatin1Char(':'), 2).isEmpty() && !effect.contains(QLatin1String("SubAbility$")) &&
+                    effect.contains(QLatin1String("DB$ ChangeZone")) &&
+                    effect.contains(QLatin1String("Destination$ Battlefield")) &&
+                    effect.contains(QLatin1String("Origin$ Hand"))) {
+                    rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
+                } else {
+                    gaplog::recordGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
+                                      QStringLiteral("only the begin-on-the-battlefield form is automated"));
+                }
+                break;
+            }
+        }
+    }
+    askOpeningHand(ges);
+}
+
+void Server_Game::askOpeningHand(GameEventStorage &ges)
+{
+    while (!rules->openingHandAsk.isEmpty() && !rules->pendingResolve) {
+        // One question for all of a player's cards: a question for each would tell the others how many there are.
+        const int ownerId = rules->openingHandAsk.first().first;
+        auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+        QList<Server_Card *> cards;
+        while (!rules->openingHandAsk.isEmpty() && rules->openingHandAsk.first().first == ownerId) {
+            const int cardId = rules->openingHandAsk.takeFirst().second;
+            if (Server_Card *card = hand ? hand->getCard(cardId) : nullptr) {
+                cards.append(card);
+            }
+        }
+        if (cards.isEmpty() || owner->getConceded()) {
+            continue;
+        }
+        PendingResolve pending;
+        pending.promptId = newPromptId();
+        pending.casterId = ownerId;
+        pending.responderId = ownerId;
+        if (cards.size() == 1) {
+            pending.cardId = cards.first()->getId();
+            pending.cardName = cards.first()->getName();
+        } else {
+            pending.cardName = QStringLiteral("Opening hand");
+        }
+        pending.openingHand = true;
+        pending.deadline = promptDeadline();
+        pending.spec.kind = PromptSpec::PickCards;
+        pending.spec.responderId = ownerId;
+        pending.spec.min = 0;
+        pending.spec.max = int(cards.size());
+        pending.spec.text = QStringLiteral("Choose any cards from your opening hand to begin the game with on the "
+                                           "battlefield. The others stay in your hand.");
+        // The cards are in a hand: the others only learn that this player is deciding.
+        pending.spec.hidesSource = true;
+        pending.spec.hidesAmounts = true;
+        for (const Server_Card *card : cards) {
+            PromptOption option;
+            option.key = effectsupport::cardOptionKey(card);
+            option.label = card->getName();
+            option.playerId = ownerId;
+            option.zoneName = ZoneNames::HAND;
+            option.cardId = card->getId();
+            pending.spec.options.append(option);
+        }
+        openPrompt(pending, ges);
+        return;
+    }
+}
+
+Response::ResponseCode
+Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!hand || !table) {
+        return Response::RespOk;
+    }
+    QList<CardToMove> moves;
+    for (const QString &key : keys) {
+        if (const Server_Card *card = effectsupport::cardOfOptionKey(this, key, ZoneNames::HAND)) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            moves.append(move);
+        }
+    }
+    QList<const CardToMove *> chosen;
+    for (const CardToMove &move : std::as_const(moves)) {
+        chosen.append(&move);
+    }
+    if (!chosen.isEmpty()) {
+        owner->moveCard(ges, hand, chosen, table, 0, 0);
+        // Enter replacements and triggers run in processGameCommand; openDeferredEnterPrompt asks the next player.
+    }
+    return Response::RespOk;
+}
+
 void Server_Game::askOptionalUntaps(GameEventStorage &ges)
 {
     if (!automateCardEffects || !gameStarted || rules->pendingResolve) {
@@ -6539,7 +6691,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
                 continue;
             }
             const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
@@ -7382,12 +7534,8 @@ int Server_Game::handSizeLimit(Server_Player *player)
                            rules::Match::Yes;
             };
             for (Server_Player *controller : players) {
-                const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
                 const bool isSelf = controller == player;
-                for (const Server_Card *card : table->getCards()) {
+                for (const Server_Card *card : serverrules::permanentsOf(controller)) {
                     if (card->getFaceDown() || card->isOfferedTrigger()) {
                         continue;
                     }
@@ -7747,16 +7895,21 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
         const Server_CardZone *table =
             (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger() || !serverrules::exists(permanent)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
-                    spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId())) {
-                    return true;
-                }
+            const auto skips = [&](const rules::CardFace *face) {
+                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                           [&](const rules::ScriptAbility &r) {
+                                               const auto spec = rules::cachedReplacementSpec(*face, r);
+                                               return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                                                      spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId());
+                                           });
+            };
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&
+                skips(serverrules::faceOf(*library, permanent))) {
+                return true;
             }
         }
     }
@@ -8206,16 +8359,22 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
         const Server_CardZone *table =
             (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger() || !serverrules::exists(permanent)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
-                if (skip.phase == phase &&
-                    skip.appliesTo(active->getPlayerId(), player->getPlayerId(), activeHellbent)) {
-                    return true;
-                }
+            const auto skips = [&](const rules::CardFace *face) {
+                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                           [&](const rules::ScriptAbility &r) {
+                                               const auto skip = rules::BeginPhaseSkip::parse(r);
+                                               return skip.phase == phase &&
+                                                      skip.appliesTo(active->getPlayerId(), player->getPlayerId(),
+                                                                     activeHellbent);
+                                           });
+            };
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&
+                skips(serverrules::faceOf(*library, permanent))) {
+                return true;
             }
         }
     }

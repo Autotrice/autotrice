@@ -1164,11 +1164,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
         }
     } else {
         for (Server_Player *controller : livePlayers(game)) {
-            const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : permanentsOf(controller)) {
                 if (card->getFaceDown() || card->isOfferedTrigger()) {
                     continue;
                 }

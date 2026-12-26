@@ -194,11 +194,7 @@ bool basicLandMoveTouches(Server_Game *game,
         return true;
     }
     for (Server_Player *player : livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
             if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
                 return true;
@@ -3106,8 +3102,10 @@ int tokenCopyPassLinks(const rules::CardFace &face,
 
 /// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
 /// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
-/// (plainBeforePause), so the pause a later marker makes comes after all of them (Guff Rewrites History's dig per
-/// owner). Returns how many links they take, 0 when there are none.
+/// (plainBeforePause), so the pause a later RepeatCards$ marker makes comes after all of them (Guff Rewrites History's
+/// dig per owner). Returns how many links they take, 0 when there are none, when no such marker follows, or when a
+/// pass could pause itself: a resolve can't stop between two passes, because the resumed part doesn't know them as
+/// passes any more, and every player chooses before anything is sacrificed or discarded (CR 101.4).
 int playerPassLinks(const rules::CardFace &face,
                     const rules::ScriptAbility &loop,
                     const QList<rules::ScriptAbility> &links,
@@ -3119,23 +3117,30 @@ int playerPassLinks(const rules::CardFace &face,
     QStringList body;
     for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || body.size() >= links.size()) {
+        static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
+            rules::asksRememberedExileMove(inPass) || body.size() >= links.size()) {
             return 0;
         }
         body.append(inPass.api);
         key = inPass.param(QStringLiteral("SubAbility")).trimmed();
     }
+    const auto markerFollows = [&links](int from) {
+        return std::any_of(links.cbegin() + from, links.cend(), [](const rules::ScriptAbility &later) {
+            return later.api == QLatin1String("RepeatEach") && later.has(QStringLiteral("RepeatCards"));
+        });
+    };
     int taken = 0;
     const int length = int(body.size());
     while (length > 0 && at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             if (links.at(at + taken + i).api != body.at(i)) {
-                return taken;
+                return markerFollows(at + taken) ? taken : 0;
             }
         }
         taken += length;
     }
-    return taken;
+    return markerFollows(at + taken) ? taken : 0;
 }
 
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
@@ -4321,22 +4326,46 @@ void noteRefusedRemember(Server_Game *game,
                          Server_Card *card,
                          const QString &faceName)
 {
-    Server_Card *source = card->getOfferedTriggerSource();
-    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !(card->isOfferedTrigger() || card->isOfferedAbility())) {
-        return;
-    }
-    const rules::CardFace *face = nullptr;
-    const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
-    if (!face) {
-        return;
-    }
-    if (root.isValid() && rules::chainRemembers(*face, root) && rules::memoryUseOf(*face).persistsRemembered) {
-        source->markRememberedMissed();
+    const QList<QPointer<Server_Card>> keepers = serverrules::memoryKeepersOf(game, library, card, faceName);
+    if (!keepers.isEmpty() && keepers.first()) {
+        keepers.first()->markRememberedMissed();
     }
 }
 
 } // namespace
+
+QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
+                                                          const rules::CardScriptLibrary &library,
+                                                          const Server_Card *card,
+                                                          const QString &faceName,
+                                                          bool takenOff)
+{
+    if (!card->isOfferedTrigger() && !card->isOfferedAbility()) {
+        return {};
+    }
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
+    if (!face || !root.isValid() || !rules::chainRemembers(*face, root) ||
+        !rules::memoryUseOf(*face).persistsRemembered) {
+        return {};
+    }
+    const bool granted = !card->isOfferedAbility() && card->getOfferedTrigger() == rules::kGrantedTriggerOffer;
+    const rules::ScriptAbility line =
+        granted ? grantedTriggerLineOf(*face, card->getOfferedTriggerSvar().trimmed()) : root;
+    if (takenOff && line.has(QStringLiteral("OptionalDecider"))) {
+        return {};
+    }
+    QList<QPointer<Server_Card>> keepers{card->getOfferedTriggerSource()};
+    for (const OfferedMember &member : card->getOfferedQueue()) {
+        keepers.append(qobject_cast<Server_Card *>(member.source.data()));
+    }
+    for (QPointer<Server_Card> &keeper : keepers) {
+        if (keeper && (!keeper->getZone() || keeper->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            keeper.clear(); // it left the battlefield: a new object keeps nothing
+        }
+    }
+    return keepers;
+}
 
 namespace
 {
@@ -4549,6 +4578,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     int &repeatGroups = state.repeatGroups;
     QList<std::shared_ptr<guardedeffect::BranchGate>> &branchGates = state.branchGates;
     QMap<int, rules::ManaPool> &unlessPoolLeft = state.unlessPoolLeft;
+    QMap<int, int> &unlessGraveTaken = state.unlessGraveTaken;
     int &unlessQuestions = state.unlessQuestions;
     TempChooser &tempChooser = state.tempChooser;
     const auto ask = [&state](const PromptSpec &spec, QStringList &keys) { return state.ask(spec, keys); };
@@ -5355,15 +5385,57 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         effectsupport::repeatPasses(
             link, repeatContext, players, &halted, &prompts.refusal,
             [&](const rules::ScriptAbility &pass) { expandLink(state, pass, depth + 1); }, &lazy);
-        if (lazy && !halted && chain.size() > passStart) {
-            // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
-            // pick, confirm, branch or gate rewrote it).
-            QList<rules::ScriptAbility> raw;
+        QList<rules::ScriptAbility> raw;
+        if (lazy && !halted) {
             for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
                 const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
                 raw.append(one);
                 key = one.param(QStringLiteral("SubAbility")).trimmed();
             }
+        }
+        // t8-818c: an Optional$ / UnlessCost$ link may sit inside a coin or die branch rather than on the SubAbility$
+        // chain (Crooked Scales' lose-the-flip Destroy), so the branches are walked too.
+        bool branchAsks = false;
+        {
+            QSet<QString> seen;
+            QStringList todo;
+            // t8-818e: every key that names another link: the coin, die, choice and fallback branches too.
+            const auto branchKeys = [](const rules::ScriptAbility &one) {
+                QStringList keys;
+                for (const char *name : {"WinSubAbility", "LoseSubAbility", "SubAbility", "HeadsSubAbility",
+                                         "TailsSubAbility", "FallbackAbility"}) {
+                    keys << one.param(QString::fromLatin1(name));
+                }
+                keys << one.param(QStringLiteral("Choices")).split(QLatin1Char(','));
+                // ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name
+                for (const QString &entry : one.param(QStringLiteral("ResultSubAbilities")).split(QLatin1Char(','))) {
+                    keys << entry.mid(entry.indexOf(QLatin1Char(':')) + 1);
+                }
+                return keys;
+            };
+            for (const rules::ScriptAbility &one : raw) {
+                todo << branchKeys(one);
+            }
+            while (!todo.isEmpty() && !branchAsks) {
+                const QString key = todo.takeLast().trimmed();
+                if (key.isEmpty() || seen.contains(key)) {
+                    continue;
+                }
+                seen.insert(key);
+                const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
+                branchAsks = one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+                todo << branchKeys(one);
+            }
+        }
+        // t8-818c: a pass whose only links were declined (Optional$ True) leaves nothing in the chain, but the marker
+        // must still stand so the later passes are asked.
+        const bool askingPass =
+            branchAsks || std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
+                return one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+            });
+        if (lazy && !halted && (chain.size() > passStart || askingPass)) {
+            // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
+            // pick, confirm, branch or gate rewrote it).
             const qsizetype lead = link.has(QStringLiteral("ValidTgts")) ? 1 : 0;
             bool same = chain.size() - passStart == lead + raw.size();
             for (qsizetype i = 0; same && i < raw.size(); ++i) {
@@ -5374,18 +5446,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // each later pass the same way instead of splicing the raw SVars. An optional loop does it once the
             // player has said yes (t8-818d), so the next coin is not flipped before the answer.
             bool late = false;
-            if (!same) {
+            if ((!same || askingPass) && !rules::isOptionalRepeat(link)) {
+                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then).
                 late = std::any_of(raw.cbegin(), raw.cend(),
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
                                               one.api == QLatin1String("FlipCoin") ||
                                               one.api == QLatin1String("GenericChoice") ||
+                                              one.has(QStringLiteral("Optional")) ||
+                                              one.has(QStringLiteral("UnlessCost")) ||
                                               one.api == QLatin1String("RepeatEach");
                                    }) &&
                        std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
                            QSet<QString> seenBranches;
                            return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
-                                  one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost")) ||
                                   one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
                        });
             }
@@ -7465,8 +7539,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         capacity = qMin(capacity, low);
                     }
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                    bool othersPayable =
-                        unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
+                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
+                                                           plannedEnergy, unlessGraveTaken.value(payer->getPlayerId()));
                     if (unless.hasMana) {
                         othersPayable =
                             othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -7554,7 +7628,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     owedFree = true;
                 } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
-                                              plannedEnergy) ||
+                                              plannedEnergy, unlessGraveTaken.value(payer->getPlayerId())) ||
                            (unless.hasPart && unless.hasMana &&
                             unlessManaShort(owedCost,
                                             unlessPoolLeft.contains(payer->getPlayerId())
@@ -7609,6 +7683,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // whole cost is undone as one unit with the effect. L1a: a payer other than the caster is named by
                 // id, the one form every payment link reads, so they pick and pay only their own cards (#2783).
                 const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : paidBy;
+                for (const rules::CostPart &each : unless.allParts()) {
+                    if (each.kind == QLatin1String("ExileFromGrave") && each.amount >= 1) {
+                        unlessGraveTaken[paidBy] += each.amount;
+                    }
+                }
                 // t8-838: a Forage cost is one of two payments; with both possible the payer picks.
                 rules::UnlessSpec::ForageChoice forage = rules::UnlessSpec::ForageChoice::SacrificeFood;
                 if (unless.hasForage()) {
@@ -9979,6 +10058,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
     seg.unlessPoolLeft = unlessPoolLeft;
+    seg.unlessGraveTaken = expansion.unlessGraveTaken;
     seg.unlessQuestions = unlessQuestions;
     seg.rollsPlanned = expansion.rollsPlanned;
     seg.offersPlanned = expansion.offersPlanned;
@@ -11680,12 +11760,14 @@ QString runResolveSegment(SegmentContext &seg,
             lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
             lateState.expansionRemembered = remembered;
             lateState.unlessPoolLeft = seg.unlessPoolLeft;
+            lateState.unlessGraveTaken = seg.unlessGraveTaken;
             lateState.unlessQuestions = seg.unlessQuestions;
             linkexpand::expandLink(lateState, lateLink, 0);
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
             }
             seg.unlessPoolLeft = lateState.unlessPoolLeft;
+            seg.unlessGraveTaken = lateState.unlessGraveTaken;
             seg.unlessQuestions = lateState.unlessQuestions;
             for (const auto &payment : std::as_const(lateState.unlessPayments)) {
                 Step payStep{Step::Handler, {}, 0};
@@ -11771,6 +11853,7 @@ QString runResolveSegment(SegmentContext &seg,
                 lateState.offersPlanned = seg.offersPlanned;
                 lateState.randomCharmsPlanned = seg.randomCharmsPlanned;
                 lateState.unlessPoolLeft = seg.unlessPoolLeft;
+                lateState.unlessGraveTaken = seg.unlessGraveTaken;
                 lateState.unlessQuestions = seg.unlessQuestions;
                 lateState.expansionRemembered = remembered;
                 QMap<QString, QString> planned = face.svars;
@@ -11787,10 +11870,9 @@ QString runResolveSegment(SegmentContext &seg,
                 if (lateState.halted) {
                     return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
                 }
-                // t8-818b: a nested RepeatEach's tables are carried over below; a branch, an unless range or a
-                // payment in a late pass is still not modelled.
-                if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
-                    !lateState.unlessPayments.isEmpty()) {
+                // t8-818b: a nested RepeatEach's tables are carried over below; a branch or an unless range in a
+                // late pass is still not modelled (payments are: t8-818c).
+                if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                       QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
                                       QStringLiteral("resolve"));
@@ -11800,8 +11882,16 @@ QString runResolveSegment(SegmentContext &seg,
                 seg.offersPlanned = lateState.offersPlanned;
                 seg.randomCharmsPlanned = lateState.randomCharmsPlanned;
                 seg.unlessPoolLeft = lateState.unlessPoolLeft;
+                seg.unlessGraveTaken = lateState.unlessGraveTaken;
                 seg.unlessQuestions = lateState.unlessQuestions;
+                // t8-818c: the payments the pass's unless links made run first, at the marker's place in the plan.
+                for (const auto &payment : std::as_const(lateState.unlessPayments)) {
+                    Step payStep{Step::Handler, {}, 0};
+                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+                    steps.append(payStep);
+                }
                 choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+                remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
                 spliced = lateState.chain;
                 lateExpansion = std::make_unique<linkexpand::ExpansionState>(std::move(lateState));
                 rules::ScriptAbility again = markerLink;
@@ -15743,8 +15833,7 @@ QString runResolveSegment(SegmentContext &seg,
                             "this effect acts on tokens made earlier in this resolve; resolve it by hand");
                     }
                     for (Server_Player *p : players) {
-                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                             const rules::CardFace *holderFace =
                                 holder->getFaceDown() ? nullptr : faceOf(library, holder);
                             for (const rules::ScriptAbility &r :

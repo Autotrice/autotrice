@@ -1066,6 +1066,15 @@ public:
     void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
     void askOptionalUntaps(GameEventStorage &ges);
+    /// KW-OPENING-HAND: once, when the first turn gets going (the mulligans are over), queues each card in an opening
+    /// hand with MayEffectFromOpeningHand and asks the owners, one player at a time.
+    void offerOpeningHandEffects(GameEventStorage &ges);
+    /// KW-OPENING-HAND: opens one question for all queued cards of the next player. The others don't see which cards or
+    /// how many.
+    void askOpeningHand(GameEventStorage &ges);
+    /// KW-OPENING-HAND: applies the answer (pending.openingHand): the chosen cards go onto the battlefield.
+    Response::ResponseCode
+    answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// OPTIONAL-UNTAP: applies the answer to an optional-untap prompt (pending.optionalUntap).
     Response::ResponseCode
     answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);

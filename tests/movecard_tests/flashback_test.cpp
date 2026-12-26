@@ -53,6 +53,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// `RNG_Abstract *rng = nullptr;` comes from the shared test helpers; defining it here would be a duplicate symbol.
+
 namespace
 {
 
@@ -108,9 +110,14 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
-    {"flasher", "Name:Test Flasher\nManaCost:R\nTypes:Instant\nK:Flashback:1 R\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
-    {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
-    {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"flasher", "Name:Test Flasher\nManaCost:R\nTypes:Instant\nK:Flashback:1 R\nA:SP$ GainLife | Cost$ R | Defined$ "
+                "You | LifeAmount$ 2\n"},
+    {"beamer", "Name:Test Beamer\nManaCost:3 R\nTypes:Instant\nK:Beam me up:1 R\nA:SP$ GainLife | Cost$ 3 R | Defined$ "
+               "You | LifeAmount$ 2\n"},
+    {"plainspell",
+     "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife "
+                "| Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"},
     {"dearer", "Name:Test Dear Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:1 R\n"},
     {"tools", "Name:Test Tools\nManaCost:2\nTypes:Artifact\n"
@@ -125,8 +132,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Flasher", "Test Plain Spell", "Test Escaper", "Test Phoenix", "Test Odd Unearth",
-                             "Test Dear Phoenix", "Test Tools", "Test Stone"}) {
+    for (const char *name : {"Test Flasher", "Test Beamer", "Test Plain Spell", "Test Escaper", "Test Phoenix",
+                             "Test Odd Unearth", "Test Dear Phoenix", "Test Tools", "Test Stone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -629,3 +636,53 @@ TEST_F(AltCastTest, AutomationOffDoesNothing)
 }
 
 } // namespace
+
+TEST_F(AltCastTest, BeamMeUpIsPricedWithItsCostAskedForACreatureAndExiledOnResolution)
+{
+    startGame();
+    Server_Card *creature = put(players[0], QStringLiteral("Test Phoenix"));
+    ASSERT_NE(creature, nullptr);
+    const int creatureId = creature->getId();
+    Server_Card *spell = castFromGrave(toGrave(QStringLiteral("Test Beamer")));
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(preview(spell).cost(), "1 R");
+    addPool("r", 2);
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    pay.mutable_payment()->set_r(2);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, rc, ges), Response::RespOk);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(prompt->spec.options.size(), 1);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(prompt->promptId);
+    answer.add_option(0);
+    ResponseContainer rcAnswer(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rcAnswer, answerGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(creatureId), nullptr) << "the creature returned to hand";
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(spell, resolveGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(AltCastTest, BeamMeUpWithoutACreatureToReturnIsRefused)
+{
+    startGame();
+    Server_Card *spell = castFromGrave(toGrave(QStringLiteral("Test Beamer")));
+    ASSERT_NE(spell, nullptr);
+    addPool("r", 2);
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    pay.mutable_payment()->set_r(2);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdPayCost(pay, rc, ges);
+    EXPECT_EQ(totalPool(players[0]), 2) << "nothing was paid";
+}

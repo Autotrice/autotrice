@@ -453,6 +453,15 @@ TEST_F(DoubleTokenTest, ADoublerMakesTwiceAsManyAndUndoRemovesEveryOne)
     EXPECT_EQ(table->getCards().size(), before);
 }
 
+// #3913: the token half of a phased-out Doubling Season.
+TEST_F(DoubleTokenTest, APhasedOutDoublerDoublesNothing)
+{
+    startGame();
+    put(players[0], "Test Doubler", ZoneNames::TABLE)->setPhasedOut(true);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Saprolings", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2);
+}
+
 TEST_F(DoubleTokenTest, TwoDoublersStackToFourTimes)
 {
     NEED_REAL_SCRIPTS();

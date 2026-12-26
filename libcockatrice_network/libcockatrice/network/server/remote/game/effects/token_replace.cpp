@@ -68,8 +68,7 @@ const Server_Card *unreadTokenHolder(const rules::CardScriptLibrary &library,
                                      const QList<rules::CardFacts> &tokens)
 {
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -177,8 +176,7 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         return true;
     };
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -320,8 +318,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             return {};
         };
         for (Server_Player *p : players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                 const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     if (const QString why = considerController(rules::cachedReplacementSpec(*face, r),
@@ -370,8 +367,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                        !appliesTo(spec, holder, solvedOk, newController);
             };
             for (Server_Player *p : players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                     const rules::CardFace *face =
                         holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
                     for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -452,8 +448,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
 
     QList<TokenLine> lines;
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             int index = 0;
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -461,11 +456,12 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
-                    (spec.tokenAmount.holderSolved && !holder->isSolved())) {
+                    (spec.tokenAmount.holderSolved && !holder->isSolved()) ||
+                    (spec.tokenAmount.playerTurn && p->getGame()->getActivePlayer() != p->getPlayerId())) {
                     continue;
                 }
                 const auto &gated = spec.tokenAmount;
-                if ((gated.holderAttached || gated.copyOfAttached) && !holder->getParentCard()) {
+                if ((gated.holderAttached || (gated.copyOfAttached && !gated.copyPicked)) && !holder->getParentCard()) {
                     continue;
                 }
                 if (gated.holderAttached && holder->getParentCard()) {
@@ -605,6 +601,39 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
         const bool copyLine = lines[i].spec.tokenAmount.copyOfAttached;
         Server_Card *copyTarget = copyLine ? const_cast<Server_Card *>(lines[i].holder->getParentCard()) : nullptr;
+        auto pickKey = [](const Server_Card *card) {
+            return QStringLiteral("c%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
+        };
+        // A face-down permanent's real name is hidden from the other players.
+        auto shownName = [](const Server_Card *card) {
+            return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+        };
+        QList<Server_Card *> pickable;
+        if (lines[i].spec.tokenAmount.copyPicked) {
+            // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).
+            for (Server_Player *p : players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (card->isOfferedTrigger() || card->getPhasedOut()) {
+                        continue; // a phased-out permanent is treated as though it doesn't exist (CR 702.26b)
+                    }
+                    const rules::Match m = lines[i].spec.tokenAmount.copyPick.matches(
+                        serverrules::factsOf(library, card, p == owner, card == lines[i].holder));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("%1 can't tell whether %2 can be copied; create the tokens by hand")
+                            .arg(name, shownName(card));
+                    }
+                    if (m == rules::Match::Yes) {
+                        pickable.append(card);
+                    }
+                }
+            }
+            if (pickable.isEmpty()) {
+                lines.removeAt(i--);
+                continue;
+            }
+            copyTarget = nullptr;
+        }
         PromptSpec prompt;
         prompt.responderId = owner->getPlayerId();
         prompt.text = QStringLiteral("%1: replace the tokens being created?").arg(name);
@@ -629,6 +658,42 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (keys.value(0) == QLatin1String("no")) {
             lines.removeAt(i--);
             continue;
+        }
+        if (!pickable.isEmpty()) {
+            copyTarget = pickable.first();
+            if (pickable.size() > 1) {
+                PromptSpec pick;
+                pick.kind = PromptSpec::PickCards;
+                pick.responderId = owner->getPlayerId();
+                pick.min = 1;
+                pick.max = 1;
+                pick.text = QStringLiteral("%1: choose a creature to copy").arg(name);
+                for (const Server_Card *card : pickable) {
+                    PromptOption o;
+                    o.key = pickKey(card);
+                    o.label = shownName(card);
+                    o.playerId = card->getZone()->getPlayer()->getPlayerId();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = card->getId();
+                    pick.options.append(o);
+                }
+                QStringList picked;
+                if (!ask(pick, picked)) {
+                    if (pending) {
+                        *pending = true;
+                    }
+                    return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+                }
+                copyTarget = nullptr;
+                for (Server_Card *card : pickable) {
+                    if (pickKey(card) == picked.value(0)) {
+                        copyTarget = card;
+                    }
+                }
+                if (!copyTarget) {
+                    return QStringLiteral("%1: that permanent can't be copied; create the tokens by hand").arg(name);
+                }
+            }
         }
         // The replacement tokens take their own script's power, type and colour.
         if (!plan.pt.isEmpty() || plan.chosenType || plan.chosenColor || !plan.counterType.isEmpty()) {
