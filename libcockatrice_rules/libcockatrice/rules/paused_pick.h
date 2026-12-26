@@ -11,8 +11,10 @@
 #include "target_spec.h"
 
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 namespace rules
 {
@@ -89,6 +91,38 @@ inline bool isOptionalRepeat(const ScriptAbility &link)
     return link.api == QLatin1String("Repeat") &&
            link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
            link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
+}
+
+/// t8-818a: whether @p link, or any SVar link a branch of it names (SubAbility, the roll/coin/choice branch params,
+/// Choices$), has targets of its own. A later Repeat pass expanded at the marker has no target pick for them.
+inline bool
+linkOrBranchTargets(const ScriptAbility &link, const QMap<QString, QString> &svars, QSet<QString> &seen, int depth = 0)
+{
+    if (link.has(QStringLiteral("ValidTgts"))) {
+        return true;
+    }
+    if (depth > 16) {
+        return false;
+    }
+    static const QStringList keys = {"SubAbility",      "ResultSubAbilities", "WinSubAbility", "LoseSubAbility",
+                                     "HeadsSubAbility", "TailsSubAbility",    "Choices",       "FallbackAbility"};
+    for (const QString &key : keys) {
+        if (!link.has(key)) {
+            continue;
+        }
+        const QStringList names =
+            link.param(key).split(QRegularExpression(QStringLiteral("[^A-Za-z0-9_]+")), Qt::SkipEmptyParts);
+        for (const QString &name : names) {
+            if (!svars.contains(name) || seen.contains(name)) {
+                continue;
+            }
+            seen.insert(name);
+            if (linkOrBranchTargets(ScriptAbility::parse(svars.value(name)), svars, seen, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /// An `Optional$ True` `Mode$ TgtChoose` Discard of a fixed amount from a player group (no target, no AnyNumber): each
