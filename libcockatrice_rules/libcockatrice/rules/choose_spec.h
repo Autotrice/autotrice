@@ -52,6 +52,9 @@ struct ChooseSpec
     int chooserId = -1;
     /// `ValidTgts$ Player` on a NameCard: the player the link targets names the card (no `Defined$`).
     bool targetedChooser = false;
+    /// `Type$ CreatureInTargetedDeck` with `AtRandom$ True`: the options are the creature types among the cards the
+    /// targeted player owns (the server narrows them at resolve); `options` holds the library's full list until then.
+    bool deckOfTarget = false;
     bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a

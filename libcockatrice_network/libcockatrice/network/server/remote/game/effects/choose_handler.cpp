@@ -326,6 +326,38 @@ public:
             }
             spec.chooserId = targeted.first()->getPlayerId();
         }
+        if (spec.deckOfTarget) {
+            // Aswan Jaguar: the creature types among the cards the targeted player owns (every zone: the deck as
+            // it is now). Only types the library knows as creature types count.
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1 || !ctx.library) {
+                return QStringLiteral("the player whose deck is read is not a single chosen target; choose by hand");
+            }
+            const QSet<QString> known(creatureTypes.cbegin(), creatureTypes.cend());
+            QSet<QString> found;
+            for (const Server_CardZone *zone : targeted.first()->getZones()) {
+                for (const Server_Card *card : zone->getCards()) {
+                    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const QString &word : face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                        if (known.contains(word)) {
+                            found.insert(word);
+                        }
+                    }
+                }
+            }
+            QStringList deckTypes(found.cbegin(), found.cend());
+            deckTypes.sort();
+            if (deckTypes.isEmpty()) {
+                const QString reason = QStringLiteral("the targeted deck has no creature type to choose; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            spec.options = deckTypes;
+        }
         QString value;
         const bool randomName = isName && spec.random;
         if (randomName) {
