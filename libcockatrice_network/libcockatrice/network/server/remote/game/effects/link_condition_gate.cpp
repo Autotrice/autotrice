@@ -323,7 +323,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                          (effectEarlier && api != QLatin1String("ChangeZone") && api != QLatin1String("TargetOnly") &&
                           api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
                           api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing"));
-        writes.add(links.at(i));
+        // T8-816: a gate on the chosen card reads the recorded moves of it, not the board they have not reached.
+        if (!(rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i)))) {
+            writes.add(links.at(i));
+        }
     }
     const rules::LinkGate gate = rules::LinkGate::parse(link);
     if (!gate.present) {
@@ -702,10 +705,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
         // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
         effectsupport::applySpellChosenType(facts, ctx.remembered);
+        // `Card.ChosenCard`: the cards an earlier ChooseCard of this resolve planned.
+        if (ctx.remembered && ctx.remembered->chosenProduced) {
+            facts.chosenCardKnown = true;
+            facts.isChosenCard = ctx.remembered->chosen.contains(const_cast<Server_Card *>(card));
+        }
         if (zone && !onTable) {
             facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
+            // T8-816: an earlier recorded move of the chosen card puts it onto the battlefield (its step has not run
+            // yet); the resolver notes it in movedFromLibrary, and only such a move leaves the writes unjudged here.
+            if (rules::readsChosenMoves(link) && ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
+                facts.offBattlefield = false;
+            }
         }
         if (isRemembered) {
             facts.rememberedKnown = true;
