@@ -1,3 +1,4 @@
+// Real-card test through the pause (incl. nothing-found) lands with slice b, when the parser accepts the form.
 /** @file t8_carry_dack_a_imprinted_splice_test.cpp
  *  @brief Dack Fayden, Helping Hand, server half: the shared predicate rules::imprintedPoolSplicable and the server's
  *         imprintedRepeatBlocker accept only a pool a `DigUntil | ImprintFound` produced, and the parser still
