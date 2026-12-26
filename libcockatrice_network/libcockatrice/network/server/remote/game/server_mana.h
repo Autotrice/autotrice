@@ -41,9 +41,9 @@ QString producingReplacer(Server_Game *game,
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;    ///< the ability's own mana after the replacement
-    QString bonus;  ///< the bonus mana (a suffix of the produced string) after it
-    QString refuse; ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    QString own;             ///< the ability's own mana after the replacement
+    QString bonus;           ///< the bonus mana (a suffix of the produced string) after it
+    QString refuse;          ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
@@ -237,6 +237,9 @@ struct ManaRecord
     int counterAllSourceId = -1;
     QString counterAllType;
     int counterAllRemoved = 0;
+    /// PayCost (COST-ROLL-X): the payment rolled a die for a `RollDice<1/SIDES/NAME>` cost. The roll can't be taken
+    /// back, so the payment can't be undone.
+    bool rollRecorded = false;
     /// PayCost (GRANTED-COST): what a granted ability's cost did to its source `selfCostSourceId`: untapped it (`Q`),
     /// and/or took `selfCounterRemoved` of its `selfCounterBefore` counters of type `selfCounterType`.
     int selfCostSourceId = -1;
@@ -582,9 +585,9 @@ struct CostPayResult
     struct AltPickNeeded
     {
         bool needed = false;
-        bool players = false;  ///< pick an opponent, not cards
-        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
-        bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
+        bool players = false;   ///< pick an opponent, not cards
+        bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
         int count = 1;
         QString text;
