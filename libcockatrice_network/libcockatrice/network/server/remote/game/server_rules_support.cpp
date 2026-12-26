@@ -4280,7 +4280,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 bool namesKnown = true;
                 out.types.known = true;
                 out.names.manaValues.known = true;
+                out.colors.known = true;
                 for (const rules::CardFacts &cf : list) {
+                    out.colors.known = out.colors.known && cf.colorsKnown;
+                    for (const QString &color : cf.colors) {
+                        if (!out.colors.colors.contains(color)) {
+                            out.colors.colors.append(color);
+                        }
+                    }
                     if (cf.nameKnown) {
                         if (!out.names.names.contains(cf.name)) {
                             out.names.names.append(cf.name);
