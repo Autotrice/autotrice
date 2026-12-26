@@ -350,6 +350,9 @@ struct EffectStaticSpec
     /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
+    /// `ImprintOnHost$ True` on a permission-only Effect: its stored permissions are the host's imprint, which a later
+    /// `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile` of the same host ends.
+    bool imprintOnHost = false;
     /// `ForgetOnPhasedIn$ True`: a remembered card is dropped from the set once it is phased in again (CR 702.26);
     /// the effect ends once none is left. Needs `RememberObjects$` cards.
     bool forgetOnPhasedIn = false;

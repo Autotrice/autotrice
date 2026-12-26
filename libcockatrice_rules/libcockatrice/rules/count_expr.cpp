@@ -6092,11 +6092,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         QStringList words = selText.split(QLatin1Char('+'));
         bool mapped = false;
         for (QString &word : words) {
-            if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling")) {
+            if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling") ||
+                word == QLatin1String("Equip")) {
+                // Equip is recorded by the activation (server_abilities noteActivation) like Loyalty and Cycling.
                 word.prepend(QLatin1String("with"));
                 mapped = true;
-            } else if (word == QLatin1String("Equip") || word == QLatin1String("Exhaust") ||
-                       word == QLatin1String("PowerUp") || word == QLatin1String("Unearth")) {
+            } else if (word == QLatin1String("Exhaust") || word == QLatin1String("PowerUp") ||
+                       word == QLatin1String("Unearth")) {
                 // These activation kinds are not tracked by the activation record yet. Refuse them so they stay
                 // manual instead of being silently misread as card types.
                 reasons.append(QStringLiteral("count:ThisTurnActivated_Activated"));
