@@ -1994,6 +1994,10 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
     if (prop == QLatin1String("Graveyard")) {
         return view->graveyard;
     }
+    if (prop == QLatin1String("SpellsCastThisTurn")) {
+        // The spells that player cast this turn, the one being cast included (Rug of Smothering).
+        return playerHistoryStat(prop, view->id, board);
+    }
     if (prop.startsWith(QLatin1String("Counters."))) {
         return view->counters.value(playerCounterKey(prop.mid(9)), 0);
     }
@@ -6683,6 +6687,12 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
         node.kind = Node::TriggeredPlayerProp;
         node.listName = object;
         node.listProp = stats.value(prop);
+        return true;
+    }
+    if (!playerOnly && prop == QLatin1String("SpellsCastThisTurn")) {
+        node.kind = Node::TriggeredPlayerProp;
+        node.listName = object;
+        node.listProp = prop;
         return true;
     }
     if (!playerOnly && prop == QLatin1String("OpponentsAttackedThisTurn")) {

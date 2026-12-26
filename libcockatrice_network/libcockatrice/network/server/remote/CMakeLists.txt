@@ -137,6 +137,7 @@ add_library(
   game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
+  game/effects/control_player_handler.cpp
   game/effects/detain_handler.cpp
   game/effects/soulbond_handler.cpp
   game/effects/endure_handler.cpp

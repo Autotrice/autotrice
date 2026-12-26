@@ -195,6 +195,20 @@ struct Server_Game::RulesState
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     QList<PendingExtraTurn> extraTurnQueue;
+    /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.
+    struct TurnControl
+    {
+        int controllerId = -1;
+        int serial = 0; ///< tells undo whether this effect's entry is still the one waiting
+        bool operator==(const TurnControl &other) const
+        {
+            return controllerId == other.controllerId && serial == other.serial;
+        }
+    };
+    QHash<int, TurnControl> pendingTurnControls;
+    int nextTurnControlSerial = 1;
+    int turnControlledId = -1; ///< the active player while another player controls this turn
+    int turnControllerId = -1;
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;

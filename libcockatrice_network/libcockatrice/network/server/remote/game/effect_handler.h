@@ -714,6 +714,8 @@ std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeGainControlHandler();
+/// ControlPlayer (CR 722): the caster controls the targeted player's next turn (effects/control_player_handler.cpp).
+std::shared_ptr<const EffectHandler> makeControlPlayerHandler();
 /// Called by Server_Game::sweepDurations when the turn has changed: gives back every permanent taken until end of turn
 /// (see gain_control_handler.cpp).
 void returnGainedControl(Server_Game &game);

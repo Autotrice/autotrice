@@ -1110,7 +1110,8 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
-                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId))));
+                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId) ||
+                                                controlsTurnOf(recipient, rules->pendingResolve->responderId))));
     } else {
         // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
         for (auto it = rules->spliceOffers.crbegin(); it != rules->spliceOffers.crend(); ++it) {
@@ -1327,6 +1328,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
     rules->turnsToSkip.clear();
+    rules->pendingTurnControls.clear();
+    rules->turnControlledId = -1;
+    rules->turnControllerId = -1;
     rules->phaseSkips.clear();
     rules->lastRegularTurnPlayer = -1;
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
@@ -1844,6 +1848,74 @@ Server_Game::removeTestPlayer(Server_AbstractParticipant *controller, int player
     }
     removeParticipant(testPlayer, Event_Leave::USER_LEFT);
     return Response::RespOk;
+}
+
+int Server_Game::turnControllerOf(int playerId) const
+{
+    if (!gameStarted || playerId < 0 || rules->turnControlledId != playerId) {
+        return -1;
+    }
+    const Server_AbstractPlayer *controller = getPlayers().value(rules->turnControllerId, nullptr);
+    return controller && !controller->getConceded() ? rules->turnControllerId : -1;
+}
+
+bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const
+{
+    return viewer && !viewer->isSpectator() && viewer->getPlayerId() != playerId &&
+           turnControllerOf(playerId) == viewer->getPlayerId();
+}
+
+int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
+{
+    return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
+}
+
+Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
+                                                            int playerId) const
+{
+    return controlsTurnOf(controller, playerId) ? participants.value(playerId, nullptr) : nullptr;
+}
+
+int Server_Game::setPendingTurnControl(int playerId, int controllerId)
+{
+    QMutexLocker locker(&gameMutex);
+    const int serial = rules->nextTurnControlSerial++;
+    rules->pendingTurnControls.insert(playerId, {controllerId, serial});
+    return serial;
+}
+
+int Server_Game::pendingTurnControlSerial(int playerId) const
+{
+    return rules->pendingTurnControls.value(playerId).serial;
+}
+
+int Server_Game::pendingTurnController(int playerId) const
+{
+    return rules->pendingTurnControls.value(playerId).controllerId;
+}
+
+bool Server_Game::dropTurnControlOf(int playerId)
+{
+    const int pendingBefore = rules->pendingTurnControls.size();
+    rules->pendingTurnControls.removeIf(
+        [playerId](const auto &entry) { return entry.key() == playerId || entry.value().controllerId == playerId; });
+    bool changed = rules->pendingTurnControls.size() != pendingBefore;
+    if (rules->turnControlledId == playerId || rules->turnControllerId == playerId) {
+        rules->turnControlledId = -1;
+        rules->turnControllerId = -1;
+        changed = true;
+    }
+    return changed;
+}
+
+void Server_Game::restorePendingTurnControl(int playerId, int controllerId, int serial)
+{
+    QMutexLocker locker(&gameMutex);
+    if (serial > 0) {
+        rules->pendingTurnControls.insert(playerId, {controllerId, serial});
+    } else {
+        rules->pendingTurnControls.remove(playerId);
+    }
 }
 
 bool Server_Game::controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const
@@ -4505,6 +4577,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     rules->extraTurnQueue.removeIf(
         [id = participant->getPlayerId()](const RulesState::PendingExtraTurn &entry) { return entry.playerId == id; });
     rules->turnsToSkip.remove(participant->getPlayerId());
+    if (dropTurnControlOf(participant->getPlayerId())) {
+        rewindResyncPending = true; // what each seat may see changed: the flush after the leave event resends it
+    }
     rules->phaseSkips.removeIf(
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 
@@ -5238,6 +5313,15 @@ void Server_Game::setActivePlayer(int _activePlayer)
         startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
     }
     ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
+    // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
+    // here, so the effect waits for the turn that is actually taken.
+    const bool wasControlled = rules->turnControlledId >= 0;
+    const RulesState::TurnControl control = rules->pendingTurnControls.take(_activePlayer);
+    rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
+    rules->turnControllerId = rules->turnControlledId >= 0 ? control.controllerId : -1;
+    if (wasControlled || rules->turnControlledId >= 0) {
+        rewindResyncPending = true; // what each seat may see changed: send everyone their state again
+    }
     rules->currentTurnIsExtra = rules->startingExtraTurn;
     if (!rules->startingExtraTurn) {
         rules->lastRegularTurnPlayer = _activePlayer;
@@ -8080,6 +8164,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
     return participant->getPlayerId() == privatePlayerId              // same player
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
+           || controlsTurnOf(participant, privatePlayerId)            // CR 722
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
 

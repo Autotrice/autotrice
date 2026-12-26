@@ -567,9 +567,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         effect.owner.kind != PlayerSpec::Kind::You) {
         refuse(QStringLiteral("token-param:AtEOT"));
     }
-    if (!effect.attachedTo.isEmpty() &&
-        (effect.rememberTokens || effect.imprintTokens || effect.atEot != EndStep::None ||
-         effect.attacking != Attacking::None || effect.tapped)) {
+    if (!effect.attachedTo.isEmpty() && (effect.imprintTokens || effect.atEot != EndStep::None ||
+                                         effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it
