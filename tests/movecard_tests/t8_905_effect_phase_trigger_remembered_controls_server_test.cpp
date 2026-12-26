@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -112,6 +113,19 @@ const char *kScripts[][2] = {
                   "True\nSVar:Go:DB$ Animate | Defined$ Remembered | staticAbilities$ Must | Duration$ "
                   "UntilEndOfCombat | SubAbility$ Gone\nSVar:Must:Mode$ MustAttack | ValidCreature$ Card.Self\n"
                   "SVar:Gone:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
+    // t8-934, Ugin, the Ineffable's +1: a face-down exile, a Spirit, and an Effect that returns the card when the
+    // Spirit leaves and lets the controller look at the card meanwhile.
+    {"test ugin",
+     "Name:Test Ugin\nManaCost:1 U\nTypes:Artifact\nA:AB$ Dig | Cost$ 0 | Defined$ You | DigNum$ 1 | ChangeNum$ All | "
+     "DestinationZone$ Exile | ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ c_2_2_spirit | ImprintTokens$ True | SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | Triggers$ TrigLeaves | StaticAbilities$ MayLook | RememberObjects$ RememberedLKI | "
+     "ForgetOnMoved$ Exile | ImprintCards$ Imprinted | Duration$ Permanent\n"
+     "SVar:TrigLeaves:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsImprinted | "
+     "Execute$ DBReturn | TriggerZones$ Command\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ RememberedLKI | Origin$ Exile | Destination$ Hand | SubAbility$ DBExile\n"
+     "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+     "SVar:MayLook:Mode$ Continuous | MayLookAt$ You | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -121,6 +135,7 @@ std::string makeDeck()
     deck.addCard("Test Hold", "main");
     deck.addCard("Test Lure", "main");
     deck.addCard("Test Hunt", "main");
+    deck.addCard("Test Ugin", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -144,6 +159,8 @@ public:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("c_2_2_spirit",
+                                      "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:2/2\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -365,6 +382,109 @@ TEST_F(T8905ServerTest, NoEndOnceTheRememberedCardLeft)
     game->markCommandStart();
     game->setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "nobody controls the remembered card any more";
+}
+
+// t8-934: Ugin's +1. Returns the exiled card (still in exile) and the Spirit; the spell has resolved.
+struct UginRun
+{
+    Server_Card *spirit = nullptr;
+    Server_Card *exiled = nullptr;
+};
+
+UginRun castUgin(T8905ServerTest &t)
+{
+    UginRun run;
+    t.startGameForTest();
+    Server_Card *ugin = T8905ServerTest::put(t.players[0], "Test Ugin", ZoneNames::TABLE);
+    Command_ActivateAbility act;
+    act.set_card_id(ugin->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage actGes;
+    EXPECT_EQ(int(t.players[0]->cmdActivateAbility(act, rc, actGes)), int(Response::RespOk));
+    Server_Card *ability = t.players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    EXPECT_EQ(int(T8905ServerTest::resolve(t.players[0], ability, ges)), int(Response::RespOk));
+    EXPECT_TRUE(T8905ServerTest::refusalOf(ges).isEmpty()) << T8905ServerTest::refusalOf(ges).toStdString();
+    for (Server_Card *card : t.players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Spirit Token")) {
+            run.spirit = card;
+        }
+    }
+    const QList<Server_Card *> exile = t.players[0]->getZones().value(ZoneNames::EXILE)->getCards();
+    for (Server_Card *card : exile) {
+        if (card->getName() != QLatin1String("Test Ugin")) {
+            run.exiled = card;
+        }
+    }
+    return run;
+}
+
+// The leaves trigger waits on the stack: its controller resolves it.
+void resolveTopOfStack(T8905ServerTest &t)
+{
+    const QList<Server_Card *> stack = t.players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1) << "the leaves trigger is on the stack";
+    GameEventStorage ges;
+    const auto code = T8905ServerTest::resolve(t.players[0], stack.last(), ges);
+    EXPECT_EQ(int(code), int(Response::RespOk));
+}
+
+TEST_F(T8905ServerTest, UginParsesSupported)
+{
+    const QMap<QString, QString> svars{
+        {"TrigLeaves", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsImprinted | "
+                       "Execute$ DBReturn | TriggerZones$ Command"},
+        {"MayLook", "Mode$ Continuous | MayLookAt$ You | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
+        {"DBReturn", "DB$ ChangeZone | Defined$ RememberedLKI | Origin$ Exile | Destination$ Hand"}};
+    const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(
+        rules::ScriptAbility::parse(
+            QStringLiteral("DB$ Effect | Triggers$ TrigLeaves | StaticAbilities$ MayLook | RememberObjects$ "
+                           "RememberedLKI | ForgetOnMoved$ Exile | ImprintCards$ Imprinted | Duration$ Permanent")),
+        svars);
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+}
+
+TEST_F(T8905ServerTest, UginCardGoesToHandWhenTheSpiritDies)
+{
+    const UginRun run = castUgin(*this);
+    ASSERT_NE(run.spirit, nullptr);
+    ASSERT_NE(run.exiled, nullptr);
+    const int exiledId = run.exiled->getId();
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    moveTo(game, players[0], run.spirit, ZoneNames::GRAVE);
+    resolveTopOfStack(*this);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCard(exiledId) != nullptr, true);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the effect ends once the card is returned";
+}
+
+TEST_F(T8905ServerTest, UginCardGoesToHandWhenTheSpiritIsBounced)
+{
+    const UginRun run = castUgin(*this);
+    ASSERT_NE(run.spirit, nullptr);
+    ASSERT_NE(run.exiled, nullptr);
+    const QString name = run.exiled->getName();
+    const int handBefore = count(players[0], ZoneNames::HAND, name);
+    moveTo(game, players[0], run.spirit, ZoneNames::EXILE);
+    resolveTopOfStack(*this);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, name), handBefore + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, name), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(T8905ServerTest, UginLookIsDroppedWhenTheCardLeavesExile)
+{
+    const UginRun run = castUgin(*this);
+    ASSERT_NE(run.spirit, nullptr);
+    ASSERT_NE(run.exiled, nullptr);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    moveTo(game, players[0], run.exiled, ZoneNames::HAND); // the card leaves exile by hand
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_FALSE(game->getEffectStatics().first().remembered.isEmpty());
+    GameEventStorage prune;
+    game->pruneEffectStatics(prune);
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the effect waits for the Spirit";
+    EXPECT_TRUE(game->getEffectStatics().first().remembered.isEmpty()) << "the card was forgotten";
 }
 
 } // namespace

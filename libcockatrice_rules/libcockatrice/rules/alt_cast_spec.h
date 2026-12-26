@@ -411,6 +411,11 @@ struct AlternativeCostStatic
     /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
     /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
     bool forOtherSpells = false;
+    /// `ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X | SVarCompare$ LT1` (Forge Anew, Bruenor Battlehammer): the
+    /// first equip ability its controller activates each turn (`Condition$ PlayerTurn`: on their own turn) is paid
+    /// with {0} instead. Priced by server_mana (equipFirstFree); never a spell's alternative cost.
+    bool firstEquipFree = false;
+    bool firstEquipYourTurnOnly = false;
     /// `PayLife<ConvertedManaCost>` on a cost for other spells (Marshland Bloodcaster): life equal to the mana value of
     /// the spell being cast. `cost` has no such part; the payment adds it once it knows the spell.
     bool lifeEqualsManaValue = false;

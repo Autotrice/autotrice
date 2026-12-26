@@ -2343,8 +2343,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     const bool readsCards = phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
                                             phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
                     const bool readsPlayer = trigger.api == QLatin1String("Phase") && !readsCards;
-                    const bool keepsWhatItReads =
-                        readsPlayer ? spec.remembersPlayer : (!mentionsRemembered || spec.remembersCards);
+                    // t8-931: a combat DamageDone trigger whose victim is exactly `Player.IsRemembered` reads the
+                    // player the link remembered (Great Train Heist: a targeted opponent); the server matches the
+                    // damaged player against the effect's remembered players.
+                    const bool readsDamagedPlayer =
+                        trigger.api == QLatin1String("DamageDone") && mentionsRemembered &&
+                        trigger.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True") &&
+                        trigger.param(QStringLiteral("ValidTarget")).trimmed() ==
+                            QLatin1String("Player.IsRemembered") &&
+                        !trigger.param(QStringLiteral("ValidSource")).contains(QLatin1String("Remembered"));
+                    const bool keepsWhatItReads = readsPlayer || readsDamagedPlayer
+                                                      ? spec.remembersPlayer
+                                                      : (!mentionsRemembered || spec.remembersCards);
                     refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
@@ -2352,6 +2362,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         // T7-025: an exclusion (`Creature.!IsRemembered`) leaves the set out instead of watching it,
                         // so the effect need not end with the remembered source.
                         const bool excludesRemembered = onlyExcludes(trigger, QStringLiteral("Remembered"));
+                        // t8-934 (Ugin, the Ineffable): a `MayLookAt$ You` look at the remembered cards is no rules
+                        // effect, so the set pruned as a card leaves exile needs no static rework.
+                        bool onlyLookStatics =
+                            link.has(QStringLiteral("StaticAbilities")) &&
+                            link.param(QStringLiteral("ForgetOnMoved")).trimmed() == QLatin1String("Exile");
+                        for (const QString &name : link.param(QStringLiteral("StaticAbilities"))
+                                                       .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                            const ScriptAbility staticLine = ScriptAbility::parse(svars.value(name.trimmed()));
+                            const LookTopStatic look = LookTopStatic::parse(staticLine);
+                            onlyLookStatics =
+                                onlyLookStatics && look.present && look.isSupported() &&
+                                look.show == LookTopStatic::Show::Look &&
+                                staticLine.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Exile") &&
+                                staticLine.param(QStringLiteral("Affected")).trimmed() ==
+                                    QLatin1String("Card.IsRemembered");
+                        }
                         // A `Static$` "when this leaves" trigger on the imprinted source alone: the entry
                         // outlives its source, and the server marks the imprinted card as it leaves.
                         const bool staticSourceLeaves =
@@ -2363,9 +2389,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                     (spec.imprintObjects == QLatin1String("Self") && !staticSourceLeaves) ||
                                     ((link.has(QStringLiteral("ExileOnMoved")) ||
                                       link.has(QStringLiteral("ForgetOnMoved"))) &&
-                                     (link.has(QStringLiteral("StaticAbilities")) ||
+                                     ((link.has(QStringLiteral("StaticAbilities")) && !onlyLookStatics) ||
                                       link.has(QStringLiteral("ReplacementEffects"))))));
-                        spec.watchesLeaving = spec.watchesLeaving || !excludesRemembered;
+                        // t8-934: a trigger on the imprinted token alone does not read the remembered card as it
+                        // leaves exile, so the set is pruned then (the look permission lapses with it).
+                        const bool prunesSet = onlyLookStatics && !mentionsRemembered;
+                        spec.watchesLeaving = spec.watchesLeaving || (!excludesRemembered && !prunesSet);
                     }
                 }
                 if (refused) {

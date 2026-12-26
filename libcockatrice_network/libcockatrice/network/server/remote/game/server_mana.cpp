@@ -326,6 +326,62 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
     return result;
 }
 
+/// FIRST-EQUIP-FREE: whether a `Mode$ AlternativeCost | ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X |
+/// SVarCompare$ LT1` static (Forge Anew, Bruenor Battlehammer) on @p payer's battlefield makes the equip ability @p
+/// token, now being paid, cost {0}: no earlier equip ability was activated by them this turn (the token's own
+/// activation, noted when it was put on the stack, does not count), and on their own turn when the static says
+/// `Condition$ PlayerTurn`. False when the turn history can't be read.
+bool equipFirstFree(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const Server_Player *payer,
+                    const Server_Card *token)
+{
+    if (!game || !payer || !token) {
+        return false;
+    }
+    const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+    if (!table) {
+        return false;
+    }
+    bool granted = false;
+    for (const Server_Card *card : table->getCards()) {
+        if (card->getFaceDown() || !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            if (line.api != QLatin1String("AlternativeCost") || line.kind != QLatin1String("Mode")) {
+                continue;
+            }
+            const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face->svars);
+            if (!alt.valid || !alt.firstEquipFree || !alt.reasons.isEmpty() ||
+                (alt.firstEquipYourTurnOnly && game->getActivePlayer() != payer->getPlayerId()) ||
+                abilityLossOf(game, library, card).kind != AbilityLossKind::None) {
+                continue;
+            }
+            granted = true;
+        }
+    }
+    if (!granted) {
+        return false;
+    }
+    const auto history = game->getTurnHistory();
+    if (!history || history->activationsTruncated) {
+        return false;
+    }
+    const quintptr self = reinterpret_cast<quintptr>(token);
+    for (const rules::TurnActivation &activation : history->activations) {
+        if (activation.token != self && activation.playerId == payer->getPlayerId() &&
+            activation.kinds.contains(QStringLiteral("Equip"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// A face-up permanent whose statics can change what a land taps for (Blood Moon, Urborg, Chromatic Lantern ...).
 /// The server does not compute those, so it refuses to guess while one is out.
 QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -6334,6 +6390,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             changes.modifiers.append(reduction);
                             changes.adjustments.append({ownSource->getId(), ownSource->getName(), false});
                         }
+                    }
+                    // FIRST-EQUIP-FREE: {0} is paid rather than the equip cost of the first equip ability this turn.
+                    if (castFacts.equipAbility && equipFirstFree(game, *library, player, spell)) {
+                        cost = rules::Cost::parse(QStringLiteral("0"));
+                        result.issues << QStringLiteral("paying {0} rather than the equip cost");
                     }
                     if (!changes.vetoer.isEmpty()) {
                         result.costMayChange = true;
