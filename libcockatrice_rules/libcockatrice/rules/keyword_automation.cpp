@@ -122,7 +122,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Transmute)", K::Read);
     add(R"(Skulk)", K::Read);
     add(R"(Scavenge)", K::Read);
-    add(R"(Hidden agenda)", K::Partly, R"(the server picks the secret name (your most numerous creature); turn face up by hand)");
+    add(R"(Hidden agenda)", K::Partly,
+        R"(the server picks the secret name (your most numerous creature); turn face up by hand)");
     add(R"(Emerge)", K::Read);
     add(R"(Phasing)", K::Read);
     add(R"(More Than Meets the Eye)", K::Read);
