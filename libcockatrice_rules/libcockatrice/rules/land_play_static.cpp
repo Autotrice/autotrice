@@ -133,9 +133,9 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     return result;
 }
 
-LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
+LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    LandPlayStatic out = parse(ability);
+    LandPlayStatic out = parse(ability, svars);
     if (out.rememberedPlayer) {
         out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
     }
@@ -146,7 +146,7 @@ LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
     return out;
 }
 
-LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
+LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     LandPlayStatic result;
     if (ability.isValid() && ability.kind == QLatin1String("Mode") &&
@@ -166,6 +166,8 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
         const int n = raw.toInt(&ok);
         if (ok && n >= 0) {
             result.extra = n;
+        } else if (svars && svars->value(raw).trimmed() == QLatin1String("Count$ChosenNumber")) {
+            result.chosenAmount = true;
         } else {
             result.reasons.append(QStringLiteral("land-plays:amount.") + raw);
         }
