@@ -6,6 +6,7 @@
 
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
+#include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
@@ -23,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
+#include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
 #include <libcockatrice/protocol/pb/command_test_player.pb.h>
@@ -38,6 +40,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <string>
 #include <vector>
 
@@ -510,15 +513,19 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     GameCommand ready;
     ready.MutableExtension(Command_ReadyStart::ext)->set_ready(true);
     ASSERT_EQ(gameCommand(admin, game, ready), Response::RespOk);
+    admin.gameEvents.clear();
+    plain.gameEvents.clear();
     startGame(game);
     ASSERT_TRUE(game->getGameStarted());
 
-    // The admin draws for a test player and sees the card; the spectator sees only that a card was drawn.
-    admin.gameEvents.clear();
-    plain.gameEvents.clear();
-    GameCommand draw;
-    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
-    ASSERT_EQ(gameCommand(admin, game, draw, firstTest), Response::RespOk);
+    // The test players start with an opening hand (#2584); the admin draws their own. The admin sees the test player's
+    // cards; the spectator sees only how many were drawn.
+    for (const int testSeat : {firstTest, secondTest}) {
+        EXPECT_EQ(game->getPlayer(testSeat)->getZones().value(ZoneNames::HAND)->getCards().size(), 7);
+        EXPECT_EQ(game->getPlayer(testSeat)->getZones().value(ZoneNames::DECK)->getCards().size(), 33);
+    }
+    EXPECT_TRUE(game->getPlayer(adminSeat)->getZones().value(ZoneNames::HAND)->getCards().isEmpty());
+    EXPECT_FALSE(game->hasUndoEntries()) << "the opening hands are part of the start, nothing to undo";
     auto drawnCardsSeen = [firstTest](const TestHandler &h) {
         int seen = -1;
         for (const GameEventContainer &cont : h.gameEvents) {
@@ -530,8 +537,23 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
         }
         return seen;
     };
+    EXPECT_EQ(drawnCardsSeen(admin), 7);
+    EXPECT_EQ(drawnCardsSeen(plain), 0);
+
+    // The admin draws for a test player and sees the card; the spectator sees only that a card was drawn.
+    admin.gameEvents.clear();
+    plain.gameEvents.clear();
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(gameCommand(admin, game, draw, firstTest), Response::RespOk);
     EXPECT_EQ(drawnCardsSeen(admin), 1);
     EXPECT_EQ(drawnCardsSeen(plain), 0);
+
+    // An opening hand can still be mulliganed.
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(6);
+    ASSERT_EQ(gameCommand(admin, game, mulligan, firstTest), Response::RespOk);
+    EXPECT_EQ(game->getPlayer(firstTest)->getZones().value(ZoneNames::HAND)->getCards().size(), 6);
 
     // Pass turns, each by the seat whose turn it is, until turn 2.
     for (int guard = 0; guard < 10 && game->getTurnNumber() < 2; ++guard) {

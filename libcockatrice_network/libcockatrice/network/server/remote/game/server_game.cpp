@@ -48,6 +48,7 @@
 #include "left_effects.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/command_mulligan.pb.h"
 #include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
@@ -1398,6 +1399,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         rolledFirstPlayer = rollForFirstPlayer(seated, ges);
         ges.sendToGame(this);
     }
+    drawTestPlayerHands();
     nextTurn();
     if (keep) {
         GameEventStorage ges;
@@ -1418,6 +1420,23 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     gameInfo.set_game_id(gameId);
     gameInfo.set_started(true);
     emit gameInfoChanged(gameInfo);
+}
+
+void Server_Game::drawTestPlayerHands()
+{
+    // By the command their admin would send, so clients see the usual opening hand and can still mulligan it.
+    constexpr int openingHandSize = 7;
+    for (Server_AbstractPlayer *player : getPlayers()) {
+        if (!player->isTestPlayer() || player->getConceded()) {
+            continue;
+        }
+        Command_Mulligan draw;
+        draw.set_number(openingHandSize);
+        ResponseContainer rc(-1);
+        GameEventStorage ges; // one each: the mulligan context belongs to all events of a container
+        player->cmdMulligan(draw, rc, ges);
+        ges.sendToGame(this);
+    }
 }
 
 QList<Server_Card *> Server_Game::exileKeptCards(const RestartRequest &keep)
