@@ -863,10 +863,12 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
-        // Only an offered trigger has a source permanent here; its face was judged to carry the static that reads the
-        // kept choice before the trigger was offered (rules::checkTriggerLine).
+        // The choice is kept only by an offered trigger whose face carries the static that reads it, checked here on the
+        // face itself rather than assumed from the offer.
         rules::TriggerScope scope;
-        scope.keepsDirection = ctx.sourcePermanent != nullptr;
+        const rules::CardFace *face = ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
+        scope.keepsDirection = ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger() && face &&
+                               rules::hasChosenDirectionStatic(*face);
         if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
             !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");

@@ -73,6 +73,10 @@ FaceSupport checkSupport(const CardFace &face);
 /// (`DefenderNotNearestToYouInChosenDirection$ True`).
 bool hasChosenDirectionStatic(const CardFace &face);
 
+/// Whether @p trigger of @p face is an enters or battlefield Phase trigger that ends in a lone `DB$ ChooseDirection`
+/// (Mystic Barrier): the permanent keeps the choice. Dies, leaves and other Modes are not.
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);
+
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
 /// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
 /// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).

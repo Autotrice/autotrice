@@ -7325,17 +7325,31 @@ bool staticLineRuns(const CardFace &face,
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
-/// Whether @p trigger executes a lone `DB$ ChooseDirection` (no SubAbility) and @p face carries a CantAttack static
-/// reading the chosen direction (Mystic Barrier): the permanent keeps the choice for that static. Any trigger Mode
-/// qualifies; the server runs only the ones it offers for a permanent on the battlefield.
-bool directionKeptForStatic(const CardFace &face, const ScriptAbility &trigger)
+/// Whether @p trigger of @p face is one the server offers for a permanent that is on the battlefield (an enters trigger
+/// of the face itself, or a Phase trigger that fires from the battlefield) and executes a lone `DB$ ChooseDirection`
+/// (no SubAbility): Mystic Barrier's "when it enters or at the beginning of your upkeep, choose left or right". Dies,
+/// leaves and every other Mode are not: the permanent is gone by then, so it has nowhere to keep the choice.
+bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigger)
 {
-    const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
-    if (!execute.isValid() || execute.kind != QLatin1String("DB") || execute.api != QLatin1String("ChooseDirection") ||
-        !execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+    const QString mode = trigger.api; // a `T:Mode$ X` line parses with kind "Mode" and api X
+    const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+    const bool enters = mode == QLatin1String("ChangesZone") &&
+                        trigger.param(QStringLiteral("Destination")) == QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("Origin")) != QLatin1String("Battlefield");
+    const bool phase = mode == QLatin1String("Phase") && (zones.isEmpty() || zones == QLatin1String("Battlefield"));
+    if (!enters && !phase) {
         return false;
     }
-    return hasChosenDirectionStatic(face);
+    const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
+    return execute.isValid() && execute.kind == QLatin1String("DB") && execute.api == QLatin1String("ChooseDirection") &&
+           execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
+}
+
+/// Whether @p trigger is such a lone choice and @p face carries a CantAttack static reading the chosen direction
+/// (Mystic Barrier): the permanent keeps the choice for that static.
+bool directionKeptForStatic(const CardFace &face, const ScriptAbility &trigger)
+{
+    return loneDirectionChoiceTrigger(face, trigger) && hasChosenDirectionStatic(face);
 }
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
@@ -7623,6 +7637,11 @@ void checkTrigger(const CardFace &face,
 }
 
 } // namespace
+
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger)
+{
+    return loneDirectionChoiceTrigger(face, trigger);
+}
 
 bool hasChosenDirectionStatic(const CardFace &face)
 {
