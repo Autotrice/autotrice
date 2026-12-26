@@ -117,7 +117,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Convoker", "Test Seer", "Test Plain", "Test Bear", "Test Knight", "Test Gold", "Test Golem", "Test Rock", "Aerial Boost"}) {
+    for (const char *name : {"Test Convoker", "Test Seer", "Test Plain", "Test Bear", "Test Knight", "Test Gold",
+                             "Test Golem", "Test Rock", "Aerial Boost"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
