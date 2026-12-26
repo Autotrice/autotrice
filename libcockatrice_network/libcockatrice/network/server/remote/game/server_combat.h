@@ -529,10 +529,26 @@ public:
     /// recording the answers in `divisionChosen` for the plan.
     QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// BANDING (CR 702.22j): asks the defending player how a banded attacker divides its damage among its blockers.
+    QString askBandedDivision(const CombatAttack &attack, Server_Card *card, PromptCursor &cursor);
+    /// Asks @p responderId to pick one split of @p power among @p recipients (any split); the answer lands in @p
+    /// chosen.
+    QString askFreeDivision(int responderId,
+                            const QString &prefix,
+                            const Server_Card *source,
+                            int power,
+                            const QList<const Server_Card *> &recipients,
+                            const QString &what,
+                            QList<int> &chosen,
+                            PromptCursor &cursor);
+
     /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
     QSet<QPair<int, int>> unblockedChosen;
     /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
     QMap<QPair<int, int>, QList<int>> divisionChosen;
+    /// Banding blockers (player id, card id) whose attacking player chose how its damage splits among the attackers
+    /// it blocks, in attack order.
+    QMap<QPair<int, int>, QList<int>> blockerDivisionChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

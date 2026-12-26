@@ -246,8 +246,8 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     }
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
-    // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual
-    // (server_combat.cpp hasBandingKeyword), the attack and combat-damage triggers stay with the players.
+    // Shown on the card; no server reader acts on the number or restriction. Banding's damage is divided by askDivision
+    // (server_combat.cpp hasBandingKeyword); the attack and combat-damage triggers stay with the players.
     static const QRegularExpression numbered(
         QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb|Bushido|Bloodthirst|)"
                        R"(Firebending|Fabricate):[1-9]\d*$)"));
