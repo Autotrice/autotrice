@@ -274,6 +274,31 @@ TEST_F(PendingRestartTest, AnOpenQuestionGoesWithTheOldGame)
     }
 }
 
+// The same for a splice offer, which only its caster was told of.
+TEST_F(PendingRestartTest, AnOpenSpliceOfferGoesWithTheOldGame)
+{
+    const int caster = players[1]->getPlayerId();
+    PendingResolve offer;
+    offer.casterId = caster;
+    offer.responderId = caster;
+    offer.cardId = 55;
+    offer.cardName = QStringLiteral("Relic");
+    offer.deadline = game->promptDeadline();
+    GameEventStorage ges;
+    game->openSpliceOffer(offer, ges);
+    const PendingResolve *open = game->spliceOfferFor(caster, 55);
+    ASSERT_NE(open, nullptr);
+    const int offerId = open->promptId;
+    game->requestRestart(request(2));
+
+    epilogue();
+
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_EQ(game->spliceOfferById(offerId), nullptr);
+    EXPECT_EQ(uis[1]->closedPrompts, QList<int>{offerId});
+    EXPECT_TRUE(uis[0]->closedPrompts.isEmpty());
+}
+
 TEST_F(PendingRestartTest, RestartRunsOnceAndRebuildsTheBoard)
 {
     Server_Counter *life = players[1]->getCounters().value(0);

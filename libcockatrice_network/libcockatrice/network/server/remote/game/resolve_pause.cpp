@@ -280,7 +280,6 @@ void finishPausedResolve(Server_Game *game,
         // cancel it is done twice, which changes nothing). A player leaving does it for itself.
         game->recomputeStatics(ges);
         game->applyAdvisorySbas(ges);
-        game->runPendingRestart(ges); // no command is open here
     }
 }
 
