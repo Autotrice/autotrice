@@ -9039,8 +9039,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
         // KW-MAYFLASHSAC: the cast needed flash and the keyword gave it, so a sacrifice is owed once it enters.
-        if (library && serverrules::mayFlashSacIsUsed(game, *library, player->getPlayerId(), spell, -1,
-                                                       result.altCharged)) {
+        if (library &&
+            serverrules::mayFlashSacIsUsed(game, *library, player->getPlayerId(), spell, -1, result.altCharged)) {
             spell->setMayFlashSacrificed(true);
         }
         const int manaSpent = result.spend.spend.total() - convokeCount;
