@@ -11099,6 +11099,11 @@ QString runResolveSegment(SegmentContext &seg,
     // have already committed).
     QString handChangedBy;
     QString boardChangedBy;
+    // T8-964: an earlier link of this segment other than a Sacrifice changed the board. A `Random$ True` Sacrifice
+    // draws its permanents when the chain is planned, so only such a link makes it stale (rules::
+    // randomSacrificeAsksNobody; the support check reads the same). A resumed segment starts clean: what ran before
+    // the pause is on the live board.
+    bool boardChangedByOther = false;
     // T8-816: earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
     // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
     QList<rules::ScriptAbility> landMoves;
@@ -13376,8 +13381,12 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
+        // T8-964: the arm draws a random Sacrifice from the board as planned (leaving out what earlier links send
+        // away), so earlier Sacrifices don't make it stale; any other board change, or a returned land, still does.
+        const bool randomInStep = api == QLatin1String("Sacrifice") && rules::randomSacrificeAsksNobody(link) &&
+                                  !boardChangedByOther && landMoves.isEmpty();
         const bool boardBlocked =
-            api == QLatin1String("Sacrifice") &&
+            api == QLatin1String("Sacrifice") && !randomInStep &&
             ((!boardChangedBy.isEmpty() && (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
              !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
@@ -13513,6 +13522,7 @@ QString runResolveSegment(SegmentContext &seg,
         const bool prevHandChangedByOther = handChangedByOther;
         const QString prevHandChangedBy = handChangedBy;
         const QString prevBoardChangedBy = boardChangedBy;
+        const bool prevBoardChangedByOther = boardChangedByOther;
         const ChangedPlayers prevHandChangedPlayers = handChangedPlayers;
         const ChangedPlayers prevBoardChangedPlayers = boardChangedPlayers;
         // Only notes whose cards change, so it never refuses the link: `Defined$` may name a card ("sacrifice this")
@@ -13566,6 +13576,7 @@ QString runResolveSegment(SegmentContext &seg,
                     boardChangedPlayers.add(changedPlayerIds());
                 } else {
                     boardChangedPlayers.addEveryone();
+                    boardChangedByOther = true;
                 }
                 if (boardChangedBy.isEmpty()) {
                     boardChangedBy = api.toLower();
@@ -13577,6 +13588,7 @@ QString runResolveSegment(SegmentContext &seg,
                 handChangedByOther = prevHandChangedByOther;
                 handChangedBy = prevHandChangedBy;
                 boardChangedBy = prevBoardChangedBy;
+                boardChangedByOther = prevBoardChangedByOther;
                 handChangedPlayers = prevHandChangedPlayers;
                 boardChangedPlayers = prevBoardChangedPlayers;
             }
