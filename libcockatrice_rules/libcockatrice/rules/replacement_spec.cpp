@@ -511,9 +511,17 @@ bool parsePayBefore(const CardFace &face,
                     const ScriptAbility &body,
                     ReplacementSpec::EnterPrompt &out)
 {
-    if (body.kind != QLatin1String("DB") || body.api != QLatin1String("Sacrifice") ||
-        body.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True") ||
+    const bool discard = body.api == QLatin1String("Discard");
+    if (body.kind != QLatin1String("DB") || (body.api != QLatin1String("Sacrifice") && !discard) ||
+        body.param(QString::fromLatin1(discard ? "RememberDiscarded" : "RememberSacrificed")).trimmed() !=
+            QLatin1String("True") ||
         body.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        return false;
+    }
+    // A discard is a question only when the player may decline ("you may discard"): the move links below read the
+    // remembered amount, so a mandatory or any-number discard is another shape.
+    if (discard && (body.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+                    body.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True"))) {
         return false;
     }
     const ScriptAbility toGrave =
@@ -523,6 +531,7 @@ bool parsePayBefore(const CardFace &face,
         return false;
     }
     out.kind = ReplacementSpec::EnterPrompt::Kind::PayBefore;
+    out.payDiscard = discard;
     out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
 
     static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
@@ -534,17 +543,27 @@ bool parsePayBefore(const CardFace &face,
         out.reasons.append(QStringLiteral("etbpaybefore:line"));
         return true;
     }
-    if (!onlyKeys(body, sacKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    static const QSet<QString> discardKeys = {"DiscardValid", "Mode",       "RememberDiscarded", "Optional",
+                                              "AILogic",      "SubAbility", "SpellDescription",  "StackDescription",
+                                              "NumCards",     "Defined"};
+    const QString definedWho = body.param(QStringLiteral("Defined")).trimmed();
+    if (!onlyKeys(body, discard ? discardKeys : sacKeys) ||
+        (discard ? (!definedWho.isEmpty() && definedWho != QLatin1String("You") &&
+                    definedWho != QLatin1String("Player.You")) ||
+                       (body.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+                        (body.has(QStringLiteral("NumCards")) &&
+                         body.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1")))
+                 : definedWho != QLatin1String("You"))) {
         out.reasons.append(QStringLiteral("etbpaybefore:sacrifice"));
         return true;
     }
-    const QString selector = body.param(QStringLiteral("SacValid")).trimmed();
+    const QString selector = body.param(QString::fromLatin1(discard ? "DiscardValid" : "SacValid")).trimmed();
     if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
         out.reasons.append(QStringLiteral("etbpaybefore:sacvalid"));
         return true;
     }
     out.paySelector = selector;
-    const QString amountText = body.param(QStringLiteral("Amount")).trimmed();
+    const QString amountText = discard ? QString() : body.param(QStringLiteral("Amount")).trimmed();
     bool amountOk = false;
     const int amount = amountText.isEmpty() ? 1 : amountText.toInt(&amountOk);
     if (!amountText.isEmpty() && (!amountOk || amount < 1 || amount > 20)) {
@@ -695,7 +714,8 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
     const QString layer = line.param(QStringLiteral("Layer")).trimmed();
     const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
 
-    if (body.api == QLatin1String("Sacrifice") && layer.isEmpty() && parsePayBefore(face, line, body, out)) {
+    if ((body.api == QLatin1String("Sacrifice") || body.api == QLatin1String("Discard")) && layer.isEmpty() &&
+        parsePayBefore(face, line, body, out)) {
         return true;
     }
 
@@ -1289,6 +1309,42 @@ bool parseEntersTappedLine(const CardFace &face,
     return true;
 }
 
+/// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$
+/// <N or an SVar of Count$YourLifeTotal>>`: as the card enters, its controller loses that much life (Lich: "you lose
+/// life equal to your life total"). Only the card's own line with no other keys is read.
+bool parseEnterLoseLife(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterLoseLife &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"LifeAmount", "Defined", "SpellDescription", "StackDescription"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("LoseLife") ||
+        !onlyKeys(body, bodyKeys)) {
+        return false;
+    }
+    const QString who = body.param(QStringLiteral("Defined")).trimmed();
+    if (!who.isEmpty() && who != QLatin1String("You")) {
+        return false;
+    }
+    const QString amountText = body.param(QStringLiteral("LifeAmount")).trimmed();
+    bool ok = false;
+    const int fixed = amountText.toInt(&ok);
+    if (ok && fixed > 0) {
+        out.amount = fixed;
+    } else if (face.svars.value(amountText).trimmed() == QLatin1String("Count$YourLifeTotal")) {
+        out.allLife = true;
+    } else {
+        return false;
+    }
+    out.present = true;
+    return true;
+}
+
 /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$ <SVar:
 /// DB$ DayTime | Value$ Day|Night>`: as the card enters, it becomes day (or night) if it is neither (Brimstone
 /// Vandal, Firmament Sage, The Celestus). The line is the card's own and changes the game's day/night state.
@@ -1324,18 +1380,40 @@ bool parseEnterDayTime(const CardFace &face, const ScriptAbility &r, Replacement
 
 /// Reads the subject of a Moved replacement: `ValidCard$`, or `ValidLKI$` (the card as it last existed) which names
 /// the same card. A single alternative carrying the `Other` property means "every match except the holder".
+/// `Card.CastSa Spell.MayPlaySource` is not a selector: it names a spell cast through a play permission, which the
+/// move verdict judges against the cast's sources (CAST-VIA-MAYPLAY).
 void readMovedSubject(const ScriptAbility &r,
                       bool &selfOnly,
                       ValidSelector &validCard,
                       bool &excludeHolder,
                       bool &ownerFilterOpponent,
-                      QStringList &reasons)
+                      QStringList &reasons,
+                      bool &castMayPlay)
 {
     const bool lki = r.has(QStringLiteral("ValidLKI"));
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    // CAST-VIA-MAYPLAY: only a `ValidLKI$` names the spell's last-known state ("if a spell cast this way ...");
+    // the LKI of a resolving spell is the spell itself, so the move verdict reads the cast's sources.
+    // The `CastSa Spell.MayPlaySource` term is lifted out; whatever else the subject says (`Card.IsRemembered`) is read
+    // by the general selector.
+    if (lki) {
+        const int dot = subject.indexOf(QLatin1Char('.'));
+        if (dot >= 0 && !subject.contains(QLatin1Char(','))) {
+            QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
+            if (props.removeAll(QStringLiteral("CastSa Spell.MayPlaySource")) > 0) {
+                castMayPlay = true;
+                if (subject.contains(QLatin1String("IsRemembered"))) {
+                    // A stored grant for remembered cards carries no source permission to match the cast against
+                    // (Radiant Scrollwielder, Quintorius, Loremaster): stays manual.
+                    reasons.append(QStringLiteral("valid:MayPlaySource.IsRemembered"));
+                }
+                subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
+            }
+        }
+    }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.
     if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
@@ -1387,8 +1465,12 @@ bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention
         return false;
     }
     bool ownerFilterOpponent = false;
+    bool castMayPlay = false;
     QStringList reasons;
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons, castMayPlay);
+    if (castMayPlay) {
+        reasons.append(QStringLiteral("valid:MayPlaySource")); // a prevention never reads a cast's permission
+    }
     if (!reasons.isEmpty() || !out.validCard.isSupported()) {
         return false;
     }
@@ -1513,7 +1595,12 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
     // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    bool castMayPlay = false;
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     castMayPlay);
+    if (castMayPlay) {
+        out.reasons.append(QStringLiteral("valid:MayPlaySource")); // the redirect never reads a cast's permission
+    }
     return out;
 }
 
@@ -1578,16 +1665,20 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "RetiresEffect"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone",    "RetiresEffect"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
-    const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
     // An Effect-held line may name the Command zone as where its source sits (Yawgmoth's Will and the like); only the
     // Effect that holds it decides when it is active, and the server reads it from there. A permanent's own line is
     // only read on the battlefield.
+    const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!activeZones.isEmpty() && activeZones != QLatin1String("Battlefield") &&
         activeZones != QLatin1String("Command")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("EffectZone")) &&
+        r.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Command")) {
         return false;
     }
     if (r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
@@ -1683,7 +1774,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     out.castMayPlay);
     out.present = true;
     return true;
 }
@@ -4883,6 +4975,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseEnterDayTime(face, line, spec.enterDayTime)) {
         spec.kind = EnterDayTimeLine;
+        return spec;
+    }
+
+    if (parseEnterLoseLife(face, line, spec.enterLoseLife)) {
+        spec.kind = EnterLoseLifeLine;
         return spec;
     }
 

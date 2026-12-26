@@ -1358,9 +1358,14 @@ QList<const Server_Card *> PlayPermissionBook::castSourcesOf(const Server_Card *
         if (known.card.data() != spell || spell->getZoneChanges() != known.zoneChanges + 1) {
             continue;
         }
-        for (const QPointer<QObject> &source : known.sources) {
-            if (const auto *card = qobject_cast<const Server_Card *>(source.data())) {
-                result.append(card);
+        // A stored grant (an Effect remembering the card) has no source permanent of its own, so the Effect's host
+        // card stands for it: the card whose script holds the Effect's replacement line (Quintorius, Loremaster).
+        for (const QList<QPointer<QObject>> *list : {&known.sources, &known.effectHosts}) {
+            for (const QPointer<QObject> &source : *list) {
+                if (const auto *card = qobject_cast<const Server_Card *>(source.data());
+                    card && !result.contains(card)) {
+                    result.append(card);
+                }
             }
         }
     }

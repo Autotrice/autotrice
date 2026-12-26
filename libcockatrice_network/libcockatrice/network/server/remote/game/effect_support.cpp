@@ -3623,6 +3623,21 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return true;
             }
         }
+        if (body && spec.moveBody.castMayPlay) {
+            // CAST-VIA-MAYPLAY: the line applies to the spell only when this holder's own play permission let it be
+            // cast ("a spell cast this way"): the cast's noted sources name the granting permanents and Effects.
+            Server_Game *castGame = p ? p->getGame() : nullptr;
+            const QList<const Server_Card *> sources =
+                castGame && affected ? castGame->getPlayBook().castSourcesOf(affected) : QList<const Server_Card *>();
+            if (!sources.contains(holder)) {
+                return false;
+            }
+            if (sources.size() > 1) {
+                // Several permissions would have allowed this cast and the notes don't say which one was used.
+                verdict.blocker = holder;
+                return true;
+            }
+        }
         if (selfOnly) {
             if (fromEffect || holder != affected) {
                 return false;
@@ -3750,6 +3765,22 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                              source.rememberedCount)) {
                     return verdict;
                 }
+            }
+        }
+    }
+    // CAST-VIA-MAYPLAY: the resolving spell's own Moved lines read the stack move (Eelectrocute: "if you cast it
+    // this way and it would be put into your graveyard, exile it instead"). The spell is not a battlefield permanent
+    // and holds no Effect, so the scans above never reach its face.
+    if (affected && affectedController && origin == QLatin1String("Stack") && affected->getZone() &&
+        affected->getZone()->getName() == QLatin1String(ZoneNames::STACK) && !affected->getFaceDown()) {
+        const rules::CardFace *face = faceOf(library, affected);
+        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+            if (!spec.moveBody.castMayPlay) {
+                continue; // only the may-play cast shape is judged here; the other self lines stay where they are
+            }
+            if (consider(const_cast<Server_Player *>(affectedController), affected, *face, r, false)) {
+                return verdict;
             }
         }
     }
