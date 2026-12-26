@@ -46,8 +46,13 @@ struct TokenEffect
         YourExile,
         YourSacrificeUpkeep,
         YourExileUpkeep,
-        ReturnToHand,   ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
-        SacrificeUpkeep ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
+        ReturnToHand,    ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
+        SacrificeUpkeep, ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
+        /// `PutCounter` with `RemovePhase$ End of Turn`: at the beginning of the next end step the permanent loses as
+        /// many counters of that kind as the put gave it (at most what it has). The count rides in the duty's
+        /// conditionSourceZoneChanges. Never named by an `AtEOT$` value, so endStepFromName does not return them.
+        RemoveP1P1Counters,
+        RemoveM1M1Counters
     } atEot = EndStep::None;
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
@@ -94,14 +99,14 @@ struct TokenEffect
     enum class Attacking
     {
         None,
-        Source,           ///< `True`: whoever the source attacks, else the only opponent, else asked
-        Player,           ///< `Remembered` / `RememberedPlayer` inside a RepeatEach: attackPlayerId (or its planeswalkers)
+        Source, ///< `True`: whoever the source attacks, else the only opponent, else asked
+        Player, ///< `Remembered` / `RememberedPlayer` inside a RepeatEach: attackPlayerId (or its planeswalkers)
         TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
         TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
     } attacking = Attacking::None;
     /// `TokenBlocking$ TriggeredAttacker`: the tokens enter blocking the attacker of the trigger's event (Brimaz).
     bool blockingTriggeredAttacker = false;
-    int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
+    int attackPlayerId = -1;          ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
@@ -149,7 +154,7 @@ bool tokenSharesParam(const QString &key);
 struct TokenAppearance
 {
     QString name;
-    QString color;      ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
+    QString color; ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
     QString pt;
     QString annotation; ///< Keywords, then the oracle text.
     QString types;      ///< The face's type line as one string, the format parseTypeLine reads.

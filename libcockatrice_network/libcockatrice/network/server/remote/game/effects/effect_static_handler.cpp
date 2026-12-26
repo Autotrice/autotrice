@@ -325,6 +325,8 @@ public:
         }
         if (emblem && !entry.abilities.isEmpty()) {
             entry.emblemCardId = emblem->getId();
+            entry.emblemName = emblemName;
+            entry.emblemText = emblemText;
             if (entry.remembers || entry.remembersPlayer) {
                 // The carried abilities read the effect's memory as their own (`Defined$ Remembered`): the card keeps
                 // the same set, by object identity.
@@ -1040,7 +1042,7 @@ public:
         const QString sourceDisplayName = source ? source->getName() : detachedParent->sourceName;
         QString emblemName;
         QString emblemText;
-        if (entry.isPermanent()) {
+        if (entry.isPermanent() || !spec.effectAbilities.isEmpty()) {
             emblemName = link.param(QStringLiteral("Name")).trimmed();
             if (emblemName.isEmpty()) {
                 emblemName = QStringLiteral("Emblem - %1").arg(sourceDisplayName);

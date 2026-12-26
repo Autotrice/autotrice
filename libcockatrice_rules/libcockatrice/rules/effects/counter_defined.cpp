@@ -131,7 +131,9 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                                           "CounterNumPerDefined",
                                           "UniqueType",
                                           "RandomType",
-                                          "CounterTypePerDefined"};
+                                          "CounterTypePerDefined",
+                                          "ForColor",
+                                          "SpecifyCounter"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -218,6 +220,68 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.CounterTypePerDefined"));
         }
     }
+    // FOR-COLOR / SPECIFY-COUNTER (Call the Spirit Dragons, Exotic Pets): each form is one exact shape, anything
+    // else beside it stays manual.
+    if (ability.has(QStringLiteral("ForColor")) || ability.has(QStringLiteral("SpecifyCounter"))) {
+        static const QStringList otherKeys = {"ValidTgts",
+                                              "Defined",
+                                              "EachFromSource",
+                                              "EachExistingCounter",
+                                              "UpTo",
+                                              "DividedAsYouChoose",
+                                              "DividedUpTo",
+                                              "Adapt",
+                                              "Monstrosity",
+                                              "Bolster",
+                                              "RandomType",
+                                              "UniqueType",
+                                              "CounterNumPerDefined",
+                                              "TypeList",
+                                              "Subtract",
+                                              "MaxFromEffect",
+                                              "ChoiceAmount",
+                                              "MinChoiceAmount",
+                                              "ChoiceOptional",
+                                              "Chooser",
+                                              "CounterTypePerDefined",
+                                              "RememberCards",
+                                              "RememberAmount",
+                                              "TargetMin",
+                                              "TargetMax"};
+        bool otherForm = false;
+        for (const QString &other : otherKeys) {
+            otherForm = otherForm || ability.has(other);
+        }
+        if (ability.has(QStringLiteral("ForColor"))) {
+            // One pick per colour, `ChosenColor` in the pick standing for that colour; one plain kind of counter.
+            static const QRegularExpression chosenColor(QStringLiteral("[.+]ChosenColor(?![A-Za-z])"));
+            const QString pick = ability.param(QStringLiteral("Choices"));
+            const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+            const bool plainKind = !kind.isEmpty() && !kind.contains(QLatin1Char(',')) &&
+                                   kind != QLatin1String("Any") && kind != QLatin1String("All") &&
+                                   kind != QLatin1String("ExistingCounter") && playerCounterName(kind).isEmpty();
+            if (ability.param(QStringLiteral("ForColor")).trimmed() != QLatin1String("True") || otherForm ||
+                ability.has(QStringLiteral("SpecifyCounter")) || ability.has(QStringLiteral("CounterTypes")) ||
+                !plainKind || !ability.has(QStringLiteral("Choices")) || pick.count(chosenColor) != 1 ||
+                pick.count(QStringLiteral("ChosenColor")) != 1) {
+                reasons.append(QStringLiteral("param:PutCounter.ForColor"));
+            }
+        }
+        if (ability.has(QStringLiteral("SpecifyCounter"))) {
+            // The caster picks, for each kind of counter on the permanents `EachType_<valid>` names, one of the
+            // tokens an earlier link remembers to put it on.
+            const QString each = ability.param(QStringLiteral("CounterTypes")).trimmed();
+            const QString valid = each.mid(QStringLiteral("EachType_").size());
+            if (ability.param(QStringLiteral("SpecifyCounter")).trimmed() != QLatin1String("True") || otherForm ||
+                ability.has(QStringLiteral("ForColor")) || ability.has(QStringLiteral("CounterType")) ||
+                ability.has(QStringLiteral("RememberPut")) || ability.has(QStringLiteral("ChoiceTitle")) ||
+                !each.startsWith(QLatin1String("EachType_")) || each.contains(QLatin1Char(',')) ||
+                !ValidSelector::parse(valid).isSupported() ||
+                ability.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Creature.IsRemembered")) {
+                reasons.append(QStringLiteral("param:PutCounter.SpecifyCounter"));
+            }
+        }
+    }
     const bool kindSet = ability.has(QStringLiteral("CounterTypes"));
     if (ability.has(QStringLiteral("TypeList")) &&
         !(kindSet && ability.param(QStringLiteral("CounterTypes")).contains(QLatin1String("ChosenFromList")))) {
@@ -236,6 +300,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             const QString k = kind.trimmed();
             if (k.isEmpty() || k == QLatin1String("Any") || k == QLatin1String("All") ||
                 k == QLatin1String("ExistingCounter") ||
+                (k.startsWith(QLatin1String("EachType_")) && !ability.has(QStringLiteral("SpecifyCounter"))) ||
                 (k == QLatin1String("ChosenFromList") && !chosenFromListReadable(ability)) ||
                 !playerCounterName(k).isEmpty()) {
                 reasons.append(QStringLiteral("counter:PutCounter.type"));

@@ -90,7 +90,7 @@ TEST(RepeatUntilLoopSpec, PlannedSetInAnotherZoneStaysRefused)
 TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
 {
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
-                                    "SVar:DBFlip:DB$ FlipCoin | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
+                                    "SVar:DBFlip:DB$ Clash | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 
