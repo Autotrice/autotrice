@@ -375,7 +375,7 @@ protected:
     do {                                                                                                               \
         EXPECT_EQ(counters(breena), 0);                                                                                \
         EXPECT_EQ(counters(bear), 0);                                                                                  \
-        EXPECT_EQ(static_cast<int>(zone(attacker, ZoneNames::HAND)->getCards().size()), handBefore);                                     \
+        EXPECT_EQ(static_cast<int>(zone(attacker, ZoneNames::HAND)->getCards().size()), handBefore);                   \
     } while (false)
 
 // B (20) attacks C (10, the lowest): C does not have more life than another opponent, so nothing happens.
