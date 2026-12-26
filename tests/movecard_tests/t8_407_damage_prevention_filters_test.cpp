@@ -101,7 +101,7 @@ const char *kScripts[][2] = {
                 "SVar:DBShield:DB$ Effect | Name$ Test Any Ward Shield | ReplacementEffects$ RPrevent\n"
                 "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
                 "Prevent$ True | Description$ Prevent it.\n"},
-    // The Reflect Damage shape: the chosen source's damage is dealt elsewhere instead, which the shield can't do.
+    // The Reflect Damage shape: the chosen source's damage is dealt to its controller instead (#3854).
     {"reflect", "Name:Test Reflect\nManaCost:W\nTypes:Instant\n"
                 "A:SP$ ChooseSource | Defined$ You | Choices$ Card,Emblem | SubAbility$ DBShield\n"
                 "SVar:DBShield:DB$ Effect | Name$ Test Reflect Shield | ReplacementEffects$ RSend\n"
@@ -410,20 +410,21 @@ TEST_F(DamagePreventionFiltersTest, NoTargetShieldUseUndoes)
     EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
 }
 
-// The redirect line makes no shield: its damage is sent on by hand.
-TEST_F(DamagePreventionFiltersTest, RedirectLineMakesNoShield)
+// The redirect line makes a shield that deals the damage to the source's controller instead (#3854).
+TEST_F(DamagePreventionFiltersTest, RedirectLineSendsTheDamageToTheSourcesController)
 {
     startGame();
     Server_Card *boltA = put(players[1], "Test Bolt", ZoneNames::STACK);
     Server_Card *reflect = put(players[0], "Test Reflect", ZoneNames::STACK);
     ASSERT_TRUE(boltA && reflect);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], reflect, ges), Response::RespOk);
-    if (game->getPendingResolve()) {
-        GameEventStorage done;
-        pick(game, players[0], boltA, done);
-    }
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    chooseSource(game, players[0], reflect, boltA);
+    EXPECT_GT(game->preventShieldOf(0, -1, boltA, true), 0);
+
+    ASSERT_EQ(arrow(boltA, players[0]), Response::RespOk);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], boltA, g1), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 37);
 }
 
 } // namespace
