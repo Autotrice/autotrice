@@ -7342,6 +7342,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
+                        prompts.missingTargets = earlyArrows.isEmpty() && card->getVanishedTargets() == 0;
                         return;
                     }
                     if (earlyTargets.size() == 1) {
@@ -8136,7 +8137,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!refusal.isEmpty()) {
         noteRefusedRemember(game, library, card, faceName);
     }
-    if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
+    const bool missingTargets = cursor && cursor->missingTargets; // the player draws them and resolves again: no gap
+    if (!refusal.isEmpty() && !missingTargets && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
     }
@@ -9420,6 +9422,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (const QString reason =
                             arrowCountReason(supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
+                        prompts.missingTargets = arrows.isEmpty();
                         return reason;
                     }
                     assigned[0] = arrows;
@@ -9433,6 +9436,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         allFixed = allFixed && range.min == range.max;
                     }
                     if (arrows.isEmpty() && sumMax > 0) {
+                        prompts.missingTargets = true;
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }

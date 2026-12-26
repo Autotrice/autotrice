@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
@@ -2094,6 +2095,28 @@ TEST_F(CardEffectsTest, OptionalTargetWithoutAnArrowIsRefused)
     EXPECT_EQ(resolve(players[0], smite, smiteGes), Response::RespContextError);
     EXPECT_TRUE(refusalOf(smiteGes).contains("draw an arrow")) << refusalOf(smiteGes).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Smite"), 1);
+}
+
+TEST_F(CardEffectsTest, OnlyRefusalsTheServerCausesAreGaps)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    const int before = game->gapRecorder().total();
+    // Resolve pressed before the target is drawn: the player draws it and resolves again, so it is no gap.
+    GameEventStorage noArrow;
+    EXPECT_EQ(resolve(players[0], spell, noArrow), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(noArrow).contains("draw an arrow")) << refusalOf(noArrow).toStdString();
+    EXPECT_EQ(game->gapRecorder().total(), before);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->gapRecorder().total(), before);
+    // A card the server has no script for is one.
+    Server_Card *mystery = put(players[0], "Mystery Card", ZoneNames::STACK);
+    GameEventStorage noScript;
+    EXPECT_EQ(resolve(players[0], mystery, noScript), Response::RespContextError);
+    EXPECT_GT(game->gapRecorder().total(), before);
 }
 
 TEST_F(CardEffectsTest, ArrowDeletedByAPhaseChangeIsNoTarget)
