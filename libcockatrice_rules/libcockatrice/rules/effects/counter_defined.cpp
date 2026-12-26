@@ -101,21 +101,37 @@ bool picksExistingKind(const ScriptAbility &ability)
 
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType",     "CounterNum",
-                                          "Defined",         "ValidTgts",
-                                          "Subtract",        "TargetMin",
-                                          "TargetMax",       "Adapt",
-                                          "Monstrosity",     "Choices",
-                                          "Bolster",         "CounterTypes",
-                                          "TypeList",        "EachFromSource",
-                                          "ChoiceTitle",     "RememberCards",
-                                          "RememberPut",     "ChoiceAmount",
-                                          "MinChoiceAmount", "DividedAsYouChoose",
-                                          "DividedUpTo",     "UpTo",
-                                          "MaxFromEffect",   "ChoiceOptional",
-                                          "RememberAmount",  "EachExistingCounter",
-                                          "Chooser",         "CounterNumPerDefined",
-                                          "UniqueType",      "RandomType"};
+    static const QSet<QString> allowed = {"CounterType",
+                                          "CounterNum",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Subtract",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Adapt",
+                                          "Monstrosity",
+                                          "Choices",
+                                          "Bolster",
+                                          "CounterTypes",
+                                          "TypeList",
+                                          "EachFromSource",
+                                          "ChoiceTitle",
+                                          "RememberCards",
+                                          "RememberPut",
+                                          "ChoiceAmount",
+                                          "MinChoiceAmount",
+                                          "DividedAsYouChoose",
+                                          "DividedUpTo",
+                                          "UpTo",
+                                          "MaxFromEffect",
+                                          "ChoiceOptional",
+                                          "RememberAmount",
+                                          "EachExistingCounter",
+                                          "Chooser",
+                                          "CounterNumPerDefined",
+                                          "UniqueType",
+                                          "RandomType",
+                                          "CounterTypePerDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -156,6 +172,50 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("DividedAsYouChoose")) ||
             isListOfKinds(ability) || !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty()) {
             reasons.append(QStringLiteral("param:PutCounter.CounterNumPerDefined-with-form"));
+        }
+    }
+    // PER-DEFINED-KIND: `CounterTypePerDefined$ True | CounterType$ A,B,C | Defined$ ...` asks the caster for one kind
+    // of the list for each token an earlier link made (Invoke the Ancients). Only a plain list of card kinds.
+    if (ability.has(QStringLiteral("CounterTypePerDefined"))) {
+        bool plainKinds = isListOfKinds(ability);
+        for (const QString &kind : ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','))) {
+            const QString k = kind.trimmed();
+            plainKinds = plainKinds && !k.isEmpty() && k != QLatin1String("Any") && k != QLatin1String("All") &&
+                         k != QLatin1String("ExistingCounter") && playerCounterName(k).isEmpty();
+        }
+        bool otherForm = false;
+        for (const char *other : {"ValidTgts",
+                                  "Choices",
+                                  "CounterTypes",
+                                  "EachFromSource",
+                                  "EachExistingCounter",
+                                  "UpTo",
+                                  "DividedAsYouChoose",
+                                  "Adapt",
+                                  "Monstrosity",
+                                  "Bolster",
+                                  "RandomType",
+                                  "UniqueType",
+                                  "CounterNumPerDefined",
+                                  "TypeList",
+                                  "RememberCards",
+                                  "RememberPut",
+                                  "RememberAmount",
+                                  "Chooser",
+                                  "Subtract",
+                                  "ChoiceOptional",
+                                  "ChoiceAmount",
+                                  "MinChoiceAmount",
+                                  "ChoiceTitle",
+                                  "TargetMin",
+                                  "TargetMax",
+                                  "DividedUpTo",
+                                  "MaxFromEffect"}) {
+            otherForm = otherForm || ability.has(QString::fromLatin1(other));
+        }
+        if (ability.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True") || !plainKinds ||
+            otherForm || ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
+            reasons.append(QStringLiteral("param:PutCounter.CounterTypePerDefined"));
         }
     }
     const bool kindSet = ability.has(QStringLiteral("CounterTypes"));
