@@ -239,6 +239,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!spec.cloneTarget.isEmpty() && !cloneForm) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
         }
+        // `CloneZone$` is run only for the named-becomer form (planCloneOntoNamed in copy_permanent_handler.cpp).
+        if (spec.cloneZoneBattlefield && !spec.clonesOntoNamedCard()) {
+            reasons.append(QStringLiteral("param:Clone.CloneZone"));
+        }
         if (spec.intoPlayTapped) {
             reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));
         }

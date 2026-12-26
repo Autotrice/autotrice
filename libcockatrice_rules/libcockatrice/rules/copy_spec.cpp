@@ -151,7 +151,8 @@ struct Parser
                                             "AddKeywords",      "NonLegendary",    "SetColor",
                                             "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
                                             "IntoPlayTapped",   "ChoiceZone",      "NewName",
-                                            "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
+                                            "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup",
+                                            "CloneZone"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
@@ -1016,6 +1017,12 @@ struct Parser
             validOf(value, spec.choicesSelector);
         } else if (key == QLatin1String("CloneTarget")) {
             cloneTarget(value);
+        } else if (key == QLatin1String("CloneZone")) {
+            if (value == QLatin1String("Battlefield")) {
+                spec.cloneZoneBattlefield = true;
+            } else {
+                refuse(QStringLiteral("value:Clone.CloneZone"));
+            }
         } else if (key == QLatin1String("TargetUnique")) {
             boolFlag(key, value, spec.targetUnique);
         } else if (key == QLatin1String("ImprintRememberedNoCleanup")) {
@@ -1026,6 +1033,19 @@ struct Parser
     }
 };
 } // namespace
+
+bool CopySpec::clonesOntoNamedCard() const
+{
+    if (api != Api::Clone || !cloneZoneBattlefield || defined != QLatin1String("Self") || !validTgts.isEmpty() ||
+        !choices.isEmpty() || cloneTargetIsValid || optional || duration != Duration::Permanent) {
+        return false;
+    }
+    if (cloneTarget == QLatin1String("ParentTarget")) {
+        return true;
+    }
+    const DefinedSpec becomer = DefinedSpec::parse(cloneTarget);
+    return becomer.kind == DefinedSpec::TriggeredTarget && !becomer.plural && becomer.isSupported();
+}
 
 bool CopySpec::isCopyApi(const QString &api)
 {

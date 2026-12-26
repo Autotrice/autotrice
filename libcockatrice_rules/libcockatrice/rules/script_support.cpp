@@ -7504,6 +7504,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
+    // Clone's `CloneZone$` form reads its becomer from the chain's targets or the damage trigger's record.
+    if (ability.api == QLatin1String("Clone") && ability.has(QStringLiteral("CloneZone"))) {
+        const QString becomer = ability.param(QStringLiteral("CloneTarget")).trimmed();
+        if (becomer == QLatin1String("ParentTarget")
+                ? !hasTarget
+                : DefinedSpec::parse(becomer).usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard) {
+            triggeredReasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+    }
     // The matched-attacker count exists only in an AttackersDeclared trigger's chain, whichever parameter reads it.
     if (svars && !triggerScope.hasAttackerCount) {
         for (const auto &[key, value] : ability.params) {
