@@ -1,6 +1,6 @@
 /** @file t8_308_s3_sideboard_pick_no_destination_test.cpp
- *  @brief A sideboard pick with no Destination$ (Exactly$ True, DifferentNames$ True): the caster reveals two cards with
- *         different names from outside the game, an opponent picks one, it goes to the caster's hand. Undo restores.
+ *  @brief A sideboard pick with no Destination$ (Exactly$ True, DifferentNames$ True): the caster reveals two cards
+ * with different names from outside the game, an opponent picks one, it goes to the caster's hand. Undo restores.
  *  @ingroup Tests
  */
 
@@ -119,7 +119,6 @@ std::string makeDeck()
     deck.addCard("Test Gamma", "side");
     return deck.writeToString_Native().toStdString();
 }
-
 
 class SideboardPickNoDestinationTest : public ::testing::Test
 {
@@ -279,9 +278,10 @@ TEST(SideboardPickNoDestinationSupport, TheScriptIsSupportedAndANearMissIsNot)
     noExactly.replace(QStringLiteral("Exactly$ True | "), QString());
     EXPECT_FALSE(supported(noExactly));
     // Exactly$ on a pick that does have a destination stays manual
-    EXPECT_FALSE(supported(QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Sideboard | "
-                                          "Destination$ Hand | ChangeType$ Card | ChangeNum$ 2 | Exactly$ True | "
-                                          "Hidden$ True\n")));
+    EXPECT_FALSE(
+        supported(QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Sideboard | "
+                                 "Destination$ Hand | ChangeType$ Card | ChangeNum$ 2 | Exactly$ True | "
+                                 "Hidden$ True\n")));
 }
 
 TEST_F(SideboardPickNoDestinationTest, CasterRevealsTwoOpponentPicksOneAndUndoRestores)
@@ -311,7 +311,9 @@ TEST_F(SideboardPickNoDestinationTest, CasterRevealsTwoOpponentPicksOneAndUndoRe
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
     const PromptSpec second = game->getPendingResolve()->spec;
     ASSERT_EQ(second.options.size(), 2) << "only the two revealed cards";
-    EXPECT_EQ(inZone(players[0], ZoneNames::SIDEBOARD, "Test Alpha") + inZone(players[0], ZoneNames::SIDEBOARD, "Test Beta"), 3)
+    EXPECT_EQ(inZone(players[0], ZoneNames::SIDEBOARD, "Test Alpha") +
+                  inZone(players[0], ZoneNames::SIDEBOARD, "Test Beta"),
+              3)
         << "nothing moved yet";
     const int taken = optionIndex(second, "Test Beta");
     ASSERT_GE(taken, 0);

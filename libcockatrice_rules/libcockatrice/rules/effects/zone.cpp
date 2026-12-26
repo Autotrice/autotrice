@@ -895,10 +895,10 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         const bool plain = ability.param(QStringLiteral("Exactly")).trimmed() == QLatin1String("True") &&
                            ability.param(QStringLiteral("DifferentNames")).trimmed() == QLatin1String("True") &&
                            ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") &&
-                           ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True") &&
-                           numeric && num >= 2 && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
-        static const QSet<QString> readKeys = {"Origin",    "ChangeNum",     "ChangeType",      "Exactly",
-                                               "Hidden",    "Reveal",        "RememberChanged", "DifferentNames",
+                           ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True") && numeric &&
+                           num >= 2 && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        static const QSet<QString> readKeys = {"Origin",     "ChangeNum",      "ChangeType",      "Exactly",
+                                               "Hidden",     "Reveal",         "RememberChanged", "DifferentNames",
                                                "SubAbility", "ChangeTypeDesc", "SelectPrompt"};
         bool otherKey = false;
         for (const auto &param : ability.params) {
