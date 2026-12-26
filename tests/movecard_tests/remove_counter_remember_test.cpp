@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // The global `RNG_Abstract *rng` is defined once in movecard_rng.cpp (movecard_rng_obj), not here.
 
 namespace
@@ -103,18 +102,19 @@ const char *kScripts[][2] = {
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"gem", "Name:Test Gem\nManaCost:5\nTypes:Artifact\n"},
-    {"remover", "Name:Test Remover\nManaCost:2\nTypes:Creature Test\nPT:2/2\n"
-                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberRemoved$ True | "
-                "SubAbility$ DBDraw\n"
-                "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ All | RememberRemoved$ True | "
-                "SubAbility$ DBDraw\n"
-                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | RememberRemoved$ True | "
-                "SubAbility$ DBDraw\n"
-                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ Any | CounterNum$ 2 | RememberRemoved$ True | "
-                "SubAbility$ DBDraw\n"
-                "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBClean\n"
-                "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
-                "SVar:X:Remembered$Amount\n"},
+    {"remover",
+     "Name:Test Remover\nManaCost:2\nTypes:Creature Test\nPT:2/2\n"
+     "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberRemoved$ True | "
+     "SubAbility$ DBDraw\n"
+     "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ All | RememberRemoved$ True | "
+     "SubAbility$ DBDraw\n"
+     "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | RememberRemoved$ True | "
+     "SubAbility$ DBDraw\n"
+     "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ Any | CounterNum$ 2 | RememberRemoved$ True | "
+     "SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBClean\n"
+     "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()

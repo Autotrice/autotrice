@@ -755,12 +755,12 @@ public:
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-        // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the spell
-        // on the stack that set it off is the card whose script holds the lines.
+        // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
+        // spell on the stack that set it off is the card whose script holds the lines.
         if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
             !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
-            const Server_Card *cast =
-                ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell() : ctx.spell->getOfferedEventCard();
+            const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
+                                                                        : ctx.spell->getOfferedEventCard();
             if (cast && !cast->isOfferedTrigger() && cast->getZone() &&
                 cast->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
                 source = cast;
