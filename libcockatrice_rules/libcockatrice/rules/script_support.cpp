@@ -5781,7 +5781,8 @@ void checkChain(const CardFace &face,
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
         const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
         // t8-1034: a Shuffle that opens the chain keeps it plain, like pausableChain's head-Shuffle exemption.
-        const bool headShuffle = api == QLatin1String("Shuffle") && flow.headLink;
+        const bool headShuffle =
+            api == QLatin1String("Shuffle") && flow.headLink && opensOptionalRepeatChoice(ability, face.svars);
         plainBeforeLink = flow.plain;
         flow.plain = flow.plain && (headCharm || headShuffle || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
@@ -6131,7 +6132,8 @@ void checkChain(const CardFace &face,
                 // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
                 // Play) finds an empty set there when the branch with the loop was not picked.
                 if (isOptionalRepeat(modeLink)) {
-                    modeFlow.plain = plainBeforeLink;
+                    // only the choice that opens the chain, or follows a Shuffle that does, is followed link by link
+                    modeFlow.plain = plainBeforeLink && (flow.headLink || flow.earlier == QLatin1String("shuffle"));
                 } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
                     for (const QString &other : modes) {
                         if (other.trimmed() != name && chainProducesRemembered(other, face.svars) &&

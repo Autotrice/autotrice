@@ -1,7 +1,6 @@
 /** @file t8_1034_dance_with_calamity_test.cpp
  *  @brief t8-1034: Dance with Calamity, optional Repeat inside a GenericChoice branch with remembered cards read after
- * the loop: t8-1034: Dance with Calamity, optional Repeat inside a GenericChoice branch with remembered cards read
- * after the loop Uses made-up scripts only.
+ * the loop. Also a made-up head-GenericChoice form of the same shape.
  *  @ingroup Tests
  */
 
@@ -92,6 +91,11 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"head",
+     "Name:Test Head\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBRepeat,DBGain | Defined$ You\n"
+     "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+     "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ Exile\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"three", "Name:Test Three\nManaCost:2 R\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"},
 };
 
@@ -109,7 +113,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i == 0 ? "Dance with Calamity" : "Test Three", "main");
+        deck.addCard(i == 0 ? "Dance with Calamity" : (i == 1 ? "Test Head" : "Test Three"), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -333,6 +337,37 @@ TEST_F(T81034DanceWithCalamityTest, ATotalOverThirteenCastsNothing)
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing may be cast";
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 5);
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(T81034DanceWithCalamityTest, AHeadChoiceWithAnOptionalRepeatPausesBetweenPasses)
+{
+    // the caster's choice opens the chain: the loop branch asks again after each pass, the same as behind a Shuffle
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Head", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    runLoop(p, game, spell, 2, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST(T81034DanceWithCalamitySupport, OnlyAShuffleThatOpensTheChoiceKeepsTheChainPlain)
+{
+    // a Shuffle that is not followed by the choice with the loop gets no exemption
+    const QString text = QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You | SubAbility$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
+        "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBGain2 | Defined$ You\n"
+        "SVar:DBGain2:DB$ GainLife | LifeAmount$ 2\n"
+        "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
+        "Exile\n");
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:optional-no-pause"))) << reasons.join(',').toStdString();
 }
 
 } // namespace

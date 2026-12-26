@@ -3298,7 +3298,8 @@ bool pausableChain(const rules::CardFace &face,
                    (!rules::plainBeforePause(step.api) &&
                     // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
                     // plain link (the choice that follows is asked as the chain is planned).
-                    !(i == 0 && step.api == QLatin1String("Shuffle")) &&
+                    !(i == 0 && step.api == QLatin1String("Shuffle") &&
+                      rules::opensOptionalRepeatChoice(step, face.svars)) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||

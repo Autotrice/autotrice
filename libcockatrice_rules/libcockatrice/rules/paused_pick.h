@@ -93,6 +93,22 @@ inline bool isOptionalRepeat(const ScriptAbility &link)
            link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
 }
 
+/// t8-1034: whether @p link is followed by a caster's GenericChoice one of whose branches is an optional Repeat (the
+/// shape the resolver pauses between passes in). Only a Shuffle that opens such a chain keeps it plain.
+inline bool opensOptionalRepeatChoice(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility next = ScriptAbility::parse(svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!next.isValid() || next.api != QLatin1String("GenericChoice")) {
+        return false;
+    }
+    for (const QString &choice : next.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+        if (isOptionalRepeat(ScriptAbility::parse(svars.value(choice.trimmed())))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// t8-818a: whether @p link, or any SVar link a branch of it names (SubAbility, the roll/coin/choice branch params,
 /// Choices$), has targets of its own. A later Repeat pass expanded at the marker has no target pick for them.
 inline bool
