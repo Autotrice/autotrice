@@ -4248,6 +4248,7 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     ScriptAbility link = first;
     bool removedRemembered = false;
     bool gatedExile = false;
+    bool gatedExileLost = false; // the loss that must follow a gated exile was seen
     QString gatedExileCount;
     for (int count = 0; link.isValid(); ++count) {
         if (count >= 8 || !damageChainLinkOk(face, link)) {
@@ -4266,6 +4267,7 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
                                                  "LT") != gatedExileCount) {
                 return false;
             }
+            gatedExileLost = true;
         }
         if (isGatedGraveyardExile(face, link)) {
             gatedExile = true;
@@ -4273,6 +4275,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            // t8-963: the gate only makes sense with the loss behind it; a gated exile alone would do nothing
+            // when the graveyard is short.
+            if (gatedExile && !gatedExileLost) {
+                return false;
+            }
             // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
             // shield. Refuse when the entire chain is just the tail (no other step).
             if (isSelfExileTailLink(link)) {

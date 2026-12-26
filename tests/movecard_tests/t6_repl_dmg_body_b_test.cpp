@@ -372,6 +372,11 @@ TEST(DamageBodyChainSpec, NefariousLichGatedExileAndLossIsApplied)
     other.replace(QStringLiteral("CheckYard:Count$ValidGraveyard Card.YouOwn"),
                   QStringLiteral("CheckYard:Count$ValidGraveyard Card"));
     EXPECT_EQ(parseLine(line, other).kind, rules::ReplacementSpec::Unsupported);
+    // A gated exile with no loss behind it would replace the damage with nothing when the graveyard is short.
+    other = body;
+    other.replace(QStringLiteral(" | SubAbility$ DBLose"), QString());
+    EXPECT_EQ(parseLine(line, other).kind, rules::ReplacementSpec::Unsupported);
+    EXPECT_FALSE(bodySupported(line, other));
 }
 
 TEST(DamageBodyChainSpec, ACounterBodyOnACreatureIsRead)
