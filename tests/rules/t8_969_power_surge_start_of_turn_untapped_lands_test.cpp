@@ -1,5 +1,6 @@
 // T8-969: TriggeredPlayer$NumPowerSurgeLands reads the untapped lands that player controlled as their turn began
-// (Power Surge), recorded on the turn history after the untap step.
+// (Power Surge), recorded on the turn history before the untap step
+// (the live Server_Game recording is covered in movecard_tests/t8_969_power_surge_live_test.cpp).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -12,13 +13,19 @@ using namespace rules;
 namespace
 {
 const char *kPowerSurge =
-    "Name:Power Surge\nManaCost:2 R\nTypes:Enchantment\n"
-    "S:Mode$ Continuous | Affected$ Land | AddSVar$ AITap | Description$ x\n"
+    "Name:Power Surge\n"
+    "ManaCost:R R\n"
+    "Types:Enchantment\n"
     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDamage | "
-    "TriggerDescription$ x\n"
+    "TriggerDescription$ At the beginning of each player's upkeep, CARDNAME deals X damage to that player, where X is "
+    "the number of untapped lands they controlled at the beginning of this turn.\n"
     "SVar:TrigDamage:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\n"
     "SVar:X:TriggeredPlayer$NumPowerSurgeLands\n"
-    "SVar:AITap:Number$1\n";
+    "S:Mode$ Continuous | Affected$ Land | AddSVar$ AITap\n"
+    "SVar:AITap:SVar:AITapDown:True\n"
+    "AI:RemoveDeck:Random\n"
+    "Oracle:At the beginning of each player's upkeep, Power Surge deals X damage to that player, where X is the number "
+    "of untapped lands they controlled at the beginning of this turn.\n";
 } // namespace
 
 TEST(T8969PowerSurge, CardIsNotRefusedForTheCountTag)
