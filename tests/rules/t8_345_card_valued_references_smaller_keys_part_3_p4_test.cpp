@@ -43,3 +43,23 @@ TEST(TopOfLibraryCondition, OtherUnreadFormsStayRefused)
         "SVar:TrigPlay:DB$ Play | Defined$ TopOfLibrary | ConditionDefined$ NoSuchWord | ConditionPresent$ Instant\n");
     EXPECT_FALSE(reasons.isEmpty());
 }
+
+TEST(TappedCondition, CinematicPhoenixIsSupported)
+{
+    const QStringList reasons = reasonsOf(
+        "A:AB$ ChangeZone | Cost$ tapXType<6/Creature> | Origin$ Graveyard | Destination$ Battlefield | "
+        "ActivationZone$ Graveyard | SubAbility$ CheckWin\n"
+        "SVar:CheckWin:DB$ WinsGame | Defined$ You | ConditionDefined$ Tapped | ConditionPresent$ Creature.Legendary | "
+        "ConditionCompare$ EQ6\n");
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
+}
+
+TEST(TappedCondition, StaysRefusedWhenTheCostTapsNothingRecorded)
+{
+    const QStringList reasons = reasonsOf(
+        "A:AB$ ChangeZone | Cost$ 1 T | Origin$ Graveyard | Destination$ Battlefield | ActivationZone$ Graveyard | "
+        "SubAbility$ CheckWin\n"
+        "SVar:CheckWin:DB$ WinsGame | Defined$ You | ConditionDefined$ Tapped | ConditionPresent$ Creature.Legendary | "
+        "ConditionCompare$ EQ6\n");
+    EXPECT_FALSE(reasons.isEmpty());
+}

@@ -181,6 +181,9 @@ struct LinkGate
     /// ConditionDefined$ Discarded: the cards the activated ability's discard cost paid, read from the facts recorded
     /// when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
     bool discarded = false;
+    /// ConditionDefined$ Tapped: the permanents the activated ability's tapXType cost tapped, read from the facts
+    /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool tapped = false;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone that match the selector. Empty = the battlefield. Ignored when ConditionDefined$ is set,
     /// as in Forge.
@@ -763,17 +766,19 @@ struct LinkGate
             out.discarded = DefinedSpec::parse(form).kind == DefinedSpec::Kind::DiscardedCards;
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
+            out.tapped = out.defined.kind == DefinedSpec::Kind::PaidTapped;
             // The moved card can no longer answer such a selector: it needs the facts a `Destroy | RememberLKI$`
             // recorded (the caller checks that one runs first; the resolver refuses a card without them).
             out.lkiNeedsFacts = out.lki && !lkiSelectorReadable(present);
             // TopOfLibrary is read by the generic gate only (linkgate::definedCards names the caster's top card); the
             // other readers of definedForm() have no library to look in.
             const bool topOfLibrary = out.defined.kind == DefinedSpec::Kind::TopOfLibrary;
-            if (!out.parentTarget && !out.sacrificed && !out.returned && !topOfLibrary && !definedForm(out.defined)) {
+            if (!out.parentTarget && !out.sacrificed && !out.returned && !out.tapped && !topOfLibrary &&
+                !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed && !out.returned &&
+        if (!out.sacrificed && !out.returned && !out.tapped &&
             !out.discarded) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
         }
