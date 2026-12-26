@@ -124,6 +124,9 @@ struct AnimateSpec
     QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
+    /// A granted `AddKeyword$` static gated by `Condition$ PlayerTurn` ("during your turn, this has first strike"):
+    /// the keyword counts only while its controller is the active player (EndOfTurnBuff::controllerTurnKeywords).
+    QStringList controllerTurnKeywords;
     /// `RemoveKeywords$ A & B`: keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords, the list
     /// Debuff uses). Any keyword the keyword walk can carry is kept, including a bare `Protection` / `Ward` (the
     /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,

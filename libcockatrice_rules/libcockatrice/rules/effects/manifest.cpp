@@ -92,6 +92,18 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         (choiceZone == QLatin1String("Hand") || (cloak && !ability.has(QStringLiteral("ChoiceZone")))) &&
         !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
         !ability.has(QStringLiteral("Defined"));
+    // TARGETED-HAND: `Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand` with `ValidTgts$ Player` and
+    // `DefinedPlayer$ Targeted` (Kozilek, the Broken Reality): each target player picks Amount cards of their own
+    // hand. Only plain Manifest and exactly that term (no further filter) are read; the pool is the whole hand.
+    const bool targetedHandChoices =
+        ability.api == QLatin1String("Manifest") && choices == QLatin1String("Card.TargetedPlayerOwn") &&
+        choiceZone == QLatin1String("Hand") && ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+        !ability.has(QStringLiteral("Defined"));
+    if (targetedHandChoices) {
+        allowed.insert(QStringLiteral("Choices"));
+        allowed.insert(QStringLiteral("ChoiceZone"));
+    }
     if (handChoices) {
         allowed.insert(QStringLiteral("Choices"));
         if (ability.has(QStringLiteral("ChoiceZone"))) {

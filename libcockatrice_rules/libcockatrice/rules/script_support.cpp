@@ -113,7 +113,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         // RememberAllObjects: every object the sweep destroys is kept for the later links (Angrath's total power).
         {"DestroyAll",
-         {"ValidCards", "ValidTgts", "NoRegen", "NoRegenValid", "RememberDestroyed", "RememberAllObjects", "Zone"}},
+         {"ValidCards", "ValidTgts", "NoRegen", "NoRegenValid", "RememberDestroyed", "RememberAllObjects", "Zone",
+          "Hidden"}},
         // RememberLKI: the destroyed cards stay remembered like RememberDestroyed (a later link reads their last
         // known values). ForgetOtherTargets: drops what earlier links remembered, beside RememberTargets$.
         {"Destroy",

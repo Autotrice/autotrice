@@ -204,7 +204,8 @@ struct Server_Game::RulesState
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     bool openingHandOffered = false;           ///< KW-OPENING-HAND: the pre-turn-one offers were made
-    QList<std::pair<int, int>> openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about
+    QList<std::pair<int, int>>
+        openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about; card -1 is a hand exile owed
     QList<int> optionalUntapAsk; ///< OPTIONAL-UNTAP: held permanents of the active player still to be asked about
     QList<PendingExtraTurn> extraTurnQueue;
     /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.

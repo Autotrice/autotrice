@@ -23,7 +23,9 @@
 // SVar) keeps the host's trigger and the listed SVars, the handler refuses at resolve when the host has no such
 // trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` / `UntilYourNextTurn` stay manual
 // (an end-of-turn Clone reverts at cleanup, an until-your-next-turn one at the controller's next turn start).
-// `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens (they do not exist
+// `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens, apart from a
+// `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate on a targeted copy (t8-927; read from the
+// target's types; see CopySpec::tokensGatedLater) (they do not exist
 // while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on
 // the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own
 // target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` (every permanent the

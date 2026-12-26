@@ -507,6 +507,14 @@ bool isSelfExileTail(const QString &svarValue)
            body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
            body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
 }
+/// t8-958: whether @p svarName is `DB$ Bookkeeping | ImprintCards$ ReplacedCard` and nothing else.
+bool isImprintReplacedBody(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Bookkeeping") &&
+           body.params.size() == 1 &&
+           body.param(QStringLiteral("ImprintCards")).trimmed() == QLatin1String("ReplacedCard");
+}
 } // namespace
 
 namespace
@@ -635,6 +643,25 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
                 break;
             }
             link = ScriptAbility::parse(svars.value(step));
+        }
+    }
+    // "the next time" an Effect-held enter line: `Moved | ValidCard$ Creature,Planeswalker | Layer$ Copy` with the body
+    // `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` then the Imprint tail (Mystic Reflection). The
+    // line is marked so the rules reader takes it; any other body keeps the old refusal.
+    if (out.line.api == QLatin1String("Moved") &&
+        out.line.param(QStringLiteral("Layer")).trimmed() == QLatin1String("Copy") &&
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Clone") &&
+            body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+            body.param(QStringLiteral("CloneTarget")).trimmed() == QLatin1String("ReplacedCard") &&
+            isImprintReplacedBody(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.line.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ReplaceWith"); });
+            out.line.params.append({QStringLiteral("EffectEnterCopy"), QStringLiteral("True")});
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.retiresEffect = true;
         }
     }
     // "If that spell would be put into your graveyard, put it on the bottom of your library instead": the body's

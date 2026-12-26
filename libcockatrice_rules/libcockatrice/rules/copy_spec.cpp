@@ -1136,7 +1136,29 @@ enum class RememberedTail
     Other
 };
 
-static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QString, QString> &svars)
+/// t8-927: true for a link whose only read of the remembered tokens is `ConditionDefined$ Remembered` with a
+/// `ConditionPresent$ Card.<Type>` test (one capitalised type word, no count compare, no other condition key).
+static bool gatesOnRememberedType(const ScriptAbility &link)
+{
+    if (link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered")) {
+        return false;
+    }
+    static const QRegularExpression typeSelector(QStringLiteral("^Card\\.(Aura|Enchantment|Creature|Artifact|Land)$"));
+    if (!typeSelector.match(link.param(QStringLiteral("ConditionPresent")).trimmed()).hasMatch()) {
+        return false;
+    }
+    for (const auto &param : link.params) {
+        if (param.first == QLatin1String("ConditionDefined") || param.first == QLatin1String("ConditionPresent")) {
+            continue;
+        }
+        if (param.first.startsWith(QLatin1String("Condition")) || param.second.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QString, QString> &svars, bool *gated)
 {
     QSet<QString> seen;
     RememberedTail result = RememberedTail::None;
@@ -1151,6 +1173,10 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
             bool reads = false;
             for (const auto &param : link.params) {
                 reads = reads || param.second.contains(QLatin1String("Remembered"));
+            }
+            if (reads && gatesOnRememberedType(link)) {
+                *gated = true;
+                reads = false;
             }
             if (reads) {
                 const bool counters = link.api == QLatin1String("PutCounter") &&
@@ -1229,7 +1255,21 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
     }
     if (out.rememberTokens) {
-        const RememberedTail tail = rememberedTail(line, svars);
+        bool gated = false;
+        const RememberedTail tail = rememberedTail(line, svars, &gated);
+        // The tokens copy the target's types, so a type gate is read from the target. Any type exception, a copy
+        // that isn't of one chosen permanent, or a count/ownership change keeps it manual.
+        const bool typesKept = out.defined == QLatin1String("Targeted") && !out.validTgts.isEmpty() &&
+                               !out.removeCardTypes && !out.removeSubTypes && !line.has(QStringLiteral("AddTypes")) &&
+                               !out.populate && out.definedName.isEmpty() && out.api == Api::CopyPermanent &&
+                               !out.numCopiesIsExpr && out.numCopies == 1 && !out.tokensReadAfterLoop &&
+                               !line.has(QStringLiteral("Optional")) &&
+                               line.param(QStringLiteral("TargetMin")) != QLatin1String("0");
+        if (gated && typesKept) {
+            out.tokensGatedLater = true;
+        } else if (gated) {
+            p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
+        }
         out.tokensReadLater =
             out.tokensReadAfterLoop || tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {

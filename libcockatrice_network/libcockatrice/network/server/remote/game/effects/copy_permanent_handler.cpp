@@ -2085,13 +2085,27 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
-        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.tokensReadLater) {
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) ||
+            !(spec.tokensReadLater || spec.tokensGatedLater)) {
             return reason;
+        }
+        QList<Server_Card *> sources;
+        if (spec.tokensGatedLater) {
+            // t8-927: the tokens copy the target's types; a later gate on them reads the target.
+            for (const EffectTarget &target : ctx.targets) {
+                sources.append(target.card);
+            }
+            if (sources.isEmpty() && ctx.targetCard) {
+                sources.append(ctx.targetCard);
+            }
         }
         for (qsizetype i = before; i < out.effects.size(); ++i) {
             if (dynamic_cast<CopyTokensEffect *>(out.effects[i].get()) && out.effects[i]->tokenGroup < 0) {
                 out.effects[i]->tokenGroup = (*ctx.nextTokenGroup)++;
                 ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+                if (spec.tokensGatedLater) {
+                    ctx.remembered->predictedTokenSources[out.effects[i]->tokenGroup] = sources;
+                }
             }
         }
         return reason;
@@ -2456,6 +2470,16 @@ public:
                                            : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
+            // CR 303.4f/303.4g: a token copy of an Aura enters enchanting something it chooses; the server doesn't
+            // pick that host (or fail to make the token when there is none), so an Aura copy is done by hand.
+            if (spec.tokensGatedLater && face && face->types.contains(QLatin1String("Aura"))) {
+                const QString why =
+                    QStringLiteral("a token copy of %1 must choose what it enchants; copy by hand").arg(nameOf(copied));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                  ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
             int attackPlayer = -1;
             int attackCard = -1;
             if (spec.attacking) {

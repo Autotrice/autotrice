@@ -694,6 +694,31 @@ bool isSelfCloneForm(const ScriptAbility &branch)
     return powerOk && toughOk;
 }
 
+/// t8-958: the Effect-held enter-as-a-copy line effect_static.cpp has already checked against its SVars (it drops
+/// `ReplaceWith$` and marks the line). Only the exact key set is read; a Card.Self subject is the card's own Clone.
+bool parseEffectEnterCopy(const ScriptAbility &line, ReplacementSpec::EffectEnterCopy &out)
+{
+    static const QSet<QString> keys = {"Event",         "Destination",     "ValidCard",         "Layer",
+                                       "RetiresEffect", "EffectEnterCopy", "ReplacementResult", "Description"};
+    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") ||
+        line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        line.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Copy") ||
+        line.param(QStringLiteral("EffectEnterCopy")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("RetiresEffect")).trimmed() != QLatin1String("True") ||
+        line.has(QStringLiteral("ReplaceWith")) || !onlyKeys(line, keys)) {
+        return false;
+    }
+    const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
+    const ValidSelector selector = ValidSelector::parse(subject);
+    if (subject.isEmpty() || subject.startsWith(QLatin1String("Card.Self")) || !selector.isSupported()) {
+        return false;
+    }
+    out.present = true;
+    out.validCard = selector;
+    out.retiresEffect = true;
+    return true;
+}
+
 bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, ReplacementSpec::EnterPrompt &out)
 {
     if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") ||
@@ -5320,6 +5345,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseRevealOrTapped(face, line, spec.enterTapped)) {
         spec.kind = SelfEntersTapped;
+        return spec;
+    }
+
+    if (parseEffectEnterCopy(line, spec.effectEnterCopy)) {
+        spec.kind = EffectEnterCopyLine;
+        spec.label = QStringLiteral("Moved.EffectEnterCopy"); // read, not yet applied: the card stays manual
         return spec;
     }
 

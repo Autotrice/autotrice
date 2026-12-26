@@ -125,6 +125,10 @@ struct CopySpec
     bool rememberTokens = false;
     bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
+    /// t8-927: `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |
+    /// ConditionPresent$ Card.<Type>`). The server reads the gate from the copied card's types (the tokens copy them),
+    /// so only a plain targeted copy with no type exception is accepted.
+    bool tokensGatedLater = false;
     bool nonLegendary = false; ///< CopyPermanent / CopySpellAbility `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `WithCountersType$ P1P1` / `WithCountersAmount$ 2`: the new tokens enter with that many counters
     /// of that type (1 when only the type is written). The amount is a fixed integer.

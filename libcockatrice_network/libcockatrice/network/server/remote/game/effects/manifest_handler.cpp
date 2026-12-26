@@ -346,10 +346,18 @@ public:
         const bool fromHand = link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"));
         const bool cloakApi = link.api == QLatin1String("Cloak");
         const QString zoneParam = link.param(QStringLiteral("ChoiceZone")).trimmed();
-        if (fromHand && ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
-                         !link.has(QStringLiteral("Choices")) ||
-                         (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
-                         link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
+        // TARGETED-HAND: each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
+        const bool targetedHand =
+            fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
+            link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
+            zoneParam == QLatin1String("Hand") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+            !link.has(QStringLiteral("Defined"));
+        if (fromHand && !targetedHand &&
+            ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
+             !link.has(QStringLiteral("Choices")) ||
+             (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
+             link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
@@ -449,6 +457,32 @@ public:
         }
         // CHOICE-ZONE: the caster picks cards from their own hand and manifests them face down (Scroll of Fate).
         // The prompt goes to the hand's owner only.
+        if (targetedHand) {
+            // Each target player in turn; once a question is pending, later players wait for its answer.
+            if (remember) {
+                ctx.remembered->produced = true; // known (empty) even with no target
+            }
+            EffectPlanContext inner = ctx;
+            bool pending = false;
+            if (inner.ask) {
+                const auto outerAsk = inner.ask;
+                inner.ask = [&pending, outerAsk](const PromptSpec &spec, QStringList &keys) {
+                    const bool answered = !pending && outerAsk(spec, keys);
+                    pending = pending || !answered;
+                    return answered;
+                };
+            }
+            for (Server_Player *each : manifesters) {
+                if (!each || each->getConceded()) {
+                    continue;
+                }
+                const QString why = planHandChoices(link, inner, out, each, remember, cloak, tapped);
+                if (!why.isEmpty() || pending) {
+                    return why;
+                }
+            }
+            return {};
+        }
         if (fromHand) {
             return planHandChoices(link, ctx, out, ctx.caster, remember, cloak, tapped);
         }
@@ -613,8 +647,10 @@ public:
         if (!hand) {
             return QStringLiteral("no hand to manifest from");
         }
-        const QString choices = link.param(QStringLiteral("Choices"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(choices);
+        const QString choices = link.param(QStringLiteral("Choices")).trimmed();
+        // `Card.TargetedPlayerOwn`: the pool is the target player's whole hand, which is already this player's own.
+        const rules::ValidSelector selector = rules::ValidSelector::parse(
+            choices == QLatin1String("Card.TargetedPlayerOwn") ? QStringLiteral("Card") : choices);
         if (!selector.unsupported.isEmpty()) {
             return QStringLiteral("Manifest can't read Choices$ %1").arg(choices);
         }
