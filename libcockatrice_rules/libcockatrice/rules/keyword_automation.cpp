@@ -84,7 +84,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Bloodthirst)", K::Read);
     add(R"(Myriad)", K::Read);
     add(R"(Intimidate)", K::Read);
-    add(R"(Banding)", K::Partly, R"(form the band, assign and send the combat damage)");
+    add(R"(Banding)", K::Partly, R"(assign and send the combat damage of a banded fight)");
     add(R"(Doctor's companion)", K::Ignored);
     add(R"(Dash)", K::Read);
     add(R"(Undying)", K::Read);
