@@ -282,7 +282,8 @@ protected:
     }
 
     /// Activates the Hellkite with X paid from the green pool and resolves it.
-    static Response::ResponseCode runHellkite(Server_Player *player, Server_Card *source, int x)
+    static Response::ResponseCode
+    runHellkite(Server_Player *player, Server_Card *source, int x, bool sourceLeavesFirst = false)
     {
         for (Server_Counter *c : player->getCounters()) {
             if (c->getName() == QLatin1String("g")) {
@@ -303,6 +304,15 @@ protected:
         const QList<Server_Card *> stack = player->getZones().value(ZoneNames::STACK)->getCards();
         if (stack.isEmpty()) {
             return Response::RespContextError;
+        }
+        if (sourceLeavesFirst) {
+            // In response, the Hellkite dies: the ability resolves on its last known information (CR 608.2h).
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            CardToMove move;
+            move.set_card_id(source->getId());
+            GameEventStorage leaves;
+            EXPECT_EQ(player->moveCard(leaves, table, {&move}, player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
         }
         Command_ResolveCard resolveCmd;
         resolveCmd.set_card_id(stack.last()->getId());
@@ -396,6 +406,18 @@ TEST_F(DestroyAllRelativeToTest, SteelHellkiteDestroysOnlyTheDamagedPlayersPerma
     EXPECT_TRUE(onTable(players[1], hitThree));
     EXPECT_TRUE(onTable(players[1], hitLand));
     EXPECT_TRUE(onTable(players[0], ownBear)); // its controller was not dealt damage
+}
+
+TEST_F(DestroyAllRelativeToTest, SteelHellkiteStillDestroysAfterItLeavesInResponse)
+{
+    startGame();
+    Server_Card *hellkite = put(players[0], "Test Hellkite", ZoneNames::TABLE);
+    Server_Card *hitBear = put(players[1], "Test Bear", ZoneNames::TABLE); // mana value 2
+    ASSERT_TRUE(hellkite && hitBear);
+    recordCombatDamage(hellkite, players[1]);
+    ASSERT_EQ(runHellkite(players[0], hellkite, 2, true), Response::RespOk);
+    EXPECT_FALSE(onTable(players[0], hellkite));
+    EXPECT_FALSE(onTable(players[1], hitBear)); // the damage was dealt by that object before it left
 }
 
 TEST_F(DestroyAllRelativeToTest, SteelHellkiteDestroysNothingWithoutCombatDamage)

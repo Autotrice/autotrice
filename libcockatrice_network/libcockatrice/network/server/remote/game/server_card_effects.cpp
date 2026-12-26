@@ -14331,9 +14331,9 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
                     }
-                    rules::CardFacts facts =
-                        factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
-                                sourcePermanent);
+                    rules::CardFacts facts = factsOf(
+                        library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
+                        sourcePermanent, true, card->isOfferedTrigger() ? card->getOfferedSourceZoneChanges() : -1);
                     if (onlyPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = true;
