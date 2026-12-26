@@ -4194,7 +4194,8 @@ void noteRefusedRemember(Server_Game *game,
 QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
                                                           const rules::CardScriptLibrary &library,
                                                           const Server_Card *card,
-                                                          const QString &faceName)
+                                                          const QString &faceName,
+                                                          bool takenOff)
 {
     if (!card->isOfferedTrigger() && !card->isOfferedAbility()) {
         return {};
@@ -4203,6 +4204,12 @@ QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
     const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
     if (!face || !root.isValid() || !rules::chainRemembers(*face, root) ||
         !rules::memoryUseOf(*face).persistsRemembered) {
+        return {};
+    }
+    const bool granted = !card->isOfferedAbility() && card->getOfferedTrigger() == rules::kGrantedTriggerOffer;
+    const rules::ScriptAbility line =
+        granted ? grantedTriggerLineOf(*face, card->getOfferedTriggerSvar().trimmed()) : root;
+    if (takenOff && line.has(QStringLiteral("OptionalDecider"))) {
         return {};
     }
     QList<QPointer<Server_Card>> keepers{card->getOfferedTriggerSource()};

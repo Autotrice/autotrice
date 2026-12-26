@@ -2358,13 +2358,13 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
     }
 
     // An offered trigger or ability that remembers, taken off the stack by hand: a player did it by hand (or skipped
-    // it), so what its permanent remembers is unknown from now on, never empty.
+    // it), so what its permanent remembers is unknown from now on, never empty. Declining an optional one is not that.
     QHash<int, QList<QPointer<Server_Card>>> memoryKeepers;
     if (startZone->getName() == ZoneNames::STACK && game->getRoom()) {
         const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
         for (const CardToMove *move : cardsToMove) {
             if (const Server_Card *offer = library ? startZone->getCard(move->card_id()) : nullptr) {
-                memoryKeepers.insert(offer->getId(), serverrules::memoryKeepersOf(game, *library, offer));
+                memoryKeepers.insert(offer->getId(), serverrules::memoryKeepersOf(game, *library, offer, {}, true));
             }
         }
     }

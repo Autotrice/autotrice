@@ -184,6 +184,13 @@ const char *kReadScripts[][2] = {
                  "A:AB$ ImmediateTrigger | Cost$ 0 | ConditionDefined$ RememberedLKI | ConditionPresent$ Card | "
                  "Execute$ DBGain\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"},
+    // may draw and remember a card whenever another creature dies (an optional trigger); ability 0 reads the memory
+    {"decliner", "Name:Test Decliner\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                 "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | OptionalDecider$ You | "
+                 "Execute$ TrigDraw | TriggerDescription$ When another dies.\n"
+                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1 | RememberDrawn$ True\n"
+                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
     // exiles a card as it enters and remembers it (Living Lore's shape); ability 0 reads it back
     {"lorer", "Name:Test Lorer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\nK:ETBReplacement:Copy:ChooseSpell\n"
               "SVar:ChooseSpell:DB$ ChangeZone | ChangeType$ Instant.YouOwn | ChangeNum$ 1 | Hidden$ True | "
@@ -204,6 +211,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Lorer", "main"); // last, so the other tests draw the same cards
+    deck.addCard("Test Decliner", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1300,6 +1308,38 @@ TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
     GameEventStorage readGes;
     EXPECT_EQ(activateAndResolve(source, 1, readGes), Response::RespContextError);
     EXPECT_EQ(life(players[0]), before);
+}
+
+// #3928: moving an optional trigger off the stack is how its player declines it: nothing was remembered, and what the
+// permanent already remembers stays known.
+TEST_F(ObjectMemoryTest, DecliningAnOptionalTriggerKeepsTheMemory)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Decliner");
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    moveByCommand(players[0], first, ZoneNames::GRAVE);
+    ASSERT_EQ(offeredTriggers().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offeredTriggers().first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<Server_Card *> kept = source->getRememberedCards();
+    ASSERT_EQ(kept.size(), 1);
+
+    moveByCommand(players[0], second, ZoneNames::GRAVE);
+    ASSERT_EQ(offeredTriggers().size(), 1);
+    moveByCommand(players[0], offeredTriggers().first(), ZoneNames::GRAVE);
+    ASSERT_TRUE(offeredTriggers().isEmpty());
+    EXPECT_FALSE(source->isRememberedMissed());
+    EXPECT_TRUE(source->isRememberedKnown());
+    EXPECT_EQ(source->getRememberedCards(), kept);
+
+    const int before = life(players[0]);
+    GameEventStorage readGes;
+    ASSERT_EQ(activateAndResolve(source, 0, readGes), Response::RespOk) << refusalOf(readGes).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3);
 }
 
 // #3928: undoing an older write puts back what was remembered before it, but the step missed since stays missed.
