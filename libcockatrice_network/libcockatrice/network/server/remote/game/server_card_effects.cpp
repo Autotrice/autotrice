@@ -7436,6 +7436,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     delayedChosen = card->getChosenCards();
                 }
             }
+            if (card->getOfferedEventCard()) {
+                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
+                // chain reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
+                triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::TapsForMana);
+            }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
             // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.
             if (card->getOfferedEventAmount() >= 0) {
