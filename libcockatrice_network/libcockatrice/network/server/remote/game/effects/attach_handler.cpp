@@ -314,8 +314,9 @@ private:
 };
 
 /// t8-411: appends @p equip to @p out. When its permanent has an `Event$ Attached` ChooseColor replacement (Sanctuary
-/// Blade), the choice is planned now (the player is asked) and rides on the equip, so it happens whatever attaches the
-/// permanent (its Equip or another card's `Attach`) and only when the attach really takes place. Returns the refusal.
+/// Blade), the choice is planned now (the player is asked) and rides on the equip, so it happens when its Equip or
+/// another card's `Attach` attaches the permanent, and only when the attach really takes place. The token-tail attach
+/// and `AttachedTo$` entering don't come through here: they refuse (attach by hand). Returns the refusal.
 QString appendEquip(const EffectPlanContext &ctx, EffectPlan &out, const std::shared_ptr<EquipEffect> &equip)
 {
     out.effects.append(equip);
@@ -334,6 +335,12 @@ QString appendEquip(const EffectPlanContext &ctx, EffectPlan &out, const std::sh
             .arg(nameOf(equip->attacher()));
     }
     EffectPlanContext choiceCtx = ctx;
+    // CR 109.5: the Equipment's controller chooses, also when another player's effect attaches it.
+    if (const Server_CardZone *zone = equip->attacher()->getZone()) {
+        if (auto *owner = qobject_cast<Server_Player *>(zone->getPlayer())) {
+            choiceCtx.promptResponderId = owner->getPlayerId();
+        }
+    }
     choiceCtx.sourcePermanent = equip->attacher();
     choiceCtx.svars = &face->svars;
     EffectPlan choicePlan;
@@ -1365,6 +1372,15 @@ public:
             }
             if (fixedCards.size() != 1 || !fixedCards.first().card || !fixedCards.first().controller) {
                 return QStringLiteral("this attaches several permanents; attach by hand");
+            }
+            // t8-411: this step attaches without `appendEquip`, so an Equipment whose attach asks for a colour
+            // (Sanctuary Blade) would be attached with no choice: attach it by hand.
+            if (tokenIsHost && ctx.library) {
+                const rules::CardFace *fixedFace = serverrules::faceOf(*ctx.library, fixedCards.first().card);
+                if (fixedFace && !rules::ReplacementSpec::attachedChooseColorSvar(*fixedFace).isEmpty()) {
+                    return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand")
+                        .arg(nameOf(fixedCards.first().card));
+                }
             }
             out.effects.append(std::make_shared<TokenLaterAttachEffect>(ctx.game, ctx.library, fixedCards.first().card,
                                                                         fixedCards.first().controller, !tokenIsHost));

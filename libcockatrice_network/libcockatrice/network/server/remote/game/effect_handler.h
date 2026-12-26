@@ -328,6 +328,9 @@ struct EffectPlanContext
     /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
     /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
     int plannedLinkIndex = -1;
+    /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
+    /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
+    int promptResponderId = -1;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

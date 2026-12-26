@@ -101,6 +101,23 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
      "TriggerDescription$ When CARDNAME enters, attach target Equipment you control to it.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Equipment.YouCtrl | Object$ Targeted | Defined$ Self\n"},
+    // An opponent's effect attaches the Equipment: any Equipment, not just the caster's.
+    {"thief",
+     "Name:Test Thief\nManaCost:3\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach target Equipment to it.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Self\n"},
+    // Token-tail: the Equipment makes a token and attaches itself to it, which doesn't go through the attach handler.
+    {"forge",
+     "Name:Test Forge Sword\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:3\n"
+     "R:Event$ Attached | ValidCard$ Card.Self | ValidTarget$ Creature | ReplaceWith$ ChooseColor | ActiveZones$ "
+     "Battlefield | Description$ As CARDNAME becomes attached to a creature, choose a color.\n"
+     "SVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken | "
+     "TriggerDescription$ When CARDNAME enters, create a token, then attach CARDNAME to it.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ tok_soldier | RememberTokens$ True | SubAbility$ DBAttach\n"
+     "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +127,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Sword", "main");
         deck.addCard("Test Armorer", "main");
+        deck.addCard("Test Thief", "main");
+        deck.addCard("Test Forge Sword", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -131,6 +150,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("tok_soldier",
+                                      "Name:Soldier\nManaCost:no cost\nTypes:Creature Soldier\nPT:1/1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -348,6 +369,36 @@ TEST_F(AttachedChooseColorTest, EquippingTheSameCreatureAgainKeepsTheColor)
     EXPECT_EQ(pendingId(game), 0u);
     EXPECT_EQ(sword->getParentCard(), bear);
     EXPECT_EQ(sword->getChosenColor(), QString("Black"));
+}
+
+// CR 109.5: another player's attach of your Equipment asks you, the Equipment's controller, for the colour.
+TEST_F(AttachedChooseColorTest, AnOpponentsAttachAsksTheEquipmentsController)
+{
+    startGame();
+    Server_Card *sword = put(players[0], "Test Sword");
+    Server_Card *thief = enter(players[1], "Test Thief");
+    ASSERT_NE(thief, nullptr);
+    Server_Card *offer = offerOn(players[1]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[1], offer, sword), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], offer, ges), Response::RespOk);
+    ASSERT_NE(pendingId(game), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+}
+
+// The token-tail attach doesn't go through the attach handler, so it refuses rather than attach with no colour.
+TEST_F(AttachedChooseColorTest, ATokenTailAttachOfTheEquipmentIsLeftToThePlayer)
+{
+    startGame();
+    Server_Card *forge = enter(players[0], "Test Forge Sword");
+    ASSERT_NE(forge, nullptr);
+    if (Server_Card *offer = offerOn(players[0])) {
+        GameEventStorage ges;
+        (void)resolve(players[0], offer, ges);
+    }
+    EXPECT_EQ(forge->getParentCard(), nullptr);
+    EXPECT_EQ(forge->getChosenColor(), QString());
 }
 
 } // namespace

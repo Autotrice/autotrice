@@ -5987,6 +5987,11 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
     // The first check the server can't answer. A later check that surely forbids the host wins over it.
     QString uncertain;
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
+    // t8-411: an `Event$ Attached` colour choice (Sanctuary Blade) is made by the attach handler, which this path
+    // doesn't go through, so the card would enter attached with no colour: attach it by hand.
+    if (face && !rules::ReplacementSpec::attachedChooseColorSvar(*face).isEmpty()) {
+        return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand").arg(nameOf(card));
+    }
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;
