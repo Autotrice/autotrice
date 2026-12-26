@@ -585,6 +585,19 @@ TEST_F(EnterBatchTest, AGrantorEnteringWithACreatureLetsAnExistingCommanderGrant
     EXPECT_EQ(plusCounters(bear), 0) << "the grantor was not on the battlefield yet (CR 614.12)";
 }
 
+TEST_F(EnterBatchTest, AGrantorCountsForTheNextBatchButNotForItsOwn)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    Server_Card *chef = put(players[0], "Test Granting Chef", ZoneNames::GRAVE);
+    Server_Card *together = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *later = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {together, chef}));
+    EXPECT_EQ(plusCounters(together), 0) << "the grantor was not on the battlefield yet (CR 614.12)";
+    resolve(aim("Test Raise", {later}));
+    EXPECT_EQ(plusCounters(later), 1) << "now it is";
+}
+
 TEST_F(EnterBatchTest, ALandIsNotRefusedBecauseAnUnrelatedCommanderLostItsAbilities)
 {
     startGame();

@@ -25,6 +25,7 @@
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
+#include "server_text_box_swap.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -2162,6 +2163,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                      [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
+    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its
+    // abilities.
+    QList<serverrules::TypeGrantStep> otherSteps;
     const QStringList baseTypes = result.facts.types;
     const bool baseChangeling = result.facts.changeling;
     if (!result.facts.typesKnown) {
@@ -2304,11 +2308,24 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
+            // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
+            // the land is the chosen type because of the choice its as-enters replacement makes, so any self-affecting
+            // chosen-type grant (AffectedDefined$ Self) is kept out of the later steps that gate the replacement
+            // itself, so it does not take the replacement away (its mana abilities are read by the mana code, CR
+            // 305.7). A grant on another card (an Aura's AffectedDefined$ Enchanted) is not the card's own and is kept.
+            const bool grantsItself =
+                ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+            if (!(ts.isSelf && grant.chosenType && grantsItself)) {
+                otherSteps.append(grantSteps.last());
+            }
             result.facts.types = baseTypes;
             bool loses = false;
             serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
             result.facts.changeling = serverrules::changelingAfter(result.facts.types, baseChangeling, grantSteps);
-            result.losesIntrinsic = loses;
+            QStringList othersOnly = baseTypes;
+            bool othersLose = false;
+            serverrules::applyTypeGrants(othersOnly, otherSteps, &othersLose);
+            result.losesIntrinsic = othersLose;
             if (recheckSkippedTypeLines(skippedLines, result.facts.types, result.facts.changeling,
                                         result.typesUncertain, result.intrinsicLossUncertain) &&
                 result.uncertaintyReason.isEmpty()) {
@@ -2942,6 +2959,13 @@ const rules::ReplacementSpec::EnterTapped *selfTapCondition(const rules::Replace
 {
     if (spec.kind == rules::ReplacementSpec::SelfEntersTapped) {
         return &spec.enterTapped;
+    }
+    // "As it enters, choose a type. Then you may pay N life; if you don't, it enters tapped" (Multiversal Passage).
+    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt.tapUnlessPayLife > 0 &&
+        spec.enterPrompt.reasons.isEmpty()) {
+        scratch.mode = rules::ReplacementSpec::EnterTapped::UnlessPayLife;
+        scratch.payLife = spec.enterPrompt.tapUnlessPayLife;
+        return &scratch;
     }
     if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters.tapAfter) {
         scratch.mode = spec.rememberedCounters.tapCheckSvar.isEmpty()
@@ -4200,6 +4224,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         const int effectSourceCount = enterSources.size();
         // t8-996: the grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
         QHash<int, QPair<const Server_Card *, QString>> grantedOrigin;
+        // StaticGrants judges every permanent's ability loss, which is slow when many cards enter. Build it only when a
+        // permanent's text can grant a replacement line; a swapped text box is not in the printed face read below.
+        bool mayGrantLines = !game->textBoxSwaps().isEmpty();
         for (Server_Player *holderPlayer : live) {
             Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
@@ -4210,6 +4237,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
                 if (!holderFace) {
                     continue;
+                }
+                for (const rules::ScriptAbility &line : holderFace->statics) {
+                    mayGrantLines = mayGrantLines || line.has(QStringLiteral("AddReplacementEffect")) ||
+                                    line.has(QStringLiteral("AddReplacementEffects"));
                 }
                 bool holdsLine = false;
                 for (const rules::ScriptAbility &r : holderFace->replacements) {
@@ -4243,9 +4274,11 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
         // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
         // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
-        const StaticGrants grants(game, library, false, false, false, false, true);
-        {
-            if (!grants.empty()) {
+        // A grantor entering together with this card grants nothing yet (CR 614.12), so mayGrantLines need not see it.
+        std::optional<StaticGrants> grants;
+        if (mayGrantLines) {
+            grants.emplace(game, library, false, false, false, false, true);
+            if (!grants->empty()) {
                 for (Server_Player *holderPlayer : live) {
                     Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
                     for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
@@ -4253,7 +4286,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                             holder->getFaceDown() || holder->isOfferedTrigger()) {
                             continue;
                         }
-                        for (const GrantedStatic &granted : grants.of(holder)) {
+                        for (const GrantedStatic &granted : grants->of(holder)) {
                             if (!granted.face || !granted.ability.isValid() ||
                                 (granted.grantor && enteringSet.contains(granted.grantor))) {
                                 continue; // a grantor entering together with this card is not there yet (CR 614.12)
@@ -4527,9 +4560,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
         // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
         // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
-        {
+        if (grants) {
             for (const GrantedStatic &granted :
-                 grants.ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
+                 grants->ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
                 if (!granted.face || !granted.ability.isValid()) {
                     continue;
                 }

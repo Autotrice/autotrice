@@ -3220,6 +3220,21 @@ public:
                     forgetOthers(spec, ctx);
                     return {}; // none of them is still there: nothing happens (CR 603.7c)
                 }
+            } else if (defined.kind == rules::DefinedSpec::Enchanted && origin == QLatin1String(ZoneNames::GRAVE) &&
+                       ctx.sourcePermanent && !ctx.sourcePermanent->getParentCard() &&
+                       ctx.sourcePermanent->getEnchantedGraveCardId() >= 0) {
+                // GRAVE-HOST: an Aura that entered attached to a graveyard card (Animate Dead) returns that card. Once
+                // it has left that graveyard there is nothing to return, and the Aura is binned by the SBA (CR 400.7).
+                auto *hostOwner = qobject_cast<Server_Player *>(
+                    ctx.game ? ctx.game->getPlayers().value(ctx.sourcePermanent->getEnchantedGraveOwnerId()) : nullptr);
+                Server_CardZone *hostGrave = hostOwner ? hostOwner->getZones().value(ZoneNames::GRAVE) : nullptr;
+                Server_Card *hostCard =
+                    hostGrave ? hostGrave->getCard(ctx.sourcePermanent->getEnchantedGraveCardId()) : nullptr;
+                if (!hostCard) {
+                    forgetOthers(spec, ctx);
+                    return {};
+                }
+                named.append({nullptr, hostCard, hostOwner});
             } else if (const QString reason =
                            // #2547: one listed origin names the zone the card is read from, so a zone-scoped form
                            // (ValidHand, ValidGraveyard) keeps its zone and a named card must be in it. Only no origin
