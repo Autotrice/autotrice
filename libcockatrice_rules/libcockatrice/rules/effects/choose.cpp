@@ -1625,6 +1625,21 @@ bool ChooseNumberSpec::keptOnSource(const ScriptAbility &link, const QMap<QStrin
     if (spec.group || spec.chooserRemembered || !spec.chooserDefined.isEmpty() || !spec.reasons.isEmpty()) {
         return false;
     }
+    // A link another SVar chains to (`SubAbility$ <name>`) belongs to an ability chain, not to a trigger's own
+    // execute: the number is read by a later link there, or its source need not be a permanent that keeps it.
+    QStringList names;
+    for (auto it = svars->cbegin(); it != svars->cend(); ++it) {
+        const ScriptAbility same = ScriptAbility::parse(it.value());
+        if (same.isValid() && same.kind == link.kind && same.api == link.api && same.params == link.params) {
+            names.append(it.key());
+        }
+    }
+    for (const QString &text : *svars) {
+        const ScriptAbility other = ScriptAbility::parse(text);
+        if (other.isValid() && names.contains(other.param(QStringLiteral("SubAbility")).trimmed())) {
+            return false;
+        }
+    }
     for (const QString &text : *svars) {
         if (text.contains(QLatin1String("Count$ChosenNumber"))) {
             return true;

@@ -178,19 +178,26 @@ private:
 class KeepChosenNumberEffect : public PlannedEffect
 {
 public:
-    KeepChosenNumberEffect(Server_Card *_card, Server_Player *_controller, int _value)
-        : card(_card), controller(_controller), value(_value)
+    KeepChosenNumberEffect(Server_Card *_card, int _value) : card(_card), value(_value)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // The source may have left the battlefield since planning: nothing to keep the number on then.
+        if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        // The permanent's current controller (it may have changed since the trigger went on the stack), not the chooser.
+        auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        if (!controller) {
+            return;
+        }
         effecthandlers::applyChosenNumber(card, controller, value, false, ges, undoSteps);
     }
 
 private:
     Server_Card *card;
-    Server_Player *controller;
     int value;
 };
 
@@ -633,6 +640,16 @@ public:
             }
             spec.chooserId = choosers.first()->getPlayerId();
         }
+        const bool keepOnSource = rules::ChooseNumberSpec::keptOnSource(link, svars);
+        if (keepOnSource) {
+            // Checked before anyone is asked: the number is kept on the source permanent, which must still be on the
+            // battlefield (a QPointer stays set after the card moves zones).
+            const Server_Card *source = ctx.sourcePermanent;
+            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(source))) {
+                return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
+            }
+        }
         int value = spec.min;
         if (spec.unbounded) {
             // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
@@ -691,12 +708,9 @@ public:
             ctx.remembered->amount = value;
             ctx.remembered->produced = true;
         }
-        if (rules::ChooseNumberSpec::keptOnSource(link, svars)) {
+        if (keepOnSource) {
             // Nothing later in the chain reads the number: the source permanent keeps it for its statics.
-            if (!ctx.sourcePermanent) {
-                return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
-            }
-            out.effects.append(std::make_shared<KeepChosenNumberEffect>(ctx.sourcePermanent, ctx.caster, value));
+            out.effects.append(std::make_shared<KeepChosenNumberEffect>(ctx.sourcePermanent, value));
             return {};
         }
         out.counts = false; // a choice alone changes nothing on the board

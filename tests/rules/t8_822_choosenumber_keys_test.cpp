@@ -58,3 +58,15 @@ TEST(T8_822ChooseNumber, RandomSecretOrRememberingChoicesAreNotKept)
         EXPECT_FALSE(ChooseNumberSpec::keptOnSource(ScriptAbility::parse(line), &kReadByStatic)) << line;
     }
 }
+
+TEST(T8_822ChooseNumber, ALinkAnotherSVarChainsToIsNotKept)
+{
+    const QMap<QString, QString> chained = {{"X", "Count$ChosenNumber"},
+                                            {"DBChoose", "DB$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 7"},
+                                            {"DBFirst", "DB$ Draw | NumCards$ 1 | SubAbility$ DBChoose"}};
+    const ScriptAbility link = ScriptAbility::parse("DB$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 7");
+    EXPECT_FALSE(ChooseNumberSpec::keptOnSource(link, &chained));
+    const QMap<QString, QString> alone = {{"X", "Count$ChosenNumber"},
+                                          {"DBChoose", "DB$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 7"}};
+    EXPECT_TRUE(ChooseNumberSpec::keptOnSource(link, &alone));
+}
