@@ -465,6 +465,8 @@ public:
     bool runPendingRestart(GameEventStorage &ges);
 
 private:
+    /// #2584: the test players (#2325) draw their opening hands as the game starts; a person draws their own.
+    void drawTestPlayerHands();
     /// Puts the cards @p keep names into their owners' exile in the rebuilt zones, and returns them.
     QList<Server_Card *> exileKeptCards(const RestartRequest &keep);
     /// Puts @p kept onto the activator's battlefield, with their enters replacements.
