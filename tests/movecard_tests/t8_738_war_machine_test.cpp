@@ -371,7 +371,6 @@ protected:
     }
 };
 
-
 QStringList reasonsOf(const QString &text)
 {
     const rules::CardScript script = rules::CardScript::parse(text);
@@ -393,7 +392,6 @@ void answerPick(Server_Game *game, Server_Player *p, const Server_Card *creature
         Response::RespOk);
     game->runStaticOffers(answerEvents, false); // what the command runner does at the end of a command
 }
-
 
 } // namespace
 

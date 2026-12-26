@@ -83,7 +83,7 @@ struct TriggerEvent
     /// AbilityActivated: the cost taps cards (`tapXType`) that are not chosen yet. A static line that remembers them
     /// (`TriggeredSpellAbility>TappedCards`) waits for the event noted once they are.
     bool tappedCostPending = false;
-    bool tappedCostPaid = false; ///< AbilityActivated: the second note, made when the cost's tapped cards are known
+    bool tappedCostPaid = false;    ///< AbilityActivated: the second note, made when the cost's tapped cards are known
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
