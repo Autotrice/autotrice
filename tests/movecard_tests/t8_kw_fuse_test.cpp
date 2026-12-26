@@ -108,6 +108,12 @@ const char *kScripts[][2] = {
      "AlternateMode:Split\n\nALTERNATE\n\n"
      "Name:Test Collide\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ GainLife | Defined$ You | LifeAmount$ X | SpellDescription$ gain X.\nSVar:X:Count$Valid Creature\n"},
+    {"toil", "Name:Test Toil\nManaCost:R\nTypes:Sorcery\nK:Fuse\n"
+             "A:SP$ Draw | Defined$ You | NumCards$ 2 | SpellDescription$ draw 2.\n"
+             "AlternateMode:Split\n\nALTERNATE\n\n"
+             "Name:Test Trouble\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ LoseLife | Defined$ You | LifeAmount$ X | SpellDescription$ lose life per card in hand.\n"
+             "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"plain", "Name:Test Plain\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ gain 3.\n"
               "AlternateMode:Split\n\nALTERNATE\n\n"
@@ -123,6 +129,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Clash // Test Collide", "main");
     deck.addCard("Test Plain // Test Other", "main");
+    deck.addCard("Test Toil // Test Trouble", "main");
     deck.addCard("Forest", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -537,6 +544,41 @@ TEST_F(T8KwFuseTest, AnEffectEntryOfAFusedSpellFindsTheFusedFace)
     ASSERT_NE(face, nullptr);
     EXPECT_EQ(face->name, kWhole);
     EXPECT_EQ(face->manaCost, QStringLiteral("R B"));
+}
+
+TEST_F(T8KwFuseTest, ASpellCopyOfAFusedSpellResolvesBothHalves)
+{
+    startGame();
+    Server_Card *card = moveTo(players[0], kWhole, ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castAs(players[0], card, kWhole.toStdString().c_str());
+    ASSERT_NE(spell, nullptr);
+    spell->setCastInfo(QString(), 0); // a copy was not cast from anywhere
+    spell->setDestroyOnZoneChange(true);
+    const int before = lifeOf(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before + 3 + 5);
+}
+
+TEST_F(T8KwFuseTest, TroubleCountsTheTwoCardsToilJustDrewForTheSamePlayer)
+{
+    startGame();
+    const QString whole = QStringLiteral("Test Toil // Test Trouble");
+    Server_Card *card = moveTo(players[0], whole, ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castAs(players[0], card, whole.toStdString().c_str());
+    ASSERT_NE(spell, nullptr);
+    addPool("r", 1);
+    addPool("b", 1);
+    ASSERT_EQ(pay(players[0], spell, 1, 1), Response::RespOk);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int lifeBefore = lifeOf(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const int handAfter = zone(players[0], ZoneNames::HAND)->getCards().size();
+    EXPECT_EQ(handAfter, handBefore + 2);
+    EXPECT_EQ(lifeOf(players[0]), lifeBefore - handAfter); // left resolved first: Trouble saw the drawn cards
 }
 
 } // namespace
