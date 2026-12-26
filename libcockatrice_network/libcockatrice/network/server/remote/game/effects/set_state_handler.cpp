@@ -1265,8 +1265,7 @@ private:
         Server_Card *other = nullptr;
         bool controlledElsewhere = false;
         for (Server_Player *player : ctx.players) {
-            Server_CardZone *each = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : each ? each->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (card == source || folded(card->getName()) != folded(otherName)) {
                     continue;
                 }

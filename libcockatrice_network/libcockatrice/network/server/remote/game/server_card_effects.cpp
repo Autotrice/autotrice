@@ -163,11 +163,7 @@ bool basicLandMoveTouches(Server_Game *game,
         return true;
     }
     for (Server_Player *player : livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
             if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
                 return true;

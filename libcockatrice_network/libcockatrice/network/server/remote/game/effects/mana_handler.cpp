@@ -476,13 +476,9 @@ public:
                 who = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
             }
             for (Server_Player *activator : who) {
-                Server_CardZone *table = activator->getZones().value(ZoneNames::TABLE, nullptr);
-                if (!table) {
-                    continue;
-                }
                 const ManaTapper tapper(ctx.game, activator, *ctx.library);
                 QList<int> ids;
-                for (Server_Card *card : table->getCards()) {
+                for (Server_Card *card : serverrules::permanentsOf(activator)) {
                     if (card->getTapped() || card->getFaceDown()) {
                         continue;
                     }

@@ -776,11 +776,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
     } else {
         for (Server_Player *other : serverrules::livePlayers(game)) {
-            const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
+            for (const Server_Card *card : serverrules::permanentsOf(other)) {
                 scanPermanent(card, other);
             }
         }
@@ -805,11 +801,7 @@ QString eachColorLetters(const rules::ManaAbility &ability,
     known = true;
     QStringList names;
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
             const rules::Match match = ability.eachColorValid.matches(facts);
             if (match == rules::Match::Unknown) {
@@ -3374,11 +3366,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
     if (!manaChangingPermanent(game, library).isEmpty()) {
         return result;
     }
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    if (!table) {
-        return result;
-    }
-    for (const Server_Card *card : table->getCards()) {
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
             continue;
         }

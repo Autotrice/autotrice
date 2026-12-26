@@ -1467,11 +1467,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
             if (amount > 0) {
                 QList<Server_Card *> candidates;
-                if (const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
-                    for (Server_Card *card : table->getCards()) {
-                        if (serverrules::canSacrifice(card, false, controller)) {
-                            candidates.append(card);
-                        }
+                for (Server_Card *card : serverrules::permanentsOf(controller)) {
+                    if (serverrules::canSacrifice(card, false, controller)) {
+                        candidates.append(card);
                     }
                 }
                 QList<Server_Card *> picked = candidates;

@@ -1800,7 +1800,7 @@ public:
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *zone = player->getZones().value(zoneName);
                 for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (card == spell) {
+                    if (card == spell || !serverrules::exists(card)) {
                         continue;
                     }
                     if (zoneName == QLatin1String(ZoneNames::STACK) && !stackTargetOk(ctx, card, spell)) {

@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -43,6 +44,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -174,6 +176,17 @@ const char *kScripts[][2] = {
                 "SVar:STCantChange:Mode$ CantChangeLife | ValidPlayer$ You\n"
                 "SVar:DBPhases:DB$ Phases | Defined$ Valid Permanent.YouCtrl | SubAbility$ DBChange\n"
                 "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"},
+    // #3916: spells that look over the battlefield by themselves (Innocent Blood, Overrun, bolster, Unsubstantiate).
+    {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ Player | SacValid$ Creature\n"},
+    {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
+              "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +1\n"},
+    {"train", "Name:Test Train\nManaCost:W\nTypes:Sorcery\nA:SP$ PutCounter | Bolster$ 1\n"},
+    {"census", "Name:Test Census\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ Draw | NumCards$ 1 | ConditionPresent$ Creature.YouCtrl\n"},
+    {"recall", "Name:Test Recall\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature,Card.inZoneStack | TgtZone$ Stack,Battlefield | "
+               "Origin$ Battlefield,Stack | Destination$ Hand\n"},
+    {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\n"},
 };
 
 std::string makeDeck()
@@ -1331,6 +1344,18 @@ protected:
         return verdict.zone;
     }
 
+    /// Resolves a new spell called @p name of @p player.
+    void cast(Server_Player *player, const char *name)
+    {
+        ASSERT_EQ(run(player, resolveCommand(make(player, QString::fromLatin1(name), ZoneNames::STACK))),
+                  Response::RespOk);
+    }
+
+    static bool isIn(const Server_Player *player, const char *zone, Server_Card *card)
+    {
+        return player->getZones().value(zone)->getCards().contains(card);
+    }
+
     /// What 3 noncombat damage from @p source to its own controller comes to.
     int threeDamageBecomes(const Server_Card *source) const
     {
@@ -1659,4 +1684,123 @@ TEST_F(PhasedOutTurnTest, ABoardPhasedOutByASpellDoesNothingUntilItIsBack)
     ASSERT_EQ(active(), mine);
     expectActing(true);
     EXPECT_EQ(stackSize(mine), 1) << "its \"phases in\" trigger is offered";
+}
+
+// ---- #3916: nothing the server picks, pumps or counts by itself is phased out -----------------------------------
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotSacrificed)
+{
+    Server_Player *mine = active();
+    Server_Card *hidden = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *shown = put(mine, "Test Bear", ZoneNames::TABLE);
+    setAttr(hidden, AttrPhasedOut, true);
+    cast(mine, "Test Toll"); // one creature left to pick from: nobody is asked
+    EXPECT_TRUE(isIn(mine, ZoneNames::TABLE, hidden));
+    EXPECT_FALSE(isIn(mine, ZoneNames::TABLE, shown));
+    cast(mine, "Test Toll");
+    EXPECT_TRUE(isIn(mine, ZoneNames::TABLE, hidden));
+    setAttr(hidden, AttrPhasedOut, false);
+    cast(mine, "Test Toll");
+    EXPECT_FALSE(isIn(mine, ZoneNames::TABLE, hidden));
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotOfferedAsATarget)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *recall = make(mine, QStringLiteral("Test Recall"), ZoneNames::STACK);
+    const auto offered = [&] {
+        Command_QueryValidTargets query;
+        query.set_card_id(recall->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(mine->cmdQueryValidTargets(query, rc, ges), Response::RespOk);
+        const auto *answer = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+        EXPECT_NE(answer, nullptr);
+        bool found = false;
+        for (int i = 0; answer && i < answer->legal_cards_size(); ++i) {
+            found = found || (answer->legal_cards(i).zone() == ZoneNames::TABLE &&
+                              answer->legal_cards(i).card_id() == bear->getId());
+        }
+        return found;
+    };
+    EXPECT_TRUE(offered());
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_FALSE(offered());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLandPaysForNothing)
+{
+    Server_Player *mine = active();
+    make(mine, QStringLiteral("Forest"));
+    Server_Card *hidden = make(mine, QStringLiteral("Forest"));
+    const ManaTapper tapper(game, mine, server.library);
+    EXPECT_EQ(tapper.sources().size(), 2);
+    setAttr(hidden, AttrPhasedOut, true);
+    EXPECT_EQ(tapper.sources().size(), 1);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureGetsNoPumpAndNoCounter)
+{
+    Server_Player *mine = active();
+    Server_Card *hidden = make(mine, QStringLiteral("Test Explorer")); // 1/1
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    setAttr(hidden, AttrPhasedOut, true);
+    const QString before = hidden->getPT();
+    cast(mine, "Test Rally");
+    EXPECT_EQ(hidden->getPT(), before);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/3"));
+    cast(mine, "Test Train"); // bolster: the least toughness among the creatures that are there
+    EXPECT_TRUE(hidden->getCounters().isEmpty());
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 1);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotCounted)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto draws = [&] {
+        const qsizetype before = mine->getZones().value(ZoneNames::HAND)->getCards().size();
+        cast(mine, "Test Census");
+        return mine->getZones().value(ZoneNames::HAND)->getCards().size() - before;
+    };
+    EXPECT_EQ(draws(), 1);
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_EQ(draws(), 0);
+}
+
+// Teferi's Protection, then "each player sacrifices a creature": only the other player does. Undo gives that creature
+// back and leaves the phased-out board alone, which later phases in with its Equipment still attached.
+TEST_F(PhasedOutTurnTest, EachPlayerSacrificesACreatureAfterABoardPhasedOut)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *sword = make(mine, QStringLiteral("Test Sword"));
+    sword->setParentCard(bear);
+    Server_Card *theirs = put(other, "Test Bear", ZoneNames::TABLE);
+    const auto expectMine = [&](bool phasedOut) {
+        for (Server_Card *card : {bear, sword}) {
+            ASSERT_TRUE(isIn(mine, ZoneNames::TABLE, card));
+            EXPECT_EQ(card->getPhasedOut(), phasedOut) << card->getName().toStdString();
+        }
+        EXPECT_EQ(sword->getParentCard(), bear);
+    };
+    cast(mine, "Test Shelter");
+    expectMine(true);
+
+    Server_Card *toll = make(mine, QStringLiteral("Test Toll"), ZoneNames::STACK);
+    const QStringList before = dump();
+    ASSERT_EQ(run(mine, resolveCommand(toll)), Response::RespOk);
+    expectMine(true);
+    EXPECT_FALSE(isIn(other, ZoneNames::TABLE, theirs));
+    EXPECT_EQ(other->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
+    ASSERT_EQ(undo(mine), Response::RespOk);
+    expectSame(before);
+    expectMine(true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    expectMine(false);
 }

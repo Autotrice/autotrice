@@ -674,7 +674,7 @@ public:
         }
         QList<Server_Card *> least;
         int lowest = 0;
-        for (Server_Card *permanent : table->getCards()) {
+        for (Server_Card *permanent : serverrules::permanentsOf(ctx.caster)) {
             const rules::Match m = creature.matches(serverrules::factsOf(
                 *ctx.library, permanent, true, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));

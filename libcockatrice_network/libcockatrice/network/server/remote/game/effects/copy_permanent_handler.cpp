@@ -1251,8 +1251,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
             return QStringLiteral("this %1 selector is not read; copy it by hand").arg(spec.defined);
         }
         for (Server_Player *player : ctx.players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
                 if (selector.matches(facts) == rules::Match::Yes && !cards.contains(card)) {
                     cards.append(card);
@@ -1814,8 +1813,7 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         }
     } else {
         for (Server_Player *player : ctx.players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (card == copied) {
                     continue;
                 }
