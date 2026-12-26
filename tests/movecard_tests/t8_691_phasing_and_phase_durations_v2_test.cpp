@@ -158,7 +158,8 @@ protected:
                                             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
                                             "Destination$ Battlefield | SubAbility$ DBCleanup\n"
                                             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
-        server.library.addScript("smite", "Name:Test Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n");
+        server.library.addScript("smite",
+                                 "Name:Test Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n");
         server.library.addScript("aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
         server.library.addScript("blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n");
         for (const auto &[file, name] : kRealScripts) {
