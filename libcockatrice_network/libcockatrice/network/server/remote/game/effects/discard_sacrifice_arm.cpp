@@ -713,6 +713,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = !destroy;
             step.destroyed = destroy;
+            step.causerId = caster ? caster->getPlayerId() : -1;
             // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
             if (exploit && sourcePermanent && sourcePermanent->getZone() &&
                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {

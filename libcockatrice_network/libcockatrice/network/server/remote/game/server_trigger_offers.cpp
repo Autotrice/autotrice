@@ -904,8 +904,8 @@ void offerTriggers(Server_Game *game,
         watchers.append(watcher);
     }
     // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
-    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
-    // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here:
+    // a graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
@@ -1882,6 +1882,8 @@ void offerTriggers(Server_Game *game,
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
                 context.destroyed = event.destroyed;
+                context.causerKnown = event.causerId >= 0;
+                context.causerIsYou = event.causerId == watcher.controller->getPlayerId();
                 // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
                 context.sourceChosenKnown = watcher.card != nullptr;
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();

@@ -1232,14 +1232,26 @@ void registerExiledTrigger(TriggerModeRegistry &registry)
 /// so the mode rides it instead of raising one of its own; the destination is narrowed to the graveyard, which is
 /// where a destroyed permanent goes (a bounce, exile or command-zone move is not one). The event must also be marked
 /// as a destruction (a Destroy effect, lethal damage or deathtouch, CR 701.8 and 704.5g-h): a sacrifice, zero
-/// toughness or the legend rule does not offer it (#2269). ValidCauser$ stays manual.
+/// toughness or the legend rule does not offer it (#2269). ValidCauser$ reads Player.Opponent / Player.You.
 void parseDestroyed(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Dies;
     spec.destinationZones = {QStringLiteral("grave")};
     spec.destroyedOnly = true;
     eventparams::checkParams(trigger, spec, QStringLiteral("Destroyed"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider", "ValidCauser"});
+    // ValidCauser$: whose spell or ability destroyed it. Only the two player words are read; the server records the
+    // controller of a Destroy / DestroyAll effect (lethal damage has none, so it never matches a causer).
+    if (trigger.has(QStringLiteral("ValidCauser"))) {
+        const QString causer = trigger.param(QStringLiteral("ValidCauser")).trimmed();
+        if (causer == QLatin1String("Player.Opponent")) {
+            spec.causer = TriggerSpec::Causer::Opponent;
+        } else if (causer == QLatin1String("Player.You") || causer == QLatin1String("You")) {
+            spec.causer = TriggerSpec::Causer::You;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Destroyed.ValidCauser"));
+        }
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
