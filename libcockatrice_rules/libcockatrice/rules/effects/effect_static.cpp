@@ -612,7 +612,9 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
     }
     // D3: a Draw line held by an Effect whose body ends in the self-exile tail (Words of Worship / Words of Wilding):
     // the rules reader stops before the tail, so the body is what runs; the Effect is used up after it.
-    if ((out.line.api == QLatin1String("Draw") || out.line.api == QLatin1String("DrawCards")) &&
+    // t8-832: so is a GameLoss line (Nira, Stunning Reversal, Puresteel Angel's emblem).
+    if ((out.line.api == QLatin1String("Draw") || out.line.api == QLatin1String("DrawCards") ||
+         out.line.api == QLatin1String("GameLoss")) &&
         out.line.has(QStringLiteral("ReplaceWith"))) {
         const ScriptAbility body =
             ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
@@ -2494,7 +2496,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("replacement:once-only-move"));
                 continue;
             }
-            if (onceOnlyDrawBody || heldDamageBody) {
+            // t8-832: a once-only GameLoss body the loss planner can run (Nira, Stunning Reversal).
+            const bool onceOnlyGameLossBody = read.retiresEffect && parsed.runChain &&
+                                              (parsed.events & ReplacementSpec::GameLossEvent) &&
+                                              parsed.bodySupported(scratch);
+            if (onceOnlyDrawBody || heldDamageBody || onceOnlyGameLossBody) {
                 // kept below
             } else if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {

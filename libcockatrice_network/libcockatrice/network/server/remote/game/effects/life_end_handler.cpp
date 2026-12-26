@@ -168,6 +168,27 @@ QString lifeChangeRefusal(const EffectPlanContext &ctx, const Server_Player *pla
     return {};
 }
 
+/// t8-832: an Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
+/// Effect back.
+class RetireGameLossEffect : public PlannedEffect
+{
+public:
+    RetireGameLossEffect(Server_Game *_game, int _effectId) : game(_game), effectId(_effectId)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int effectId;
+};
+
 /// Posts the notice for every affected player and concedes those who accepted, after the current command finishes.
 class GameEndEffect : public PlannedEffect
 {
@@ -1215,6 +1236,60 @@ private:
         // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: no notice and no concede offer for
         // them. An effect that says "lose the game" names no reason, so only a shield for every reason applies.
         losers.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, false); });
+        // t8-832: a player an Effect holds a GameLoss body for ("the next time you would lose the game this turn,
+        // instead draw three cards and your life total becomes 5") does not lose: the body runs and the Effect is
+        // used up. No notice and no concede offer for them.
+        if (ctx.game && ctx.library) {
+            QSet<int> usedEffects;
+            QList<Server_Player *> keptLosers;
+            for (Server_Player *p : losers) {
+                bool replaced = false;
+                for (const serverrules::EffectReplacementSource &held :
+                     serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
+                    if (replaced || held.controller != p || usedEffects.contains(held.effectId)) {
+                        continue;
+                    }
+                    for (qsizetype i = 0; i < held.lines.size() && !replaced; ++i) {
+                        const rules::ScriptAbility &line = held.lines.at(i);
+                        if (line.api != QLatin1String("GameLoss")) {
+                            continue;
+                        }
+                        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*held.face, line);
+                        if (!(spec.events & rules::ReplacementSpec::GameLossEvent) || !spec.runChain ||
+                            !held.retiresEffect.value(i) || !spec.bodySupported(*held.face)) {
+                            continue;
+                        }
+                        effecthandlers::ReplacementBodyRequest request{
+                            ctx, const_cast<Server_Card *>(held.card), held.controller, p, *held.face, spec};
+                        request.enforceAllowList = false; // bodySupported was checked just above
+                        request.retireEffectId = held.effectId;
+                        request.effectRetiredByCaller = true;
+                        request.heldEffectId = held.effectId;
+                        request.hasRemembered = true;
+                        request.rememberedPlayers = held.rememberedPlayers;
+                        for (const Server_Card *card : held.remembered) {
+                            request.rememberedCards.append(const_cast<Server_Card *>(card));
+                        }
+                        request.seededChosenNumber = held.chosenNumber;
+                        QList<std::shared_ptr<PlannedEffect>> body;
+                        if (const QString why = effecthandlers::planReplacementBody(request, body); !why.isEmpty()) {
+                            return why; // the gap is recorded by the planner
+                        }
+                        out.effects.append(body);
+                        out.effects.append(std::make_shared<RetireGameLossEffect>(ctx.game, held.effectId));
+                        usedEffects.insert(held.effectId);
+                        replaced = true;
+                    }
+                }
+                if (!replaced) {
+                    keptLosers.append(p);
+                }
+            }
+            losers = keptLosers;
+            if (!wins && losers.isEmpty()) {
+                return {};
+            }
+        }
         QList<Server_Player *> notified;
         if (wins) {
             notified = winners;
