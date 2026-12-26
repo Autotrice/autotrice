@@ -2313,9 +2313,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
         QStringList reasons = checkChangeZoneTopOfLibrary(ability, playerChosen);
-        if (destination == QLatin1String("Library") || ability.has(QStringLiteral("LibraryPosition")) ||
-            ability.has(QStringLiteral("ExileFaceDown"))) {
+        if (destination == QLatin1String("Library")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
+        }
+        // The server does not plan the bottom card into the remembered set (Grenzo's chained DBChangeZone).
+        if (ability.has(QStringLiteral("RememberChanged")) || ability.has(QStringLiteral("SubAbility"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
         }
         reasons.removeDuplicates();
         return reasons;

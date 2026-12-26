@@ -248,13 +248,15 @@ protected:
 
 } // namespace
 
-// `Defined$ BottomOfLibrary` is a named library card the server reads (Grenzo, Dungeon Warden).
-TEST(T8811OriginWords, BottomOfLibraryMoveIsRead)
+// `Defined$ BottomOfLibrary` with `RememberChanged$ True` feeds a chained DBChangeZone (Grenzo, Dungeon Warden); the
+// server cannot plan that remembered chain, so the card stays refused.
+TEST(T8811OriginWords, BottomOfLibraryRememberedChainStaysRefused)
 {
-    if (reasonsOf(QStringLiteral("grenzo_dungeon_warden")) == QStringList{QStringLiteral("SKIP")}) {
+    const QStringList reasons = reasonsOf(QStringLiteral("grenzo_dungeon_warden"));
+    if (reasons == QStringList{QStringLiteral("SKIP")}) {
         GTEST_SKIP() << "no Forge card scripts";
     }
-    EXPECT_EQ(reasonsOf(QStringLiteral("grenzo_dungeon_warden")).join(QLatin1Char(',')).toStdString(), "");
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.RememberChanged"))) << reasons.join(',').toStdString();
 }
 
 TEST_F(OriginWordsTest, BottomCardOfLibraryGoesToGraveyardAndUndoPutsItBack)
