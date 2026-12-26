@@ -260,10 +260,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     }
     QList<Server_Player *> affected = picksSources                  ? QList<Server_Player *>{caster}
                                       : !namedControllers.isEmpty() ? namedControllers
-                                      : sacSelf                   ? QList<Server_Player *>{caster}
-                                      : targeted                  ? targetedAffected
-                                      : readsOwnTarget            ? definedTargeted
-                                                                  : definedPlayers(defined);
+                                      : sacSelf                     ? QList<Server_Player *>{caster}
+                                      : targeted                    ? targetedAffected
+                                      : readsOwnTarget              ? definedTargeted
+                                                                    : definedPlayers(defined);
     if (targetChooses) {
         // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
         // chooses from that player's revealed hand, so the target is not the discarder.
@@ -625,7 +625,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (picksSources) {
             // t8-763: CR 603.10, read before it leaves.
             for (Server_Card *c : chosen) {
-                remembered.paymentSacrificed.append(factsOf(library, c, yours, sourcePermanent && c == sourcePermanent));
+                remembered.paymentSacrificed.append(
+                    factsOf(library, c, yours, sourcePermanent && c == sourcePermanent));
             }
         }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {

@@ -50,9 +50,8 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
         return QStringLiteral("the trigger's source has left the battlefield or is a different object now");
     }
     // t8-763: a plural source list is one pick among them, so any one the payer can give up pays it.
-    const bool anyOne = rules::DefinedSpec::parse(part.selector.startsWith(QLatin1String("Card."))
-                                                      ? part.selector.mid(5)
-                                                      : part.selector)
+    const bool anyOne = rules::DefinedSpec::parse(
+                            part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector)
                             .plural;
     if (anyOne && part.kind == QLatin1String("Sac")) {
         for (Server_Card *source : sources) {
