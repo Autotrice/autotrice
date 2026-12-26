@@ -556,6 +556,55 @@ TEST_F(RemNoProducerTest, LivingLoreSacrificesItselfToCastTheExiledCard)
     EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 0);
 }
 
+TEST_F(RemNoProducerTest, UndoingTheFreeCastKeepsLivingLoresMemoryOfTheExiledCard)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE), nullptr);
+    Server_Card *lore = playFromLibrary("Test Lore");
+    ASSERT_NE(lore, nullptr);
+    game->setActivePlayer(0);
+    game->setActivePhase(5); // declare attackers
+    ResponseContainer rc(0);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(lore->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat attackers;
+        attackers.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+        Command_ConfirmCombat blockers;
+        blockers.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);
+        Command_DealCombatDamage deal;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], stack->getCards().last(), resolved), Response::RespOk);
+    resolved.sendToGame(game);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "\"you may sacrifice it\"";
+    for (int asked = 0; asked < 3 && game->getPendingResolve(); ++asked) {
+        GameEventStorage g;
+        answerOpen(players[0], 0, g);
+        g.sendToGame(game);
+    }
+    ASSERT_EQ(inZone(players[0], ZoneNames::STACK, "Test Ogre"), 1) << "the exiled card is cast";
+
+    ASSERT_EQ(undoResolve(game, players[0]), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Lore"), 0);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 1);
+    ASSERT_EQ(lore->getRememberedCards().size(), 1) << "it still knows the card it exiled";
+    EXPECT_EQ(lore->getPT(), "5/5");
+}
+
 /// The cards the tests read the mana value of: Sin Prodder deals damage equal to the revealed card's.
 static int manaValueOf(const QString &name)
 {

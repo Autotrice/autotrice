@@ -122,9 +122,9 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         tapped != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:Cloak.Tapped"));
     }
-    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak) shuffles cards that all enter face
-    // down: their order changes nothing the game reads, so it is a no-op. Shuffling a library after taking its top
-    // card would break the effect's undo, so that form stays manual.
+    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak): the server shuffles the pile, so nobody
+    // else can tell which face-down card is which. Shuffling a library after taking its top card would break the
+    // effect's undo, so that form stays manual.
     const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
     if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("False") &&
         !(shuffle == QLatin1String("True") && defined == QLatin1String("Remembered"))) {

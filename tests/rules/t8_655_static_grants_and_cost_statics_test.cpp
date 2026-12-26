@@ -25,13 +25,11 @@ TEST(StaticGrantsAndCostStatics, DashCostReductionIsRead)
     EXPECT_FALSE(s.vetoed) << s.vetoReasons.join(";").toStdString();
 }
 
-TEST(StaticGrantsAndCostStatics, UnlockCostReductionStaysManualUntilUnlockingIsPriced)
+TEST(StaticGrantsAndCostStatics, UnlockCostReductionIsRead)
 {
-    // Doors are unlocked by a direct command; no payment seam reads a cost static for it yet.
     const FaceSupport s = check("Name:T\nManaCost:W U\nTypes:Enchantment Creature Fox\nPT:2/3\n"
                                 "S:Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1\n");
-    EXPECT_TRUE(s.vetoed);
-    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:ReduceCost:unlock-not-priced")));
+    EXPECT_FALSE(s.vetoed) << s.vetoReasons.join(";").toStdString();
 }
 
 TEST(StaticGrantsAndCostStatics, GrantedAbilityWithACounterOrUntapCostIsRead)

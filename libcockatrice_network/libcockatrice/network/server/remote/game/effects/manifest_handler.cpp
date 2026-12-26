@@ -29,9 +29,11 @@
 #include "exiled_with.h"
 #include "token_replace.h"
 
+#include <QHash>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -196,7 +198,8 @@ private:
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
 /// or the library) and enters @p player's battlefield face down; undo puts each card back where it was, face down
 /// again if it was. With @p fromTop the cards were planned as the top cards of their libraries, and one that is no
-/// longer on top is skipped.
+/// longer on top is skipped. With @p shuffled the cards are a face-down pile that is shuffled first: they enter in a
+/// random order, and no other player can tell which one is which.
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
@@ -204,8 +207,10 @@ public:
                              QList<Server_Card *> _cards,
                              bool _cloaked = false,
                              bool _tapped = false,
-                             bool _fromTop = false)
-        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped), fromTop(_fromTop)
+                             bool _fromTop = false,
+                             bool _shuffled = false)
+        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped), fromTop(_fromTop),
+          shuffled(_shuffled)
     {
     }
 
@@ -215,6 +220,8 @@ public:
         if (!table) {
             return;
         }
+        const QHash<const Server_Card *, Before> pile =
+            shuffled ? shufflePile(table) : QHash<const Server_Card *, Before>();
         for (Server_Card *card : cards) {
             Server_CardZone *from = card ? card->getZone() : nullptr;
             if (!from || from == table || !from->getPlayer()) {
@@ -225,14 +232,18 @@ public:
             }
             const int ownerId = from->getPlayer()->getPlayerId();
             const int slot = int(from->getCards().indexOf(card));
-            const bool faceDown = card->getFaceDown();
-            const int fromId = card->getId();
+            const int pileId = card->getId();
+            const Before before = pile.value(card, Before{pileId, card->getFaceDown()});
             CardToMove move;
             // A hidden zone addresses its cards by position, every other zone by id.
-            move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : fromId);
+            move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : pileId);
             move.set_face_down(true);
             move.set_tapped(tapped);
-            if (mutators::moveCard(player, ges, from, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            // The player may look at their own face-down cards (CR 708.5), but their client followed the ids too: a
+            // reversed move tells them, and only them, the name. It counts its column back from the end of the zone.
+            const int x = shuffled ? int(table->getCards().size()) : 0;
+            if (mutators::moveCard(player, ges, from, {&move}, table, x, kAutoTableRow, true, false, shuffled) !=
+                Response::RespOk) {
                 continue;
             }
             // A face-down move gives the card a new id in the zone it landed in.
@@ -249,20 +260,55 @@ public:
             step.playerId = ownerId;
             step.cardId = card->getId();
             step.data.insert(QStringLiteral("origin"), from->getName());
-            step.data.insert(QStringLiteral("fromId"), fromId);
+            step.data.insert(QStringLiteral("fromId"), before.id);
             step.data.insert(QStringLiteral("slot"), slot);
-            step.data.insert(QStringLiteral("faceDown"), faceDown);
+            step.data.insert(QStringLiteral("faceDown"), before.faceDown);
             step.data.insert(QStringLiteral("holder"), player->getPlayerId());
             undoSteps.append(step);
         }
     }
 
 private:
+    /// How a card of the pile lay before the shuffle, for the undo.
+    struct Before
+    {
+        int id = -1;
+        bool faceDown = false;
+    };
+
+    /// Shuffles @ref cards and hands the ids they have in each zone out again in the new order. Clients saw which card
+    /// got which id as it was exiled, and the move to the battlefield names that id. The pile is face down, so a card
+    /// that was exiled face up (Jeskai Infiltrator) is turned down first, or its move would name it.
+    QHash<const Server_Card *, Before> shufflePile(const Server_CardZone *table)
+    {
+        QHash<const Server_Card *, Before> before;
+        QHash<const Server_CardZone *, QList<int>> ids;
+        for (Server_Card *card : cards) {
+            const Server_CardZone *from = card ? card->getZone() : nullptr;
+            if (!from || from == table || from->getType() == ServerInfo_Zone::HiddenZone) {
+                continue;
+            }
+            before.insert(card, Before{card->getId(), card->getFaceDown()});
+            ids[from].append(card->getId());
+        }
+        for (int i = 0; i + 1 < cards.size(); ++i) {
+            cards.swapItemsAt(i, int(rng->rand(i, int(cards.size()) - 1)));
+        }
+        for (Server_Card *card : std::as_const(cards)) {
+            if (before.contains(card)) {
+                card->setId(ids[card->getZone()].takeFirst());
+                card->setFaceDown(true);
+            }
+        }
+        return before;
+    }
+
     Server_Player *player;
     QList<Server_Card *> cards;
     bool cloaked;
     bool tapped;
     bool fromTop;
+    bool shuffled;
 };
 
 class IncubateEffect : public PlannedEffect
@@ -538,7 +584,8 @@ public:
                  limit < 0)) {
                 return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
             }
-            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped);
+            const bool shuffled = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped, shuffled);
         }
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
@@ -588,7 +635,8 @@ public:
                            int limit,
                            bool remember,
                            bool cloak,
-                           bool tapped) const
+                           bool tapped,
+                           bool shuffled) const
     {
         QList<Server_Card *> picked;
         for (Server_Card *card : ctx.remembered->cards) {
@@ -606,7 +654,7 @@ public:
             }
             picked.append(card);
         }
-        return planCards(ctx, out, player, picked, remember, cloak, tapped, false);
+        return planCards(ctx, out, player, picked, remember, cloak, tapped, false, shuffled);
     }
 
     /// Plans the face-down entry of @p picked, each from the zone it is in, under @p player's control. @p fromTop: they
@@ -618,7 +666,8 @@ public:
                              bool remember,
                              bool cloak,
                              bool tapped,
-                             bool fromTop)
+                             bool fromTop,
+                             bool shuffled = false)
     {
         if (picked.isEmpty()) {
             return {};
@@ -632,7 +681,8 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped, fromTop));
+        out.effects.append(
+            std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped, fromTop, shuffled));
         return {};
     }
 
@@ -899,8 +949,10 @@ public:
         mutators::moveCard(owner, ges, table, {&back}, to, slot, 0, false);
         // The move may have given the card another id; the earlier undo steps of this resolve still name the one it
         // had in the origin zone (a stacked card keeps its stack order, so it is left alone there).
-        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK)) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        const int fromId = step.data.value(QStringLiteral("fromId")).toInt();
+        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK) && card->getId() != fromId) {
+            card->setId(fromId);
+            game->markRewindResync(); // the clients only know the id the move gave it
         }
     }
 };

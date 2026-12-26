@@ -58,12 +58,12 @@ TEST(T8693, AnUnfilteredForbidIsNotFiltered)
 
 TEST(T8693, CastModesTheServerDoesNotRunStayManual)
 {
-    // Teamwork and Bestow casts from the graveyard and the Unlock special action have no server payment yet.
+    // Teamwork and Bestow casts from the graveyard have no server payment yet (the Unlock cost change is priced).
     EXPECT_TRUE(support("Name:A\nManaCost:2 B\nTypes:Creature Beast\nPT:6/6\nK:Flash\n"
                         "S:Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.Teamwork | "
                         "AffectedZone$ Graveyard | EffectZone$ Graveyard | Description$ x\n")
                     .vetoed);
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         support("Name:A\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
                 "S:Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1 | Description$ x\n")
             .vetoed);

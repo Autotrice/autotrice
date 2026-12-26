@@ -103,9 +103,9 @@ QString splitRepeatTargets(ScriptAbility &ability, const QString &eachName)
     if (!cards && !(flag.isEmpty() && defined == QLatin1String("Targeted"))) {
         return {};
     }
-    // Only target cards are iterated: a loop over targeted players (or "any target") stays as written, refused.
+    // The targets iterated are cards, players, or a mix of both (`ValidTgts$ Any`): one pass per chosen target.
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-    if (!spec.isSupported() || spec.players != TargetSpec::None || !spec.hasCards) {
+    if (!spec.isSupported() || (spec.players == TargetSpec::None && !spec.hasCards)) {
         return {};
     }
     static const QStringList loopKeys = {"RepeatSubAbility", "SubAbility", "ChangeZoneTable", "Zone"};
