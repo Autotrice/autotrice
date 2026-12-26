@@ -109,6 +109,7 @@ const char *kScripts[][2] = {
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.YouCtrl | Destination$ Graveyard | "
      "Discard$ True | EffectOnly$ True | Optional$ True | ReplaceWith$ Top | Description$ top\n"
      "SVar:Top:DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard\n"},
+    {"balance", "Name:Test Balance\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Balance | Zone$ Hand\n"},
     {"madman", "Name:Test Madman\nManaCost:2 B\nTypes:Creature\nPT:2/2\nK:Madness:B\n"},
 };
 
@@ -116,12 +117,13 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 10 == 0  ? "Test Surprise"
-                     : i % 5 == 0 ? "Test Millstone"
-                     : i % 5 == 1 ? "Test Leng"
-                     : i % 5 == 2 ? "Test Discarder"
-                     : i % 5 == 3 ? "Test Wrath"
-                                  : "Test Madman",
+        deck.addCard(i == 25       ? "Test Balance"
+                     : i % 10 == 0 ? "Test Surprise"
+                     : i % 5 == 0  ? "Test Millstone"
+                     : i % 5 == 1  ? "Test Leng"
+                     : i % 5 == 2  ? "Test Discarder"
+                     : i % 5 == 3  ? "Test Wrath"
+                                   : "Test Madman",
                      "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -338,6 +340,33 @@ TEST_F(DiscardEntersBattlefieldTest, YourOwnDiscardOfTheCardGoesToTheGraveyard)
     EXPECT_EQ(code, Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Surprise"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Surprise"), 0);
+}
+
+TEST_F(DiscardEntersBattlefieldTest, BalanceDoesNotDiscardTheCardToTheGraveyardForAnOpponent)
+{
+    startGame();
+    for (Server_Player *p : players) {
+        emptyHand(p);
+    }
+    put(players[1], "Test Surprise", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Balance", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Surprise"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Surprise"), 1);
+}
+
+TEST_F(DiscardEntersBattlefieldTest, ADelayedOwnDiscardStillMeetsAGraveyardReplacement)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Madman", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Madman"), 0); // madness exiles it instead
 }
 
 } // namespace

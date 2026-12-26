@@ -3000,6 +3000,7 @@ public:
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
                 step.discarded = chosen;
+                step.causeControllerId = noticePlayerId; // the caster controls the spell or ability that discards
                 discards.append(step);
             }
         }
