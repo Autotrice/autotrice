@@ -24,6 +24,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -108,13 +110,20 @@ const char *kScripts[][2] = {
     // Fist of Suns shape.
     {"fist", "Name:Test Fist\nManaCost:3\nTypes:Artifact\n"
              "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | Description$ x\n"},
+    // t8-1028: a grantor whose granted cost static is the receiver's own, and a lose-all-abilities spell.
+    {"giver", "Name:Test Giver\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ CutOne\n"
+              "SVar:CutOne:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl | Type$ Spell | Amount$ 1 | "
+              "EffectZone$ Battlefield\n"},
+    {"frog", "Name:Test Frog\nManaCost:1 U\nTypes:Instant\n"
+             "A:SP$ Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Power$ 1 | Toughness$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You", "Test Fist"}) {
+         {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You", "Test Fist", "Test Giver", "Test Frog"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -280,6 +289,32 @@ protected:
     }
 };
 } // namespace
+
+// t8-1028: a cost static granted to a creature stops applying once that creature loses all abilities.
+TEST_F(T8842Game, GrantedCostStaticStopsWhenTheReceiverLosesAllAbilities)
+{
+    startGame();
+    put(players[0], "Test Giver");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *charm = put(players[0], "Test Charm", ZoneNames::STACK);
+    EXPECT_EQ(price(players[0], charm), "2 W") << "the granted reduction applies";
+
+    Server_Card *frog = put(players[0], "Test Frog", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(players[0], frog, bear), Response::RespOk);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(frog->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(price(players[0], charm), "3 W") << "the receiver lost the granted static";
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc2, ges2), Response::RespOk);
+    EXPECT_EQ(price(players[0], charm), "2 W") << "undo restores the grant";
+}
 
 // Battlefield Thaumaturge: only a target that is a creature on the battlefield counts.
 TEST_F(T8842Game, OnlyBattlefieldCreatureTargetsReduceTheCost)

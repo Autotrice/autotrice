@@ -263,6 +263,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         return result;
     }
     ContinuousWalk walk(game, library, receiver);
+    // CR 613.1f: a receiver that lost all its abilities keeps only the grants made after the removal (Turn to Frog).
+    const AbilityLoss receiverLoss = abilityLossOf(game, library, receiver);
     for (const Grantor &grantor : grantors) {
         // The outer line is the grantor's: its "You" is the grantor's controller, its "Self" the grantor.
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
@@ -282,6 +284,12 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         const quint64 stamp = (receiver->getTimestamp() && grantor.source->getTimestamp())
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
+        const GrantedSurvival survival =
+            grantedSurvives(receiverLoss, stamp, lineRemovesAbilities(outer));
+        if (survival == GrantedSurvival::Lost) {
+            continue;
+        }
+        uncertain = uncertain || survival == GrantedSurvival::Unknown;
         for (const QString &name : grantor.grant.statics) {
             result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, name, uncertain, stamp});
         }
