@@ -848,7 +848,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         return printed;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() || !exists(card)) {
+    // The battlefield and a graveyard (AffectedZone$ Graveyard removals) are the zones a card can lose abilities in.
+    if (!zone || (zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) || !zone->getPlayer() ||
+        !exists(card)) {
         return printed;
     }
     Server_Game *game = zone->getPlayer()->getGame();
@@ -2535,7 +2537,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
             continue;
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
-        if (onTable) {
+        if (onTable || loss.kind != AbilityLossKind::None) {
             const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
             survival = grantedSurvives(loss, change.timestamp, sameLine);
         }

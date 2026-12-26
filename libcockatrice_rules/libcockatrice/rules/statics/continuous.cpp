@@ -222,7 +222,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         }
     }
     // LOSE-ABILITIES: `RemoveAllAbilities$ True` removes abilities in layer 6.
-    const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars);
+    const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars, true);
     if (loseAbilities.present && !loseAbilities.supported()) {
         for (const QString &why : loseAbilities.unsupported) {
             if (!why.startsWith(QLatin1String("valid:")) &&
@@ -555,6 +555,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 bool everyZone = crossZoneType; // the cross-zone type reader works on a card in any named zone
                 // The default zone is never the blocker: a line is applied on the battlefield by its readers.
                 QSet<QString> claimed = {QStringLiteral("Battlefield")};
+                if (loseAbilities.supported() && loseAbilities.zones.names(QStringLiteral("Graveyard"))) {
+                    // The ability-loss walk strips a card in a graveyard of its abilities (Yixlid Jailer).
+                    claimed.insert(QStringLiteral("Graveyard"));
+                }
                 if (zoneGrant.present) {
                     // The zone keyword reader takes Hand / Stack / Graveyard lines; a keyword it cannot run is
                     // already its own `zone-keyword:<K>` reason.

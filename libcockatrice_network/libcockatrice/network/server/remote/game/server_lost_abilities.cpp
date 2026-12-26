@@ -129,6 +129,10 @@ rules::Match evalRemoverOn(const Remover &r,
     if (!targetController) {
         return rules::Match::No;
     }
+    // AffectedZone$: a line that works in a graveyard (Yixlid Jailer) does nothing to a permanent, and the reverse.
+    if (!r.spec.zones.names(serverrules::affectedZoneWordOf(targetZone->getName()))) {
+        return rules::Match::No;
+    }
     if (r.spec.supported() && !r.effect && r.source) {
         // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
         const QString defined = r.ability->param(QStringLiteral("AffectedDefined")).trimmed();
@@ -205,7 +209,10 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         return result;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
+    // A card in a graveyard can lose its abilities too (AffectedZone$ Graveyard); its answer is not cached by card,
+    // since the card changes zone.
+    const bool onTable = zone && zone->getName() == ZoneNames::TABLE;
+    if (!zone || (!onTable && zone->getName() != ZoneNames::GRAVE) || !serverrules::exists(card)) {
         return result;
     }
 
@@ -215,7 +222,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         if (!cache->anyRemoveAllAbilities) {
             return result;
         }
-        if (const auto it = cache->abilityLosses.constFind(card); it != cache->abilityLosses.cend()) {
+        if (const auto it = cache->abilityLosses.constFind(card); onTable && it != cache->abilityLosses.cend()) {
             return *it;
         }
     }
@@ -236,7 +243,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue; // hosted elsewhere (EffectZone$ Command): read from that zone, below
                 }
-                rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
+                rules::LoseAbilitiesStatic spec = ability.has(QStringLiteral("AffectedZone"))
+                                                      ? rules::LoseAbilitiesStatic::parse(ability, face->svars, true)
+                                                      : rules::cachedLoseAbilitiesStatic(*face, ability);
                 if (spec.present) {
                     removers.append(
                         {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});
@@ -386,7 +395,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
     }
-    if (cache) {
+    if (cache && onTable) {
         cache->abilityLosses.insert(card, result);
     }
     return result;
@@ -402,7 +411,7 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     const Server_CardZone *zone = card->getZone();
     if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
-        return result;
+        return result; // a graveyard card's loss is the static walk's alone
     }
     // `Animate | RemoveAllAbilities$ True`: a buff on this permanent takes its abilities away, stamped like a static.
     const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
