@@ -2328,7 +2328,7 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
 static QStringList checkChangeZoneHaunting(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Haunting",  "Origin",    "Destination", "Defined",
-                                          "ValidTgts", "TgtPrompt", "Mandatory"};
+                                          "ValidTgts", "TgtPrompt", "Mandatory",   "Optional"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.param(QStringLiteral("Haunting")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Haunting"));
@@ -2340,9 +2340,16 @@ static QStringList checkChangeZoneHaunting(const ScriptAbility &ability, bool pl
     if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("TriggeredNewCardLKICopy")) {
         reasons.append(QStringLiteral("defined:ChangeZone.Haunting"));
     }
-    const TargetSpec aimed = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
-    if (aimed.players != TargetSpec::None || !aimed.hasCards) {
-        reasons.append(QStringLiteral("valid:ChangeZone.Haunting"));
+    // No ValidTgts$: the untargeted form (Cipher), where the controller picks a creature they control on resolution.
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec aimed = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+        if (aimed.players != TargetSpec::None || !aimed.hasCards) {
+            reasons.append(QStringLiteral("valid:ChangeZone.Haunting"));
+        }
+    }
+    const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+    if (ability.has(QStringLiteral("Optional")) && optional != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Haunting.Optional"));
     }
     return reasons;
 }

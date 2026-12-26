@@ -681,6 +681,13 @@ void offerTriggers(Server_Game *game,
                     break;
                 }
             }
+            // KW-FUSE: a fused spell's trigger names the whole card, a face of its fused script.
+            if (lookup.script->isSplit() && activeFace == lookup.script->cockatriceName()) {
+                if (const auto fused = serverrules::fusedScriptOf(lookup.script)) {
+                    lookup.script = fused;
+                    lookup.face = 0;
+                }
+            }
         }
         // No script, or a split card, where the server doesn't know which half it was.
         if (lookup && lookup.face >= 0) {
@@ -1941,8 +1948,9 @@ void offerTriggers(Server_Game *game,
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 const bool readsHauntedBy =
-                    std::any_of(prep.specs.cbegin(), prep.specs.cend(),
-                                [](const rules::TriggerSpec &judged) { return judged.validCard.readsHauntedBy(); });
+                    std::any_of(prep.specs.cbegin(), prep.specs.cend(), [](const rules::TriggerSpec &judged) {
+                        return judged.validCard.readsHauntedBy() || judged.damageDone.source.card.readsHauntedBy();
+                    });
                 if (readsHauntedBy) {
                     // KW-HAUNT: the card is haunted by this watcher when a haunt link remembers the watcher and
                     // names the card as its host.

@@ -568,13 +568,12 @@ struct RuleFields
                         r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
                         r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn,
                         r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId, r.pendingTurnControls,
-                        r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
+                        r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId, r.turnControlCombatOnly);
     }
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects,
-                        r.textBoxSwaps);
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects, r.textBoxSwaps);
     }
     static auto moments(auto &r)
     {

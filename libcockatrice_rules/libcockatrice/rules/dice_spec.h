@@ -60,6 +60,11 @@ struct DiceSpec
     /// once after the last flip with `Wins` bound to the number of flips won (Forge's FlipCoinEffect). `countSVar` is
     /// `Wins`.
     bool winsOnce = false;
+    /// `ForEachPlayer$ Opponent` on a FlipCoin with Win/Lose branches: one flip per opponent (Mutalith Vortex Beast).
+    /// Like the once-mode above, the Win branch runs once with `Wins` bound to the flips won. The Lose branch runs
+    /// once with the opponents whose flip lost remembered (`Defined$ Remembered`), or with `Losses` bound.
+    bool forEachOpponent = false;
+    bool loseRemembers = false; ///< the Lose branch reads `Remembered`: the losing opponents
     QString loseCountSVar; ///< Win/Lose once-mode: the name the Lose branch reads its count by (`Losses`)
     QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is

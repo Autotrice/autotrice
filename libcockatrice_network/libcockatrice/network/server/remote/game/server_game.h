@@ -1178,14 +1178,17 @@ public:
     /// The seat @p controller may act for because it controls that player's turn, else null.
     Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
     /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.
-    int setPendingTurnControl(int playerId, int controllerId);
+    int setPendingTurnControl(int playerId, int controllerId, bool combatOnly = false);
+    bool pendingTurnControlCombatOnly(int playerId) const;
+    /// CR 722: true while the control of @p playerId's turn in progress covers only its combat phase.
+    bool turnControlIsCombatOnly(int playerId) const;
     int pendingTurnControlSerial(int playerId) const;
     int pendingTurnController(int playerId) const;
     /// CR 722: @p playerId left the game or conceded: forgets the turn control it controls or is controlled by, now
     /// and pending. True if anything changed (the caller resends the state).
     bool dropTurnControlOf(int playerId);
     /// Undo of setPendingTurnControl: puts the entry it replaced back (serial 0: there was none).
-    void restorePendingTurnControl(int playerId, int controllerId, int serial);
+    void restorePendingTurnControl(int playerId, int controllerId, int serial, bool combatOnly = false);
     /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
     Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);

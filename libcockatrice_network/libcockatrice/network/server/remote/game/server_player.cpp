@@ -1952,6 +1952,10 @@ QStringList castableFacesFromHand(const rules::CardScriptLibrary &library, const
             names.append(face.name);
         }
     }
+    // KW-FUSE: a split card with Fuse is also cast as the whole card, both halves together.
+    if (split && rules::fusedFaceOf(*lookup.script)) {
+        names.append(lookup.script->cockatriceName());
+    }
     return names;
 }
 

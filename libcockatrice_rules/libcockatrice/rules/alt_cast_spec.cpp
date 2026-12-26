@@ -141,6 +141,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = JumpStart; // KW-JUMPSTART
     } else if (name == QLatin1String("Aftermath")) {
         spec.kind = Aftermath; // KW-AFTERMATH
+    } else if (name == QLatin1String("Fuse")) {
+        spec.kind = Fuse; // KW-FUSE
     } else if (name == QLatin1String("Plot")) {
         spec.kind = Plot; // KW-PLOT
     } else if (name == QLatin1String("Disturb")) {
@@ -153,7 +155,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         return spec;
     }
 
-    if (spec.kind == Retrace || spec.kind == JumpStart || spec.kind == Aftermath) {
+    if (spec.kind == Retrace || spec.kind == JumpStart || spec.kind == Aftermath || spec.kind == Fuse) {
         // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
         // plus one discard, so there is no cost field to read here.
         if (fields.size() > 1) {
@@ -1309,5 +1311,108 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         return false;
     }
     return readPickBody(part, out, reasons, true);
+}
+namespace
+{
+QString fuseAbilityText(const ScriptAbility &ability, const QString &kind)
+{
+    QString text = kind + QStringLiteral("$ ") + ability.api;
+    for (const auto &pair : ability.params) {
+        text += QStringLiteral(" | ") + pair.first + QStringLiteral("$ ") + pair.second;
+    }
+    return text;
+}
+} // namespace
+
+std::optional<CardFace> fusedFaceOf(const CardScript &script, QString *reason)
+{
+    const auto fail = [reason](const QString &why) -> std::optional<CardFace> {
+        if (reason) {
+            *reason = why;
+        }
+        return std::nullopt;
+    };
+    if (!script.isSplit()) {
+        return fail(QStringLiteral("not a split card"));
+    }
+    const CardFace &left = script.faces[0];
+    const CardFace &right = script.faces[1];
+    if (AltCastSpec::firstSupported(left, AltCastSpec::Fuse).kind == AltCastSpec::None &&
+        AltCastSpec::firstSupported(right, AltCastSpec::Fuse).kind == AltCastSpec::None) {
+        return fail(QStringLiteral("no Fuse"));
+    }
+    const auto spellLine = [](const CardFace &face) {
+        for (const ScriptAbility &ability : face.abilities) {
+            if (ability.kind == QLatin1String("SP")) {
+                return ability;
+            }
+        }
+        return ScriptAbility{};
+    };
+    ScriptAbility first = spellLine(left);
+    const ScriptAbility second = spellLine(right);
+    if (!first.isValid() || !second.isValid()) {
+        return fail(QStringLiteral("a half has no spell ability"));
+    }
+    CardFace face = left;
+    face.name = script.cockatriceName();
+    face.copyFaceFrom.clear();
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    // Right half's SVars join the left's; one name used for two different values is ambiguous.
+    for (auto it = right.svars.cbegin(); it != right.svars.cend(); ++it) {
+        if (face.svars.contains(it.key()) && face.svars.value(it.key()) != it.value()) {
+            return fail(QStringLiteral("the halves use the SVar %1 for different values").arg(it.key()));
+        }
+        face.svars.insert(it.key(), it.value());
+    }
+    const QString rightName = QStringLiteral("FuseRightHalf");
+    if (face.svars.contains(rightName)) {
+        return fail(QStringLiteral("SVar name taken"));
+    }
+    face.svars.insert(rightName, fuseAbilityText(second, QStringLiteral("DB")));
+    // The end of the left half's chain (its SubAbility$ links) takes the right half as its next link.
+    const QString sub = QStringLiteral("SubAbility");
+    QSet<QString> seen;
+    ScriptAbility tail = first;
+    QString tailName;
+    while (tail.has(sub)) {
+        const QString next = tail.param(sub).trimmed();
+        if (!face.svars.contains(next) || seen.contains(next)) {
+            return fail(QStringLiteral("the left half's chain can't be followed"));
+        }
+        seen.insert(next);
+        tailName = next;
+        tail = ScriptAbility::parse(face.svars.value(next));
+    }
+    if (tailName.isEmpty()) {
+        first.params.append({sub, rightName});
+    } else {
+        face.svars.insert(tailName, fuseAbilityText(tail, tail.kind) + QStringLiteral(" | SubAbility$ ") + rightName);
+    }
+    for (ScriptAbility &ability : face.abilities) {
+        if (ability.kind == QLatin1String("SP")) {
+            ability = first;
+            break;
+        }
+    }
+    // Combined characteristics (CR 702.102c): both costs, both sets of types (a sorcery half makes the whole one).
+    face.manaCost = (left.manaCost + QLatin1Char(' ') + right.manaCost).trimmed();
+    QStringList types = left.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &type : right.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (!types.contains(type)) {
+            types.append(type);
+        }
+    }
+    if (types.contains(QLatin1String("Sorcery"))) {
+        types.removeAll(QStringLiteral("Instant"));
+    }
+    face.types = types.join(QLatin1Char(' '));
+    for (const QString &keyword : right.keywords) {
+        if (!face.keywords.contains(keyword)) {
+            face.keywords.append(keyword);
+        }
+    }
+    return face;
 }
 } // namespace rules
