@@ -15,7 +15,8 @@ bool isActivationKind(const QString &keyword)
 {
     static const QStringList kinds = {
         QStringLiteral("Boast"),          QStringLiteral("CountersRemovedToPayGE2"),
-        QStringLiteral("Cycling"),        QStringLiteral("Exhaust"),
+        QStringLiteral("Cycling"),        QStringLiteral("Equip"),
+        QStringLiteral("Exhaust"),
         QStringLiteral("Loyalty"),        QStringLiteral("ManaAbility"),
         QStringLiteral("PowerUp"),        QStringLiteral("SacrificedToPay"),
         QStringLiteral("TapCost"),        QStringLiteral("XCost")};

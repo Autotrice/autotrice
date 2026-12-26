@@ -358,7 +358,8 @@ void noteActivation(Server_Player *player,
                     Server_Card *token,
                     const rules::CardFace &face,
                     const rules::ScriptAbility &ability,
-                    const rules::ActivationRestriction &restriction)
+                    const rules::ActivationRestriction &restriction,
+                    bool equipAbility = false)
 {
     // A mana ability is noted where it is tapped for mana (server_mana). A Mana line that targets or is a loyalty
     // ability is not one (CR 605.1a) and is noted here like any other (#2846).
@@ -384,6 +385,9 @@ void noteActivation(Server_Player *player,
     }
     if (restriction.exhaust) {
         kinds.append(QStringLiteral("Exhaust"));
+    }
+    if (equipAbility) {
+        kinds.append(QStringLiteral("Equip")); // Count$ThisTurnActivated_Activated.Equip, the first-equip alt cost
     }
     bool tapsCards = false;
     for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
@@ -959,7 +963,14 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (restriction.powerUp || restriction.oncePerGame) {
         source->exhaust(restriction.powerUp ? nextExhaustKey(source, exhaustKey) : exhaustKey, token);
     }
-    noteActivation(player, library, source, token, face, ability, restriction);
+    {
+        rules::ScriptAbility keywordAbility;
+        rules::AttachSpec::Equip equipKeyword;
+        const bool equipActivated = abilityIndex >= face.abilities.size() &&
+                                    rules::AttachSpec::activatedAbility(face, abilityIndex, keywordAbility, &equipKeyword) &&
+                                    !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+        noteActivation(player, library, source, token, face, ability, restriction, equipActivated);
+    }
     if (combatNumberUnsure) {
         result.advisory = QStringLiteral("normally only in the turn's first combat");
     }

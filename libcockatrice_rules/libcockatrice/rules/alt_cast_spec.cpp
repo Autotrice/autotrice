@@ -999,6 +999,34 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         }
     }
     const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
+    if (validSA == QLatin1String("Activated.Equip")) {
+        // The first-equip-each-turn form, and only that: every other part must be the one shape the server prices.
+        static const QStringList equipKnown = {"Mode",      "ValidSA",    "ValidPlayer", "Cost",
+                                               "CheckSVar", "SVarCompare", "Condition",   "Description"};
+        for (const auto &pair : line.params) {
+            if (!equipKnown.contains(pair.first)) {
+                out.reasons.append(QStringLiteral("param:") + pair.first);
+            }
+        }
+        const QString condition = line.param(QStringLiteral("Condition")).trimmed();
+        if (line.has(QStringLiteral("Condition")) && condition != QLatin1String("PlayerTurn")) {
+            out.reasons.append(QStringLiteral("param:Condition"));
+        }
+        const QString checkName = line.param(QStringLiteral("CheckSVar")).trimmed();
+        const bool firstOnly =
+            line.param(QStringLiteral("SVarCompare")).trimmed() == QLatin1String("LT1") &&
+            svars.value(checkName).trimmed() == QLatin1String("Count$ThisTurnActivated_Activated.Equip+YouCtrl");
+        if (!firstOnly || line.param(QStringLiteral("Cost")).trimmed() != QLatin1String("0") ||
+            line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+            out.reasons.append(QStringLiteral("validSA:") + validSA);
+        } else if (out.reasons.isEmpty()) {
+            out.firstEquipFree = true;
+            out.firstEquipYourTurnOnly = condition == QLatin1String("PlayerTurn");
+        }
+        out.free = true;
+        out.forOtherSpells = false;
+        return out;
+    }
     if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
         // The shared spell selector judges a `Spell.<prop>` form against the spell being cast (Spell.Samurai is a
         // card property). A form it does not read, or one for an ability, keeps the reason.
