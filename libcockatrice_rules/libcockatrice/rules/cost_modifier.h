@@ -104,6 +104,7 @@ struct CostModifier
     int tallyTimes = 1;     ///< a `/Twice` or `/Times.N` suffix
     QStringList tallyZones; ///< `Battlefield`, `Graveyard`, `Exile`, `Hand`; at least one of the last two
     ValidSelector tallySelector;
+    bool tallyFiltered = false; ///< `TargetedObjectsDistinct$Valid <sel>`: only targets matching tallySelector count
     /// `Color$`: shards removed (reduce) or added (raise), amount times. When set, amount does not add generic mana.
     ManaCost colors;
     /// Raise: the mana shards of `Cost$` (`B`), added once.

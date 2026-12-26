@@ -204,6 +204,11 @@ struct DefinedSpec
 
     static DefinedSpec parse(const QString &value);
 
+    /// The attacked-defender union `TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` (Hellrider):
+    /// the player an attacker attacks, or the planeswalker it attacks instead. Only DealDamage reads it, from an
+    /// attack trigger's record; it is not a DefinedSpec kind.
+    [[nodiscard]] static bool isAttackedDefenderForm(const QString &value);
+
     /// Whether the server can read the form (a ValidCards selector must be fully understood). A StackObject form is
     /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
     [[nodiscard]] bool isSupported() const

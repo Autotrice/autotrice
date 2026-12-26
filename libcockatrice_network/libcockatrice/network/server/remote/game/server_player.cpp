@@ -34,6 +34,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_prerelease_deck_validation.h"
@@ -3564,6 +3565,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
+    if (pending.optionalUntap) {
+        return game->answerOptionalUntap(pending, keys, ges);
+    }
     if (pending.enterTapUnlessLife > 0 || pending.enterTapUnlessReveal) {
         return game->answerEnterTapUnlessLife(pending, keys, ges);
     }
@@ -3710,6 +3714,17 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
     };
 
+    // #3746: a rewind over payments is all or nothing, so the game is kept as it is before the first step.
+    const int eventsBefore = int(ges.getGameEventList().size());
+    std::optional<undoentries::KeptGame> kept;
+    undoentries::PaymentUndo payments;
+    payments.rewind = count > 1;
+    if (payments.rewind && undoentries::anyManaHistory(game)) {
+        payments.stuckPlayers = undoentries::playersWithStuckMana(game);
+        kept.emplace(game);
+    }
+    QList<ResolveRecord> taken;
+
     for (int done = 0; done < count; ++done) {
         const std::shared_ptr<resolvepause::PausedResolve> pausedState =
             paused ? game->getPendingResolve()->paused : nullptr;
@@ -3717,6 +3732,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         const bool maySeeName = record.casterPlayerId == playerId || isJudge();
         if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
+            game->releaseTakenRecords(taken);
             fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
@@ -3724,10 +3740,11 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
-        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
-                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
-                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
-                                                                  : CardEffectResolver::undo(game, record, ges);
+        QString reason = paused ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot
+                             ? undoentries::undoEntryWithPayments(game, record, payments, ges)
+                         : combatDamage ? CombatResolver::undo(game, record, ges)
+                                        : CardEffectResolver::undo(game, record, ges);
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);
@@ -3740,7 +3757,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         if (!reason.isEmpty()) {
             gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
                               QStringLiteral("undo")); // GAP-LOG-3
-            // An undo to a point stops at the blocking record; what was already taken back stays undone.
+            // An undo to a point stops at the blocking record; what was already taken back stays undone, unless
+            // payments are part of it.
+            if (kept && !taken.isEmpty() && payments.seen && kept->putBack()) {
+                taken.clear(); // they are in the history again
+                ges.dropEventsAfter(eventsBefore);
+            }
+            game->releaseTakenRecords(taken);
             event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
             event.set_reason(reason.toStdString());
             enqueueNotice(event, record, maySeeName);
@@ -3753,12 +3776,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
 
         if (!paused) {
-            game->popResolveRecord();
+            taken.append(game->takeResolveRecord());
         }
         event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
         enqueueNotice(event, record, maySeeName);
     }
+    game->releaseTakenRecords(taken);
     undoentries::noteRewind(game);
     return Response::RespOk;
 }
@@ -3978,6 +4002,11 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     bool unsupported = true;
     rules::AltCastSpec spec;
     const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    // Yixlid Jailer: a card in a graveyard with no abilities has no printed Unearth. A granted one is judged by its
+    // own timestamp against the removal (CR 613.7), so it is read before the loss refuses.
+    const AbilityLoss graveLoss = card->getFaceDown() || !game->getAutomateCardEffects()
+                                      ? AbilityLoss{}
+                                      : abilityLossInGraveyardOf(game, *library, card);
     if (card->getFaceDown()) {
         refusal = QStringLiteral("face-down cards are unearthed by hand");
     } else if (!choice.script) {
@@ -3985,16 +4014,25 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     } else if (!choice) {
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
     } else {
-        spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        if (graveLoss.kind == AbilityLossKind::None) {
+            spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        }
         if (spec.kind == rules::AltCastSpec::None) {
             // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
             spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
         }
         if (spec.kind == rules::AltCastSpec::None) {
-            refusal = QStringLiteral("this card has no unearth the server can run");
-            unsupported = false;
-            for (const QString &line : choice.script->faces[choice.face].keywords) {
-                unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+            if (graveLoss.kind == AbilityLossKind::Lost) {
+                refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+                unsupported = false;
+            } else if (graveLoss.kind == AbilityLossKind::Unknown) {
+                refusal = QStringLiteral("%1 may have lost its abilities; unearth it by hand").arg(cardName);
+            } else {
+                refusal = QStringLiteral("this card has no unearth the server can run");
+                unsupported = false;
+                for (const QString &line : choice.script->faces[choice.face].keywords) {
+                    unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+                }
             }
         }
     }
@@ -4912,9 +4950,10 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     PendingResolve pending;
     pending.promptId = game->newPromptId();
     pending.casterId = playerId;
-    pending.responderId = playerId;
+    pending.responderId = result.altPick.responderId >= 0 ? result.altPick.responderId : playerId;
+    pending.spec.responderId = pending.responderId;
     pending.cardId = spell->getId();
-    pending.cardName = result.cardName;
+    pending.cardName = result.altPick.assistStage > 0 ? QString() : result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
     pending.spec.min = result.altPick.convoke || result.altPick.anyNumber
                            ? 0
@@ -4934,6 +4973,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     }
     pending.deadline = game->promptDeadline();
     request.convokePrompt = result.altPick.convoke;
+    request.assistStage = result.altPick.assistStage;
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
     return true;
@@ -5240,6 +5280,67 @@ bool Server_Player::hasPaymentFor(int spellId) const
     });
 }
 
+/// A card's id can come back after an undo, so the payment must also be for this stay on the stack. An ability has only
+/// the one, and an undo that makes its token again doesn't keep the count.
+static bool isPaymentFor(const ManaRecord &record, const Server_Card *spell)
+{
+    return record.kind == ManaRecord::PayCost && record.cardId == spell->getId() &&
+           (record.cardZoneChanges < 0 || record.cardZoneChanges == spell->getZoneChanges() ||
+            spell->getDestroyOnZoneChange());
+}
+
+bool Server_Player::isPaidFor(const Server_Card *spell) const
+{
+    return std::any_of(manaHistory.cbegin(), manaHistory.cend(),
+                       [spell](const ManaRecord &record) { return isPaymentFor(record, spell); });
+}
+
+QString Server_Player::undoNewestMana(GameEventStorage &ges)
+{
+    if (manaHistory.isEmpty()) {
+        return QStringLiteral("there is no mana to undo");
+    }
+    const ManaRecord record = manaHistory.last();
+    const QString problem = ManaTapper::undo(game, this, record, ges);
+    if (problem.isEmpty()) {
+        manaHistory.removeLast();
+    }
+    return problem;
+}
+
+QString Server_Player::newerManaThanPaymentsFor(const QList<Server_Card *> &spells) const
+{
+    if (manaHistory.isEmpty() || std::any_of(spells.cbegin(), spells.cend(), [this](const Server_Card *spell) {
+            return isPaymentFor(manaHistory.last(), spell);
+        })) {
+        return {};
+    }
+    return QStringLiteral("mana was made or spent after %1 was paid for; undo that mana first")
+        .arg(spells.size() == 1 && !spells.first()->getFaceDown() ? spells.first()->getName() : QStringLiteral("it"));
+}
+
+QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, bool newerToo, GameEventStorage &ges)
+{
+    // Looked up first: the undo of a Crew payment takes the ability off the stack.
+    QSet<int> payments;
+    for (const ManaRecord &record : std::as_const(manaHistory)) {
+        if (std::any_of(spells.cbegin(), spells.cend(),
+                        [&record](const Server_Card *spell) { return isPaymentFor(record, spell); })) {
+            payments.insert(record.serial);
+        }
+    }
+    while (!payments.isEmpty()) {
+        const int serial = manaHistory.last().serial;
+        const QString problem = newerToo || payments.contains(serial) ? undoNewestMana(ges)
+                                                                      : QStringLiteral("other mana was spent since");
+        if (!problem.isEmpty()) {
+            return QStringLiteral("its payment can't be taken back: %1").arg(problem);
+        }
+        payments.remove(serial);
+    }
+    return {};
+}
+
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
 {
     recordManaAction(result.record);
@@ -5279,6 +5380,11 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
 Response::ResponseCode
 Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
+    if (pending.casterId != playerId) {
+        // KW-ASSIST: the helper answered; the spell and the payment are the caster's.
+        auto *caster = qobject_cast<Server_Player *>(game->getPlayer(pending.casterId));
+        return caster ? caster->answerAltCostPay(pending, keys, ges) : Response::RespContextError;
+    }
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -5287,7 +5393,20 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     CostPayRequest request = *pending.altCostRequest;
-    if (request.convokePrompt) {
+    if (request.assistStage == 1) {
+        // KW-ASSIST: the caster named a player (or none); a named one is asked how much they pay next.
+        request.assistStage = 0;
+        if (keys.isEmpty()) {
+            request.assistAnswered = true;
+            request.assistAmount = 0;
+        } else {
+            request.assistPayerId = keys.first().mid(1).toInt();
+        }
+    } else if (request.assistStage == 2) {
+        request.assistStage = 0;
+        request.assistAnswered = true;
+        request.assistAmount = keys.isEmpty() ? 0 : keys.first().mid(1).toInt();
+    } else if (request.convokePrompt) {
         // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
         request.convokePrompt = false;
         request.convokeAnswered = true;

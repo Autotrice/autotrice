@@ -82,12 +82,11 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectSta
         << support.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
 }
 
-TEST(T8341ReplacementBodiesDrawP3, DigThenDrawStaysManual)
+TEST(T8341ReplacementBodiesDrawP3, DigThenDrawIsRead)
 {
-    // Aladdin's Lamp: the Dig takes its count from `Count$ChosenNumber`, puts the rest back on top in a random order,
-    // and the draw that follows ends the Effect two links down. The draw gate refuses a Dig that looks at a library a
-    // later link of the same body draws from, and the tail is only stripped after the first link, so the body stays
-    // manual.
+    // Aladdin's Lamp (t8-438d): the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
+    // rest on the bottom in a random order, and the draw that follows ends the Effect two links down. The tail is the
+    // draw gate's to retire after the body, so the whole chain is read.
     const CardFace card = face(QStringLiteral(
         "Name:Aladdin's Lamp\nManaCost:10\nTypes:Artifact\n"
         "A:AB$ Effect | Cost$ XMin1 X T | Name$ Aladdin's Wish | ReplacementEffects$ DrawReplace | SetChosenNumber$ X "
@@ -99,8 +98,7 @@ TEST(T8341ReplacementBodiesDrawP3, DigThenDrawStaysManual)
         "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
         "SVar:X:Count$xPaid\n"));
     const ReplacementSpec spec = replacement(card, card.svars.value(QStringLiteral("DrawReplace")));
-    EXPECT_FALSE(spec.bodySupported(card));
-    EXPECT_STREQ(spec.reason().toStdString().c_str(), "replacement:Draw.AladdinDraw");
+    EXPECT_TRUE(spec.bodySupported(card));
 }
 
 TEST(T8341ReplacementBodiesDrawP3, GrantedFirstDrawEachTurnStaysManual)

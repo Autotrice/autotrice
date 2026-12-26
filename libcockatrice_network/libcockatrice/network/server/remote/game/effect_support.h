@@ -3,6 +3,7 @@
 
 #include "effect_handler.h"
 #include "server_card_effects.h"
+#include "server_rules_support.h"
 #include "server_trigger_offers.h"
 
 #include <QList>
@@ -114,6 +115,10 @@ void undoTurnFaceUpCounters(GameEventStorage &ges,
                             Server_Card *card,
                             const QList<std::pair<QString, int>> &counters);
 
+/// Whether everyone can see @p card where it is. A question that names a card that isn't public sets
+/// PromptSpec::hidesAmounts, so only the player who answers it reads the name.
+bool isPublicCard(const Server_Card *card);
+
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
@@ -190,6 +195,30 @@ bool evalAmount(const QString &text,
                 const EffectPlanContext &ctx,
                 int *out,
                 const Server_Player *readableHand = nullptr);
+
+/// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
+/// is there but can't be worked out (the caller refuses and the effect stays manual).
+inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
+{
+    *present = link.has(QStringLiteral("WithTotalCMC"));
+    *limit = 0;
+    if (!*present) {
+        return true;
+    }
+    return evalAmount(link.param(QStringLiteral("WithTotalCMC")), ctx, limit) && *limit >= 0;
+}
+
+/// The mana value a picked card counts for in a `WithTotalCMC$` bound: X in a cost is 0 off the stack, and a
+/// double-faced card off the stack counts its front face. False when it can't be told (no script): the caller refuses.
+bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value);
+
+/// Bounds the answer of the PickCards @p prompt to a summed mana value of @p limit: each option weighs the mana value
+/// of the matching card in @p cards (same order as the options), and the server refuses an answer over the bound.
+/// False (prompt untouched) when some card's mana value is unknown: the caller refuses so the effect stays manual.
+bool budgetPromptByManaValue(PromptSpec &prompt,
+                             int limit,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards);
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
 /// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the
@@ -453,6 +482,16 @@ int replacedEventBonus(const rules::CardScriptLibrary &library,
                        const Server_Player *player,
                        int eventBit,
                        rules::ReplacementSpec::Kind kind,
+                       const Server_Card **unknownReplacer);
+
+/// How many times @p player's proliferate, or an explore by a creature @p player controls, happens: the product of the
+/// `repeatTimes` of the face-up battlefield `RepeatEventLine`s @p player holds for @p eventBit (1 with none). A line of
+/// that event the server can't apply, or any Effect's, names @p unknownReplacer and the result is 1: the caller
+/// refuses.
+int replacedEventTimes(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
                        const Server_Card **unknownReplacer);
 
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).

@@ -55,10 +55,12 @@ struct PromptSpec
     bool charmMode = false;  ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
+    /// A budget of zero still binds (WithTotalCMC$ 0 takes only cards of mana value 0): PickCards sets this with it.
+    bool budgeted = false;
     /// True when the answered @p keys weigh no more than the budget (always true without one).
     [[nodiscard]] bool withinBudget(const QStringList &keys) const
     {
-        if (budget <= 0) {
+        if (budget <= 0 && !budgeted) {
             return true;
         }
         qint64 total = 0;
@@ -252,6 +254,10 @@ struct PendingResolve
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
+    /// OPTIONAL-UNTAP: the question is whether a held permanent with "You may choose not to untap CARDNAME during your
+    /// untap step" untaps now (PICK_MODE, options `untap` and `keep`). casterId is the controller, cardId the
+    /// permanent. Cancelling or timing out untaps it.
+    bool optionalUntap = false;
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;

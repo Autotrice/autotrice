@@ -224,6 +224,12 @@ struct ReplacementSpec
         /// `Event$ Scry | ... | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Num | VarValue$
         /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
         ScryAmountLine,
+        /// `Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Num | VarValue$ ReplaceCount$Num/Twice>` (Tekuthal) and `Event$ Explore | ActiveZones$ Battlefield
+        /// | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
+        /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
+        /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
+        RepeatEventLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -245,9 +251,11 @@ struct ReplacementSpec
         /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
         /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
         RemoveCounterEvent = 8192,
-        ConniveEvent = 16384,   ///< Connive: a permanent conniving
-        CopySpellEvent = 32768, ///< CopySpell: copies of a spell being made
-        ScryEvent = 65536,      ///< Scry
+        ConniveEvent = 16384,      ///< Connive: a permanent conniving
+        CopySpellEvent = 32768,    ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,         ///< Scry
+        ProliferateEvent = 131072, ///< Proliferate: a player proliferating
+        ExploreEvent = 262144,     ///< Explore: a creature exploring
     };
 
     Kind kind = Unsupported;
@@ -586,6 +594,9 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
+        /// `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True`: only a source that is a spell on the stack
+        /// targeting the line's holder (Bronze Horse). A permanent's own line only.
+        bool spellTargetsHolder = false;
         /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
         bool sharesColorWithSource = false;
         bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
@@ -760,6 +771,9 @@ struct ReplacementSpec
     /// How many more a `ConniveDrawLine` (cards drawn), `CopySpellAmountLine` (copies) or `ScryAmountLine` (cards
     /// looked at) adds. The line covers only its controller's own event.
     int eventBonus = 0;
+
+    /// A `RepeatEventLine` makes its event happen this many times in a row (2: "twice instead").
+    int repeatTimes = 1;
 
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
@@ -1243,7 +1257,7 @@ struct ReplacementSpec
                kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
                kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
                kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
-               kind == ScryAmountLine;
+               kind == ScryAmountLine || kind == RepeatEventLine;
     }
     [[nodiscard]] QString reason() const
     {

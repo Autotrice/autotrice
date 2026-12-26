@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -145,8 +146,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
     // LKI-PAID: an Optional$ Sacrifice with its own SacValid$ is a pick of up to Amount cards (min 0), asked here
     // rather than as the resolver's yes/no, so declining still lets RememberSacrificed$ remember "nothing".
+    // An Optional$ TgtChoose Discard (rules::optionalDiscardPick) is the same "up to NumCards" pick, asked of each
+    // discarding player; a player with an empty hand is asked nothing.
     const bool optionalPick =
-        !discard && link.has(validKey) && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        (!discard && link.has(validKey) && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) ||
+        rules::optionalDiscardPick(link);
     // StrictAmount$ True: exactly Amount$ permanents or none (Giant Opportunity's "you may sacrifice two Foods"). With
     // fewer matching permanents than that the sacrifice does nothing; an Optional$ one is first asked as a yes/no.
     const bool strictAmount = !discard && link.param(QStringLiteral("StrictAmount")).trimmed() == QLatin1String("True");
@@ -458,6 +462,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                     pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                     pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
+                    // `SacValid$ Card.ChosenCard` (a DefinedCost_ChosenCard chain): the card an earlier link chose.
+                    if (remembered.chosenProduced) {
+                        pickFacts.chosenCardKnown = true;
+                        pickFacts.isChosenCard = remembered.chosen.contains(c);
+                    }
                     effectsupport::applySpellChosenType(pickFacts,
                                                         &remembered); // Q3a: a spell's chosen type/colour/name
                     const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
@@ -571,7 +580,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 spec.min = ((optionalPick && !strictAmount) || anyNumber) ? 0 : amount;
                 spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
                 spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
-                            : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                            : discard ? (optionalPick ? QStringLiteral("You may discard up to %1 card(s)").arg(amount)
+                                                      : QStringLiteral("Discard %1 card(s)").arg(amount))
                             : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
                             : destroy ? QStringLiteral("Destroy %1 permanent(s)").arg(amount)
                                       : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
@@ -713,6 +723,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = !destroy;
             step.destroyed = destroy;
+            step.causerId = caster ? caster->getPlayerId() : -1;
             // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
             if (exploit && sourcePermanent && sourcePermanent->getZone() &&
                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {

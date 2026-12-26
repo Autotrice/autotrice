@@ -174,9 +174,6 @@ TEST(KeywordTable, NoByHandRowNamesAKeywordTheServerReads)
             continue;
         }
         EXPECT_FALSE(row.hint.isEmpty()) << row.family.toStdString();
-        if (row.family == QLatin1String("Tribute")) {
-            continue; // the line is read, but with several opponents the server does not ask which one decides
-        }
         for (const char *form : forms) {
             const QString line = row.family + QString::fromLatin1(form);
             const rules::CardFace face = keywordFace(line.toUtf8().constData());
@@ -268,13 +265,11 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
     }
 }
 
-/// With several opponents Tribute is still done by hand, so its card may not show as automated.
-TEST(KeywordTable, TributeIsPartlyAutomated)
+/// With several opponents the controller picks which one decides, so a single Tribute line is fully automated.
+TEST(KeywordTable, TributeIsAutomated)
 {
     const rules::CardFace face = keywordFace("Tribute:2");
-    const auto gaps = rules::keywordGaps(face, rules::checkSupport(face));
-    ASSERT_EQ(gaps.size(), 1);
-    EXPECT_EQ(gaps[0].code, QStringLiteral("manual:partly"));
+    EXPECT_TRUE(rules::keywordGaps(face, rules::checkSupport(face)).isEmpty());
 }
 
 /// The forms of those keywords that the server can't read are still reported.

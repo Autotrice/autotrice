@@ -1121,6 +1121,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         remembered->amount = request.seededRememberedAmount;
         remembered->produced = true;
     }
+    // t8-438d: the number the Effect holding the line stamped (`SetChosenNumber$`), read as `Count$ChosenNumber`.
+    if (request.seededChosenNumber) {
+        remembered->chosenNumber = request.seededChosenNumber;
+    }
     // t5b: a DamageDone body reads the damage it replaces as `ReplaceCount$DamageAmount`: bind it (as `X` too) so
     // the ordinary amount readers can work it out.
     const QMap<QString, QString> boundSvars =
@@ -1467,6 +1471,16 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
             break;
+        }
+        // t8-438d: an Effect's self-exile tail after the body's links: the caller retires the Effect once the body ran.
+        if (request.spec.runChain->retiresEffect && request.effectRetiredByCaller) {
+            const rules::ScriptAbility tail = rules::ScriptAbility::parse(request.face.svars.value(next));
+            if (tail.isValid() && tail.api == QLatin1String("ChangeZone") && tail.params.size() == 3 &&
+                tail.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+                tail.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+                tail.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+                break;
+            }
         }
         if (seen.contains(next)) {
             return refuse(request, link.api, QStringLiteral("this replacement's body loops; resolve it by hand"));

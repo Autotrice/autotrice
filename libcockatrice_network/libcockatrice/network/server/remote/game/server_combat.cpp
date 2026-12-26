@@ -1825,6 +1825,7 @@ void offerBlockTriggers(Server_Game *game,
         event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
+        // noteDefender sets defenderPlayerId, defenderCardId and defenderIsPlaneswalker/defenderIsBattle, as the Attacks path does.
         noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as it was blocked
         // Every live blocker of the attacker, for ValidBlockerAmount$: the offers below are one per (attacker,

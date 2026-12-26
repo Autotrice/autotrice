@@ -96,9 +96,20 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
         QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | EffectZone$ Hand");
     EXPECT_FALSE(reasonsFor(badZone).isEmpty());
 
-    const QString otherAffectedZone =
+    // t8-614a: the graveyard is read (Yixlid Jailer); every other zone stays manual.
+    const QString graveyardZone =
         QStringLiteral("Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Card | RemoveAllAbilities$ True");
-    EXPECT_TRUE(reasonsFor(otherAffectedZone).contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")));
+    EXPECT_TRUE(reasonsFor(graveyardZone).isEmpty()) << reasonsFor(graveyardZone).join(',').toStdString();
+    for (const char *zone : {"Library", "Hand", "Exile", "Stack"}) {
+        const QString otherAffectedZone = QStringLiteral("Mode$ Continuous | AffectedZone$ ") +
+                                          QString::fromLatin1(zone) +
+                                          QStringLiteral(" | Affected$ Card | RemoveAllAbilities$ True");
+        EXPECT_FALSE(reasonsFor(otherAffectedZone).isEmpty()) << zone;
+    }
+    // A graveyard line takes the removal only: a P/T change beside it would apply on the battlefield alone.
+    EXPECT_FALSE(reasonsFor(QStringLiteral("Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Card | "
+                                           "RemoveAllAbilities$ True | AddPower$ 1"))
+                     .isEmpty());
 
     const QString withTypeRemoval =
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "

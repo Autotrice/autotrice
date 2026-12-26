@@ -193,6 +193,8 @@ struct TriggerContext
     bool damageCombat = false; ///< combat damage
     int damageAmount = 0;      ///< how much was dealt (DamageAmount$)
     bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
+    bool causerKnown = false;  ///< Dies events: the player whose spell or ability destroyed it is known
+    bool causerIsYou = false;  ///< Dies events: that player is the watcher's controller
     int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")

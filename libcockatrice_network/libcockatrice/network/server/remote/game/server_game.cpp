@@ -460,6 +460,10 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
 
 void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
 {
+    // OPTIONAL-UNTAP: another question replacing an open untap one must not drop that permanent; it is asked again later.
+    if (rules->pendingResolve && rules->pendingResolve->optionalUntap && !pending.optionalUntap) {
+        rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
+    }
     rules->pendingResolve = pending;
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
@@ -489,22 +493,7 @@ bool namesCard(const QString &text, const QString &name)
     return whole.match(text).hasMatch();
 }
 
-/// Whether everyone can see @p card where it is.
-bool isPublicCard(const Server_Card *card)
-{
-    Server_CardZone *zone = card->getZone();
-    if (!zone || card->getFaceDown()) {
-        return !card->getFaceDown();
-    }
-    const QString name = zone->getName();
-    if (name == QLatin1String(ZoneNames::DECK)) {
-        return zone->getAlwaysRevealTopCard() && !zone->getCards().isEmpty() && zone->getCards().first() == card;
-    }
-    if (name == QLatin1String(ZoneNames::HAND)) {
-        return zone->staticRevealedCardIds().contains(card->getId());
-    }
-    return name != QLatin1String(ZoneNames::SIDEBOARD);
-}
+using effectsupport::isPublicCard;
 
 /// The names in @p text of cards that aren't public (in a hand, a library or a sideboard, or face down), each with the
 /// players who know such a card: its owner, except in their library or face down in exile, and the responder of
@@ -727,6 +716,11 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             ges);
     }
     rules->enterPrompts.closed(this, pending, reason == Event_PromptClosed::ANSWERED, ges);
+    // OPTIONAL-UNTAP: no answer means the permanent untaps as usual; the next held one is asked about.
+    if (pending.optionalUntap && reason != Event_PromptClosed::ANSWERED) {
+        untapOptionalCard(pending, ges);
+        askOptionalUntaps(ges);
+    }
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
@@ -1995,11 +1989,17 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
-        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
-        card->getDestroyOnZoneChange()) {
+        card->isOfferedTrigger() || !card->getCopyOf().isEmpty()) {
         return;
     }
-    const auto lookup = library->find(card->getName());
+    // A token made from a double-faced token script (an Incubator token) turns over like a card; any other token has
+    // no face to turn to.
+    const bool scriptToken = !card->getTokenScript().isEmpty();
+    if (!scriptToken && card->getDestroyOnZoneChange()) {
+        return;
+    }
+    const auto lookup = scriptToken ? rules::CardScriptLibrary::Lookup{library->findToken(card->getTokenScript())}
+                                    : library->find(card->getName());
     if (!lookup) {
         return;
     }
@@ -2922,6 +2922,10 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
     rules->enterPrompts.advance(this, ges);
     openDeferredMiraclePrompt(ges); // a draw a resolve left waiting
+    if (rules->pendingResolve) {
+        return;
+    }
+    askOptionalUntaps(ges);
     if (rules->pendingResolve) {
         return;
     }
@@ -5507,6 +5511,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         untapActivePlayer();
         untapForOtherPlayerStatics();
+        GameEventStorage askGes;
+        askOptionalUntaps(askGes);
+        askGes.sendToGame(this);
     }
     rules->turnStartPending = true;
 }
@@ -5844,7 +5851,89 @@ void Server_Game::holdUntapRestricted()
             }
         }
     }
+    // OPTIONAL-UNTAP: a tapped permanent that "may choose not to untap" is held through the step like the ones above
+    // and its controller is asked afterwards; one already held (Time Vault style, exert, stun) is left alone.
+    rules->optionalUntapAsk.clear();
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card) ||
+                card->getDoesntUntap()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::faceOf(*library, card); // Layer 6 ability loss counts
+            if (!printed || !printed->keywords.contains(
+                                QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
+                continue;
+            }
+            active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                      QStringLiteral("1"));
+            rules->untapHolds.append({activePlayer, card->getId()});
+            rules->optionalUntapAsk.append(card->getId());
+        }
+    }
     ges.sendToGame(this);
+}
+
+void Server_Game::askOptionalUntaps(GameEventStorage &ges)
+{
+    if (!automateCardEffects || !gameStarted || rules->pendingResolve) {
+        return;
+    }
+    auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    while (table && !active->getConceded() && !rules->optionalUntapAsk.isEmpty()) {
+        Server_Card *card = table->getCard(rules->optionalUntapAsk.takeFirst());
+        if (!card || !card->getTapped() || !card->getDoesntUntap()) {
+            continue; // gone, or it is no longer held
+        }
+        PendingResolve pending;
+        pending.promptId = newPromptId();
+        pending.casterId = activePlayer;
+        pending.responderId = activePlayer;
+        pending.cardId = card->getId();
+        pending.cardName = card->getName();
+        pending.optionalUntap = true;
+        pending.deadline = promptDeadline();
+        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.responderId = activePlayer;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Untap %1?").arg(card->getName());
+        pending.spec.options = {{QStringLiteral("untap"), QStringLiteral("Untap it")},
+                                {QStringLiteral("keep"), QStringLiteral("Keep it tapped")}};
+        openPrompt(pending, ges);
+        return;
+    }
+}
+
+void Server_Game::untapOptionalCard(const PendingResolve &pending, GameEventStorage &ges)
+{
+    auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
+    if (!card || owner->getConceded() || !card->getTapped() || !card->getDoesntUntap()) {
+        return;
+    }
+    owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                             QStringLiteral("0"));
+    owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("0"));
+    serverUntapKeptTapped.remove(card->getId());
+    if (!card->getTapped()) {
+        noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+        offerTriggers(ges);
+    }
+}
+
+Response::ResponseCode
+Server_Game::answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (keys.isEmpty() || keys.first() != QLatin1String("keep")) {
+        untapOptionalCard(pending, ges);
+    }
+    askOptionalUntaps(ges);
+    return Response::RespOk;
 }
 
 void Server_Game::releaseUntapHolds()
@@ -5853,6 +5942,19 @@ void Server_Game::releaseUntapHolds()
         return;
     }
     GameEventStorage ges;
+    // OPTIONAL-UNTAP: the step is over with questions still open; no answer means the permanent untaps as usual, so
+    // settle the open one and the queued ones before the holds are cleared (untapOptionalCard needs the hold).
+    const QList<int> queued = rules->optionalUntapAsk;
+    rules->optionalUntapAsk.clear();
+    if (rules->pendingResolve && rules->pendingResolve->optionalUntap) {
+        closePrompt(Event_PromptClosed::STALE, QStringLiteral("the untap step is over"), ges);
+    }
+    for (const int cardId : queued) {
+        PendingResolve settle;
+        settle.casterId = activePlayer;
+        settle.cardId = cardId;
+        untapOptionalCard(settle, ges);
+    }
     for (const auto &[ownerId, cardId] : rules->untapHolds) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -8962,20 +9064,66 @@ const ResolveRecord &Server_Game::resolveRecordAt(int index) const
 void Server_Game::popResolveRecord()
 {
     if (!rules->resolveHistory.isEmpty()) {
-        // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
-        const ResolveRecord &last = rules->resolveHistory.last();
-        if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
-            auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
-            restored->keepAttackersOf(*rules->turnHistory);
-            rules->turnHistory = std::move(restored);
+        releaseEntry(takeResolveRecord());
+    }
+}
+
+ResolveRecord Server_Game::takeResolveRecord()
+{
+    // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
+    const ResolveRecord last = rules->resolveHistory.takeLast();
+    if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
+        auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+        restored->keepAttackersOf(*rules->turnHistory);
+        rules->turnHistory = std::move(restored);
+    }
+    if (last.kind != ResolveRecord::Snapshot) {
+        --rules->resolveDepth;
+    }
+    rules->enterPrompts.dropUndone(this);
+    return last;
+}
+
+void Server_Game::releaseTakenRecords(const QList<ResolveRecord> &taken)
+{
+    for (const ResolveRecord &entry : taken) {
+        releaseEntry(entry);
+    }
+}
+
+struct KeptUndoHistory
+{
+    QList<ResolveRecord> entries;
+    int resolveDepth = 0;
+    QList<Server_Game::ReturnedAs> returnedAs;
+    QStringList sentEffectLines;
+    /// The entries share these and an undo changes them in place, so what they held is kept too.
+    QList<QPair<std::shared_ptr<CombatAdvance>, CombatAdvance>> advances;
+};
+
+std::shared_ptr<const KeptUndoHistory> Server_Game::keepUndoHistory() const
+{
+    auto kept = std::make_shared<KeptUndoHistory>();
+    kept->entries = rules->resolveHistory;
+    kept->resolveDepth = rules->resolveDepth;
+    kept->returnedAs = returnedAs;
+    kept->sentEffectLines = rules->sentEffectLines;
+    for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+        if (entry.advance) {
+            kept->advances.append({entry.advance, *entry.advance});
         }
-        const bool isRecord = last.kind != ResolveRecord::Snapshot;
-        releaseEntry(last);
-        rules->resolveHistory.removeLast();
-        if (isRecord) {
-            --rules->resolveDepth;
-        }
-        rules->enterPrompts.dropUndone(this);
+    }
+    return kept;
+}
+
+void Server_Game::putBackUndoHistory(const KeptUndoHistory &kept)
+{
+    rules->resolveHistory = kept.entries;
+    rules->resolveDepth = kept.resolveDepth;
+    returnedAs = kept.returnedAs;
+    rules->sentEffectLines = kept.sentEffectLines;
+    for (const auto &[advance, held] : kept.advances) {
+        *advance = held;
     }
 }
 

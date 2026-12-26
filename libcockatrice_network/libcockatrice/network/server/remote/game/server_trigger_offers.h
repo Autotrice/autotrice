@@ -60,6 +60,7 @@ struct TriggerEvent
     bool abilitiesLossUnknown = false;
     bool token = false;         ///< destroyed instead of moved (a created token)
     bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there (#2269)
+    int causerId = -1;          ///< Dies events: the player whose spell or ability destroyed it; -1 unknown
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
         false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
@@ -70,10 +71,10 @@ struct TriggerEvent
     /// Vote events: who voted (player ids, in voting order) and what each voted for (a key, parallel to voteVoters).
     QList<int> voteVoters;
     QStringList voteChoices;
-    int rollHighest = -1;   ///< die events: the highest result of the whole roll (TriggerCountMax$Result); -1 unknown
-    int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
-    int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
-                            ///< was (1 = first); -1 when not applicable
+    int rollHighest = -1; ///< die events: the highest result of the whole roll (TriggerCountMax$Result); -1 unknown
+    int rollNumber = -1;  ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
+    int eventAmount = -1; ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
+                          ///< was (1 = first); -1 when not applicable
     int scryBottom = -1; ///< Scry events: cards put on the bottom of the library (`ToBottom$`, TriggerCount$ScryBottom)
     int firstCardInDrawStep =
         -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
@@ -159,9 +160,9 @@ struct TriggerEvent
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
-    bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
-    int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
-    bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstCombat = false;     ///< Phase events: this is the turn's first combat phase (FirstCombat$)
     /// PayCumulativeUpkeep events: the expanded cumulative upkeep was paid (true) or declined (false).
     bool upkeepPaid = false;
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
