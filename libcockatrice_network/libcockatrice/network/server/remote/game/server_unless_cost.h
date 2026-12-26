@@ -23,7 +23,8 @@ inline QList<Server_Card *> unlessTriggeredSourceObjects(const rules::CostPart &
     }
     const QString form = part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector;
     if (rules::DefinedSpec::parse(form).plural) {
-        return event->eventSourcePtrs();
+        // t8-763: a Sacrifice picks one of them, so one that left takes only itself out; Return takes all or none.
+        return part.kind == QLatin1String("Sac") ? event->remainingEventSources() : event->eventSourcePtrs();
     }
     Server_Card *source = event->damageSourcePtr();
     return source ? QList<Server_Card *>{source} : QList<Server_Card *>();
@@ -46,6 +47,22 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
     const QList<Server_Card *> sources = unlessTriggeredSourceObjects(part, event);
     if (sources.isEmpty()) {
         return QStringLiteral("the trigger's source has left the battlefield or is a different object now");
+    }
+    // t8-763: a plural source list is one pick among them, so any one the payer can give up pays it.
+    const bool anyOne = rules::DefinedSpec::parse(part.selector.startsWith(QLatin1String("Card."))
+                                                      ? part.selector.mid(5)
+                                                      : part.selector)
+                            .plural;
+    if (anyOne && part.kind == QLatin1String("Sac")) {
+        for (Server_Card *source : sources) {
+            const Server_CardZone *zone = source->getZone();
+            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+                qobject_cast<Server_Player *>(zone->getPlayer()) == payer &&
+                serverrules::canSacrifice(source, /*forCost=*/true, const_cast<Server_Player *>(payer))) {
+                return {};
+            }
+        }
+        return QStringLiteral("none of the trigger's sources can be sacrificed now");
     }
     for (const Server_Card *source : sources) {
         const Server_CardZone *zone = source->getZone();

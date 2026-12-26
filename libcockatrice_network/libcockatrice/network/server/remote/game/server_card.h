@@ -208,6 +208,8 @@ struct TriggerEventRecord
     [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
+    /// t8-763: the eventSources that are still the same object, each judged alone (one of them is picked).
+    [[nodiscard]] QList<Server_Card *> remainingEventSources() const;
     [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
     /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
     [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
@@ -2844,6 +2846,15 @@ inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
 inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
 {
     return sameObjects(eventSources, eventSourceZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < eventSources.size(); ++i) {
+        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
+    }
+    return result;
 }
 
 inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const

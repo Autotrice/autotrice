@@ -223,7 +223,21 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // nothing is asked.
     QSet<const Server_Card *> namedCards;
     QList<Server_Player *> namedControllers;
-    if (!discard && !sacSelf) {
+    // t8-763: a plural `TriggeredSources` with an Amount$ (a trigger cost's payment link) picks that many of the
+    // named cards among the payer's own.
+    const bool picksSources = !discard && link.has(QStringLiteral("Amount")) &&
+                              rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredSource &&
+                              rules::DefinedSpec::parse(defined).plural;
+    if (picksSources) {
+        const Server_Card *offer = handlerContext.spell;
+        if (offer && offer->isOfferedTrigger()) {
+            for (Server_Card *source : offer->getOfferedEvent().remainingEventSources()) {
+                if (source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    namedCards.insert(source);
+                }
+            }
+        }
+    } else if (!discard && !sacSelf) {
         const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(defined).kind;
         if (definedKind == rules::DefinedSpec::Kind::TriggeredBlocker ||
             definedKind == rules::DefinedSpec::Kind::TriggeredSource) {
@@ -244,7 +258,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
     }
-    QList<Server_Player *> affected = !namedControllers.isEmpty() ? namedControllers
+    QList<Server_Player *> affected = picksSources                  ? QList<Server_Player *>{caster}
+                                      : !namedControllers.isEmpty() ? namedControllers
                                       : sacSelf                   ? QList<Server_Player *>{caster}
                                       : targeted                  ? targetedAffected
                                       : readsOwnTarget            ? definedTargeted
@@ -306,7 +321,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
-        if (!namedCards.isEmpty()) {
+        if (picksSources || !namedCards.isEmpty()) {
             pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
         }
         if (discard) {
@@ -454,7 +469,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     if (m == rules::Match::Yes) {
                         // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it. A
                         // Destroy$ sacrifice destroys the card instead, which that static does not stop.
-                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
+                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/picksSources, caster)) {
                             continue;
                         }
                         candidates.append(c);
@@ -606,6 +621,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } // each part of the sacrificed set
         if (prompts.truncated) {
             break; // the rest of the picks is left for the players (a discard that depends on a draw)
+        }
+        if (picksSources) {
+            // t8-763: CR 603.10, read before it leaves.
+            for (Server_Card *c : chosen) {
+                remembered.paymentSacrificed.append(factsOf(library, c, yours, sourcePermanent && c == sourcePermanent));
+            }
         }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
             Step show{Step::Handler};

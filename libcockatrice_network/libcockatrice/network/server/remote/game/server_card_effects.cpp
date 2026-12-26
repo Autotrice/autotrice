@@ -10025,10 +10025,19 @@ QString runResolveSegment(SegmentContext &seg,
     const auto &paidSacrificed = card->getPaidSacrificed();
     const auto &paidDiscarded = card->getPaidDiscarded();
     std::optional<serverrules::RefCardsScope> sharesRefs;
+    // t8-763: a trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
+    const bool picksPayment =
+        std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+            return link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("Amount")) &&
+                   defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
+        });
     if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
         sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
-                           paidSacrificed ? &*paidSacrificed : nullptr, paidDiscarded ? &*paidDiscarded : nullptr,
-                           nullptr);
+                           paidSacrificed ? &*paidSacrificed
+                           : picksPayment ? &remembered.paymentSacrificed
+                                          : nullptr,
+                           paidDiscarded ? &*paidDiscarded : nullptr, nullptr);
     }
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
