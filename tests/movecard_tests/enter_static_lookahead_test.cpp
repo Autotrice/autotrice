@@ -205,6 +205,8 @@ const char *kScripts[][2] = {
                       "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | "
                       "IsPresent$ Creature.YouCtrl | PresentCompare$ GE3\n"},
     {"dark_hydra", "Name:Test Dark Hydra\nManaCost:B B B B\nTypes:Creature Hydra\nPT:2/2\nK:etbCounter:P1P1:3\n"},
+    {"bronze_hydra", "Name:Test Bronze Hydra\nManaCost:3\nTypes:Artifact Creature Hydra\nPT:2/2\n"
+                     "K:etbCounter:P1P1:3\n"},
     {"altar_hydra", "Name:Test Altar Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:2/2\nK:etbCounter:P1P1:3\n"
                     "S:Mode$ Devotion | ValidPlayer$ You\n"},
     {"uncertain_type",
@@ -1072,6 +1074,35 @@ TEST_F(EnterStaticLookaheadTest, AnEnteringCardThatMakesTheGodACreatureLeavesItI
     resolve(hydra); // devotion 5 with it on the battlefield
     EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
     EXPECT_GE(gapCountFor(QStringLiteral("Test Dark Hydra")), 1); // left to the players
+}
+
+TEST_F(EnterStaticLookaheadTest, AnEnteringCardWithNoColouredSymbolLeavesTheGodAsItIs)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *first = put(players[0], "Test Bronze Hydra", ZoneNames::STACK);
+    resolve(first); // two creatures: it keeps its ability
+    EXPECT_EQ(counter(first, QStringLiteral("P1P1")), 3);
+    put(players[0], "Test Shrine"); // devotion 5: a creature
+    Server_Card *second = put(players[0], "Test Bronze Hydra", ZoneNames::STACK);
+    resolve(second); // four creatures with the God
+    EXPECT_EQ(counter(second, QStringLiteral("P1P1")), 0);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Bronze Hydra")), 0);
+}
+
+TEST_F(EnterStaticLookaheadTest, ACardEnteringForAnotherPlayerDoesNotRaiseTheDevotion)
+{
+    startGame();
+    put(players[0], "Test God"); // devotion 1: not a creature, so its controller has two creatures and not three
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Crowd Remover");
+    Server_Card *hydra = put(players[1], "Test Dark Hydra", ZoneNames::STACK);
+    resolve(hydra, 1); // four black symbols, but not for the God's controller
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 3);
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Dark Hydra")), 0);
 }
 
 TEST_F(EnterStaticLookaheadTest, AnEnteringCardThatRaisesDevotionLeavesTheGodInDoubt)
