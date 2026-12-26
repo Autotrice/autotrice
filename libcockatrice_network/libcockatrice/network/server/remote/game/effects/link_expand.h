@@ -91,6 +91,10 @@ struct ExpansionState
     int rollsPlanned = 0;
     /// Base power / toughness a die-result exchange earlier in this pass has already set, for the next roll to read.
     QHash<const Server_Card *, QPair<int, int>> plannedBasePt = {};
+    /// RollDiceIncrement costs earlier rolls of this pass already planned: per adjuster (counters spent, 1 once its
+    /// once-a-turn use is planned) and per player (life to be paid).
+    QHash<const Server_Card *, QPair<int, int>> plannedAdjust = {};
+    QHash<int, int> plannedLifePaid = {};
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
     QMap<QString, QString> expandedSvars = {};

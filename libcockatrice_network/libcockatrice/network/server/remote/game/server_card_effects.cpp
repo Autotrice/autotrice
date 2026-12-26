@@ -92,6 +92,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -4514,6 +4515,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
     int &rollsPlanned = state.rollsPlanned;
     QHash<const Server_Card *, QPair<int, int>> &plannedBasePt = state.plannedBasePt;
+    QHash<const Server_Card *, QPair<int, int>> &plannedAdjust = state.plannedAdjust;
+    QHash<int, int> &plannedLifePaid = state.plannedLifePaid;
     int &offersPlanned = state.offersPlanned;
     int &randomCharmsPlanned = state.randomCharmsPlanned;
     QMap<QString, QString> &expandedSvars = state.expandedSvars;
@@ -6094,6 +6097,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
         int extraDice = 0;
         QList<const Server_Card *> exchangers; // may each exchange one d6 result with their base P/T
+        QList<QPair<const Server_Card *, rules::RollAdjustStatic>> adjusters; // may each pay to move the result by 1
         if (!dice.isCoin && diceCount > 0) {
             const Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -6120,6 +6124,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
+                for (const rules::ScriptAbility &line : heldFace ? heldFace->statics : QList<rules::ScriptAbility>()) {
+                    const rules::RollAdjustStatic adjust = rules::RollAdjustStatic::parse(line);
+                    if (adjust.isSupported()) {
+                        adjusters.append({permanent, adjust});
+                    } else if (adjust.present) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(permanent), {},
+                                          QStringLiteral("RollDiceIncrement"),
+                                          QStringLiteral("unsupported roll adjustment"), QStringLiteral("resolve"));
+                        refuseRoll(QStringLiteral("%1 changes the result of a die in a way that isn't automated; "
+                                                  "resolve it by hand")
+                                       .arg(nameOf(permanent)));
+                        return;
+                    }
+                }
             }
         }
         for (const Server_Card *exchanger : std::as_const(exchangers)) {
@@ -6128,6 +6146,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 refuseRoll(QStringLiteral("%1 may exchange a result of this roll with its base power or toughness, "
                                           "which isn't automated here; resolve it by hand")
                                .arg(nameOf(exchanger)));
+                return;
+            }
+        }
+        if (!adjusters.isEmpty()) {
+            // Mode$ RollDiceIncrement: the result of a single die may move by 1. Several dice (the one to change
+            // isn't asked), a reroll, an ignored die or an exchange change which result that is.
+            bool clash = dice.rerollResults || diceCount != 1 || extraDice > 0 || dice.ignoreLower > 0 ||
+                         !dice.chosenSVar.isEmpty() || dice.useHighestRoll;
+            clash = clash || !exchangers.isEmpty();
+            if (clash) {
+                refuseRoll(QStringLiteral("%1 may change the result of a die, which isn't automated for this roll; "
+                                          "resolve it by hand")
+                               .arg(nameOf(adjusters.first().first)));
                 return;
             }
         }
@@ -6338,6 +6369,65 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                       .arg(power ? QLatin1Char('P') : QLatin1Char('T'))
                                       .arg(rolled));
             }
+            // Each adjuster may pay its cost to move the single die's result by 1 (any number of times unless it
+            // is limited to once a turn), before anything reads it. The cost is paid when the roll is announced
+            // (the handler), so what earlier rolls of this pass already planned to spend is kept in state.
+            QStringList adjustSets;
+            for (const auto &[holder, adjust] : std::as_const(adjusters)) {
+                const bool counter = adjust.cost == rules::RollAdjustStatic::RemoveCounter;
+                while (kept.size() == 1 && rolledDice.size() == 1) {
+                    QPair<int, int> spent = plannedAdjust.value(holder, QPair<int, int>(0, 0));
+                    if (counter ? holder->getCounter(holder->counterIdForType(QStringLiteral("P1P1"))) - spent.first < 1
+                                : (!serverrules::canPayLife(caster) || !serverrules::canLoseLife(caster) ||
+                                   caster->getLifeTotal() - plannedLifePaid.value(caster->getPlayerId()) < 1)) {
+                        break;
+                    }
+                    if (adjust.oncePerTurn &&
+                        (spent.second > 0 ||
+                         holder->getActivationCount(rules::rollAdjustActivationKey(), game->getTurnEpoch()) > 0)) {
+                        break;
+                    }
+                    const int die = kept.first();
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::PickMode;
+                    spec.text =
+                        counter
+                            ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?").arg(nameOf(holder))
+                            : QStringLiteral("Pay 1 life (%1) to change the result?").arg(nameOf(holder));
+                    spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
+                    // CR 706.2: the result may leave the die's own range.
+                    spec.options.append({QStringLiteral("up"), QStringLiteral("Make it %1").arg(die + 1)});
+                    if (die > 0) { // the event carries unsigned results: a result never goes below 0
+                        spec.options.append({QStringLiteral("down"), QStringLiteral("Make it %1").arg(die - 1)});
+                    }
+                    spec.min = 1;
+                    spec.max = 1;
+                    if (!ask(spec, keys)) {
+                        return;
+                    }
+                    const QString choice = keys.first();
+                    if (choice == QLatin1String("keep")) {
+                        break;
+                    }
+                    const int moved = choice == QLatin1String("up") ? die + 1 : die - 1;
+                    kept[0] = moved;
+                    rolledDice[0] = moved;
+                    diceValues[0] = QString::number(moved);
+                    spent.first += 1;
+                    if (adjust.oncePerTurn) {
+                        spent.second = 1;
+                    }
+                    plannedAdjust.insert(holder, spent);
+                    if (!counter) {
+                        plannedLifePaid[caster->getPlayerId()] += 1;
+                    }
+                    adjustSets.append(QStringLiteral("%1:%2:%3:%4")
+                                          .arg(caster->getPlayerId())
+                                          .arg(holder->getId())
+                                          .arg(counter ? QLatin1Char('C') : QLatin1Char('L'))
+                                          .arg(adjust.oncePerTurn ? 1 : 0));
+                }
+            }
             for (const int one : std::as_const(kept)) {
                 result += one;
             }
@@ -6443,6 +6533,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!stores.isEmpty()) {
                 rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
             }
+            // The adjustments' `playerId:cardId:C|L:once` entries ride in the same param as the base P/T ones.
+            basePtSets.append(adjustSets);
             if (!basePtSets.isEmpty()) {
                 rolled.params.append({rules::rolledBasePtParam(), basePtSets.join(',')});
             }
