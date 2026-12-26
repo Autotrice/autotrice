@@ -136,6 +136,16 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::TargetedObjects;
     } else if (head == QLatin1String("TargetedObjectsDistinct$Amount")) {
         mod.tally = CostModifier::Tally::TargetedObjectsDistinct;
+    } else if (head.startsWith(QLatin1String("TargetedObjectsDistinct$Valid "))) {
+        // "for each creature it targets": the distinct targets that match the selector (players never do).
+        const QString selector = head.mid(30).trimmed();
+        const ValidSelector parsed = ValidSelector::parse(selector);
+        if (selector.isEmpty() || selector.contains(QLatin1Char('$')) || !parsed.unsupported.isEmpty()) {
+            return false;
+        }
+        mod.tally = CostModifier::Tally::TargetedObjectsDistinct;
+        mod.tallySelector = parsed;
+        mod.tallyFiltered = true;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {

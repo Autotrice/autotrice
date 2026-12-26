@@ -513,7 +513,13 @@ struct CostPayRequest
     bool convokeAnswered = false;
     QList<int> convokePicks;
     bool convokePrompt = false; ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
-    bool hasCost = false;       ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
+    /// KW-ASSIST (CR 702.132): the caster named a player (stage 1), who said how much generic mana they pay from their
+    /// own pool (stage 2). Not protocol fields: the server asks with prompts and fills these from the answers.
+    bool assistAnswered = false; ///< both questions are done (a payer of 0 is a valid answer)
+    int assistPayerId = -1;      ///< the player the caster named, -1 for none
+    int assistAmount = 0;        ///< generic mana that player pays
+    int assistStage = 0;  ///< the pending prompt: 1 asks the caster for the player, 2 asks that player for the amount
+    bool hasCost = false; ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     /// F4-S7: what a @c hasCost payment is for, so restricted mana is judged against it: Ability (cycling, unearth: the
     /// card is the source), Foretell or TurnFaceUp (special actions, CR 116). Other leaves every restriction Unknown.
     rules::SpendPurpose::Kind purposeKind = rules::SpendPurpose::Other;
@@ -589,6 +595,8 @@ struct CostPayResult
         bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
         bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
+        int assistStage = 0;    ///< KW-ASSIST: 1 asks the caster which player helps, 2 asks that player how much
+        int responderId = -1;   ///< who answers the question; -1 is the payer
         int count = 1;
         QString text;
         QList<AltPickOption> options;

@@ -916,8 +916,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
                                              !constrained && (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
-        const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
-        if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
+        // WITH-TOTAL-CMC: the found cards' mana values may add up to this at most.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit) || (hasCmcLimit && !each.isEmpty())) {
+            return manual; // an EACH search asks once per type: the limit is on all of them together
+        }
+        const int required = (mustTake && !hasCmcLimit) ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
+        if (!hasCmcLimit && !candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
         } else if (!candidates.isEmpty() &&
                    wanted > 0) { // a count that works out to 0 takes nothing, but still shuffles
@@ -963,6 +969,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 o.cardId =
                     from->getType() == ServerInfo_Zone::HiddenZone ? positionOf(from, card->getId()) : card->getId();
                 prompt.options.append(o);
+            }
+            if (hasCmcLimit) {
+                prompt.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                if (!effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, candidates)) {
+                    return manual; // a card's mana value is unknown: the limit can't be checked
+                }
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
@@ -1394,12 +1406,14 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::Confirm;
         QStringList names;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
+            // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
+            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(card);
         }
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         spec.text = QStringLiteral("Move %1 from your library to %2?")
                         .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
                                                                    ? QStringLiteral("the battlefield")

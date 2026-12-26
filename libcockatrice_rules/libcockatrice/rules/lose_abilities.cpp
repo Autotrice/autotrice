@@ -8,6 +8,7 @@
 #include "script_support.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -44,7 +45,8 @@ bool parseStrippedCdaSide(const QString &side, int &value)
 
 } // namespace
 
-LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+LoseAbilitiesStatic
+LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool anyZone)
 {
     LoseAbilitiesStatic result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -52,10 +54,20 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         return result;
     }
     // A static that works on cards in another zone does not change what is on the battlefield.
+    const AffectedZones zones = AffectedZones::parse(ability);
     if (ability.has(QStringLiteral("AffectedZone")) &&
         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        return result;
+        // Graveyard (alone or with Battlefield) is read by the ability-loss walk: a card in a graveyard has no
+        // abilities. Any other zone has nothing that runs it.
+        const bool readable = anyZone && !zones.all && !zones.words.isEmpty() &&
+                              std::all_of(zones.words.cbegin(), zones.words.cend(), [](const QString &word) {
+                                  return word == QLatin1String("Battlefield") || word == QLatin1String("Graveyard");
+                              });
+        if (!readable) {
+            return result;
+        }
     }
+    result.zones = zones.all ? AffectedZones::parse(ScriptAbility()) : zones;
     result.present = true;
 
     if (ability.param(QStringLiteral("RemoveAllAbilities")).trimmed() != QLatin1String("True")) {
@@ -89,6 +101,15 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
     for (const auto &param : ability.params) {
         if (hiddenKeyword && param.first == QLatin1String("AddHiddenKeyword")) {
             continue;
+        }
+        // A line that works in a graveyard takes only the removal: P/T, types, colours and grants beside it would
+        // apply on the battlefield alone, so they leave the line unsupported.
+        static const QSet<QString> everyZoneKeys = {"Affected", "RemoveAllAbilities", "AffectedZone", "EffectZone",
+                                                    "Secondary"};
+        if (!zones.battlefieldOnly() && !isIgnoredParam(param.first) && !everyZoneKeys.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first, ability)) {
+            hasDisallowedParam = true;
+            break;
         }
         if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
             continue; // NAME-STATIC: the layer 3 name, read by nameInEffect

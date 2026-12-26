@@ -174,23 +174,7 @@ QSet<QString> creatureSubtypesForLimit(const EffectPlanContext &ctx, const Serve
 /// off the stack counts its front face). False when it can't be told (no script).
 bool manaValueForLimit(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
-    if (!ctx.library) {
-        return false;
-    }
-    if (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty() && !card->getFaceDown()) {
-        const auto lookup = ctx.library->find(card->getName());
-        const Server_CardZone *zone = card->getZone();
-        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (lookup && lookup.script->faces.size() == 2 &&
-            (lookup.script->alternateMode == QLatin1String("DoubleFaced") ||
-             (lookup.script->alternateMode == QLatin1String("Modal") && !onTable))) {
-            value = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
-            return true;
-        }
-    }
-    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
-    value = facts.cmc;
-    return facts.cmcKnown;
+    return effectsupport::pickManaValue(ctx, card, value);
 }
 
 bool hasTypeWord(const rules::CardFace *face, const QString &type)
@@ -2465,6 +2449,14 @@ public:
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
             unsupported.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
         }
+        // WITH-TOTAL-CMC: an untargeted pick of the caster's hand, graveyard or library bounds the summed mana value of
+        // the cards it takes (planChosen, planLibrarySearch); no other form reads it.
+        if (picking && !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+            (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
+            unsupported.removeAll(QStringLiteral("zone-param:WithTotalCMC"));
+        }
         // I-009: a targeted link naming the stack takes a spell off it (alone, or with the battlefield).
         const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
         if (stackLink) {
@@ -2697,7 +2689,10 @@ public:
                                       destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
-        const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
+        // Mari, the Killing Quill: the dead creature is exiled with counters (LeaveGraveyardEffect keeps them in
+        // exile).
+        const bool triggeredGraveCounters = triggeredGrave && (destination == QLatin1String(ZoneNames::TABLE) ||
+                                                               destination == QLatin1String(ZoneNames::EXILE));
         // B3: the card's own return from a graveyard (`Defined$ Self`), with or without `AttachedTo$`.
         const bool selfGraveCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::GRAVE) &&
@@ -4313,6 +4308,15 @@ private:
             wanted < 0) {
             return manual;
         }
+        // WITH-TOTAL-CMC: the picked cards' mana values may add up to this at most.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+            return manual;
+        }
+        if (hasCmcLimit && !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
+            return manual; // an EACH pick asks once per type: the limit is on all of them together
+        }
         Server_Player *caster =
             who ? who : ctx.caster; // CHANGEZONE-V5: DefinedPlayer$ names whose zone and choice it is
         Server_CardZone *source = caster ? caster->getZones().value(origin) : nullptr;
@@ -4380,7 +4384,11 @@ private:
                                      });
         const bool rememberedPick =
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+                // T8-799: `IsImprinted` names the cards a Mill link kept on the source (Blanchwood Prowler); it is
+                // read like the remembered cards.
+                return (each.contains(QLatin1String("IsRemembered")) &&
+                        !each.contains(QLatin1String("!IsRemembered"))) ||
+                       (each.contains(QLatin1String("IsImprinted")) && !each.contains(QLatin1String("!IsImprinted")));
             });
         // M2-1 / Q2a: a pick across the holder's hand, graveyard and library reads every zone in `extraZones`.
         const bool graveOrExile = spec.origins.size() == 2 &&
@@ -4472,7 +4480,14 @@ private:
             // The plan is made before anything moves: a remembered card still in the library is one an earlier Mill
             // link is about to put into the graveyard (CR 701.17c).
             if (rememberedPick && ctx.remembered) {
-                for (Server_Card *card : ctx.remembered->cards) {
+                // Imprinted cards join the pool here; the facts loop below sets imprintedKnown / isImprinted for them.
+                QList<Server_Card *> named = ctx.remembered->cards;
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!named.contains(card)) {
+                        named.append(card);
+                    }
+                }
+                for (Server_Card *card : std::as_const(named)) {
                     Server_CardZone *at = card->getZone();
                     if (!at || at->getPlayer() != p) {
                         continue;
@@ -4693,7 +4708,7 @@ private:
             (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
-        const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
+        const bool forced = !spec.atRandom && !hasCmcLimit && mustChoose && candidates.size() <= wanted;
         Server_Player *decider = nullptr;
         // Q2d: a card taken from another player's hand under the caster's control (GainControl$ True) is chosen by the
         // caster, not by the hand's owner.
@@ -4838,6 +4853,14 @@ private:
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
                 }
+                if (hasCmcLimit) {
+                    prompt.min = 0;
+                    prompt.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                    if (!effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, offered)) {
+                        return QStringLiteral("a card's mana value can't be read, so the WithTotalCMC$ limit can't be "
+                                              "checked; resolve it by hand");
+                    }
+                }
                 QStringList keys;
                 if (!askAbout(prompt, offered, keys)) {
                     return {}; // the resolver reports the question, or why the stored answer no longer fits
@@ -4859,6 +4882,20 @@ private:
                 if (chosen.size() > (type + 1) * wanted) {
                     return QStringLiteral("more cards were chosen than the effect allows");
                 }
+            }
+        }
+        if (hasCmcLimit) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                int value = 0;
+                if (!effectsupport::pickManaValue(ctx, picked, value)) {
+                    return QStringLiteral("a chosen card's mana value can't be read, so the WithTotalCMC$ limit can't "
+                                          "be checked");
+                }
+                total += value;
+            }
+            if (total > cmcLimit) {
+                return QStringLiteral("the chosen cards' mana values total %1, more than %2").arg(total).arg(cmcLimit);
             }
         }
         if (minTotalCmc > 0) {
@@ -5075,6 +5112,10 @@ private:
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
                                                        pickCounterType, pickCounterAmount));
+                // A later link reading the remembered card (a declined unless cost sacrificing it) finds it entering.
+                if (spec.rememberChanged && ctx.remembered) {
+                    ctx.remembered->enteringBattlefield.insert(card, enterer);
+                }
                 // A face-down entry shows no name, so the "enters" notice stays out of the log.
                 if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));

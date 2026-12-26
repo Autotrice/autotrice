@@ -81,6 +81,7 @@ enum class DutyMoment;
 struct CombatAdvance;
 struct EffectsBeforeDeaths;
 struct EffectStatic;
+struct TextBoxSwap;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
@@ -88,6 +89,7 @@ struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
 struct RestartRequest;
+struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
 struct ResolveUndoStep;
@@ -294,8 +296,9 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;                                        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;                                    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;     ///< DestroyScope nesting (#2269)
+    int destroyCauser = -1;   ///< the innermost DestroyScope's causer player (-1 unknown)
+    int resolveUndoDepth = 0; ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -684,6 +687,15 @@ public:
     int findResolveRecord(int id) const;
     const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
+    /// popResolveRecord for a rewind that may still be put back: the entry keeps its cards alive until it goes to
+    /// releaseTakenRecords or putBackUndoHistory puts it back. There must be one.
+    ResolveRecord takeResolveRecord();
+    void releaseTakenRecords(const QList<ResolveRecord> &taken);
+    /// What an undo changes and a GameStateSnapshot leaves out: the entries (making a token again renames it in the
+    /// older ones), what came back as what, and the effect lines the clients got last.
+    [[nodiscard]] std::shared_ptr<const KeptUndoHistory> keepUndoHistory() const;
+    /// No entry may have been released since.
+    void putBackUndoHistory(const KeptUndoHistory &kept);
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);
@@ -897,16 +909,20 @@ public:
     class DestroyScope
     {
     public:
-        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        /// @p causerId: the controller of the spell or ability destroying the cards, -1 when not known.
+        explicit DestroyScope(Server_Game *game, bool active = true, int causerId = -1)
+            : game(active ? game : nullptr), savedCauser(game ? game->destroyCauser : -1)
         {
             if (this->game) {
                 ++this->game->destroyDepth;
+                this->game->destroyCauser = causerId;
             }
         }
         ~DestroyScope()
         {
             if (game) {
                 --game->destroyDepth;
+                game->destroyCauser = savedCauser;
             }
         }
         DestroyScope(const DestroyScope &) = delete;
@@ -914,7 +930,13 @@ public:
 
     private:
         Server_Game *game;
+        int savedCauser;
     };
+    /// The player whose spell or ability the live DestroyScope destroys for; -1 when none or not known.
+    int getDestroyCauser() const
+    {
+        return destroyDepth > 0 ? destroyCauser : -1;
+    }
     /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
     bool isDestroying() const
     {
@@ -1286,6 +1308,10 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
+    /// ignored by serverrules::faceOf.
+    QList<TextBoxSwap> &textBoxSwaps();
+    const QList<TextBoxSwap> &textBoxSwaps() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
     /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an

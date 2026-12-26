@@ -325,9 +325,9 @@ inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 {
     return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
            a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
-           a.repeatable == b.repeatable && a.budget == b.budget && a.nameFilter == b.nameFilter &&
-           a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf && a.shownCardIds == b.shownCardIds &&
-           a.shownToAll == b.shownToAll && a.hidesAmounts == b.hidesAmounts &&
+           a.repeatable == b.repeatable && a.budget == b.budget && a.budgeted == b.budgeted &&
+           a.nameFilter == b.nameFilter && a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf &&
+           a.shownCardIds == b.shownCardIds && a.shownToAll == b.shownToAll && a.hidesAmounts == b.hidesAmounts &&
            a.noPromptIfUnanswered == b.noPromptIfUnanswered && rsame(a.options, b.options);
 }
 
@@ -570,7 +570,8 @@ struct RuleFields
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects);
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects,
+                        r.textBoxSwaps);
     }
     static auto moments(auto &r)
     {
