@@ -587,10 +587,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if ((StaticCondition::isGateKey(key, ability) || key == QLatin1String("Station")) &&
                    ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
                     (colorOk && pt.kind == PtStatic::None) || addColorOk ||
-                    (!pt.defining &&
-                     (grantOk || (zoneGrant.supported() && (zoneGrant.stack || zoneGrant.graveyard)) || abilityGrantRuns || goad.supported() ||
-                      loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
-                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
+                    (!pt.defining && (grantOk || (zoneGrant.supported() && (zoneGrant.stack || zoneGrant.graveyard)) ||
+                                      abilityGrantRuns || goad.supported() || loseAbilities.supported() ||
+                                      (ptOnOthers && pt.condition.isSupported()) ||
+                                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (TypeRemoval::isKey(key) && typeGrant.present) {
             // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing. A

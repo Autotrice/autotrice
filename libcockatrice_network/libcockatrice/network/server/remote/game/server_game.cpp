@@ -6728,8 +6728,9 @@ int Server_Game::handSizeLimit(Server_Player *player)
             // A gate (`Condition$ Delirium`) is measured for the static's controller; one that can't be told is off.
             const auto gateHolds = [&](const rules::HandSizeStatic &hs, const rules::CardFace &face,
                                        const Server_Player *controller, const Server_Card *card) {
-                return !hs.condition.conditional || hs.condition.evaluate(hs.condition.measure(
-                                                        boardOf(controller, card), face.svars)) == rules::Match::Yes;
+                return !hs.condition.conditional ||
+                       hs.condition.evaluate(hs.condition.measure(boardOf(controller, card), face.svars)) ==
+                           rules::Match::Yes;
             };
             for (Server_Player *controller : players) {
                 const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);

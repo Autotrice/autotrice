@@ -293,7 +293,6 @@ protected:
         return re ? *re : Response_PayCost();
     }
 
-
     /// Puts one card of each named kind into @p player's graveyard.
     void bury(Server_Player *player, const QStringList &names)
     {
@@ -304,8 +303,7 @@ protected:
 
     bool grantsRetrace(const Server_Card *card)
     {
-        return grantedGraveyardKeywordsOf(game, server.library, card)
-            .keywords.contains(QStringLiteral("Retrace"));
+        return grantedGraveyardKeywordsOf(game, server.library, card).keywords.contains(QStringLiteral("Retrace"));
     }
 };
 
