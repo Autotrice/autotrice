@@ -1654,10 +1654,11 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.colorsKnown = true;
             facts.colors.clear();
         }
+        const bool noManaCost = card->getCopyMods().noManaCost; // an Embalm token (CR 702.128a): mana value 0
         facts.cmcKnown = true;
-        facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+        facts.cmc = noManaCost ? 0 : rules::ManaCost::parse(face->manaCost).manaValue();
         facts.manaCostKnown = true;
-        facts.manaCost = face->manaCost;
+        facts.manaCost = noManaCost ? QString() : face->manaCost;
         if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
             serverrules::applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
         }

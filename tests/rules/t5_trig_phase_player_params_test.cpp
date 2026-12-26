@@ -74,11 +74,11 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
 {
-    // Not a designation: a remembered player's counters stay manual (the most life is read since #2487, the crime
-    // history since #2541, the most-of-type gate since the player-filter slice: each is judged by phaseGateHolds).
-    const QStringList unsupported = {
-        "Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | IsPresent$ Card.Self | "
-        "Execute$ X"};
+    // Not a designation: a remembered player on their own stays manual (their counters are read since t8-771, the
+    // most life since #2487, the crime history since #2541, the most-of-type gate since the player-filter slice: each
+    // is judged by phaseGateHolds).
+    const QStringList unsupported = {"Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered | IsPresent$ Card.Self | "
+                                     "Execute$ X"};
     for (const QString &params : unsupported) {
         const TriggerSpec spec = specOf(params);
         EXPECT_EQ(spec.designation, TriggerSpec::DesignationCondition::None) << params.toStdString();

@@ -216,6 +216,7 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Decayed",
         "Disturb:1 W",
         "Echo:1 R",
+        "Embalm:3 W",
         "Emerge:5 U",
         "Encore:3 U",
         "Firebending:1",

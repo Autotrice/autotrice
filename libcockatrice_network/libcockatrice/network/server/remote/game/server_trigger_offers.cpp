@@ -2375,11 +2375,18 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Dies) {
                         departed = departedCardOf(event);
                     }
+                    // The players an Effect remembers, for a gate that counts their counters.
+                    const QList<int> *effectPlayers = nullptr;
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id == watcher.effectId) {
+                            effectPlayers = &entry.rememberedPlayers;
+                        }
+                    }
                     const rules::Match gate =
                         spec.gate.conditional
                             ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
                                                           watcher.card.data(), entering, &context,
-                                                          departed ? &*departed : nullptr)
+                                                          departed ? &*departed : nullptr, effectPlayers)
                             : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
