@@ -314,11 +314,11 @@ TEST(RememberedTailGuard, AGuardedLinkBetweenTheExileAndTheReturnLeavesTheReturn
     EXPECT_FALSE(guardedeffect::rememberedTailOf(links, 1, 2));
 }
 
-// The remembering exile may be guarded when only its return reads the memory, but not when it counts damage this
-// resolve dealt: that tally is written after the steps.
-TEST(RememberedTailGuard, ADamageCountAfterDamageInTheSameResolveIsNotGuarded)
+// The remembering exile may be guarded when only its return reads the memory. A count of the damage the source dealt
+// is guarded after a plain DealDamage, whose damage the guard adds, but not after damage the resolve doesn't tally.
+TEST(RememberedTailGuard, ADamageCountIsGuardedOnlyAfterDamageTheResolveTallies)
 {
-    const QList<rules::ScriptAbility> links = {
+    QList<rules::ScriptAbility> links = {
         rules::ScriptAbility::parse(QStringLiteral("DB$ DealDamage | Defined$ You | NumDmg$ 1")),
         rules::ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
                                                    "RememberChanged$ True | ConditionCheckSVar$ X | "
@@ -327,6 +327,9 @@ TEST(RememberedTailGuard, ADamageCountAfterDamageInTheSameResolveIsNotGuarded)
                                                    "Destination$ Battlefield"))};
     const QMap<QString, QString> damage = {{"X", "Count$TotalDamageDoneByThisTurn"}};
     const QMap<QString, QString> graveyard = {{"X", "Count$ValidGraveyard Card.YouOwn"}};
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 1, &damage));
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 1, &graveyard));
+    links[0] = rules::ScriptAbility::parse(QStringLiteral("DB$ DamageAll | ValidCards$ Creature | NumDmg$ 1"));
     EXPECT_FALSE(guardedeffect::laterLinksAgree(links, 1, &damage));
     EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 1, &graveyard));
 }

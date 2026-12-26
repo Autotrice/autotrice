@@ -50,13 +50,12 @@ TEST(T8132Branch, ForetoldCountFollowsTheSpellsFlag)
     EXPECT_EQ(expr.evaluate(board), 0);
 }
 
-TEST(T8132Branch, FaramirStaysManual)
+TEST(T8132Branch, FaramirsAttackedYouCountIsRead)
 {
-    // The attacked-you history set also holds attacks on the player's planeswalkers and battles, which CR 508.1k
-    // excludes, so this count is not read: the Branch stays manual rather than guessing.
+    // The count reads the attacks on the player alone, not those on their planeswalkers and battles (CR 508.1k).
     const CountExpr expr =
         CountExpr::parseAmount("PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn", {});
-    EXPECT_FALSE(expr.isSupported());
+    EXPECT_TRUE(expr.isSupported());
     const QString script =
         "Name:F\nManaCost:B\nTypes:Creature Elf\nPT:1/1\n"
         "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigChooseOpp | "
@@ -68,7 +67,7 @@ TEST(T8132Branch, FaramirStaysManual)
         "SVar:TrigBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ D2 | "
         "FalseSubAbility$ D1\nSVar:D2:DB$ Draw | NumCards$ 2\nSVar:D1:DB$ Draw | NumCards$ 1\n"
         "SVar:X:PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn\n";
-    EXPECT_TRUE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+    EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }
 
 TEST(T8132Branch, GrislySigilTargetDealtNoncombatDamageIsRead)
