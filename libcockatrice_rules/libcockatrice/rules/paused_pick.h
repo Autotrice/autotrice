@@ -142,6 +142,24 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
                                  PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported);
 }
 
+/// An `Optional$ True` `Mode$ Hand` Discard of a player group (`Defined$ Player`, `Opponent`, ...): the "may" belongs to
+/// each player in the group, asked one at a time in turn order from the active player (CR 101.4), and a yes discards
+/// that player's whole hand. The caster's own yes/no is skipped; the Discard arm asks each player. `Defined$ You` keeps
+/// the ordinary caster question.
+inline bool optionalHandDiscardEach(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("Discard") ||
+        link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("Hand") || link.has(QStringLiteral("AnyNumber")) ||
+        link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("UnlessType")) ||
+        link.has(QStringLiteral("DefinedCards"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return !defined.isEmpty() && defined != QLatin1String("You") && defined != QLatin1String("ParentTarget") &&
+           PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported;
+}
+
 /// A fixed-count `Repeat` (no stop param, no own targets) whose pass holds an optional discard pick: what the next pass
 /// asks depends on the hands the last pass left, so the resolver plans one pass, runs it, and pauses silently at the
 /// marker before planning the next (the #2900 machinery, with no yes/no question). Every link of the pass must run

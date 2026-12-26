@@ -572,6 +572,23 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
             if (definedMode) {
                 // every named card is discarded: no amount, no pick
+            } else if (wholeHand && rules::optionalHandDiscardEach(link)) {
+                // Each player in the group (turn order from the active player) is asked whether to discard their
+                // hand; a no keeps it. A player with nothing to discard is asked too, so the prompts do not
+                // show who holds cards.
+                PromptSpec confirm;
+                confirm.kind = PromptSpec::Confirm;
+                confirm.responderId = p->getPlayerId();
+                confirm.text = QStringLiteral("Discard your hand?");
+                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Discard")});
+                confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't")});
+                QStringList answer;
+                if (!ask(confirm, answer)) {
+                    return prompts.refusal; // empty when cursor->needed holds the question to ask
+                }
+                if (answer.value(0) != QLatin1String("yes")) {
+                    picked.clear();
+                }
             } else if (wholeHand || unlessTaken) {
                 // nothing more to pick
             } else if (amount == 0 && !anyNumber) {

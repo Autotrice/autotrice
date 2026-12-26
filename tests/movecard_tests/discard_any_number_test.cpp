@@ -59,6 +59,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -127,6 +129,11 @@ const char *kScripts[][2] = {
               "Mode$ TgtChoose | AnyNumber$ True | DiscardValid$ Card.nonLand\n"},
     {"purge2", "Name:Test Purge Optional\nManaCost:U\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | "
                "Mode$ TgtChoose | AnyNumber$ True | Optional$ True\n"},
+    {"wheel", "Name:Test Wheel\nManaCost:U\nTypes:Sorcery\n"
+              "A:SP$ Discard | Mode$ Hand | Defined$ Player | Optional$ True | RememberDiscardingPlayers$ True | "
+              "SubAbility$ DBDraw\n"
+              "SVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 2 | SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -136,6 +143,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Purge", "main");
     deck.addCard("Test Purge Optional", "main");
+    deck.addCard("Test Wheel", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -382,6 +390,75 @@ TEST(DiscardAnyNumberSupportTest, AnyNumberIsSupportedOnlyAsAPlayerPickWithoutAF
               manual);
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ Discard | AnyNumber$ False | Mode$ TgtChoose"))),
               manual);
+}
+
+TEST(DiscardAnyNumberSupportTest, EachPlayerMayDiscardTheirHandIsRead)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral(
+                  "DB$ Discard | Mode$ Hand | Defined$ Player | Optional$ True | RememberDiscardingPlayers$ True"))),
+              QStringList());
+    // Other modes still send the "may" to the caster, so they stay manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  QStringLiteral("DB$ Discard | Mode$ Random | Defined$ Player | Optional$ True"))),
+              QStringList{QStringLiteral("param:Discard.Optional")});
+}
+
+TEST_F(DiscardAnyNumberTest, EachPlayerMayDiscardTheirHandOnlyYesAnswersWheel)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Wheel", ZoneNames::STACK);
+    for (Server_Player *p : players) {
+        place(p, "Test Bear", ZoneNames::HAND);
+        place(p, "Test Bear", ZoneNames::HAND);
+    }
+    const int before[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
+    const int graveBefore[3] = {int(zone(players[0], ZoneNames::GRAVE)->getCards().size()),
+                                int(zone(players[1], ZoneNames::GRAVE)->getCards().size()),
+                                int(zone(players[2], ZoneNames::GRAVE)->getCards().size())};
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the caster: yes
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({1}), Response::RespOk); // the next player: no
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the last player: yes
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), 2);
+    EXPECT_EQ(handSize(players[1]), before[1]);
+    EXPECT_EQ(handSize(players[2]), 2);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), graveBefore[0] + before[0] + 1); // the hand and the spell
+    EXPECT_EQ(int(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveBefore[1]);
+    EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), graveBefore[2] + before[2]);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), before[0]);
+    EXPECT_EQ(handSize(players[1]), before[1]);
+    EXPECT_EQ(handSize(players[2]), before[2]);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), graveBefore[0]);
+    EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), graveBefore[2]);
+}
+
+TEST_F(DiscardAnyNumberTest, EachPlayerMayDiscardTheirHandEveryoneNoDoesNothing)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Wheel", ZoneNames::STACK);
+    const int before[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(answer({1}), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(handSize(players[i]), before[i]);
+    }
 }
 
 TEST_F(DiscardAnyNumberTest, ThePlayerPicksSomeOfTheMatchingCards)
