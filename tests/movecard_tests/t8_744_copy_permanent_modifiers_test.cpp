@@ -108,7 +108,8 @@ const char *kScripts[][2] = {
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"auraench", "Name:Test Legend Aura\nManaCost:1 W\nTypes:Legendary Enchantment Aura\nK:Enchant creature\n"},
     {"typer", "Name:Test Typer\nManaCost:1 W\nTypes:Enchantment\n"
-              "S:Mode$ Continuous | EffectZone$ Battlefield | Affected$ Enchantment.YouCtrl+Legendary | AddType$ Aura | Description$ Legendary enchantments are Auras.\n"},
+              "S:Mode$ Continuous | EffectZone$ Battlefield | Affected$ Enchantment.YouCtrl+Legendary | AddType$ Aura "
+              "| Description$ Legendary enchantments are Auras.\n"},
     {"plainench", "Name:Test Legend Shrine\nManaCost:1 W\nTypes:Legendary Enchantment\n"},
 };
 
