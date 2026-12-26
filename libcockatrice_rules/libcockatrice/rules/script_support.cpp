@@ -1348,6 +1348,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTargetCard = true;       // the targeted permanent (a player target names no card)
             scope.hasTriggeredSourceSA = true;         // the targeting spell or ability
             break;
+        case TriggerSpec::Event::DamagePrevented:
+            scope.hasDamageAmount = true; // the amount prevented
+            break;
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;

@@ -206,9 +206,14 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             }
             const Server_Card *unreadable = nullptr;
             const bool gain = delta > 0;
+            int drawInstead = 0;
             if (gain) {
                 delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable,
-                                                      game->lifeLossCauseController);
+                                                        game->lifeLossCauseController, &drawInstead);
+                if (drawInstead > 0) {
+                    // Nefarious Lich: no life is gained; the player draws that many cards instead.
+                    player->drawCards(ges, drawInstead);
+                }
                 if (delta < 0) {
                     // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
                     // lines apply to it, and it can be locked like any loss.

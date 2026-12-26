@@ -766,6 +766,9 @@ public:
     /// Tallies a DamageDone event for the turn-history damage counts.
     void noteDamageTally(const TriggerEvent &event);
     void notePlayerDamage(int playerId, int amount, bool combat);
+    /// Mode$ DamagePreventedOnce: @p amount damage that would have been dealt to @p playerId was prevented (no event
+    /// for 0).
+    void notePlayerDamagePrevented(int playerId, int amount);
     void noteCountersAdded(const rules::TurnCounters &counters);
     /// The player whose spell or ability is resolving puts its counters; -1: the permanent's controller does.
     int setCounterActor(int playerId);
@@ -1182,6 +1185,10 @@ public:
     bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722: the player controlling @p playerId's turn right now, or -1.
     int turnControllerOf(int playerId) const;
+    /// CR 722.2 / 701.19: the player who makes @p searcher's choices while @p searcher searches their own library
+    /// (Opposition Agent: the controller of the latest-timestamp battlefield static that affects @p searcher), else
+    /// null.
+    Server_Player *searchControllerOf(const Server_Player *searcher) const;
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
     int turnControlledBy(const Server_AbstractParticipant *viewer) const;
