@@ -5480,7 +5480,7 @@ void checkChain(const CardFace &face,
               ability.has(QStringLiteral("RememberPlayed")) ||
               (ability.has(QStringLiteral("Controller")) &&
                ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-            movesRememberedFromLibraryIf(ability) || asksRememberedExileMove(ability) ||
+            movesRememberedFromLibraryIf(ability) || asksExiledCardMove(ability) ||
             (ability.api == QLatin1String("Sacrifice") && ability.has(QStringLiteral("SacValid"))) ||
             ((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
              ability.param(QStringLiteral("ChangeNum")) != QLatin1String("All")) ||

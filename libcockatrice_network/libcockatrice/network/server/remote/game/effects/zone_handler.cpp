@@ -3119,6 +3119,27 @@ public:
             for (const EffectTarget &each : named) {
                 cards.append(each.card);
             }
+            // t8-1039: the "may" about the card an earlier step imprinted and showed in exile. The resolver paused
+            // before this link, so the card is shown and its gate was read on that board; "no" moves nothing.
+            if (rules::asksImprintedExileMove(link) && !cards.isEmpty()) {
+                QStringList names;
+                for (const Server_Card *each : std::as_const(cards)) {
+                    names.append(each->getName());
+                }
+                const QString to = link.param(QStringLiteral("Destination")).trimmed();
+                const QString where = to == QLatin1String("Hand")          ? QStringLiteral("into your hand")
+                                      : to == QLatin1String("Battlefield") ? QStringLiteral("onto the battlefield")
+                                                                           : QStringLiteral("into your graveyard");
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.text = QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where);
+                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                               {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                    return {};
+                }
+            }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
         // T8-778: imprinted cards going to the bottom of the library are placed by the same planner.
