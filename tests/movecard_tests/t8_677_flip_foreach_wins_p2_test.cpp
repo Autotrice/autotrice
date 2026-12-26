@@ -232,7 +232,6 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
-
 };
 
 } // namespace
