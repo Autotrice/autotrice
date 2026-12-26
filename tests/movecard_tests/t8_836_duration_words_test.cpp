@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_duration.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -20,11 +21,13 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -33,14 +36,10 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include "game/effect_duration.h"
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -272,9 +271,9 @@ bool supported(const char *text)
 
 TEST(DurationWordsRules, TheCardsScriptsAreSupported)
 {
-    EXPECT_TRUE(supported(
-        "Name:Test Dusk\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
-        "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"));
+    EXPECT_TRUE(
+        supported("Name:Test Dusk\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+                  "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"));
     EXPECT_TRUE(supported(
         "Name:Test Truce\nManaCost:2\nTypes:Sorcery\nA:SP$ Effect | Stackable$ False | StaticAbilities$ STCantAttack | "
         "Duration$ ThisTurnAndNextTurn\nSVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature\n"));
@@ -383,10 +382,11 @@ TEST_F(DurationWordsTest, AnimateFaceDownBuffUndoesAsOneUnitAndSkipsAFaceUpPerma
 
 TEST(DurationWordsRules, UntilTargetedUntapsNeedsRememberedCards)
 {
-    EXPECT_TRUE(supported("Name:Test Net\nManaCost:2\nTypes:Artifact\nA:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | "
-                          "SubAbility$ DBEffect\nSVar:DBEffect:DB$ Effect | RememberObjects$ Targeted | "
-                          "StaticAbilities$ CantActivate | ForgetOnMoved$ Battlefield | Duration$ UntilTargetedUntaps\n"
-                          "SVar:CantActivate:Mode$ CantBeActivated | ValidCard$ Card.IsRemembered | ValidSA$ Activated\n"));
+    EXPECT_TRUE(
+        supported("Name:Test Net\nManaCost:2\nTypes:Artifact\nA:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | "
+                  "SubAbility$ DBEffect\nSVar:DBEffect:DB$ Effect | RememberObjects$ Targeted | "
+                  "StaticAbilities$ CantActivate | ForgetOnMoved$ Battlefield | Duration$ UntilTargetedUntaps\n"
+                  "SVar:CantActivate:Mode$ CantBeActivated | ValidCard$ Card.IsRemembered | ValidSA$ Activated\n"));
     EXPECT_FALSE(supported("Name:Test Net\nManaCost:2\nTypes:Artifact\nA:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | "
                            "SubAbility$ DBEffect\nSVar:DBEffect:DB$ Effect | StaticAbilities$ CantActivate | "
                            "Duration$ UntilTargetedUntaps\n"
