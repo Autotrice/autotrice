@@ -386,6 +386,14 @@ const char *kScripts[][2] = {
               "Description$ CARDNAME doesn't untap during your untap step.\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"maybetwo", "Name:Test Maybe Two\nManaCost:B\nTypes:Sorcery\n"
+                 "A:SP$ Tap | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBCounter\n"
+                 "SVar:DBCounter:DB$ PutCounter | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | "
+                 "CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"countermode", "Name:Test Counter Mode\nManaCost:U\nTypes:Instant\n"
+                    "A:SP$ Charm | Choices$ DBCounter,DBGain\n"
+                    "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | SpellDescription$ Counter.\n"
+                    "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
     {"shroudbear", "Name:Test Shroud Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
     {"warded", "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
@@ -684,7 +692,9 @@ std::string makeDeck()
                              "Test Kinbearer",
                              "Test Hulk",
                              "Test Elfling",
-                             "Test Inspiration"}) {
+                             "Test Inspiration",
+                             "Test Maybe Two",
+                             "Test Counter Mode"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2119,6 +2129,19 @@ TEST_F(CardEffectsTest, OnlyRefusalsTheServerCausesAreGaps)
     EXPECT_GT(game->gapRecorder().total(), before);
 }
 
+// Every target is optional, so drawing none was legal: the refusal is the server's and stays in the gap log.
+TEST_F(CardEffectsTest, RefusingSeveralOptionalTargetsIsAGap)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Maybe Two", ZoneNames::STACK);
+    const int before = game->gapRecorder().total();
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("draw an arrow")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->gapRecorder().total(), before + 1);
+}
+
 TEST_F(CardEffectsTest, ArrowDeletedByAPhaseChangeIsNoTarget)
 {
     startGame();
@@ -3083,6 +3106,23 @@ TEST_F(PromptTest, CharmPicksOneModeAndRunsOnlyIt)
     EXPECT_EQ(life(players[0]), 44);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Pick"), 1);
+}
+
+// The server offers the targets of a mode chosen on resolve, but can't offer spells: that is a gap, not a missing
+// arrow.
+TEST_F(PromptTest, ChosenCounterModeWithoutAPickIsAGap)
+{
+    startGame();
+    put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Counter Mode", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    const int before = game->gapRecorder().total();
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("draw an arrow")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->gapRecorder().total(), before + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counter Mode"), 1);
 }
 
 TEST_F(PromptTest, CharmNumTwoNeedsBothModes)
