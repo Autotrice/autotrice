@@ -1,8 +1,7 @@
-// Real-card test through the pause (incl. nothing-found) lands with slice b, when the parser accepts the form.
 /** @file t8_carry_dack_a_imprinted_splice_test.cpp
  *  @brief Dack Fayden, Helping Hand, server half: the shared predicate rules::imprintedPoolSplicable and the server's
- *         imprintedRepeatBlocker accept only a pool a `DigUntil | ImprintFound` produced, and the parser still
- *         refuses `RepeatCards$ Card.IsImprinted` (the card stays manual until the parser slice lands).
+ *         imprintedRepeatBlocker accept only a pool a `DigUntil | ImprintFound` produced;
+ *         the parser reads the form through the same predicate.
  *  @ingroup Tests
  */
 
@@ -96,11 +95,11 @@ TEST(T8CarryDackAImprintedSplice, ACardWithNoZoneIsRefused)
               QStringLiteral("repeat:RepeatEach.imprinted-controller-unknown"));
 }
 
-TEST(T8CarryDackAImprintedSplice, ParserStillRefusesTheMemoryPool)
+TEST(T8CarryDackAImprintedSplice, ParserNowReadsTheDigPool)
 {
-    const QMap<QString, QString> svars{{"DBBody", "DB$ ChoosePlayer | Defined$ You | Choices$ Opponent.!IsRemembered"}};
+    const QMap<QString, QString> svars{{"DBDig", kDig + " | SubAbility$ DBRepeat"},
+                                       {"DBRepeat", kMarker},
+                                       {"DBBody", "DB$ Tap | Defined$ Remembered"}};
     const auto plan = rules::RepeatEachPlan::parse(ScriptAbility::parse(kMarker), svars);
-    EXPECT_FALSE(plan.fromImprinted);
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.fromImprinted) << plan.reasons.join(",").toStdString();
 }
