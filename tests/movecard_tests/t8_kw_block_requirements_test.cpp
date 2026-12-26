@@ -125,7 +125,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gorm", "Test Cat"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gorm", "Test Cat", "Test Cat"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -328,4 +328,17 @@ TEST_F(RestrictionTest, BlockCountAdviceChangesNothingBeforeBlockersAreDeclared)
     Server_Card *bear1 = put(players[1], "Test Bear");
     put(players[1], "Test Bear");
     EXPECT_TRUE(issues({attack(gorm, 0, 1, {{1, bear1}})}, false).isEmpty());
+}
+
+TEST_F(RestrictionTest, BlockingOneRequiredAttackerExcusesTheOtherIfAbleAttacker)
+{
+    startGame();
+    Server_Card *cat1 = put(players[0], "Test Cat");
+    Server_Card *cat2 = put(players[0], "Test Cat");
+    Server_Card *bear = put(players[1], "Test Bear");
+    // One blocker can only block one of two "exactly one creature if able" attackers (CR 509.1c).
+    EXPECT_TRUE(issues({attack(cat1, 0, 1, {{1, bear}}), attack(cat2, 0, 1)}, true).isEmpty());
+    EXPECT_TRUE(issues({attack(cat1, 0, 1), attack(cat2, 0, 1, {{1, bear}})}, true).isEmpty());
+    // Nobody blocking at all is still flagged.
+    EXPECT_FALSE(issues({attack(cat1, 0, 1), attack(cat2, 0, 1)}, true).isEmpty());
 }
