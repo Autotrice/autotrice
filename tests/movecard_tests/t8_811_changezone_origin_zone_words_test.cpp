@@ -256,7 +256,8 @@ TEST(T8811OriginWords, BottomOfLibraryRememberedChainStaysRefused)
     if (reasons == QStringList{QStringLiteral("SKIP")}) {
         GTEST_SKIP() << "no Forge card scripts";
     }
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.RememberChanged"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.RememberChanged")))
+        << reasons.join(',').toStdString();
 }
 
 TEST_F(OriginWordsTest, BottomCardOfLibraryGoesToGraveyardAndUndoPutsItBack)
