@@ -357,6 +357,23 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
             out.retiresEffect = true;
             out.body.params.removeIf(
                 [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("SubAbility"); });
+        } else if (!tail.isEmpty()) {
+            // t8-438d: the tail may close a longer chain (Dig, Draw, then the tail): the Effect is still used up once
+            // the body ran. The body keeps its links; the tail link itself is not part of what runs.
+            QSet<QString> walked{tail};
+            ScriptAbility next = ScriptAbility::parse(face.svars.value(tail));
+            while (next.isValid() && out.retiresEffect == false) {
+                const QString step = next.param(QStringLiteral("SubAbility")).trimmed();
+                if (step.isEmpty() || walked.contains(step)) {
+                    break;
+                }
+                walked.insert(step);
+                if (isSelfExileTailValue(face.svars.value(step))) {
+                    out.retiresEffect = true;
+                    break;
+                }
+                next = ScriptAbility::parse(face.svars.value(step));
+            }
         }
     }
     out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
@@ -5233,9 +5250,10 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
     // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
-    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",     "Reveal",
-                                          "NoReveal",         "Defined",          "DestinationZone", "DestinationZone2",
-                                          "LibraryPosition2", "SpellDescription", "StackDescription"};
+    static const QSet<QString> digKeys = {
+        "DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",           "NoReveal",
+        "Defined",          "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription",
+        "StackDescription", "LibraryPosition", "RestRandomOrder",  "SubAbility"};
     static const QSet<QString> digUntilKeys = {"Valid",
                                                "ValidDescription",
                                                "FoundDestination",
@@ -5278,11 +5296,22 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             const QString change = link.param(QStringLiteral("ChangeNum")).trimmed();
             bool changeOk = false;
             const int changeNum = change.toInt(&changeOk);
+            // t8-438d: "look at the top X, keep one on top, the rest on the bottom in a random order, then draw": the
+            // pick goes back on top of the library (`DestinationZone$ Library | LibraryPosition$ 0`), so the Draw
+            // link after it takes it. The pick placement is read only in that one form.
+            const QString pickZone = link.param(QStringLiteral("DestinationZone")).trimmed();
+            const QString pickPos = link.param(QStringLiteral("LibraryPosition")).trimmed();
+            const bool pickOnTop = pickZone == QLatin1String("Library") && pickPos == QLatin1String("0");
+            if ((link.has(QStringLiteral("LibraryPosition")) && !pickOnTop) ||
+                (link.has(QStringLiteral("RestRandomOrder")) &&
+                 link.param(QStringLiteral("RestRandomOrder")).trimmed() != QLatin1String("True"))) {
+                return false;
+            }
             if (!onlyKeys(link, digKeys) || !link.has(QStringLiteral("DigNum")) ||
                 (!zone2.isEmpty() && zone2 != QLatin1String("Graveyard") && zone2 != QLatin1String("Library")) ||
                 (!pos2.isEmpty() && (pos2 != QLatin1String("-1") || zone2 == QLatin1String("Graveyard"))) ||
                 (!change.isEmpty() && change != QLatin1String("All") && !(changeOk && changeNum >= 0)) ||
-                !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty() && !pickOnTop)) {
                 return false;
             }
         }
@@ -5327,6 +5356,10 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            return true;
+        }
+        // t8-438d: the Effect's self-exile tail only ends the Effect; the caller retires it after the body.
+        if (runChain->retiresEffect && isSelfExileTailValue(face.svars.value(next))) {
             return true;
         }
         if (seen.contains(next)) {
