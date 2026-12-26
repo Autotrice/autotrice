@@ -45,6 +45,7 @@ struct CostModifier
         Any,      ///< no specific kind named (e.g. generic `ValidSpell$ Static...`)
         Foretell, ///< `Type$ Foretell` â only discounts the foretell special action
         Plot,     ///< `ValidSpell$ Static.Plotting` only discounts the plot special action
+        Unlock,   ///< `ValidSpell$ Static.Unlock` only prices unlocking a Room door (parse only)
         MorphUp,  ///< `ValidSpell$ Static.MorphUp` â only discounts turning a morph face up
     };
 

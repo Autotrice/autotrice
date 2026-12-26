@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <libcockatrice/card/printing/exact_card.h>
 #include <libcockatrice/utility/card_ref.h>
@@ -29,6 +30,7 @@ private:
     QString annotation;
     QString pt;
     bool doesntUntap = false;
+    QStringList unlockedDoors; ///< the unlocked doors of a Room permanent, as the server reports them
     bool destroyOnZoneChange = false;
     QString color;
 
@@ -209,6 +211,16 @@ public:
     }
 
     void setDoesntUntap(bool _doesntUntap);
+
+    const QStringList &getUnlockedDoors() const
+    {
+        return unlockedDoors;
+    }
+
+    void setUnlockedDoors(const QStringList &doors)
+    {
+        unlockedDoors = doors;
+    }
 
     bool getDestroyOnZoneChange() const
     {

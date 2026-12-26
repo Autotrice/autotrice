@@ -359,9 +359,8 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     bool setCheck = false;
-    if (!svarKey.isEmpty() && (!defined.isEmpty() || !present.isEmpty())) {
-        refuse(QStringLiteral("both")); // the SVar check and a RepeatDefined$/RepeatPresent$ check are not combined
-    } else if (!svarKey.isEmpty()) {
+    // Each given check is validated on its own; the loop goes on only while every one holds.
+    if (!svarKey.isEmpty()) {
         QString why;
         QSet<QString> seen{svarKey};
         CheckShape shape = CheckShape::Value;
@@ -377,7 +376,8 @@ bool checkStop(const ScriptAbility &repeat,
             refuse(why);
         }
         setCheck = shape == CheckShape::Set;
-    } else {
+    }
+    if (!defined.isEmpty() || !present.isEmpty()) {
         if (!defined.isEmpty() && defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted")) {
             refuse(QStringLiteral("defined"));
         } else if (!defined.isEmpty()) {
@@ -395,23 +395,31 @@ bool checkStop(const ScriptAbility &repeat,
     }
     // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent (Forge reads no other key there), RepeatSVarCompare$
     // for RepeatCheckSVar; default GE1
-    const QString compareKey =
-        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
-    const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
-    ConditionCompare parsed;
-    if (!ConditionCompare::parse(compare, parsed)) {
-        refuse(QStringLiteral("compare"));
-    } else if (!parsed.operandSVar.isEmpty()) {
-        // the operand is an SVar name or an inline expression; both are read at the marker, so only a shape that
-        // can't be read there is refused
-        QString why;
-        QSet<QString> seen;
-        const QString body = svars.contains(parsed.operandSVar) ? svars.value(parsed.operandSVar) : parsed.operandSVar;
-        const CheckShape shape = classifyBody(body, read, why, seen, 0);
-        if (shape == CheckShape::Refused) {
-            refuse(QStringLiteral("operand"));
+    QStringList compareKeys;
+    if (!svarKey.isEmpty()) {
+        compareKeys << QStringLiteral("RepeatSVarCompare");
+    }
+    if (!defined.isEmpty() || !present.isEmpty()) {
+        compareKeys << QStringLiteral("RepeatCompare");
+    }
+    for (const QString &compareKey : compareKeys) {
+        const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
+        ConditionCompare parsed;
+        if (!ConditionCompare::parse(compare, parsed)) {
+            refuse(QStringLiteral("compare"));
+        } else if (!parsed.operandSVar.isEmpty()) {
+            // the operand is an SVar name or an inline expression; both are read at the marker, so only a shape
+            // that can't be read there is refused
+            QString why;
+            QSet<QString> seen;
+            const QString body =
+                svars.contains(parsed.operandSVar) ? svars.value(parsed.operandSVar) : parsed.operandSVar;
+            const CheckShape shape = classifyBody(body, read, why, seen, 0);
+            if (shape == CheckShape::Refused) {
+                refuse(QStringLiteral("operand"));
+            }
+            setCheck = setCheck || shape == CheckShape::Set;
         }
-        setCheck = setCheck || shape == CheckShape::Set;
     }
     if (setCheck) {
         // the counted cards must be visible: a card the pass leaves face down in the library or hand can't be filtered
