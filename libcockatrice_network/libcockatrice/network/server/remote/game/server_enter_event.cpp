@@ -25,6 +25,7 @@
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
+#include "server_text_box_swap.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -4200,6 +4201,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         const int effectSourceCount = enterSources.size();
         // t8-996: the grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
         QHash<int, QPair<const Server_Card *, QString>> grantedOrigin;
+        // StaticGrants judges every permanent's ability loss, which is slow when many cards enter. Build it only when a
+        // permanent's text can grant a replacement line; a swapped text box is not in the printed face read below.
+        bool mayGrantLines = !game->textBoxSwaps().isEmpty();
         for (Server_Player *holderPlayer : live) {
             Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
@@ -4210,6 +4214,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
                 if (!holderFace) {
                     continue;
+                }
+                for (const rules::ScriptAbility &line : holderFace->statics) {
+                    mayGrantLines = mayGrantLines || line.has(QStringLiteral("AddReplacementEffect")) ||
+                                    line.has(QStringLiteral("AddReplacementEffects"));
                 }
                 bool holdsLine = false;
                 for (const rules::ScriptAbility &r : holderFace->replacements) {
@@ -4243,9 +4251,11 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
         // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
         // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
-        const StaticGrants grants(game, library, false, false, false, false, true);
-        {
-            if (!grants.empty()) {
+        // A grantor entering together with this card grants nothing yet (CR 614.12), so mayGrantLines need not see it.
+        std::optional<StaticGrants> grants;
+        if (mayGrantLines) {
+            grants.emplace(game, library, false, false, false, false, true);
+            if (!grants->empty()) {
                 for (Server_Player *holderPlayer : live) {
                     Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
                     for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
@@ -4253,7 +4263,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                             holder->getFaceDown() || holder->isOfferedTrigger()) {
                             continue;
                         }
-                        for (const GrantedStatic &granted : grants.of(holder)) {
+                        for (const GrantedStatic &granted : grants->of(holder)) {
                             if (!granted.face || !granted.ability.isValid() ||
                                 (granted.grantor && enteringSet.contains(granted.grantor))) {
                                 continue; // a grantor entering together with this card is not there yet (CR 614.12)
@@ -4527,9 +4537,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
         // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
         // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
-        {
+        if (grants) {
             for (const GrantedStatic &granted :
-                 grants.ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
+                 grants->ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
                 if (!granted.face || !granted.ability.isValid()) {
                     continue;
                 }
