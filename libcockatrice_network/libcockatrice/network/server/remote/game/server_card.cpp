@@ -579,6 +579,11 @@ QList<Server_Card *> Server_Card::getRememberedCards() const
     return sameCards(rules.rememberedCards);
 }
 
+QList<Server_Card *> Server_Card::getRememberedCardsEvenMoved() const
+{
+    return liveCards(rules.rememberedCards);
+}
+
 std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneChangesThen) const
 {
     if (zoneChangesThen < 0) {

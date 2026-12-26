@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
@@ -4734,6 +4735,43 @@ const TriggeredObjectsScope *TriggeredObjectsScope::current()
     return activeTriggeredObjects;
 }
 
+std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game);
+
+std::optional<QList<Server_Card *>>
+storedMemoryCards(const rules::CardScriptLibrary &library, const Server_Card *source, Server_Game *game)
+{
+    if (!source) {
+        return std::nullopt;
+    }
+    if (!source->isRememberedKnown()) {
+        const rules::CardFace *face = source->isRememberedMissed() ? nullptr : faceOf(library, source);
+        if (!face) {
+            return std::nullopt;
+        }
+        const rules::MemoryUse use = rules::memoryUseOf(*face);
+        if (!use.persistsRemembered || use.writerUnsupported) {
+            return std::nullopt;
+        }
+        return QList<Server_Card *>(); // nothing wrote it yet, and every writer is automated: it holds nothing
+    }
+    QList<Server_Card *> cards = source->getRememberedCards();
+    const std::shared_ptr<const rules::TurnHistory> history = turnHistoryFor(game);
+    if (history && !history->castsTruncated) {
+        for (Server_Card *card : source->getRememberedCardsEvenMoved()) {
+            if (cards.contains(card)) {
+                continue;
+            }
+            for (const rules::TurnCast &cast : history->casts) {
+                if (cast.card == reinterpret_cast<quintptr>(card)) {
+                    cards.append(card);
+                    break;
+                }
+            }
+        }
+    }
+    return cards;
+}
+
 std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game)
 {
     const std::shared_ptr<const rules::TurnHistory> history =
@@ -6062,9 +6100,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     // PresentDefined$ Remembered: the cards the source remembers, as the board's facts. A card's ThisTurnCast
     // property is answered from the turn history when the game keeps it.
-    if (source && source->isRememberedKnown()) {
+    const std::optional<QList<Server_Card *>> storedCards =
+        source ? storedMemoryCards(library, source, controller->getGame()) : std::nullopt;
+    if (storedCards) {
         QList<rules::CardFacts> remembered;
-        for (const Server_Card *card : source->getRememberedCards()) {
+        for (const Server_Card *card : *storedCards) {
             if (!card) {
                 continue;
             }
