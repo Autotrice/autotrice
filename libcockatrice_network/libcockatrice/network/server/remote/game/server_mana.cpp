@@ -4332,11 +4332,20 @@ std::optional<int> costTally(const rules::CostModifier &mod,
                 if (!target) {
                     continue;
                 }
-                const auto *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+                // The battlefield zone's player is the permanent's controller; the owner is the card's own owner id.
+                // A card in any other zone is not controlled by anyone and is off the battlefield.
+                const Server_CardZone *targetZone = target->getZone();
+                const bool onBattlefield = targetZone && targetZone->getName() == QLatin1String(ZoneNames::TABLE);
+                const bool youControl = onBattlefield && targetZone->getPlayer() == controller;
                 rules::CardFacts facts =
-                    serverrules::factsOf(library, target, owner == controller, target == source, false, source);
-                facts.ownerKnown = true;
-                facts.youOwn = owner == controller;
+                    serverrules::factsOf(library, target, youControl, target == source, false, source);
+                facts.offBattlefield = !onBattlefield;
+                const int ownerId = target->getOwnerPlayerId();
+                if (ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == controller->getPlayerId();
+                }
                 const rules::Match match = mod.tallySelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return std::nullopt;
