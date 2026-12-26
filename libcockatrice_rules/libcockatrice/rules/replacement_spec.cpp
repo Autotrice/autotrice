@@ -1665,7 +1665,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",    "RetiresEffect"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -3693,11 +3693,33 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // t8-613: DamageSource$ EffectSource is the replacing Effect's own card (Deflecting Palm's damage comes from
         // the spell, not from the source it prevented).
         static const QSet<QString> keys = {"Defined",          "NumDmg",           "SubAbility",
-                                           "SpellDescription", "StackDescription", "DamageSource"};
+                                           "SpellDescription", "StackDescription", "DamageSource",
+                                           "ConditionDefined", "ConditionPresent", "ConditionCompare"};
         static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
-                                          "Opponent", "Player"};
+                                          "Opponent", "Player",         "ReplacedSource"};
         const QString damageSource = link.param(QStringLiteral("DamageSource")).trimmed();
         if (!damageSource.isEmpty() && damageSource != QLatin1String("EffectSource")) {
+            return false;
+        }
+        // t8-831: "if damage from a creature source is prevented this way, deal that much to that creature; from a
+        // noncreature source, to the source's controller" (Comeuppance). The gate reads the damage's own source:
+        // `ConditionDefined$ ReplacedSource | ConditionPresent$ Card.Creature / Card.nonCreature | ConditionCompare$
+        // GE1`.
+        const bool gated = link.has(QStringLiteral("ConditionDefined")) ||
+                           link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionCompare"));
+        if (gated) {
+            const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+            if (link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("ReplacedSource") ||
+                link.param(QStringLiteral("ConditionCompare")).trimmed() != QLatin1String("GE1") ||
+                (present != QLatin1String("Card.Creature") && present != QLatin1String("Card.nonCreature"))) {
+                return false;
+            }
+        }
+        // A card victim is the damaging creature itself, so it is only read behind the creature gate.
+        // The server deals it from the replacing Effect's card, so the link has to say so.
+        if (who == QLatin1String("ReplacedSource") &&
+            (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card.Creature") ||
+             damageSource != QLatin1String("EffectSource"))) {
             return false;
         }
         return onlyKeys(link, keys) && forms.contains(who) &&
