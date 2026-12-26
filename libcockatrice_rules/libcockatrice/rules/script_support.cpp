@@ -8818,7 +8818,8 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Prevent all combat damage that would be dealt to and dealt by CARDNAME.",
                                          // PUMP-SIMPLE-KW: plain keywords with no server reader of their own; the
                                          // pumped card shows them and the trigger each stands for stays with the
-                                         // players, exactly as when printed.
+                                         // players, exactly as when printed. A granted Double team only shows:
+                                         // the trigger is expanded from the printed K: line alone.
                                          "Double team", "Battle cry", "Melee", "Exalted", "Flanking", "Prowess",
                                          // The attack check reads Defender from the effective keyword list
                                          // (server_combat.cpp).
@@ -9882,6 +9883,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
+            }
+        } else if (entry.family == QLatin1String("Double team")) {
+            // KW-DOUBLE-TEAM: CardScript::parse expands the plain keyword into an Attacks trigger conjuring a
+            // duplicate, which the `T:` and effect checks judge. Any parameter is another shape (manual).
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Double team")) {
+                entry.reasons.append(QStringLiteral("keyword:Double team.shape"));
             }
         } else if (entry.family == QLatin1String("Myriad")) {
             // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach

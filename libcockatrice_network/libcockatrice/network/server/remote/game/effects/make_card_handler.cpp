@@ -207,7 +207,9 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
-            name = ctx.sourcePermanent->getName();
+            // A copy of another card is that card (CR 707.2), so its copiable name wins over its own.
+            name = ctx.sourcePermanent->getCopyOf().isEmpty() ? ctx.sourcePermanent->getName()
+                                                              : ctx.sourcePermanent->getCopyOf();
         }
         QStringList chosenNames;
         bool rememberedNames = false;

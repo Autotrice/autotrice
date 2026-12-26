@@ -439,11 +439,37 @@ TEST_F(DoubleTeamGameTest, ACardThatLostTheKeywordDoesNotTriggerAgain)
     recompute();
     // Next combat: the keyword is gone, so attacking offers nothing.
     twins->setTapped(false);
+    twins->setAttacking(false);
+    game->getCombat().clear();
     game->setActivePhase(kDeclareBlockers);
     game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
     for (Server_Card *card : offers(players[0])) {
         EXPECT_NE(card->getOfferedTriggerSource(), twins);
     }
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(DoubleTeamGameTest, ACloneConjuresTheCopiedCardNotItself)
+{
+    startGame();
+    Server_Card *twins = put(players[0], "Test Twins");
+    ASSERT_NE(twins, nullptr);
+    recompute();
+    const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_EQ(offered.size(), 1);
+    // The permanent is a copy of another card by resolution: the duplicate is of the copied card (CR 707.2).
+    twins->setCopyOf(QStringLiteral("Test Bear"));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offered[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<Server_Card *> hand = zone(players[0], ZoneNames::HAND)->getCards();
+    ASSERT_EQ(int(hand.size()), handBefore + 1);
+    EXPECT_EQ(hand.last()->getName(), QStringLiteral("Test Bear"));
 }
 
 } // namespace
@@ -475,6 +501,20 @@ TEST(DoubleTeam, TheKeywordBecomesAnAttackTrigger)
     const QString make = face.svars.value(QStringLiteral("DoubleTeamTrig"));
     EXPECT_TRUE(make.contains(QStringLiteral("DB$ MakeCard")));
     EXPECT_TRUE(make.contains(QStringLiteral("Conjure$ True")));
+}
+
+TEST(DoubleTeam, AMalformedKeywordLineIsNotRecognisedAsRead)
+{
+    const QString text = QStringLiteral("Name:Bad Twins\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\nK:Double team:2\n");
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    QStringList reasons;
+    for (const auto &k : s.keywordLines) {
+        reasons += k.reasons;
+    }
+    EXPECT_TRUE(reasons.contains(QStringLiteral("keyword:Double team.shape")));
+    const rules::FaceSupport good = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(TWINS)).faces[0]);
+    ASSERT_FALSE(good.keywordLines.isEmpty());
+    EXPECT_TRUE(good.keywordLines[0].recognised);
 }
 
 TEST(DoubleTeam, TheTriggerIsSupported)
