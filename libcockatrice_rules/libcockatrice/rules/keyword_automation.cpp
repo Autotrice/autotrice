@@ -113,7 +113,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Sunburst)", K::Read);
     add(R"(Rampage)", K::Read);
     add(R"(Hideaway)", K::Read);
-    add(R"(Embalm)", K::Manual, R"(pay, exile it from the graveyard and make the token copy)");
+    add(R"(Embalm)", K::Read);
     add(R"(Cipher)", K::Manual, R"(encode it on a creature, copy and cast it on combat damage)");
     add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
     add(R"(Unleash)", K::Read);
