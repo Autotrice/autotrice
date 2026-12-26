@@ -5028,6 +5028,11 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         ability.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True")) {
         base.remembersPlayers = true;
     }
+    // FOREACH-OPPONENT: a FlipCoin with ForEachPlayer$ Opponent leaves the opponents who lost their flip remembered for
+    // its Lose branch (dice_handler / server_card_effects).
+    if (ability.api == QLatin1String("FlipCoin") && ability.has(QStringLiteral("ForEachPlayer"))) {
+        base.remembersPlayers = true;
+    }
     // BID-LIFE: the high bidder is the remembered player of the BidSubAbility$ chain (bid_life_expand.h).
     if (ability.api == QLatin1String("BidLife")) {
         base.remembersPlayers = true;
@@ -6473,7 +6478,8 @@ void checkChain(const CardFace &face,
     // Remembered-without-producer check sits here instead.
     if (ability.api == QLatin1String("DealDamage") &&
         DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Remembered &&
-        !flow.remembers && !readsStoredMemory(face)) {
+        !flow.remembers && !flow.remembersPlayers && !readsStoredMemory(face)) {
+        // FOREACH-OPPONENT: the opponents a FlipCoin ForEachPlayer$ remembered are the damaged players.
         reasons.append(QStringLiteral("defined:DealDamage.Remembered-without-producer"));
     }
     // S4c2: `DiscardValid$ Card.IsRemembered` picks among the cards an earlier link remembered.
