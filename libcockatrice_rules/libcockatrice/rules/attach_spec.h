@@ -140,7 +140,7 @@ struct AttachSpec
 
     /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
     /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
-    static ScriptAbility equipAsAbility(const Equip &equip);
+    static ScriptAbility equipAsAbility(const Equip &equip, const QString &subAbility = {});
 
     /// The activated ability numbered @p index on @p face. Numbers below face.abilities.size() are the `A:`
     /// lines; the Equip keywords follow them in keyword order (the face's equips), so Command_ActivateAbility
