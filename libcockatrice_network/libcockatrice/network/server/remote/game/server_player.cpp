@@ -3293,8 +3293,8 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         spell->setExtraCostChoice(index);
         if (const serverrules::FaceChoice chosenFace =
                 serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
-            // KW-BARGAIN / KW-TEAMWORK / CASUALTY: "Don't pay" is final. "Pay" is only the plan: CostPayer records it
-            // once the sacrifice or the tap is made. Without that it stays unknown, never paid.
+            // KW-BARGAIN / KW-TEAMWORK / CASUALTY / CONSPIRE: "Don't pay" is final. "Pay" is only the plan: CostPayer
+            // records it once the sacrifice or the tap is made. Without that it stays unknown, never paid.
             const rules::ExtraCostChoice answered =
                 rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
             if (answered.teamworkPower > 0) {

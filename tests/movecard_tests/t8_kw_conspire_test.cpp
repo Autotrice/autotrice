@@ -487,7 +487,7 @@ TEST_F(T8KwConspireTest, TapTwoSharedColorCreaturesAndTheSpellIsCopied)
     EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "Don't pay");
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
-    EXPECT_EQ(spell->getBargained(), 0) << "nothing is tapped yet";
+    EXPECT_EQ(spell->getBargained(), -1) << "nothing is tapped yet";
 
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
@@ -537,7 +537,7 @@ TEST_F(T8KwConspireTest, UndoingThePaymentUntapsAndClearsTheRecord)
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
     EXPECT_FALSE(rat1->getTapped());
     EXPECT_FALSE(rat2->getTapped());
-    EXPECT_EQ(spell->getBargained(), 0) << "no tap, no copy";
+    EXPECT_EQ(spell->getBargained(), -1) << "nothing is tapped any more";
 }
 
 // Only one creature that shares the color: the payment can't be made and records nothing.
@@ -555,8 +555,9 @@ TEST_F(T8KwConspireTest, OneSharedColorCreatureIsNotEnough)
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
     pay(p, spell, payGes);
-    EXPECT_EQ(spell->getBargained(), 0);
+    EXPECT_EQ(spell->getBargained(), -1) << "never paid";
     EXPECT_FALSE(rat->getTapped());
+    EXPECT_NE(game->getPendingResolve(), nullptr) << "the question is open again, so \"Don't pay\" is still possible";
 }
 
 // Declining: nothing is tapped and no copy is made.
@@ -571,6 +572,7 @@ TEST_F(T8KwConspireTest, DecliningTapsNothingAndMakesNoCopy)
     ASSERT_NE(spell, nullptr);
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {1}, ansGes), Response::RespOk);
+    EXPECT_EQ(spell->getBargained(), 0);
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
     const Paid paid = pay(p, spell, payGes);

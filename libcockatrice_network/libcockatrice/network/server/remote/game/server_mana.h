@@ -159,7 +159,7 @@ struct ManaRecord
     };
     QList<UnattachedForCost> unattachedForCost;
     bool optionalCostRecorded = false; ///< PayCost: the payment made the bargain or casualty sacrifice or the teamwork
-                                       ///< tap; undoing it clears that
+                                       ///< or conspire tap; undoing it clears that
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool mutateRecorded =
@@ -580,7 +580,8 @@ struct CostPayResult
     rules::ManaPool restrictedPool; ///< floating mana whose restriction forbids this payment
     bool xCharged = false;          ///< the cost had X and the request's x is in the plan
     int xValue = 0;
-    bool optionalCostCharged = false; ///< the bargain or casualty sacrifice or the teamwork tap is in the plan
+    bool optionalCostCharged =
+        false; ///< the bargain or casualty sacrifice or the teamwork or conspire tap is in the plan
     bool optionalCostGone = false;    ///< Refused: nothing is left to pay that optional cost with
     bool giftCharged = false;     ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
     int giftValue = -1;

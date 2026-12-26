@@ -571,9 +571,10 @@ struct CardRulesState
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
-    /// KW-BARGAIN / CASUALTY, server-only: whether the optional sacrifice was paid (-1: not known, 0: no, 1: yes). Yes
-    /// only once CostPayer made it, or the caster said so as the spell resolved; an answer "sacrifice" that isn't paid
-    /// yet is only in extraCostChoice. Z, R as timesKicked; U: whole-struct snapshot, and the payment's undo.
+    /// KW-BARGAIN / CASUALTY / CONSPIRE, server-only: whether the optional sacrifice (Conspire: the tap) was paid (-1:
+    /// not known, 0: no, 1: yes). Yes only once CostPayer made it, or the caster said so as the spell resolved; an
+    /// answer "pay" that isn't paid yet is only in extraCostChoice. Z, R as timesKicked; U: whole-struct snapshot, and
+    /// the payment's undo.
     int bargained = -1;
     /// KW-TEAMWORK, server-only: whether the teamwork additional cost (tap creatures) was paid (-1: not known, 0: no,
     /// 1: yes), recorded as bargained is. Z, R, U as bargained.
