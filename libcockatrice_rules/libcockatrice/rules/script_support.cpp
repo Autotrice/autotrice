@@ -4831,6 +4831,28 @@ static bool tailRunsStraight(const CardFace &face, const ScriptAbility &ability)
     return true;
 }
 
+/// t8-777: whether the `ReturnAbility$` chain at SVar @p name runs as the trigger a returned card raises: it reads that
+/// card (TriggeredCard and kin) and picks no target. A missing SVar is refused by the parameter check.
+bool returnAbilityRuns(const CardFace &face, const QString &name)
+{
+    if (!face.svars.contains(name)) {
+        return true;
+    }
+    QSet<QString> seen;
+    for (QString link = name; !link.isEmpty() && !seen.contains(link);) {
+        seen.insert(link);
+        const ScriptAbility ability = ScriptAbility::parse(face.svars.value(link));
+        if (!ability.isValid() || ability.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
+        link = ability.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    TriggerScope scope;
+    scope.hasTriggeredCard = true;
+    scope.hasTriggeredNewCard = true;
+    return checkAbilityChain(face, ScriptAbility::parse(face.svars.value(name)), scope).isEmpty();
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -5792,6 +5814,10 @@ void checkChain(const CardFace &face,
               face.svars.value(xVar).trimmed() == QLatin1String("TriggerRemembered$CardPower"))) {
             reasons.append(QStringLiteral("valid:cmcLEX"));
         }
+    }
+    if (ability.api == QLatin1String("ChangeZone") && ability.has(QStringLiteral("ReturnAbility")) &&
+        !returnAbilityRuns(face, ability.param(QStringLiteral("ReturnAbility")).trimmed())) {
+        reasons.append(QStringLiteral("param:ChangeZone.ReturnAbility"));
     }
     if (ability.api == QLatin1String("ImmediateTrigger")) {
         const QString condDefined = ability.param(QStringLiteral("ConditionDefined")).trimmed();

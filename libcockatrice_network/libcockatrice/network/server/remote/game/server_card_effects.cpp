@@ -2306,6 +2306,35 @@ QString namedTargetController(Server_Player *caster,
     return {};
 }
 
+/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$: read from whose zone each
+/// card is in (one target per player is the same check as different controllers). Shared by every path that fixes a
+/// link's targets (arrows, the controller's pick from a prompt, a random pick), so none can take a set the card
+/// forbids. Empty when the set is fine.
+QString controllerSetReason(const rules::ScriptAbility &link, const QList<Target> &targets)
+{
+    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
+    const bool different =
+        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
+    if ((same || different) && targets.size() > 1) {
+        QSet<const Server_Player *> controllers;
+        for (const Target &each : targets) {
+            const Server_Player *who = each.card ? each.controller : each.player;
+            if (!who) {
+                return QStringLiteral("can't tell who controls one of the targets; resolve it by hand");
+            }
+            if (different && controllers.contains(who)) {
+                return QStringLiteral("this spell's targets must have different controllers; change an arrow");
+            }
+            controllers.insert(who);
+        }
+        if (same && controllers.size() > 1) {
+            return QStringLiteral("this spell's targets must share one controller; change an arrow");
+        }
+    }
+    return {};
+}
+
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
 /// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
@@ -2365,27 +2394,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$: read from whose zone
-    // each card is in (one target per player is the same check as different controllers).
-    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
-    const bool different =
-        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
-    if ((same || different) && targets.size() > 1) {
-        QSet<const Server_Player *> controllers;
-        for (const Target &each : targets) {
-            const Server_Player *who = each.card ? each.controller : each.player;
-            if (!who) {
-                return QStringLiteral("can't tell who controls one of the targets; resolve it by hand");
-            }
-            if (different && controllers.contains(who)) {
-                return QStringLiteral("this spell's targets must have different controllers; change an arrow");
-            }
-            controllers.insert(who);
-        }
-        if (same && controllers.size() > 1) {
-            return QStringLiteral("this spell's targets must share one controller; change an arrow");
-        }
+    if (const QString reason = controllerSetReason(link, targets); !reason.isEmpty()) {
+        return reason;
     }
     // TargetsWithoutSameCreatureType$ True: the arrows name creatures of pairwise different creature types.
     if (const QString reason = sharedCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
@@ -7312,6 +7322,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
             }
+            if (card->getOfferedEvent().returnedFromExile) { // t8-777: the returned card is the triggered card
+                triggerScope.hasTriggeredCard = true;
+                triggerScope.hasTriggeredNewCard = true;
+            }
             // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
             // (`TriggerRememberAmount`), so it alone marks the chain as remembering a number.
             if (card->getOfferedEventRememberedAmount() >= 0) {
@@ -8218,6 +8232,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             const int count = lo == hi ? hi : lo + int(rng->rand(0, hi - lo));
                             picked = pickRandomTargets(candidates, count);
+                            if (const QString reason = controllerSetReason(link, picked); !reason.isEmpty()) {
+                                return reason;
+                            }
                         } else {
                             PromptSpec spec;
                             spec.kind = PromptSpec::PickCards;
@@ -8255,6 +8272,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 if (keys.contains(key)) {
                                     picked.append(each);
                                 }
+                            }
+                            // The pick is checked as arrows are (a prompt answer is untrusted input).
+                            if (const QString reason = controllerSetReason(link, picked); !reason.isEmpty()) {
+                                return reason;
                             }
                         }
                     } else if (range.min > 0) {
@@ -8490,6 +8511,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                         found = pickRandomTargets(candidates, int(assigned.at(i).size()));
+                        if (const QString reason = controllerSetReason(rangeLink, found); !reason.isEmpty()) {
+                            return reason;
+                        }
                         if (found.size() < assigned.at(i).size()) {
                             return QStringLiteral("not enough legal targets to pick at random; resolve it by hand");
                         }
