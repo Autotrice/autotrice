@@ -3111,7 +3111,11 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
-                       !triggerPlayer && !ownTarget) {
+                       !triggerPlayer && !ownTarget &&
+                       // The player an earlier link of the chain targeted (Phyrexian Portal): the handler reads the
+                       // parent's targeted players and refuses by hand when there is not exactly one.
+                       !((v == QLatin1String("Targeted") || v == QLatin1String("TargetedPlayer")) &&
+                         chainTargetPlayerSupported(ability, v, hasTarget))) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
