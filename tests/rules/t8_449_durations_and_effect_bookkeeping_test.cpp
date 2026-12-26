@@ -48,15 +48,25 @@ TEST(T8_449DurationsAndEffectBookkeeping, ChosenNumberXSelectorIsAReader)
     EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
 }
 
-TEST(T8_449DurationsAndEffectBookkeeping, SelectorThatDoesNotReadTheNumberIsNotAReader)
+TEST(T8_449DurationsAndEffectBookkeeping, LandPlayAmountIsAReader)
 {
-    // Nahiri's Lithoforming: the static reads the number through AdjustLandPlays, which the static appliers don't
-    // evaluate from a selector, so it stays manual.
+    // Nahiri's Lithoforming: the extra land plays are the number the Effect stamped, read since #4093.
     const QMap<QString, QString> svars = {
         {QStringLiteral("PlayMoreLand"), QStringLiteral("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z")},
         {QStringLiteral("Z"), QStringLiteral("Count$ChosenNumber")},
     };
     const QStringList reasons = effectReasons("DB$ Effect | StaticAbilities$ PlayMoreLand | SetChosenNumber$ 2", svars);
+    EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
+}
+
+TEST(T8_449DurationsAndEffectBookkeeping, SelectorThatDoesNotReadTheNumberIsNotAReader)
+{
+    // The static reads the number as a power bonus, not in its selector, so nothing the server runs reads it.
+    const QMap<QString, QString> svars = {
+        {QStringLiteral("Grow"), QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Z")},
+        {QStringLiteral("Z"), QStringLiteral("Count$ChosenNumber")},
+    };
+    const QStringList reasons = effectReasons("DB$ Effect | StaticAbilities$ Grow | SetChosenNumber$ 2", svars);
     EXPECT_TRUE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
 }
 
@@ -64,8 +74,8 @@ TEST(T8_449DurationsAndEffectBookkeeping, ValidSelectorReadsTheChosenNumber)
 {
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$ChosenNumber")}};
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcEQChosen")).readsChosenNumber({}));
-    EXPECT_TRUE(ValidSelector::parseWithSVars(QStringLiteral("Creature.OppCtrl+powerLEX"), &svars)
-                    .readsChosenNumber(svars));
+    EXPECT_TRUE(
+        ValidSelector::parseWithSVars(QStringLiteral("Creature.OppCtrl+powerLEX"), &svars).readsChosenNumber(svars));
     EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.YouCtrl")).readsChosenNumber({}));
     // X bound to something else is not the chosen number.
     const QMap<QString, QString> other = {{QStringLiteral("X"), QStringLiteral("Count$CardPower")}};
@@ -101,8 +111,9 @@ TEST(T8_449DurationsAndEffectBookkeeping, TriggeredPlayersAttackedTargetAmountIs
 
 TEST(T8_449DurationsAndEffectBookkeeping, ChosenNumberAmountFromTriggeredPlayersAttackedIsComputable)
 {
-    const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("TriggeredPlayersAttackedTarget$Amount")}};
+    const QMap<QString, QString> svars = {
+        {QStringLiteral("X"), QStringLiteral("TriggeredPlayersAttackedTarget$Amount")}};
     // No reader here, so the reader reason stays; the amount is the one this checks.
-    EXPECT_FALSE(hasReason(effectReasons("DB$ Effect | SetChosenNumber$ X", svars),
-                           "param:Effect.SetChosenNumber.amount"));
+    EXPECT_FALSE(
+        hasReason(effectReasons("DB$ Effect | SetChosenNumber$ X", svars), "param:Effect.SetChosenNumber.amount"));
 }
