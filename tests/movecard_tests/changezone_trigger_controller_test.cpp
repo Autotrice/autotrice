@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
@@ -424,9 +425,24 @@ TEST_F(ChangeZoneTriggerControllerTest, UnlessPayerTargetNothingHappensWhenTheCa
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    // The targeted opponent is asked whether to pay; declining runs the move, which finds the card gone.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(game->getPendingResolve()->promptId);
+        reply.add_option(1); // decline
+        ResponseContainer replyRc(0);
+        ASSERT_EQ(players[1]->cmdPromptResponse(reply, replyRc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     for (const auto *item : ges.getGameEventList()) {
-        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_GameLogNotice::ext))
-            << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+        if (!item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            continue;
+        }
+        const auto &notice = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+        EXPECT_NE(notice.notice_type(), Event_GameLogNotice::RESOLVE_REFUSED) << notice.reason();
+        EXPECT_NE(notice.notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) << notice.reason();
     }
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
