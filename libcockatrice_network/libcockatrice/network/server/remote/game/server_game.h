@@ -1362,7 +1362,10 @@ public:
     /// CHOOSESOURCE-PREVENT: a shield tied to a chosen source counts when @p source is that source; with no @p source
     /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
     /// does.
-    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr) const;
+    ///
+    /// @p reflectOnly counts only the shields that redirect the damage (EndOfTurnBuff::preventReflect): a redirection
+    /// effect still applies to damage that can't be prevented (CR 615.12), where a prevention shield does nothing.
+    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr, bool reflectOnly = false) const;
     /// Whether the combat damage step is dealing damage now: a `CombatDamage$ True` shield counts only then.
     bool inCombatDamageStep() const
     {
