@@ -42,4 +42,8 @@ message ServerInfo_PlayerProperties {
     // test_player_controller_id (an admin's). Show a badge; act for it with CommandContainer.acting_player_id.
     optional bool test_player = 19;
     optional sint32 test_player_controller_id = 20;
+    // CR 722: set while another player controls this player's turn. That seat makes every decision for this one (act
+    // for it with CommandContainer.acting_player_id) and sees what it can see; this seat may only talk, concede,
+    // leave and change its own UI preferences.
+    optional sint32 turn_controller_id = 21;
 }
