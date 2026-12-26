@@ -1,6 +1,7 @@
 /** @file dice_coins_test.cpp
  *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
- *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a copy of the card's chain.
+ *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
+ * copy of the card's chain.
  *  @ingroup Tests
  */
 
