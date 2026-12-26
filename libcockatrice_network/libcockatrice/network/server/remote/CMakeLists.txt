@@ -242,6 +242,11 @@ add_dependencies(libcockatrice_network_server_remote libcockatrice_protocol)
 
 target_include_directories(libcockatrice_network_server_remote PUBLIC .)
 
+# server_card_effects.cpp exceeds the default MSVC object section limit (C1128).
+if(MSVC)
+  set_source_files_properties(game/server_card_effects.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
+
 # Make cockatrice_server depend on cockatrice_protocol
 target_link_libraries(
   libcockatrice_network_server_remote PUBLIC libcockatrice_protocol libcockatrice_utility libcockatrice_rng libcockatrice_rules
