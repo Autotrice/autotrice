@@ -3090,7 +3090,11 @@ public:
                 return reason;
             }
             // T8-910: the source card named by a two-zone origin has left both zones: nothing to move (CR 400.7).
-            if (definedAnywhere && spec.origins.size() > 1 && named.size() == 1 && named.first().card &&
+            // Only when the listed origins are exactly Graveyard and Exile: a list that also reads Hand (or Any) still
+            // moves a named card that sits there.
+            if (definedAnywhere && spec.origins.size() == 2 &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && named.size() == 1 && named.first().card &&
                 named.first().card->getZone() &&
                 named.first().card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) &&
                 named.first().card->getZone()->getName() != QLatin1String(ZoneNames::EXILE)) {
