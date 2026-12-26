@@ -101,9 +101,8 @@ QString resolveOwners(const QString &word,
     QList<Server_Player *> named;
     QString reason;
     const rules::PlayerSpec wordSpec = rules::PlayerSpec::parse(word);
-    const rules::PlayerSpec innerSpec = wordSpec.kind == rules::PlayerSpec::Kind::OpponentOf
-                                            ? rules::PlayerSpec::parse(wordSpec.innerForm)
-                                            : wordSpec;
+    const rules::PlayerSpec innerSpec =
+        wordSpec.kind == rules::PlayerSpec::Kind::OpponentOf ? rules::PlayerSpec::parse(wordSpec.innerForm) : wordSpec;
     // `RememberedOwner[.Opponent]` with `RememberObjects$ You`: the link itself remembers players, and a remembered
     // player is their own owner (controller), so the word names them (or, for `.Opponent`, everyone else).
     QList<Server_Player *> rememberedHere;
@@ -111,8 +110,8 @@ QString resolveOwners(const QString &word,
     if (innerSpec.kind == rules::PlayerSpec::Kind::RememberedOwner ||
         innerSpec.kind == rules::PlayerSpec::Kind::RememberedController) {
         const auto parts = rules::rememberObjectParts(link.param(QStringLiteral("RememberObjects")));
-        ownPlayers = !parts.isEmpty() &&
-                     std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) { return part.player; });
+        ownPlayers =
+            !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) { return part.player; });
         for (const auto &part : parts) {
             if (!ownPlayers || !reason.isEmpty()) {
                 break;

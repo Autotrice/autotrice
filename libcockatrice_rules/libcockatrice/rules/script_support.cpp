@@ -6639,8 +6639,8 @@ void checkChain(const CardFace &face,
             (named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController)) {
             const auto parts = rememberObjectParts(ability.param(QStringLiteral("RememberObjects")));
             ownRememberedPlayers = !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) {
-                                       return part.player && part.supported;
-                                   });
+                return part.player && part.supported;
+            });
         }
         if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController ||
              named.kind == PlayerSpec::Kind::IsRemembered || named.kind == PlayerSpec::Kind::RememberedPlayers) &&
