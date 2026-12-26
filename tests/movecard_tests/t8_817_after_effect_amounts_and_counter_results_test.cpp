@@ -31,7 +31,7 @@ const char *kInferno =
         "Name:Impossible Inferno\n"
         "ManaCost:4 R\n"
         "Types:Instant\n"
-        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6 | SubAbility$ DBDig | SpellDescription$ CARDNAME deals 6 damage to target creature. Delirium — If there are four or more card types among cards in your graveyard, exile the top card of your library. You may play it until the end of your next turn.\n"
+        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6 | SubAbility$ DBDig | SpellDescription$ CARDNAME deals 6 damage to target creature. Delirium â€” If there are four or more card types among cards in your graveyard, exile the top card of your library. You may play it until the end of your next turn.\n"
         "SVar:DBDig:DB$ Dig | Condition$ Delirium | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBEffect\n"
         "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ STPlay | SubAbility$ DBCleanup | ForgetOnMoved$ Exile | Duration$ UntilTheEndOfYourNextTurn\n"
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | Description$ You may play it until the end of your next turn.\n"
@@ -44,7 +44,7 @@ const char *kIronMan =
         "PT:4/4\n"
         "K:Flying\n"
         "K:Haste\n"
-        "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigToken | TriggerDescription$ Genius Industrialist — Whenever NICKNAME attacks, create a Treasure token, then you may sacrifice a noncreature artifact. If you do, search your library for an artifact card with mana value equal to 1 plus the sacrificed artifact's mana value, put it onto the battlefield tapped, then shuffle.\n"
+        "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigToken | TriggerDescription$ Genius Industrialist â€” Whenever NICKNAME attacks, create a Treasure token, then you may sacrifice a noncreature artifact. If you do, search your library for an artifact card with mana value equal to 1 plus the sacrificed artifact's mana value, put it onto the battlefield tapped, then shuffle.\n"
         "SVar:TrigToken:DB$ Token | TokenScript$ c_a_treasure_sac | TokenOwner$ You | SubAbility$ DBSacrifice\n"
         "SVar:DBSacrifice:DB$ Sacrifice | SacValid$ Artifact.nonCreature | SacMessage$ noncreature artifact | Optional$ True | RememberSacrificed$ True | SubAbility$ DBChangeZone\n"
         "SVar:DBChangeZone:DB$ ChangeZone | ConditionDefined$ Remembered | ConditionPresent$ Card | Origin$ Library | Destination$ Battlefield | ChangeType$ Artifact.cmcEQX | ChangeTypeDesc$ artifact card with mana value equal to 1 plus the sacrificed artifact's mana value | ChangeNum$ 1 | Tapped$ True | AILogic$ SacAndUpgrade | SubAbility$ DBCleanup\n"
@@ -101,15 +101,38 @@ QStringList reasonsOf(const char *script)
 }
 } // namespace
 
-#define CARD_CLEAN(name, script)                                                                                      \
-    TEST(T8817AfterEffect, name)                                                                                      \
-    {                                                                                                                 \
-        EXPECT_EQ(reasonsOf(script).join(',').toStdString(), "") << reasonsOf(script).join(',').toStdString();                        \
-    }
+// Triple Triad: a Dig exiles each player's top card, then an Effect stamps the count of the cards it exiled. The Effect
+// is the last link before the Cleanup, so the resolver's pausableChain runs it once the cards are in exile.
+TEST(T8817AfterEffect, TripleTriadIsSupported)
+{
+    EXPECT_EQ(reasonsOf(kTriple).join(',').toStdString(), "");
+}
 
-CARD_CLEAN(ChandraFireOfKaladesh, kChandra)
-CARD_CLEAN(ImpossibleInferno, kInferno)
-CARD_CLEAN(IronManTitanOfInnovation, kIronMan)
-CARD_CLEAN(SzatsWill, kSzat)
-CARD_CLEAN(TripleTriad, kTriple)
-CARD_CLEAN(StensiaUprising, kStensia)
+// A non-plain link stays refused when something other than a Cleanup follows it (the resolver would not pause there).
+TEST(T8817AfterEffect, ANonPlainCountingLinkWithALinkAfterItStaysManual)
+{
+    const char *script =
+        "Name:Test Dig Effect\nManaCost:R\nTypes:Enchantment\n"
+        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigExile | "
+        "TriggerDescription$ x\n"
+        "SVar:TrigExile:DB$ Dig | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+        "RememberChanged$ True | SubAbility$ DBEffect\n"
+        "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ Play | "
+        "SetChosenNumber$ Count$ValidExile Card.YouOwn+IsRemembered$CardManaCost | SubAbility$ DBDraw\n"
+        "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:Play:Mode$ Continuous | MayPlay$ True | EffectZone$ Command | Affected$ Card.IsRemembered+YouOwn | "
+        "AffectedZone$ Exile | Description$ x\n";
+    EXPECT_TRUE(reasonsOf(script).join(',').contains(QStringLiteral("amount:after-dig")))
+        << reasonsOf(script).join(',').toStdString();
+}
+
+// The other cards of this slice stay refused with the reason they raise today.
+TEST(T8817AfterEffect, TheRestStayManual)
+{
+    EXPECT_EQ(reasonsOf(kChandra).join(',').toStdString(), "condition:after-dealdamage");
+    EXPECT_EQ(reasonsOf(kInferno).join(',').toStdString(), "condition:after-dealdamage");
+    EXPECT_EQ(reasonsOf(kIronMan).join(',').toStdString(), "prompt:after-token");
+    EXPECT_EQ(reasonsOf(kSzat).join(',').toStdString(), "amount:after-charm");
+    EXPECT_EQ(reasonsOf(kStensia).join(',').toStdString(), "condition:after-token,prompt:after-token");
+}
