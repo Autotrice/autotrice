@@ -1622,6 +1622,9 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
             return false;
         }
     }
+    if (memoryReadable && linkfacts::Writes::isRememberedFromLibrary(link)) {
+        return true; // T8-816: the remembered found card, taken from the library
+    }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
@@ -1709,7 +1712,8 @@ static bool branchGuardable(const CardFace &face,
     QString next = branch.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility later = ScriptAbility::parse(face.svars.value(next));
-        if (!later.isValid() || !linkfacts::Writes::isNeutral(later.api)) {
+        if (!later.isValid() ||
+            (!linkfacts::Writes::isNeutral(later.api) && !linkfacts::Writes::isImprintedRest(later))) {
             return false;
         }
         next = later.param(QStringLiteral("SubAbility")).trimmed();
@@ -4458,7 +4462,7 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
-    bool lostLifePlanned = false; ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
+    bool lostLifePlanned = false;      ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -5094,10 +5098,9 @@ void checkChain(const CardFace &face,
             readsLifeLost = readsLifeLost || (body.contains(QLatin1String("AFLifeLost")) &&
                                               CountExpr::parseAmount(body, chainSvars).usesLifeLost());
         }
-        const bool gainReads = ability.api == QLatin1String("GainLife") && flow.lostLifePlanned &&
-                               CountExpr::parseAmount(ability.param(QStringLiteral("LifeAmount")).trimmed(),
-                                                      chainSvars)
-                                   .usesLifeLost();
+        const bool gainReads =
+            ability.api == QLatin1String("GainLife") && flow.lostLifePlanned &&
+            CountExpr::parseAmount(ability.param(QStringLiteral("LifeAmount")).trimmed(), chainSvars).usesLifeLost();
         if (readsLifeLost && !gainReads) {
             linkReasons.append(QStringLiteral("count:AFLifeLost"));
         }

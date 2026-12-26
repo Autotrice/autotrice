@@ -5159,7 +5159,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
             for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
                 const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
-                guardedBranch = later.isValid() && rules::linkfacts::Writes::isNeutral(later.api);
+                guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
+                                                    rules::linkfacts::Writes::isImprintedRest(later));
                 nextName = later.param(QStringLiteral("SubAbility")).trimmed();
             }
             if (!guardedBranch) {
@@ -11011,7 +11012,14 @@ QString runResolveSegment(SegmentContext &seg,
             applyCleanup(each);
         }
     };
+    // T8-816: library cards a Branch arm takes. Both arms are planned, but only one runs, so one arm's move must not
+    // hide the card from the other; the cards count as moved for the links after the arms.
+    QSet<const Server_Card *> armMovedFromLibrary;
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        if (!armMovedFromLibrary.isEmpty() && !branchTags.contains(linkIndex)) {
+            remembered.movedFromLibrary.unite(armMovedFromLibrary);
+            armMovedFromLibrary.clear();
+        }
         {
             const auto passNow = repeatPass.constFind(linkIndex);
             const int groupNow = passNow == repeatPass.constEnd() ? -1 : passNow->first;
@@ -12119,7 +12127,8 @@ QString runResolveSegment(SegmentContext &seg,
                     .arg(api.toLower());
             }
             for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                if (!branchTags.contains(later) && !rules::linkfacts::Writes::isNeutral(supportedLinks.at(later).api)) {
+                if (!branchTags.contains(later) && !rules::linkfacts::Writes::isNeutral(supportedLinks.at(later).api) &&
+                    !rules::linkfacts::Writes::isImprintedRest(supportedLinks.at(later))) {
                     return QStringLiteral("this condition depends on what the spell did first (branch:after-%1); "
                                           "resolve it by hand")
                         .arg(api.toLower());
@@ -12618,6 +12627,7 @@ QString runResolveSegment(SegmentContext &seg,
             bool askedAnyway = false;
             QString planReason;
             const int rememberedBefore = int(remembered.cards.size());
+            const QSet<const Server_Card *> movedBeforeArm = remembered.movedFromLibrary;
             if (expectedToFail && guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
                 // asked, queued or halted. The shared context keeps its normal callbacks for later links.
@@ -12630,6 +12640,12 @@ QString runResolveSegment(SegmentContext &seg,
                 planReason = handler->plan(link, quiet, plan);
             } else {
                 planReason = handler->plan(link, handlerContext, plan);
+            }
+            if (armGuard) {
+                QSet<const Server_Card *> added = remembered.movedFromLibrary;
+                added.subtract(movedBeforeArm);
+                remembered.movedFromLibrary = movedBeforeArm;
+                armMovedFromLibrary.unite(added);
             }
             if (expectedToFail && guardCheckSvar && (askedAnyway || !planReason.isEmpty())) {
                 // Guard it with nothing inside: if the condition unexpectedly holds, the step is reported as
@@ -13230,8 +13246,9 @@ QString runResolveSegment(SegmentContext &seg,
                 readsLifeLost = true;
             }
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsLifeLost && !readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                                            QStringLiteral("1"))) {
+            if (!readsLifeLost && !readsOwnDamage &&
+                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+                                         QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
             amount = qMax(0, amount);
@@ -13246,10 +13263,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // player a lock stops from losing life lost none.
                 // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
                 // prevention), so the gain reads what each player really loses.
-                const rules::CardScriptLibrary *lossLibrary =
-                    game && game->getRoom() && game->getRoom()->getServer()
-                        ? game->getRoom()->getServer()->getCardScriptLibrary()
-                        : nullptr;
+                const rules::CardScriptLibrary *lossLibrary = game && game->getRoom() && game->getRoom()->getServer()
+                                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                                  : nullptr;
                 QList<Server_Player *> everyone;
                 if (lossLibrary && game->getAutomateCardEffects()) {
                     for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -13264,10 +13280,10 @@ QString runResolveSegment(SegmentContext &seg,
                         continue;
                     }
                     const Server_Card *unreadable = nullptr;
-                    taken += lossLibrary && game->getAutomateCardEffects() && amount > 0
-                                 ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false,
-                                                                   &unreadable)
-                                 : amount;
+                    taken +=
+                        lossLibrary && game->getAutomateCardEffects() && amount > 0
+                            ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false, &unreadable)
+                            : amount;
                 }
                 remembered.lifeLost = taken;
             }

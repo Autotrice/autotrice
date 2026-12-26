@@ -210,6 +210,9 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
             return false;
         }
     }
+    if (memoryReadable && rules::linkfacts::Writes::isRememberedFromLibrary(link)) {
+        return true; // T8-816: the remembered found card, taken from the library
+    }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
