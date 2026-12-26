@@ -442,6 +442,27 @@ TEST_F(DackPassTest, UndoAfterTheChoosePlayerPromptIsRefusedCleanlyBecauseTheLib
     EXPECT_EQ(BEARS(1) + BEARS(2) + BEARS(3), 3);
 }
 
+TEST_F(DackPassTest, OpponentConcedingMidResolveNeverFinishesTheResolveWithoutMovingCreatures)
+{
+    startGame(4, 6);
+    ASSERT_NE(enterDack(), nullptr);
+    ASSERT_EQ(resolveOffer(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // The first option of the open question concedes, then is answered: the choice is no longer on the table.
+    const int gone = game->getPendingResolve()->spec.options.value(0).playerId;
+    Server_Player *leaver = qobject_cast<Server_Player *>(game->getPlayers().value(gone));
+    ASSERT_NE(leaver, nullptr);
+    Command_Concede concede;
+    GameEventStorage cges;
+    ResponseContainer crc(0);
+    leaver->cmdConcede(concede, crc, cges);
+    const Response::ResponseCode code = answer({0});
+    // Either the answer is refused, or the resolve really handed the creatures over: never "answered" with nothing done.
+    EXPECT_TRUE(code != Response::RespOk || BEARS(0) == 0) << "the resolve finished without moving the creatures";
+}
+
 TEST_F(DackPassTest, OtherPerPassChoosePlayerShapesStayRefused)
 {
     const QMap<QString, QString> svars{

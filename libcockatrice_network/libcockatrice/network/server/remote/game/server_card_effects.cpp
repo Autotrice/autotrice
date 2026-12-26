@@ -12425,7 +12425,8 @@ QString runResolveSegment(SegmentContext &seg,
                 if (prompts.truncated) {
                     break;
                 }
-                return QString();
+                // An open question pauses the resolve; a refused ask (a stale choice, no cursor) must surface.
+                return prompts.needed.valid ? QString() : prompts.refusal;
             }
             // UnlessCost$ on a pass body: the links were spliced after the expansion's unless step ran, so each pass
             // asks its payer here, the same question and the same payment links, and the link reaches its handler
