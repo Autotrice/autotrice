@@ -959,9 +959,8 @@ public:
             if (!owner || card->getFaceDown()) {
                 return QStringLiteral("something face down is attached to it; attach by hand");
             }
-            const rules::Match match = aura.matches(
-                serverrules::factsOf(*ctx.library, card, owner == ctx.caster,
-                                     ctx.sourcePermanent && card == ctx.sourcePermanent, false));
+            const rules::Match match = aura.matches(serverrules::factsOf(
+                *ctx.library, card, owner == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent, false));
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is an Aura; attach by hand").arg(nameOf(card));
             }
@@ -988,9 +987,8 @@ public:
                 (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
-            const rules::Match match = selector.matches(
-                serverrules::factsOf(*ctx.library, card, side == ctx.caster,
-                                     ctx.sourcePermanent && card == ctx.sourcePermanent, false));
+            const rules::Match match = selector.matches(serverrules::factsOf(
+                *ctx.library, card, side == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent, false));
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is %2; attach it by hand").arg(nameOf(card), choices);
             }
@@ -1000,7 +998,8 @@ public:
             QList<EffectTarget> legal;
             for (const EffectTarget &object : objects) {
                 bool unsure = false;
-                const QString blocked = attachBlocked(ctx, object.card, card, side == ctx.caster, unsure);
+                // "You" in an Aura's Enchant line is the Aura's controller, not the player resolving this.
+                const QString blocked = attachBlocked(ctx, object.card, card, side == object.controller, unsure);
                 if (unsure) {
                     return blocked;
                 }
