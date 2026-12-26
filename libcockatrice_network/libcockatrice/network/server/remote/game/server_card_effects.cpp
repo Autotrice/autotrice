@@ -12836,6 +12836,15 @@ QString runResolveSegment(SegmentContext &seg,
                         for (const Server_Card *held : outcome.remembered) {
                             request.seededRemembered.append(const_cast<Server_Card *>(held));
                         }
+                        // t8-438d: and the number it was given (`SetChosenNumber$`), read as `Count$ChosenNumber`. The
+                        // draw gate retires the Effect after the body, so the body's own tail link is left out.
+                        for (const EffectStatic &held : game->getEffectStatics()) {
+                            if (held.id == outcome.effectId) {
+                                request.seededChosenNumber = held.chosenNumber;
+                                break;
+                            }
+                        }
+                        request.effectRetiredByCaller = true;
                     }
                     request.usedReplacements = &dctx.usedReplacements;
                     request.chainUse = &chainUse;
