@@ -408,13 +408,26 @@ TEST_F(OnyxLoopTest, SevenPassesAskInTurnAndAnEmptyHandLosesLife)
         }
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(asked1, 2);   // only while the hand has a card
-    EXPECT_EQ(asked2, 7);   // declines every pass
+    EXPECT_EQ(asked1, 2); // only while the hand has a card
+    EXPECT_EQ(asked2, 7); // declines every pass
     EXPECT_EQ(handSize(players[1]), 0);
     EXPECT_EQ(handSize(players[2]), 1);
     EXPECT_EQ(lifeOf(players[1]), life1 - 3 * 5); // passes 3-7
     EXPECT_EQ(lifeOf(players[2]), life2 - 3 * 7);
     EXPECT_EQ(lifeOf(players[0]), casterLife);
+}
+
+TEST_F(OnyxLoopTest, OpponentsAreAskedInTurnOrderFromTheActivePlayer)
+{
+    startGame();
+    // CR 101.4: with seat 2 active, seat 2 is asked before seat 1 even though seat 1 has the lower player id
+    game->setActivePlayer(players[2]->getPlayerId());
+    Server_Card *spell = place(players[0], "Test Onyx", ZoneNames::STACK);
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    place(players[2], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId());
 }
 
 TEST_F(OnyxLoopTest, NoOpponentHasCardsSoNobodyIsAskedAndAllLoseTwentyOne)
