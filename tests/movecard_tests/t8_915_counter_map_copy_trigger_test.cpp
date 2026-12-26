@@ -386,4 +386,21 @@ TEST(T8_915CounterMapParser, MapFormsAreReadOnlyWhereTheServerRunsThem)
                                "A:SP$ PutCounter | ValidTgts$ Creature | TriggeredCounterMap$ True\n"));
 }
 
+TEST(T8_915CounterMapParser, OnlyACardCounterAddedTriggerSuppliesTheMap)
+{
+    const auto trigger = [](const char *mode) {
+        return QStringLiteral(
+                   "Name:T\nManaCost:1\nTypes:Creature\nPT:1/1\nT:Mode$ %1 | TriggerZones$ Battlefield | "
+                   "Execute$ TrigPut\nSVar:TrigPut:DB$ PutCounter | Defined$ Self | TriggeredCounterMap$ True\n")
+            .arg(QString::fromLatin1(mode))
+            .toLatin1();
+    };
+    EXPECT_TRUE(faceSupported(trigger("CounterAddedOnce | ValidCard$ Creature.Other").constData()));
+    EXPECT_FALSE(faceSupported(trigger("CounterRemovedOnce | ValidCard$ Creature.Other").constData()));
+    EXPECT_FALSE(faceSupported(trigger("Adapt | ValidCard$ Creature.Other").constData()));
+    EXPECT_FALSE(faceSupported(trigger("BecomeMonstrous | ValidCard$ Creature.Other").constData()));
+    EXPECT_FALSE(
+        faceSupported(trigger("CounterAddedOnce | ValidCard$ Creature.Other | CounterType$ ENERGY").constData()));
+}
+
 } // namespace

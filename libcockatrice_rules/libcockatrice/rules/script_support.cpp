@@ -1500,6 +1500,11 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
     }
+    // TRIGGERED-COUNTER-MAP: only a CounterAddedOnce event records the kind of counter put on, and only a counter on a
+    // permanent: a player counter event (energy, poison) names the player, and the resolver refuses it.
+    scope.hasCounterMap = spec.event == TriggerSpec::Event::CounterAddedOnce &&
+                          spec.player == TriggerSpec::PlayerFilter::Any &&
+                          playerCounterName(spec.counterType).isEmpty();
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -8251,7 +8256,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         }
         // TRIGGERED-COUNTER-MAP: the counters the event put on exist only in a counter trigger's chain.
         if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("TriggeredCounterMap")) &&
-            !triggerScope.hasTriggerAmount) {
+            !triggerScope.hasCounterMap) {
             registeredReasons.append(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
         }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
