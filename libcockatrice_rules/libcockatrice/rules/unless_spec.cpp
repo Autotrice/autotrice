@@ -191,7 +191,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
                                  part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
                                  part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
                                  part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType") ||
-                                 part.kind == QLatin1String("SubCounter");
+                                 part.kind == QLatin1String("SubCounter") ||
+                                 part.kind == QLatin1String("CollectEvidence"); // t8-967: `CollectEvidence<X>`
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
