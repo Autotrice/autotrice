@@ -3186,10 +3186,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.restricted = ability.restricted;
     r.restriction = ability.restriction;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || ability.doesntUntap ||
-                  ability.returnsAtUntap || !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
-                  ability.exhaust || ability.activationLimit > 0 || !ability.riderSvar.isEmpty() ||
-                  !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() || ability.doublePool ||
-                  !record.bonusRiders.isEmpty() || extra.any();
+                  ability.returnsAtUntap || !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() ||
+                  !ability.cardPick.kind.isEmpty() || ability.exhaust || ability.activationLimit > 0 ||
+                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() ||
+                  ability.doublePool || !record.bonusRiders.isEmpty() || extra.any();
     r.produced = produced;
     r.record = record;
     return r;
@@ -3508,10 +3508,10 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
                 !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
-                ability.doesntUntap || ability.returnsAtUntap || ability.activationLimit > 0 || !ability.xCounter.isEmpty() ||
-                !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.singleColor ||
-                ability.doublePool || ability.sorcerySpeed || !ability.activationPhases.isEmpty() ||
-                nonManaCostOf(face, ability).any()) {
+                ability.doesntUntap || ability.returnsAtUntap || ability.activationLimit > 0 ||
+                !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() || ability.anyDifferent ||
+                ability.singleColor || ability.doublePool || ability.sorcerySpeed ||
+                !ability.activationPhases.isEmpty() || nonManaCostOf(face, ability).any()) {
                 continue; // life, damage, mana, a sacrifice, another permanent, a once-only use or a timing gate is
                           // never spent by the auto-payer
             }

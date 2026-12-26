@@ -108,9 +108,10 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 4 == 3   ? "Test Paradise"
-                : i % 3 == 1 ? "Test Errant"
-                : i % 3 == 2 ? "Test Gift"
-                             : "Test Bear", "main");
+                     : i % 3 == 1 ? "Test Errant"
+                     : i % 3 == 2 ? "Test Gift"
+                                  : "Test Bear",
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -361,9 +362,9 @@ TEST_F(ReturnAtUntapTest, MarkIsGoneAfterTheLandLeftAndCameBack)
     CardToMove move;
     move.set_card_id(land->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0,
-                                   0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
     Server_Card *again = put(players[0], "Test Paradise");
     ASSERT_NE(again, nullptr);
     EXPECT_FALSE(again->getReturnAtUntap());
