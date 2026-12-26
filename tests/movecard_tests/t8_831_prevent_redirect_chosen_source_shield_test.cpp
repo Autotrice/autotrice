@@ -302,6 +302,19 @@ Response::ResponseCode pick(Server_Game *game, Server_Player *chooser, const Ser
     ResponseContainer rc(0);
     return chooser->cmdPromptResponse(cmd, rc, ges);
 }
+
+int partialNotices(const GameEventStorage &ges)
+{
+    int count = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            ++count;
+        }
+    }
+    return count;
+}
 } // namespace
 
 TEST_F(T8831Test, RedirectShieldSendsTheChosenSourcesDamageToItsControllerOnceAndUndoes)
@@ -321,6 +334,7 @@ TEST_F(T8831Test, RedirectShieldSendsTheChosenSourcesDamageToItsControllerOnceAn
     ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40); // the damage is not dealt to its target
     EXPECT_EQ(life(players[1]), 37); // the source's controller takes it instead
+    EXPECT_EQ(partialNotices(g2), 0) << "the spent shield itself is not an unread shield";
 
     Command_UndoResolve undo;
     ResponseContainer rc(0);

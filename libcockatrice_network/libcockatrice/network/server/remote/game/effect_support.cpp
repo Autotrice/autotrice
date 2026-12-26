@@ -4014,6 +4014,9 @@ int usePreventShields(Server_Game *game,
                     }
                 }
                 for (const EndOfTurnBuff &other : game->getEotBuffs()) {
+                    if (other.preventSpent) {
+                        continue; // already used by this damage event (it may be the shield being used now)
+                    }
                     unreadShield = unreadShield ||
                                    (other.preventAmount > 0 && other.targetPlayerId == reflected->getPlayerId() &&
                                     other.targetCardId < 0) ||
