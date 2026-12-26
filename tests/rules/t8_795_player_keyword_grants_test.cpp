@@ -28,14 +28,14 @@ bool supported(const char *line)
 } // namespace
 
 // The server automates combat damage division and the echo sacrifice, which these two override, so accepting them
-// would run the card wrongly. Piracy, Shaman's Trance and PayLifeInsteadOf likewise.
+// would run the card wrongly. Piracy and Shaman's Trance likewise. PayLifeInsteadOf only offers a payment that the
+// player can make by hand, so it is accepted (t8_844_player_and_count_words_test.cpp).
 TEST(PlayerKeywordGrants, KeywordsTheServerDoesNotEnforceStayManual)
 {
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You may pay 0 rather than pay the echo "
                            "cost for permanents you control. | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
                            "creature attacking you. | Description$ x"));
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf:B | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Piracy | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Shaman's Trance | Description$ x"));
 }

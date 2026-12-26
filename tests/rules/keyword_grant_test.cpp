@@ -279,13 +279,15 @@ TEST(KeywordGrantRealCards, DisplayedKeywordGrantsAreNoLongerRefused)
     }
 }
 
-TEST(KeywordGrantRealCards, ProtectionFromAComputedQualityStaysRefused)
+// #3598: the server reads the commanders' colour identity, so Commander's Plate is no longer refused.
+TEST(KeywordGrantRealCards, ProtectionFromColorsOutsideTheCommanderIdentityIsRead)
 {
     CardFace face;
     if (!realFace("commanders_plate.txt", face)) {
         GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
     }
-    EXPECT_TRUE(checkSupport(face).vetoed);
+    const FaceSupport support = checkSupport(face);
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(QLatin1Char(',')).toStdString();
 }
 
 // J2a: made-up faces. Plain and parameterised keywords the server only shows (or keeps manual) are now grantable.
