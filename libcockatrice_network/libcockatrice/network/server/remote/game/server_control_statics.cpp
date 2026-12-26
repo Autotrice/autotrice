@@ -1,5 +1,6 @@
 #include "server_control_statics.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
@@ -98,7 +99,9 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
         // the monarch. When the gate fails the Effect is dropped (its `Always` trigger exiles it), so the creature
         // stays with its owner even if that player becomes the monarch again. The source card leaving changes nothing.
         const int monarchId = game->getDesignationHolder(Command_SetDesignation::MONARCH);
-        for (const EffectStatic &entry : game->getEffectStatics()) {
+        // Iterate a copy: dropping an Effect below mutates the game's list.
+        const QList<EffectStatic> effectEntries = game->getEffectStatics();
+        for (const EffectStatic &entry : effectEntries) {
             if (!entry.imprints || !entry.remembersPlayer || entry.statics.isEmpty()) {
                 continue;
             }
@@ -117,8 +120,14 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 continue;
             }
             if (!entry.rememberedPlayers.contains(monarchId)) {
-                game->removeEffectStaticById(entry.id);
-                serverrules::invalidateActiveEvalCache(game);
+                // The retirement joins the record of the command that changed the monarch, so undo restores it.
+                ResolveUndoStep retired;
+                if (effectsupport::retireEffectStatic(game, entry.id, retired)) {
+                    const int depth = game->getCommandResolveDepth();
+                    if (depth > 0) {
+                        game->addToResolve(depth, {}, {retired});
+                    }
+                }
                 continue;
             }
             const quintptr key = (static_cast<quintptr>(entry.id) << 1) | 1; // never a card address (those are aligned)

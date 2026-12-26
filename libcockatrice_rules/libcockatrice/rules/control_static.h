@@ -28,16 +28,23 @@ inline bool isRememberedMonarchCount(const QString &value)
     return value.trimmed() == QLatin1String("PlayerCountRememberedPlayer$HasPropertyisMonarch");
 }
 
+/// GARLAND: the comparisons that read "the count is 1" of a 0-or-1 count (Forge's script writes `EQ1`).
+inline bool isMonarchCompare(const QString &value)
+{
+    return value == QLatin1String("GE1") || value == QLatin1String("EQ1");
+}
+
 /// GARLAND: whether @p line (an SVar an Effect's `StaticAbilities$` names) is exactly `Mode$ Continuous |
-/// GainControl$ You | Affected$ Card.IsImprinted | CheckSVar$ <X> | SVarCompare$ GE1` with X "the remembered player is
-/// the monarch". The Effect holds the creature while that player is the monarch; the server (syncControlStatics) reads
-/// the same predicate, so the two never disagree about which lines run. Nothing else on the line is accepted.
+/// GainControl$ You | Affected$ Card.IsImprinted | CheckSVar$ <X> | SVarCompare$ GE1` or `EQ1` (the count is 0 or 1)
+/// with X "the remembered player is the monarch". The Effect holds the creature while that player is the monarch; the
+/// server (syncControlStatics) reads the same predicate, so the two never disagree about which lines run. Nothing else
+/// on the line is accepted.
 inline bool effectMonarchControlRuns(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     if (line.api != QLatin1String("Continuous") ||
         line.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("You") ||
         line.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.IsImprinted") ||
-        line.param(QStringLiteral("SVarCompare")).trimmed() != QLatin1String("GE1") ||
+        !isMonarchCompare(line.param(QStringLiteral("SVarCompare")).trimmed()) ||
         !isRememberedMonarchCount(svars.value(line.param(QStringLiteral("CheckSVar")).trimmed()))) {
         return false;
     }

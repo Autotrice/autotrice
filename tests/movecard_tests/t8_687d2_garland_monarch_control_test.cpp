@@ -99,7 +99,7 @@ const char *kGarland =
     "SVar:TrigEffect:DB$ Effect | ValidTgts$ Creature.ControlledBy TriggeredPlayer | RememberObjects$ TriggeredPlayer "
     "| "
     "ImprintCards$ Targeted | StaticAbilities$ STControl | Triggers$ ExileMe | SVars$ X,ExileMe | Duration$ Permanent\n"
-    "SVar:STControl:Mode$ Continuous | GainControl$ You | Affected$ Card.IsImprinted | CheckSVar$ X | SVarCompare$ GE1 "
+    "SVar:STControl:Mode$ Continuous | GainControl$ You | Affected$ Card.IsImprinted | CheckSVar$ X | SVarCompare$ EQ1 "
     "| Description$ You control the creature.\n"
     "SVar:ExileMe:Mode$ Always | TriggerZones$ Command | CheckSVar$ X | SVarCompare$ EQ0 | Execute$ DBExile | "
     "Static$ True\n"
@@ -311,6 +311,14 @@ QStringList faceReasons(const QString &text)
 TEST(T8_687d2GarlandSupport, GarlandIsSupported)
 {
     const QStringList reasons = faceReasons(QString::fromLatin1(kGarland));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(QStringLiteral(", ")).toStdString();
+}
+
+TEST(T8_687d2GarlandSupport, GreaterOrEqualOneGateIsAlsoSupported)
+{
+    QString text = QString::fromLatin1(kGarland);
+    text.replace(QStringLiteral("SVarCompare$ EQ1"), QStringLiteral("SVarCompare$ GE1"));
+    const QStringList reasons = faceReasons(text);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(QStringLiteral(", ")).toStdString();
 }
 
