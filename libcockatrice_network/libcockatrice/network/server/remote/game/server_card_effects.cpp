@@ -6381,6 +6381,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
               (link.has(QStringLiteral("Controller")) &&
                link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
             rules::movesRememberedFromLibraryIf(link) || rules::asksRememberedExileMove(link) ||
+            // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
+            rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
             rules::scryAsksEachPlayer(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
@@ -12555,6 +12557,15 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
+            }
+            // T8-816: the chosen card this link really moves onto the battlefield (not a declined or guarded one):
+            // note it, so a later gate on it and a later sweep of the library read it as gone. The move itself is
+            // undone with the resolve by its own effect.
+            if (rules::isRecordedChosenMove(link) && !plan.effects.isEmpty() && !guardCheckSvar && !guardGate &&
+                remembered.chosenProduced) {
+                for (const Server_Card *moved : std::as_const(remembered.chosen)) {
+                    remembered.movedFromLibrary.insert(moved);
+                }
             }
             if (api == QLatin1String("Effect") && !guardCheckSvar && !guardGate && handlerContext.svars &&
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {

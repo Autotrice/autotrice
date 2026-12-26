@@ -20,6 +20,62 @@
 namespace rules
 {
 
+/// T8-816: true when @p link puts the card an earlier ChooseCard chose from the library onto the battlefield
+/// (`ChangeZone | Origin$ Library | Destination$ Battlefield | Defined$ ChosenCard`, no target). The resolver notes the
+/// cards such a link really moves while it plans, so a later gate on the chosen card reads them as moved instead of
+/// the board the move has not reached yet.
+/// True when @p link carries no `Condition*` parameter besides ConditionDefined / ConditionPresent / ConditionCompare
+/// (a turn, SVar or player guard the plan-time record cannot judge).
+inline bool onlyChosenCardConditions(const ScriptAbility &link)
+{
+    for (const auto &entry : link.params) {
+        if (entry.first.startsWith(QLatin1String("Condition")) && entry.first != QLatin1String("ConditionDefined") &&
+            entry.first != QLatin1String("ConditionPresent") && entry.first != QLatin1String("ConditionCompare")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool isRecordedChosenMove(const ScriptAbility &link)
+{
+    return onlyChosenCardConditions(link) && link.api == QLatin1String("ChangeZone") &&
+           link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+           link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+           link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenCard") &&
+           !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("ChangeType")) &&
+           !link.has(QStringLiteral("GainControl"));
+}
+
+/// True when @p link changes nothing a gate on the chosen card's zone reads (T8-816): the recorded move itself, or the
+/// look and the choice that name the card (neither moves a card).
+inline bool leavesChosenCardZone(const ScriptAbility &link)
+{
+    return isRecordedChosenMove(link) || link.api == QLatin1String("ChooseCard") ||
+           link.api == QLatin1String("PeekAndReveal");
+}
+
+/// True when @p link's gate reads the chosen card at all (`ConditionDefined$ Remembered`, a `ChosenCard` selector, no
+/// other condition): the move's own `Card.Land+ChosenCard` gate, which a ChooseCard or PeekAndReveal does not disturb.
+inline bool readsChosenCard(const ScriptAbility &link)
+{
+    return onlyChosenCardConditions(link) &&
+           link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+           link.param(QStringLiteral("ConditionPresent")).contains(QLatin1String("ChosenCard"));
+}
+
+/// True when @p link's gate counts the remembered cards that are the chosen card (`ConditionDefined$ Remembered` with
+/// exactly `Card.ChosenCard+inZoneBattlefield` EQ0, the chosen card's zone alone): the form that reads the recorded
+/// moves of isRecordedChosenMove.
+inline bool readsChosenMoves(const ScriptAbility &link)
+{
+    return onlyChosenCardConditions(link) &&
+           link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+           link.param(QStringLiteral("ConditionPresent")).trimmed() ==
+               QLatin1String("Card.ChosenCard+inZoneBattlefield") &&
+           link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
+}
+
 /**
  * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
  * control four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two
