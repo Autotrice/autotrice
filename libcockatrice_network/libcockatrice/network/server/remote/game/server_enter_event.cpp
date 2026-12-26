@@ -25,6 +25,7 @@
 #include "server_rules_support.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <algorithm>
 #include <functional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -1990,6 +1991,54 @@ bool mayDisturbDevotionTypes(const rules::CardFace *face)
            });
 }
 
+/// The permanents of one player that count for a devotion, as boards that hold nothing else: as they are now, and with
+/// the entering permanent on the battlefield.
+struct DevotionLookahead
+{
+    rules::BoardView now;
+    rules::BoardView after;
+    bool changes = false; ///< the two boards differ, so a devotion may
+};
+
+/// @p entering is null when the entering permanent goes to another player.
+DevotionLookahead devotionLookaheadOf(const rules::CardScriptLibrary &library,
+                                      const Server_Player *player,
+                                      const QSet<const Server_Card *> &excluded,
+                                      const rules::CardFacts *entering)
+{
+    static const QRegularExpression coloured(QStringLiteral("[WUBRG]"));
+    const auto counts = [](const rules::CardFacts &facts) {
+        return !facts.manaCostKnown || facts.devotionBonus != 0 || facts.manaCost.contains(coloured);
+    };
+    const auto add = [player](rules::BoardView &board, const rules::CardFacts &facts) {
+        board.battlefield.append(facts);
+        board.battlefieldControllers.append(player->getPlayerId());
+    };
+    DevotionLookahead result;
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
+        if (card->getFaceDown()) {
+            continue; // no mana cost (CR 708.2a)
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, nullptr, false);
+        if (!counts(facts)) {
+            continue;
+        }
+        add(result.now, facts);
+        if (excluded.contains(card)) {
+            result.changes = true;
+        } else {
+            add(result.after, facts);
+        }
+    }
+    if (entering && counts(*entering)) {
+        rules::CardFacts facts = *entering;
+        facts.youControl = true;
+        add(result.after, facts);
+        result.changes = true;
+    }
+    return result;
+}
+
 QStringList canonicalLookaheadColors(QStringList colors)
 {
     colors.removeDuplicates();
@@ -2118,23 +2167,39 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     }
     // #3958: buildLookaheadBoard takes a God's types from the board as it is. They hold on the lookahead board too when
     // the God is settled now and its devotion, counted with the entering permanent and without what is left out, gives
-    // the same answer. Devotion reads mana costs only, so neither board has to doubt a type to count it.
+    // the same answer. Devotion reads mana costs only, so just the permanents with a coloured symbol are looked at,
+    // once per player.
+    QHash<const Server_Player *, DevotionLookahead> devotions;
     const SettledTypeLine settledByDevotion = [&](const Server_Player *owner, const Server_Card *god,
                                                   const rules::CardFace &godFace, const rules::ScriptAbility &ability) {
         if ((!faceDown && mayDisturbDevotionTypes(face)) ||
             !serverrules::typeSettledByDevotion(ability, godFace.svars, god, owner, players, library)) {
             return false;
         }
+        auto devotion = devotions.constFind(owner);
+        if (devotion == devotions.cend()) {
+            devotion = devotions.insert(owner, devotionLookaheadOf(library, owner, boardExcluded,
+                                                                   owner == controller ? &result.facts : nullptr));
+        }
+        if (!devotion->changes) {
+            return true; // a token, a land, another player's card
+        }
         const rules::StaticCondition condition = serverrules::typeGrantOf(godFace, ability).condition;
         const auto gateOn = [&](const rules::BoardView &board) {
             return condition.evaluate(condition.measure(board, godFace.svars));
         };
-        const rules::Match gate = gateOn(buildLookaheadBoard(game, library, players, owner, god, false, controller,
-                                                             selfCard, result.facts, boardExcluded, false));
-        return gate != rules::Match::Unknown &&
-               gate == gateOn(serverrules::buildBoard(players, library, owner, god, false));
+        const rules::Match gate = gateOn(devotion->after);
+        return gate != rules::Match::Unknown && gate == gateOn(devotion->now);
     };
-    const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded, settledByDevotion);
+    // Asked only once a line's condition has to be judged on the lookahead board; most entries have none.
+    std::optional<bool> existingUncertainKnown;
+    const auto existingUncertain = [&]() {
+        if (!existingUncertainKnown) {
+            existingUncertainKnown =
+                anyExistingUncertainTypeChanger(players, library, boardExcluded, settledByDevotion);
+        }
+        return *existingUncertainKnown;
+    };
     QList<SkippedTypeLine> skippedLines;
 
     for (const TypeSource &ts : typeSources) {
@@ -2201,7 +2266,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (grant.condition.conditional) {
                 const rules::BoardView board =
                     buildLookaheadBoard(game, library, players, ts.player, ts.card, ts.isSelf, controller, selfCard,
-                                        result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                        result.facts, boardExcluded, result.typesUncertain || existingUncertain());
                 const rules::Match gate = grant.condition.evaluate(grant.condition.measure(board, ts.face->svars));
                 if (gate == rules::Match::No) {
                     continue;
@@ -2284,7 +2349,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (color.condition.conditional) {
                 const rules::BoardView board =
                     buildLookaheadBoard(game, library, players, controller, selfCard, true, controller, selfCard,
-                                        result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                        result.facts, boardExcluded, result.typesUncertain || existingUncertain());
                 const rules::Match gate = color.condition.evaluate(color.condition.measure(board, face->svars));
                 if (gate == rules::Match::No) {
                     continue;
@@ -2410,7 +2475,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         if (cond.conditional) {
             const rules::BoardView board =
                 buildLookaheadBoard(game, library, players, owner, sourceCard, sourceIsSelf, controller, selfCard,
-                                    result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                    result.facts, boardExcluded, result.typesUncertain || existingUncertain());
             const rules::Match gate = cond.evaluate(cond.measure(board, sFace->svars));
             if (gate == rules::Match::No) {
                 return;
@@ -2737,7 +2802,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (r.spec.condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
-                    boardExcluded, existingUncertain || result.typesUncertain);
+                    boardExcluded, result.typesUncertain || existingUncertain());
                 gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
@@ -2814,7 +2879,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (r.spec.condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
-                    boardExcluded, existingUncertain || result.typesUncertain);
+                    boardExcluded, result.typesUncertain || existingUncertain());
                 gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
