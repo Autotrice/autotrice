@@ -629,7 +629,8 @@ TEST(CloneSpec, AddStaticAbilitiesReadsAnEquipCostChangeAndRefusesOtherActivated
     const CopySpec token = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ EquipDiscount", svars);
     EXPECT_TRUE(token.isSupported()) << token.unsupported.join(",").toStdString();
     // An ability kind the server does not price stays manual.
-    const CopySpec loyalty = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ LoyaltyDiscount", svars);
+    const CopySpec loyalty =
+        parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ LoyaltyDiscount", svars);
     EXPECT_FALSE(loyalty.isSupported());
     EXPECT_TRUE(loyalty.unsupported.contains("value:CopyPermanent.AddStaticAbilities"));
 }

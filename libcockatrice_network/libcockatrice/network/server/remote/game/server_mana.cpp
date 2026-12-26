@@ -4418,7 +4418,8 @@ struct CastFacts
     bool kicksKnown = false;
     int kicks = 0;
     bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
-    /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then known).
+    /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then
+    /// known).
     bool equipAbility = false;
 };
 
@@ -4617,9 +4618,8 @@ void considerCostStatic(CostChanges &out,
         const bool readable = castFacts.known && mod.validSpellSelector.isSupported() &&
                               mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
                               !mod.validSpellSelector.namesSpecialAction() &&
-                              std::all_of(kinds.cbegin(), kinds.cend(), [](const QString &kind) {
-                                  return kind == QLatin1String("Equip");
-                              });
+                              std::all_of(kinds.cbegin(), kinds.cend(),
+                                          [](const QString &kind) { return kind == QLatin1String("Equip"); });
         if (!readable) {
             veto();
             return;
@@ -6055,13 +6055,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
                     rules::ScriptAbility keywordAbility;
                     rules::AttachSpec::Equip equipKeyword;
-                    castFacts.equipAbility = index != rules::kGrantedAbilityOffer &&
-                                             index >= spellFace->abilities.size() &&
-                                             rules::AttachSpec::activatedAbility(*spellFace, index, keywordAbility,
-                                                                                 &equipKeyword) &&
-                                             !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
-                    changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability,
-                                          castFacts);
+                    castFacts.equipAbility =
+                        index != rules::kGrantedAbilityOffer && index >= spellFace->abilities.size() &&
+                        rules::AttachSpec::activatedAbility(*spellFace, index, keywordAbility, &equipKeyword) &&
+                        !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+                    changes =
+                        costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability, castFacts);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
                     // now).
                     if (offered.has(QStringLiteral("ReduceCost"))) {
