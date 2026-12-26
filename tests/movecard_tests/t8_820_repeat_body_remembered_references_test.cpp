@@ -13,6 +13,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -25,16 +26,12 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <QString>
-#include <QStringList>
-#include <gtest/gtest.h>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/script_support.h>
-
-#include <libcockatrice/rng/rng_abstract.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -60,20 +57,29 @@ const char *kEyeOfSingularity =
     "Name:Eye of Singularity\n"
     "ManaCost:3 W\n"
     "Types:World Enchantment\n"
-    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigRepeat | TriggerDescription$ When CARDNAME enters, destroy each permanent with the same name as another permanent, except for basic lands. They can't be regenerated.\n"
-    "SVar:TrigRepeat:DB$ RepeatEach | RepeatCards$ Permanent.nonBasic | RepeatSubAbility$ DBRem | SubAbility$ DBDestroy\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigRepeat | "
+    "TriggerDescription$ When CARDNAME enters, destroy each permanent with the same name as another permanent, except "
+    "for basic lands. They can't be regenerated.\n"
+    "SVar:TrigRepeat:DB$ RepeatEach | RepeatCards$ Permanent.nonBasic | RepeatSubAbility$ DBRem | SubAbility$ "
+    "DBDestroy\n"
     "SVar:DBRem:DB$ Bookkeeping | ImprintCards$ Valid Permanent.sharesNameWith Remembered+!IsRemembered\n"
     "SVar:DBDestroy:DB$ DestroyAll | ValidCards$ Card.IsImprinted | NoRegen$ True | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearImprinted$ True\n"
-    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Permanent.nonBasic | TriggerZones$ Battlefield | Execute$ TrigDestroy | TriggerDescription$ Whenever a permanent other than a basic land enters, destroy all other permanents with that name. They can't be regenerated.\n"
-    "SVar:TrigDestroy:DB$ DestroyAll | ValidCards$ Permanent.!TriggeredCard+sharesNameWith TriggeredCard | NoRegen$ True\n";
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Permanent.nonBasic | TriggerZones$ "
+    "Battlefield | Execute$ TrigDestroy | TriggerDescription$ Whenever a permanent other than a basic land enters, "
+    "destroy all other permanents with that name. They can't be regenerated.\n"
+    "SVar:TrigDestroy:DB$ DestroyAll | ValidCards$ Permanent.!TriggeredCard+sharesNameWith TriggeredCard | NoRegen$ "
+    "True\n";
 
 const char *kEzurisPredation =
     "Name:Ezuri's Predation\n"
     "ManaCost:5 G G G\n"
     "Types:Sorcery\n"
-    "A:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | RepeatSubAbility$ DBToken | ChangeZoneTable$ True | SpellDescription$ For each creature your opponents control, create a 4/4 green Phyrexian Beast creature token. Each of those Beasts fights a different one of those creatures.\n"
-    "SVar:DBToken:DB$ Token | TokenScript$ g_4_4_phyrexian_beast | TokenOwner$ You | RememberTokens$ True | SubAbility$ DBFight\n"
+    "A:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | RepeatSubAbility$ "
+    "DBToken | ChangeZoneTable$ True | SpellDescription$ For each creature your opponents control, create a 4/4 green "
+    "Phyrexian Beast creature token. Each of those Beasts fights a different one of those creatures.\n"
+    "SVar:DBToken:DB$ Token | TokenScript$ g_4_4_phyrexian_beast | TokenOwner$ You | RememberTokens$ True | "
+    "SubAbility$ DBFight\n"
     "SVar:DBFight:DB$ Fight | Defined$ Imprinted & Remembered | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
@@ -81,11 +87,17 @@ const char *kFurygaleFlocking =
     "Name:Furygale Flocking\n"
     "ManaCost:8 R R\n"
     "Types:Sorcery\n"
-    "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All | Description$ This spell costs {1} less to cast for each instant and sorcery card in your graveyard.\n"
-    "A:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBToken | ChangeZoneTable$ True | SpellDescription$ For each opponent, create two 3/3 blue and red Elemental creature tokens with flying that attack that opponent this turn if able. They gain haste until end of turn.\n"
-    "SVar:DBToken:DB$ Token | TokenScript$ ur_3_3_elemental_flying | TokenAmount$ 2 | TokenOwner$ You | RememberTokens$ True | PumpKeywords$ Haste | PumpDuration$ EOT | SubAbility$ DBEff\n"
-    "SVar:DBEff:DB$ Effect | RememberObjects$ Remembered | ExileOnMoved$ Battlefield | StaticAbilities$ MustAttack | SubAbility$ DBCleanup\n"
-    "SVar:MustAttack:Mode$ MustAttack | ValidCreature$ Card.IsRemembered | MustAttack$ RememberedPlayer | Description$ This creature attacks its designated player this turn if able.\n"
+    "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All | Description$ This spell "
+    "costs {1} less to cast for each instant and sorcery card in your graveyard.\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBToken | ChangeZoneTable$ True | "
+    "SpellDescription$ For each opponent, create two 3/3 blue and red Elemental creature tokens with flying that "
+    "attack that opponent this turn if able. They gain haste until end of turn.\n"
+    "SVar:DBToken:DB$ Token | TokenScript$ ur_3_3_elemental_flying | TokenAmount$ 2 | TokenOwner$ You | "
+    "RememberTokens$ True | PumpKeywords$ Haste | PumpDuration$ EOT | SubAbility$ DBEff\n"
+    "SVar:DBEff:DB$ Effect | RememberObjects$ Remembered | ExileOnMoved$ Battlefield | StaticAbilities$ MustAttack | "
+    "SubAbility$ DBCleanup\n"
+    "SVar:MustAttack:Mode$ MustAttack | ValidCreature$ Card.IsRemembered | MustAttack$ RememberedPlayer | Description$ "
+    "This creature attacks its designated player this turn if able.\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
     "SVar:X:Count$ValidGraveyard Instant.YouOwn,Sorcery.YouOwn\n";
 
@@ -93,33 +105,58 @@ const char *kHeroism =
     "Name:Heroism\n"
     "ManaCost:2 W\n"
     "Types:Enchantment\n"
-    "A:AB$ RepeatEach | Cost$ Sac<1/Creature.White/White Creature> | RepeatCards$ Creature.attacking+Red | UseImprinted$ True | RepeatSubAbility$ DBNote | SubAbility$ DBEffect | SpellDescription$ For each attacking red creature, prevent all combat damage that would be dealt by that creature this turn unless its controller pays {2}{R}.\n"
-    "SVar:DBNote:DB$ Bookkeeping | RememberObjects$ Imprinted | UnlessCost$ 2 R | UnlessPayer$ ImprintedController | ShowCurrentCard$ Imprinted\n"
-    "SVar:DBEffect:DB$ Effect | ReplacementEffects$ RPrevent | RememberObjects$ Remembered | ForgetOnMoved$ Battlefield | SubAbility$ DBCleanup\n"
+    "A:AB$ RepeatEach | Cost$ Sac<1/Creature.White/White Creature> | RepeatCards$ Creature.attacking+Red | "
+    "UseImprinted$ True | RepeatSubAbility$ DBNote | SubAbility$ DBEffect | SpellDescription$ For each attacking red "
+    "creature, prevent all combat damage that would be dealt by that creature this turn unless its controller pays "
+    "{2}{R}.\n"
+    "SVar:DBNote:DB$ Bookkeeping | RememberObjects$ Imprinted | UnlessCost$ 2 R | UnlessPayer$ ImprintedController | "
+    "ShowCurrentCard$ Imprinted\n"
+    "SVar:DBEffect:DB$ Effect | ReplacementEffects$ RPrevent | RememberObjects$ Remembered | ForgetOnMoved$ "
+    "Battlefield | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-    "SVar:RPrevent:Event$ DamageDone | Prevent$ True | IsCombat$ True | ValidSource$ Card.IsRemembered | Description$ Prevent all combat damage that would be dealt by that creature.\n";
+    "SVar:RPrevent:Event$ DamageDone | Prevent$ True | IsCombat$ True | ValidSource$ Card.IsRemembered | Description$ "
+    "Prevent all combat damage that would be dealt by that creature.\n";
 
 const char *kSelectiveObliteration =
     "Name:Selective Obliteration\n"
     "ManaCost:3 C C\n"
     "Types:Sorcery\n"
-    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseColor | SubAbility$ ExileAll | SpellDescription$ Each player chooses a color.\n"
-    "SVar:DBChooseColor:DB$ ChooseColor | Defined$ Remembered | AILogic$ MostProminentComputerControls | SubAbility$ FilterForExile\n"
-    "SVar:FilterForExile:DB$ Bookkeeping | RememberObjects$ Valid Permanent.RememberedPlayerCtrl+MonoColor+ChosenColor\n"
-    "SVar:ExileAll:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Card.nonColorless+!IsRemembered | SubAbility$ DBCleanup | SpellDescription$ Then exile each permanent unless it's colorless or it's only the color its controller chose.\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseColor | SubAbility$ ExileAll | "
+    "SpellDescription$ Each player chooses a color.\n"
+    "SVar:DBChooseColor:DB$ ChooseColor | Defined$ Remembered | AILogic$ MostProminentComputerControls | SubAbility$ "
+    "FilterForExile\n"
+    "SVar:FilterForExile:DB$ Bookkeeping | RememberObjects$ Valid "
+    "Permanent.RememberedPlayerCtrl+MonoColor+ChosenColor\n"
+    "SVar:ExileAll:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ "
+    "Card.nonColorless+!IsRemembered | SubAbility$ DBCleanup | SpellDescription$ Then exile each permanent unless it's "
+    "colorless or it's only the color its controller chose.\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
 const char *kWintersChill =
     "Name:Winter's Chill\n"
     "ManaCost:X U\n"
     "Types:Instant\n"
-    "Text:Cast CARDNAME only during combat before blockers are declared.\\r\\nX can't be greater than the number of snow lands you control.\\r\\n\n"
-    "A:SP$ RepeatEach | XMax$ Snow | TargetMin$ X | TargetMax$ X | ValidTgts$ Creature.attacking | TgtPrompt$ Select X target attacking creatures | ActivationPhases$ BeginCombat->Declare Attackers | IsCurse$ True | DefinedCards$ Targeted | RepeatSubAbility$ DBChoose | StackDescription$ SpellDescription | SpellDescription$ Choose X target attacking creatures. For each of those creatures, its controller may pay {1} or {2}. If that player doesn't, destroy that creature at end of combat. If that player pays only {1}, prevent all combat damage that would be dealt to and dealt by that creature this combat.\n"
-    "SVar:DBChoose:DB$ GenericChoice | Defined$ RememberedController | Choices$ Pay2,Pay1 | AILogic$ PayUnlessCost | SubAbility$ DBDelayTrigger\n"
-    "SVar:Pay2:DB$ Cleanup | ClearRemembered$ True | UnlessCost$ 2 | UnlessPayer$ RememberedController | UnlessSwitched$ True | SpellDescription$ You may pay {2}. If you do, ignore CARDNAME's effect for this creature. | ShowCurrentCard$ Remembered\n"
-    "SVar:Pay1:DB$ Pump | Defined$ Remembered | KW$ Prevent all combat damage that would be dealt to and dealt by CARDNAME. | Duration$ UntilEndOfCombat | UnlessCost$ 1 | UnlessPayer$ RememberedController | UnlessSwitched$ True | UnlessResolveSubs$ WhenPaid | SubAbility$ DBCleanup | ShowCurrentCard$ Remembered | SpellDescription$ You may pay {1}. If you do, prevent all combat damage that would be dealt to and dealt by this creature this combat.\n"
+    "Text:Cast CARDNAME only during combat before blockers are declared.\\r\\nX can't be greater than the number of "
+    "snow lands you control.\\r\\n\n"
+    "A:SP$ RepeatEach | XMax$ Snow | TargetMin$ X | TargetMax$ X | ValidTgts$ Creature.attacking | TgtPrompt$ Select X "
+    "target attacking creatures | ActivationPhases$ BeginCombat->Declare Attackers | IsCurse$ True | DefinedCards$ "
+    "Targeted | RepeatSubAbility$ DBChoose | StackDescription$ SpellDescription | SpellDescription$ Choose X target "
+    "attacking creatures. For each of those creatures, its controller may pay {1} or {2}. If that player doesn't, "
+    "destroy that creature at end of combat. If that player pays only {1}, prevent all combat damage that would be "
+    "dealt to and dealt by that creature this combat.\n"
+    "SVar:DBChoose:DB$ GenericChoice | Defined$ RememberedController | Choices$ Pay2,Pay1 | AILogic$ PayUnlessCost | "
+    "SubAbility$ DBDelayTrigger\n"
+    "SVar:Pay2:DB$ Cleanup | ClearRemembered$ True | UnlessCost$ 2 | UnlessPayer$ RememberedController | "
+    "UnlessSwitched$ True | SpellDescription$ You may pay {2}. If you do, ignore CARDNAME's effect for this creature. "
+    "| ShowCurrentCard$ Remembered\n"
+    "SVar:Pay1:DB$ Pump | Defined$ Remembered | KW$ Prevent all combat damage that would be dealt to and dealt by "
+    "CARDNAME. | Duration$ UntilEndOfCombat | UnlessCost$ 1 | UnlessPayer$ RememberedController | UnlessSwitched$ True "
+    "| UnlessResolveSubs$ WhenPaid | SubAbility$ DBCleanup | ShowCurrentCard$ Remembered | SpellDescription$ You may "
+    "pay {1}. If you do, prevent all combat damage that would be dealt to and dealt by this creature this combat.\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-    "SVar:DBDelayTrigger:DB$ DelayedTrigger | ConditionDefined$ Remembered | ConditionPresent$ Creature | ConditionCompare$ GE1 | RememberObjects$ Remembered | Mode$ Phase | Phase$ EndCombat | Execute$ TrigDestroy | TriggerDescription$ Destroy that creature at end of combat.\n"
+    "SVar:DBDelayTrigger:DB$ DelayedTrigger | ConditionDefined$ Remembered | ConditionPresent$ Creature | "
+    "ConditionCompare$ GE1 | RememberObjects$ Remembered | Mode$ Phase | Phase$ EndCombat | Execute$ TrigDestroy | "
+    "TriggerDescription$ Destroy that creature at end of combat.\n"
     "SVar:TrigDestroy:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"
     "SVar:X:Count$xPaid\n"
     "SVar:Snow:Count$Valid Land.Snow+YouCtrl\n";
