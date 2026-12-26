@@ -2926,6 +2926,21 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         out.loseInstead = true;
         return true;
     }
+    // "You draw that many cards instead" (Nefarious Lich, CR 614.1a): the life is not gained and the holder draws.
+    static const QSet<QString> drawKeys = {"Defined", "NumCards"};
+    if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Draw") &&
+        onlyKeys(body, drawKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+        who == QLatin1String("You") && !out.spellAbilityCause) {
+        QString drawn = body.param(QStringLiteral("NumCards")).trimmed();
+        if (!drawn.startsWith(QLatin1String("ReplaceCount$"))) {
+            drawn = face.svars.value(drawn).trimmed();
+        }
+        if (drawn != QLatin1String("ReplaceCount$LifeGained")) {
+            return false;
+        }
+        out.drawInstead = true;
+        return true;
+    }
     if (out.spellAbilityCause) {
         return false;
     }
