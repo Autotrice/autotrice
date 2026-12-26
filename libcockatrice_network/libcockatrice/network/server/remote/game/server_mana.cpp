@@ -7857,8 +7857,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (cost.mana.xCount() > 0 && request.hasX && !result.xCharged) {
                     // Kicker {X}: the X added by the kicker is the one the payer announced (nothing else had an X).
                     if (request.x < 0 || request.x > kMaxX / cost.mana.xCount()) {
-                        return refusedPayment(result, QStringLiteral("X must be at least 0 and at most %1")
-                                                          .arg(kMaxX / cost.mana.xCount()));
+                        return refusedPayment(
+                            result,
+                            QStringLiteral("X must be at least 0 and at most %1").arg(kMaxX / cost.mana.xCount()));
                     }
                     cost = cost.withX(request.x);
                     result.xCharged = true;
