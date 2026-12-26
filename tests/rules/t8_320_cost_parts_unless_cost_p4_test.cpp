@@ -53,6 +53,10 @@ TEST(T8320CostPartsUnlessCostP4, VariableXAnyPlayer)
     ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.variable);
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Any);
+    // CR 608.2b: with a target the question would be asked before the targets are checked, so it stays manual.
+    EXPECT_FALSE(specOf(QStringLiteral("X"), QStringLiteral("Player"),
+                        QStringLiteral("DB$ ChangeZone | ValidTgts$ Creature.YouCtrl"), svars)
+                     .isSupported());
 }
 
 TEST(T8320CostPartsUnlessCostP4, StillManualForms)

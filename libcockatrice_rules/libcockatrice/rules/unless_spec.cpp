@@ -755,6 +755,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             // player in turn.
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
         }
+        // CR 608.2b: the server asks (and charges) a variable X before it reads the link's targets, so a targeted
+        // link whose spell fizzles would still take the mana. Refused until the question follows the target check.
+        if (spec.variable && link.has(QStringLiteral("ValidTgts"))) {
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+        }
     } else if (isDefinedPayer(payer)) {
         spec.payer = Payer::Defined;
     } else {
