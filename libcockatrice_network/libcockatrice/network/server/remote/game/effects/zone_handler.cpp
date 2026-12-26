@@ -4596,6 +4596,14 @@ private:
                     }
                 }
             }
+            // A graveyard card an earlier link of this resolve (an earlier pass of a Repeat) already exiles is gone;
+            // it can't be offered or picked again.
+            if (ctx.isExiledFromGrave && origin == QLatin1String(ZoneNames::GRAVE) &&
+                destination == QLatin1String(ZoneNames::EXILE)) {
+                cards.erase(std::remove_if(cards.begin(), cards.end(),
+                                           [&](const Server_Card *card) { return ctx.isExiledFromGrave(card); }),
+                            cards.end());
+            }
             for (Server_Card *card : cards) {
                 if (p != caster) {
                     holders.insert(card, p);

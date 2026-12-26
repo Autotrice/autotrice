@@ -109,6 +109,9 @@ struct ExpansionState
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates = {};
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments = {};
     QMap<int, rules::ManaPool> unlessPoolLeft = {};
+    /// t8-818c: payer id -> graveyard cards the unless payments planned so far exile (a later Repeat pass must not
+    /// count or offer them again).
+    QMap<int, int> unlessGraveTaken = {};
     int unlessQuestions = 0;
     TempChooser tempChooser = {};
     /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked

@@ -137,6 +137,7 @@ struct SegmentContext
     /// t8-796a: what the expansion left of the unless questions (payer id -> mana pool after the payments planned so
     /// far, and the question count), so an unless the plan reaches late carries on from them.
     QMap<int, rules::ManaPool> unlessPoolLeft;
+    QMap<int, int> unlessGraveTaken; ///< t8-818c: payer id -> graveyard cards the planned unless payments exile
     int unlessQuestions = 0;
     /// t8-818a: the roll / offer / random-charm counters the expansion ended on, so a later Repeat pass expanded at
     /// its marker reads fresh rolls (the card keeps each roll under its index) instead of the first pass's.

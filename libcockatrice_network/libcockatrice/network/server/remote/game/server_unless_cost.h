@@ -92,7 +92,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Card *sourcePermanent,
                                  const TriggerEventRecord *triggerEvent = nullptr,
                                  const Server_Card *alsoExiled = nullptr,
-                                 int plannedEnergy = 0)
+                                 int plannedEnergy = 0,
+                                 int graveCommitted = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -457,7 +458,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             }
             ours += pick.matches(facts) != rules::Match::No ? 1 : 0;
         }
-        return ours >= part.amount;
+        // graveCommitted: graveyard cards an earlier planned payment (an earlier Repeat pass) already exiles
+        return ours - (grave ? graveCommitted : 0) >= part.amount;
     }
     const bool discard = part.kind == QLatin1String("Discard");
     const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
@@ -520,7 +522,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
                               const TriggerEventRecord *triggerEvent = nullptr,
-                              int plannedEnergy = 0)
+                              int plannedEnergy = 0,
+                              int graveCommitted = 0)
 {
     // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
     // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
@@ -541,7 +544,7 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
             each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
         }
         if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent,
-                                                      alsoExiled, plannedEnergy)) {
+                                                      alsoExiled, plannedEnergy, graveCommitted)) {
             return false;
         }
     }
