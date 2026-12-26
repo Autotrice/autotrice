@@ -974,6 +974,7 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         out.link = ScriptAbility::parse(face.svars.value(out.svar));
         out.branchSvars = spec.enterPrompt.choices;
         out.coinFlip = spec.enterPrompt.coinFlip;
+        out.sacrificeAll = spec.enterPrompt.sacrificeAll;
         out.unsupported.append(spec.enterPrompt.reasons);
     }
     return out;

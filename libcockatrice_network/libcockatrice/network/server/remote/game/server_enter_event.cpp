@@ -4490,6 +4490,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     } else if (spec.coinFlip) {
                         // Asks nothing: the coin is flipped once the card is there.
                         plan.coinFlipPending = true;
+                    } else if (!spec.sacrificeAll.isEmpty()) {
+                        plan.sacrificeAllPending = true;
                     } else if (!spec.isReadable()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
@@ -5130,6 +5132,18 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (const rules::CardFace *finalFace = serverrules::printedFaceOf(library, card)) {
             if (!rules::checkSupport(*finalFace).etbVetoed && !plan.manualFallback) {
                 const rules::EtbChooseSpec flip = rules::EtbChooseSpec::parse(*finalFace);
+                if (plan.sacrificeAllPending && !flip.sacrificeAll.isEmpty()) {
+                    ResolveRecord sacrifices;
+                    sacrificeAllAsEntering(game, library, flip, controller, card, sacrifices, ges);
+                    undoSteps.append(sacrifices.steps);
+                    if (recordOut) {
+                        for (int pid : sacrifices.citysBlessingGrantedTo) {
+                            if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
+                                recordOut->citysBlessingGrantedTo.append(pid);
+                            }
+                        }
+                    }
+                }
                 if (plan.coinFlipPending && flip.coinFlip) {
                     enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
                 }

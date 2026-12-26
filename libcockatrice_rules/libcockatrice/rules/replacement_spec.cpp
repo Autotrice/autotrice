@@ -682,6 +682,27 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // "As this enters, sacrifice all <matching permanents>" (Sheltered Valley); the body then lets the card enter.
+    if (body.api == QLatin1String("SacrificeAll") && layer.isEmpty()) {
+        static const QSet<QString> sacAllKeys = {"ValidCards", "SubAbility", "SpellDescription", "StackDescription"};
+        static const QSet<QString> moveKeys = {"Origin", "Destination", "Defined"};
+        const ScriptAbility enter =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        const QString selector = body.param(QStringLiteral("ValidCards")).trimmed();
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self") || !onlyKeys(body, sacAllKeys) ||
+            enter.api != QLatin1String("ChangeZone") || !onlyKeys(enter, moveKeys) ||
+            enter.param(QStringLiteral("Origin")).trimmed() != QLatin1String("All") ||
+            enter.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+            enter.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") || selector.isEmpty() ||
+            !selector.contains(QLatin1String("YouCtrl")) || !ValidSelector::parse(selector).isSupported()) {
+            return false; // other shapes keep their `replacement:Moved.SacrificeAll` reason
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        out.sacrificeAll = selector;
+        return true;
+    }
+
     // Devour-like: the controller sacrifices any number of matching permanents and the card enters with counters
     // for each (Devouring Hellion, Shimatsu the Bloodcloaked).
     if (body.api == QLatin1String("Sacrifice") && layer.isEmpty()) {

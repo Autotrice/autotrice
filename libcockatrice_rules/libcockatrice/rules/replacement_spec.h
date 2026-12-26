@@ -846,6 +846,7 @@ struct ReplacementSpec
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
         /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
+        QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
         bool coinFlip = false;
         QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.

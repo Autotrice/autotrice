@@ -473,4 +473,16 @@ TEST_F(ReplMovedTest, ShelteredValleySacrificesTheOtherOneAsItEntersAndUndoes)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Sheltered Valley"), 0);
 }
 
+// A card that resolves onto the battlefield takes the planned enter path, not the hand-move one.
+TEST_F(ReplMovedTest, ShelteredValleyResolvingFromTheStackSacrificesTheOtherOne)
+{
+    ASSERT_NE(put(players[0], "Sheltered Valley"), nullptr);
+    ASSERT_NE(castAndResolve(players[0], "Sheltered Valley"), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Sheltered Valley"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Sheltered Valley"), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Sheltered Valley"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Sheltered Valley"), 0);
+}
+
 } // namespace

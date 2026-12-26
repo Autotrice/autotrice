@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "resolve_pause.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -1200,6 +1201,28 @@ bool enterAsFlippedForm(Server_Game *game,
     return true;
 }
 
+/// Sheltered Valley: sacrifices every other permanent matching @p spec's selector as @p card enters.
+void sacrificeAllAsEntering(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::EtbChooseSpec &spec,
+                            Server_Player *controller,
+                            Server_Card *card,
+                            ResolveRecord &record,
+                            GameEventStorage &ges)
+{
+    const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
+    QList<Server_Card *> others;
+    for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
+        if (other != card && selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes &&
+            serverrules::canSacrifice(other, false, controller)) {
+            others.append(other);
+        }
+    }
+    if (!others.isEmpty()) {
+        sacrificeChosen(game, library, controller, others, record, ges);
+    }
+}
+
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
@@ -1239,6 +1262,18 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         } else {
             refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
             refused = true;
+        }
+        return std::nullopt;
+    }
+    if (!spec.sacrificeAll.isEmpty()) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Sacrifices as it enters");
+        record.casterPlayerId = controller->getPlayerId();
+        sacrificeAllAsEntering(game, library, spec, controller, card, record, ges);
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
         }
         return std::nullopt;
     }

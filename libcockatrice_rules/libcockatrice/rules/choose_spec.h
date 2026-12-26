@@ -308,6 +308,7 @@ struct EtbChooseSpec
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
     /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).
+    QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
     bool coinFlip = false;
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
