@@ -4268,6 +4268,15 @@ bool heldSetsHold(const serverrules::EffectReplacementSource &entry,
         (controllerRemembered && !entry.rememberedPlayers.contains(sourceControllerId))) {
         return false;
     }
+    if (i < entry.needsTargetController.size() && entry.needsTargetController[i]) {
+        const Server_Player *damaged = victim;
+        if (!damaged && victimCard && victimCard->getZone()) {
+            damaged = qobject_cast<const Server_Player *>(victimCard->getZone()->getPlayer());
+        }
+        if (!damaged || !entry.rememberedPlayers.contains(damaged->getPlayerId())) {
+            return false;
+        }
+    }
     const auto &[bySource, byTarget] = entry.needsRemembered[i];
     const auto &[impSource, impTarget] = entry.needsImprinted[i];
     if (bySource && !entry.remembered.contains(source)) {

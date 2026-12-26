@@ -402,6 +402,9 @@ struct EffectReplacementSource
     /// t8-459: parallel to @ref lines: (the source must not be in @ref remembered, the source's controller must be
     /// in @ref rememberedPlayers).
     QList<QPair<bool, bool>> needsSourceForm;
+    /// Parallel to @ref lines: the damaged player, or the damaged permanent's controller, must be in
+    /// @ref rememberedPlayers (@ref rules::EffectReplacementLine::targetOrControllerRemembered).
+    QList<bool> needsTargetController;
     /// How many cards the effect stored, present or not: a once-only `Moved` line is applied only when it is one.
     int rememberedCount = 0;
 };
