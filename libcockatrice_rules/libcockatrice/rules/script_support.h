@@ -188,6 +188,10 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// A `Static$ True` line on a permanent entering the battlefield whose chain is one `AB$ PutCounter` on itself paying a
+/// Cost$ (an as-enters optional cost). The server offers it as an ordinary enters trigger instead of a static run.
+bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger);
+
 /// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
 /// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
 /// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
