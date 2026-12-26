@@ -268,6 +268,7 @@ EffectRegistry::EffectRegistry()
     registerSeekChecks(*this);
     registerMakeCardChecks(*this);
     registerCascadeChecks(*this);
+    registerRippleChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
     registerAirbendChecks(*this);

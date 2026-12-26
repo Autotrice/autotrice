@@ -4101,6 +4101,8 @@ EndStepDuty::When EndStepDuty::when() const
             return When::YourUpkeep;
         case EndStep::SacrificeUpkeep:
             return When::Upkeep;
+        case EndStep::SacrificeCleanup:
+            return When::Cleanup;
         default:
             return When::EndStep;
     }
@@ -4149,6 +4151,8 @@ bool isDueAt(const EndStepDuty &duty, DutyMoment moment, int playerId)
             return moment == DutyMoment::Upkeep && duty.creatorId == playerId;
         case EndStepDuty::When::Upkeep:
             return moment == DutyMoment::Upkeep; // the next upkeep, whoever's it is
+        case EndStepDuty::When::Cleanup:
+            return moment == DutyMoment::TurnEnded; // the turn's end carries the cleanup step
     }
     return false;
 }

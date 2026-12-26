@@ -925,6 +925,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.rememberedKnown = ctx.remembered != nullptr;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
+            if (ctx.sourcePermanent && !ctx.sourcePermanent->getChosenNames().isEmpty()) {
+                // Double agenda (Summoner's Bond): `NamedCard` reads every name the source permanent chose.
+                facts.sourceChosenKnown = true;
+                facts.sourceChosenNames = ctx.sourcePermanent->getChosenNames();
+                if (facts.sourceChosenName.isEmpty()) {
+                    facts.sourceChosenName = ctx.sourcePermanent->getChosenName();
+                }
+            }
             effectsupport::applyRememberedRef(facts, ctx.remembered);   // `Remembered.sameName`
             if (references && !references->contains(card->getName())) {
                 continue;

@@ -277,6 +277,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         evoked = false;
         surged = false;
         blitzed = false;
+        mayFlashSacrificed = false;
         dashed = false;
         impended = false;
         bestowed = false;
@@ -335,6 +336,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         evoked = false;
         surged = false;
         blitzed = false;
+        mayFlashSacrificed = false;
         dashed = false;
         impended = false;
         bestowed = false;
@@ -1016,7 +1018,9 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
     QString displayedName = hidden ? QString() : cardRef.name;
 
     info->set_id(id);
-    info->set_provider_id(cardRef.providerId.toStdString());
+    if (!hidden) {
+        info->set_provider_id(cardRef.providerId.toStdString()); // the printing names the card as well as its name does
+    }
     info->set_name(displayedName.toStdString());
     if (!hidden && !foil.isEmpty()) {
         info->set_foil(foil.toStdString());

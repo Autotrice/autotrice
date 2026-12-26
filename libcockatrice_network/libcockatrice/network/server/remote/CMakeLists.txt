@@ -122,6 +122,7 @@ add_library(
   game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
   game/effects/protection_handler.cpp
+  game/effects/ripple_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp

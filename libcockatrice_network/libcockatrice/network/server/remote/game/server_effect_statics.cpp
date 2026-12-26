@@ -719,7 +719,8 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
-                                                                              : "at the beginning of the next end step";
+                               : duty.when() == EndStepDuty::When::Cleanup     ? "in the cleanup step"
+                                                                           : "at the beginning of the next end step";
             lines.append(
                 QStringLiteral("%1: %2 (from %3) is %4 %5")
                     .arg(token->getName(), token->getName(), duty.source, QLatin1String(what), QLatin1String(when)));

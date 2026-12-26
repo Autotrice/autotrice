@@ -609,6 +609,9 @@ struct CardRulesState
     /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
     /// end-step sacrifice riders run. Z, R, U as evoked.
     bool blitzed = false;
+    /// KW-MAYFLASHSAC, server-only: the cast used `K:MayFlashSac` for its flash (it needed flash and nothing else gave
+    /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as evoked.
+    bool mayFlashSacrificed = false;
     /// KW-PROTOTYPE, server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
     /// battlefield its mana cost, colour and P/T are the prototype's (CR 718.3b). Z, R, U as evoked.
     bool prototyped = false;
@@ -1767,6 +1770,14 @@ public:
     void setBlitzed(bool value)
     {
         rules.blitzed = value;
+    }
+    bool isMayFlashSacrificed() const
+    {
+        return rules.mayFlashSacrificed;
+    }
+    void setMayFlashSacrificed(bool value)
+    {
+        rules.mayFlashSacrificed = value;
     }
     bool isMutateCast() const
     {

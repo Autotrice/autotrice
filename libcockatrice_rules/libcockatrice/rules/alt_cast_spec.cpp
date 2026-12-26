@@ -469,6 +469,30 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         out.options.append(Cost());
         out.texts.append(QStringLiteral("Don't pay"));
     }
+    // CR 702.78 Conspire: "as you cast this spell, you may tap two untapped creatures you control that share a color
+    // with it. When you do, copy it". An optional additional cost: the two-creature tap, or "Don't pay"; like Casualty,
+    // the copy needs the payment itself, so it is recorded when the tap is made.
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("Conspire") || out.has) {
+            continue;
+        }
+        out.has = true;
+        out.optional = true;
+        out.casualty = true;
+        if (fields.size() != 1) {
+            out.reasons.append(QStringLiteral("keyword:Conspire.shape"));
+            continue;
+        }
+        const QString text = QStringLiteral(
+            "tapXType<2/Creature.SharesColorWith Self/untapped creatures you control that share a color with it>");
+        const Cost cost = Cost::parse(text);
+        out.options.append(cost);
+        out.texts.append(QStringLiteral("Tap two untapped creatures you control that share a color with this spell"));
+        out.reasons.append(extraCostOptionProblems(cost));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+    }
     if (out.has) {
         return out;
     }

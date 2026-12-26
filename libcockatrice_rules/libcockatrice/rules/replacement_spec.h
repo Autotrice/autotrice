@@ -244,6 +244,11 @@ struct ReplacementSpec
         /// Battlefield | Tapped$ True>` (Averna, the Chaos Bloom): as its holder's controller cascades, they may put a
         /// land among the exiled cards onto the battlefield tapped, before the cast question. The cascade handler asks.
         CascadeLandLine,
+        /// t8-638c: `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar:
+        /// DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield> | IsPresent$ Card.Self |
+        /// PresentZone$ Graveyard` (Retriever Phoenix): while the card is in its owner's graveyard, that player may
+        /// return it to the battlefield instead of learning. The learn handler asks.
+        LearnReturnLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -272,6 +277,7 @@ struct ReplacementSpec
         ExploreEvent = 262144,     ///< Explore: a creature exploring
         GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
         CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
+        LearnEvent = 2097152,      ///< Learn: a player learning
     };
 
     Kind kind = Unsupported;
@@ -1306,7 +1312,7 @@ struct ReplacementSpec
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
                kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
                kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine;
+               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine;
     }
     [[nodiscard]] QString reason() const
     {
