@@ -60,7 +60,8 @@ struct TurnActivation
     int playerId = -1; ///< who activated it
     QString fromZone;  ///< the zone the source was in (ZoneNames; empty when unknown)
     QStringList kinds;
-    CardFacts facts; ///< the source as it was then
+    CardFacts facts;    ///< the source as it was then
+    quintptr token = 0; ///< the ability on the stack (identity only; 0 when none), so a take-back can drop it
 };
 
 /// One land played this turn, as it was in the zone it came from (`PlayerCountPropertyYou$LandsPlayed <sel>`).
@@ -83,9 +84,9 @@ struct TurnCastWindow
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
 struct TurnSacrifice
 {
-    int playerId = -1; ///< the player who sacrificed it
-    int ownerId = -1;  ///< -1 when not known
-    CardFacts facts;   ///< typesKnown is false when hidden (face-down)
+    int playerId = -1;                ///< the player who sacrificed it
+    int ownerId = -1;                 ///< -1 when not known
+    CardFacts facts;                  ///< typesKnown is false when hidden (face-down)
     QPair<quintptr, int> card{0, -1}; ///< the object sacrificed (card, zone changes then); only compared
 };
 

@@ -11,6 +11,7 @@
 #include "effects/entering_amount.h"
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
+#include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
 #include "effects/minigame_expand.h"
@@ -35,6 +36,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_life_statics.h"
 #include "server_lost_abilities.h"
 #include "server_mana.h"
 #include "server_mutators.h"
@@ -13113,8 +13115,21 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             int amount = 0;
+            // `Count$AFLifeLost`: the life the chain's earlier LoseLife link took (Extort's gain), recorded when that
+            // link was planned. With no such link the amount stays manual.
+            bool readsLifeLost = false;
+            if (handlerContext.svars &&
+                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
+                    QLatin1String("Count$AFLifeLost")) {
+                if (!remembered.lifeLost) {
+                    return QStringLiteral("this gains the life an earlier link took, which wasn't planned; resolve it "
+                                          "by hand");
+                }
+                amount = *remembered.lifeLost;
+                readsLifeLost = true;
+            }
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+            if (!readsLifeLost && !readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
                                                             QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
@@ -13124,6 +13139,36 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("%1 has no life counter")
                         .arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
+            }
+            if (sign < 0 && !readsOwnDamage) {
+                // `Count$AFLifeLost`: the life this link takes, for a later link of the chain (Extort's gain). A
+                // player a lock stops from losing life lost none.
+                // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
+                // prevention), so the gain reads what each player really loses.
+                const rules::CardScriptLibrary *lossLibrary =
+                    game && game->getRoom() && game->getRoom()->getServer()
+                        ? game->getRoom()->getServer()->getCardScriptLibrary()
+                        : nullptr;
+                QList<Server_Player *> everyone;
+                if (lossLibrary && game->getAutomateCardEffects()) {
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        if (auto *real = qobject_cast<Server_Player *>(other)) {
+                            everyone.append(real);
+                        }
+                    }
+                }
+                int taken = 0;
+                for (const Server_Player *p : affected) {
+                    if (!serverrules::canLoseLife(p)) {
+                        continue;
+                    }
+                    const Server_Card *unreadable = nullptr;
+                    taken += lossLibrary && game->getAutomateCardEffects() && amount > 0
+                                 ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false,
+                                                                   &unreadable)
+                                 : amount;
+                }
+                remembered.lifeLost = taken;
             }
             steps.append({Step::Life, affected, sign * amount});
             steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
