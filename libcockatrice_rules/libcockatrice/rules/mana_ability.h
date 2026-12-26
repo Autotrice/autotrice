@@ -308,6 +308,8 @@ struct ManaBonus
 {
     ValidSelector valid;       ///< `ValidCard$`: the permanent tapped
     bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
+    /// `Mode$ ManaAdded`: fires for any mana ability of the permanent, not only one with {T} in its cost.
+    bool manaAdded = false;
     QString fixed;             ///< letters added, already multiplied by Amount$
     /// `Produced$ Chosen` / `ChosenColor` on the trigger: it applies only when the tap added the colour the
     /// trigger's source chose. `producedMatch` is `Produced$ R` (only when R was added).

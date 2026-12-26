@@ -940,7 +940,8 @@ QString bonusLetters(Server_Game *game,
                      bool baseExact,
                      QString &unreadable,
                      QList<int> &reflectedKinds,
-                     QList<std::tuple<int, int, QString>> &bonusRiders)
+                     QList<std::tuple<int, int, QString>> &bonusRiders,
+                     bool tappedForMana = true)
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -1014,6 +1015,10 @@ QString bonusLetters(Server_Game *game,
         const rules::CardFace *face = entry.face;
         const rules::ManaBonus &bonus = entry.bonus;
         if (bonus.activatorYou && holder != player) {
+            continue;
+        }
+        // CR 106.12: a TapsForMana line fires only for a {T} ability; ManaAdded (Caged Sun) for any mana ability.
+        if (!tappedForMana && !bonus.manaAdded) {
             continue;
         }
         const rules::Match match = bonus.valid.matches(serverrules::factsOf(
@@ -2605,9 +2610,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QList<int> reflectedKinds;
     QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = ability.taps ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable,
-                                                reflectedKinds, bonusRiders)
-                                 : QString();
+    QString bonus = bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds,
+                                 bonusRiders, ability.taps);
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -8015,6 +8019,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool hasConvoke = false;
     bool hasImprovise = false;
     bool hasDelve = false;
+    // HAND-EXILE-DISCOUNT (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from
+    // the hand, each covering {2} of the generic cost.
+    bool hasHandExile = false;
+    rules::AltCostPick handExilePick;
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
+        for (const QString &line : spellFace->keywords) {
+            static const QString handExileKeyword = QStringLiteral("HandExileDiscount:");
+            if (!line.startsWith(handExileKeyword)) {
+                continue;
+            }
+            const rules::Cost handCost =
+                rules::Cost::parse(QStringLiteral("ExileFromHand<1/%1>").arg(line.mid(handExileKeyword.size())));
+            QStringList why;
+            hasHandExile = handCost.parts.size() == 1 &&
+                           rules::AltCostPick::fromAbilityCostPart(handCost.parts.first(), handExilePick, why);
+        }
+    }
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
         const auto noteKeyword = [&](const QString &line) {
             const QString word = line.trimmed().section(QLatin1Char(':'), 0, 0);
@@ -8258,7 +8279,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         return result;
     };
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
-    if (hasConvoke || hasImprovise || hasDelve) {
+    if (hasConvoke || hasImprovise || hasDelve || hasHandExile) {
         // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: the objects chosen in the pick prompt. A harmonize tap also arrives
         // in convokePicks (an optional answer), but it is no mana tap: it is handled with the payment itself.
         for (const int id : request.convokePicks) {
@@ -8282,6 +8303,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     QList<int> improvisePickIds; // KW-IMPROVISE: the artifacts to tap with the payment
     QList<int> delvePickIds;     // KW-DELVE: the graveyard cards to exile with it
+    QList<int> handExileIds;     // HAND-EXILE-DISCOUNT: the hand cards to exile with it, {2} generic each
     for (const CostPayRequest::Tap &tap : requestedTaps) {
         if (!library) {
             return refusedPayment(result, QStringLiteral("no card scripts: tap sources by hand"));
@@ -8289,6 +8311,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         Server_Card *source = table ? table->getCard(tap.cardId) : nullptr;
         Server_Card *graveSource = !source && graveZone ? graveZone->getCard(tap.cardId) : nullptr;
+        Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
+        Server_Card *handSource =
+            !source && !graveSource && handZone && tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex
+                ? handZone->getCard(tap.cardId)
+                : nullptr;
+        if (handSource) {
+            // HAND-EXILE-DISCOUNT: a matching card in the payer's hand, exiled with the payment.
+            if (!hasHandExile) {
+                return refusedPayment(result,
+                                      QStringLiteral("%1 is in your hand: this spell has no card to exile from it")
+                                          .arg(handSource->getName()));
+            }
+            if (tapIds.contains(tap.cardId)) {
+                return refusedPayment(result, QStringLiteral("%1 is listed twice").arg(handSource->getName()));
+            }
+            if (!altPickCards(game, player, *library, handExilePick, spell).contains(handSource)) {
+                return refusedPayment(result,
+                                      QStringLiteral("%1 can't be exiled for this spell").arg(handSource->getName()));
+            }
+            tapIds.insert(tap.cardId);
+            handExileIds.append(tap.cardId);
+            continue;
+        }
         if (!source && !graveSource) {
             return refusedPayment(result, QStringLiteral("no permanent %1 on your battlefield").arg(tap.cardId));
         }
@@ -8298,7 +8343,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         tapIds.insert(tap.cardId);
         const bool pickTap = tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex;
-        if (pickTap && !hasConvoke && !hasImprovise && !hasDelve) {
+        if (pickTap && !hasConvoke && !hasImprovise && !hasDelve && !hasHandExile) {
             return refusedPayment(result, QStringLiteral("this spell has no convoke, improvise or delve"));
         }
         if (pickTap && graveSource) {
@@ -8432,6 +8477,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         changes.modifiers.append(picked);
         changes.adjustments.append({spell->getId(), spell->getName(), false});
         result.issues << QStringLiteral("%1 object(s) pay {1} each").arg(countPicks);
+    }
+    if (!handExileIds.isEmpty() && costProblems.isEmpty()) {
+        // HAND-EXILE-DISCOUNT (CR 601.2f): the cost is lowered by {2} per card, generic mana only: never below the
+        // coloured part. It is an ordinary reduction, so it comes before any minimum (Trinisphere).
+        rules::CostModifier discount;
+        discount.kind = rules::CostModifier::Kind::Reduce;
+        discount.applies = rules::CostModifier::Applies::Spell;
+        discount.amount = 2 * int(handExileIds.size());
+        changes.modifiers.append(discount);
+        changes.adjustments.append({spell->getId(), spell->getName(), false});
+        result.issues << QStringLiteral("%1 card(s) exiled from your hand: {2} less each").arg(handExileIds.size());
     }
     result.pool = possible;
     if (library) {
@@ -8916,9 +8972,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
-    if ((hasConvoke || hasImprovise || hasDelve) && !request.convokeAnswered && convokeCount == 0 && !request.preview &&
-        !request.hasPayment && !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library &&
-        table && !result.costMayChange && loyaltyProblem.isEmpty() && harmonizeTapId < 0) {
+    if ((hasConvoke || hasImprovise || hasDelve || hasHandExile) && !request.convokeAnswered && convokeCount == 0 &&
+        handExileIds.isEmpty() && !request.preview && !request.hasPayment && !altNeeded.needed && !altPickSpec &&
+        !behold && costProblems.isEmpty() && library && table && !result.costMayChange && loyaltyProblem.isEmpty() &&
+        harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
         if (hasConvoke) {
             for (Server_Card *candidate : table->getCards()) {
@@ -8949,9 +9006,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             }
         }
+        int handOptions = 0;
+        if (hasHandExile) {
+            // HAND-EXILE-DISCOUNT: matching cards in the payer's hand, each covering {2} generic.
+            for (Server_Card *candidate : altPickCards(game, player, *library, handExilePick, spell)) {
+                if (!tapIds.contains(candidate->getId())) {
+                    convokeNeeded.options.append(
+                        {candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::HAND)});
+                    ++handOptions;
+                }
+            }
+        }
         const bool shortBy = plan.status == rules::PaymentPlan::Insufficient;
         if (!convokeNeeded.options.isEmpty() &&
-            (payNow || (shortBy && convokeNeeded.options.size() >= plan.shortfall))) {
+            (payNow || (shortBy && convokeNeeded.options.size() + handOptions >= plan.shortfall))) {
             convokeNeeded.needed = true;
             convokeNeeded.convoke = true;
             convokeNeeded.count = convokeNeeded.options.size();
@@ -8959,6 +9027,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 convokeNeeded.text =
                     QStringLiteral("Tap creatures to convoke %1 (each pays {1} or one mana of its colour)?")
                         .arg(result.cardName);
+            } else if (hasHandExile) {
+                convokeNeeded.text = QStringLiteral("Exile any number of cards from your hand to cast %1 for {2} less "
+                                                    "each?")
+                                         .arg(result.cardName);
             } else if (hasImprovise && hasDelve) {
                 convokeNeeded.text =
                     QStringLiteral("Tap artifacts to improvise or exile cards from your graveyard to delve %1 "
@@ -9116,7 +9188,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
-        spell->setConvoked(convokeCount, convokedObjects); // Count: `Convoked$Amount`
+        // Count: `Convoked$Amount`. HAND-EXILE-DISCOUNT reads the number of cards exiled from the hand the same way.
+        spell->setConvoked(hasHandExile ? int(handExileIds.size()) : convokeCount, convokedObjects);
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
@@ -9359,6 +9432,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         fromGrave.kind = rules::AltCostPick::ExileFromGrave;
         fromGrave.count = delvePickIds.size();
         applyAltPicks(game, player, *library, fromGrave, delvePickIds, *ges, record, result.issues);
+    }
+    if (!handExileIds.isEmpty()) {
+        // HAND-EXILE-DISCOUNT: the picked hand cards are exiled with the payment; its record returns them on undo.
+        rules::AltCostPick fromHand = handExilePick;
+        fromHand.count = handExileIds.size();
+        applyAltPicks(game, player, *library, fromHand, handExileIds, *ges, record, result.issues);
     }
     if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
         record.tappedIds << grantedTapSource->getId();

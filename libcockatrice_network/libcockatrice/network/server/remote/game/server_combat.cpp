@@ -106,6 +106,16 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     keywordRemovalWalk = false;
     return removals;
 }
+
+/// The keywords @p buff grants now: its plain ones, plus the ones that count only on its controller's turn.
+QStringList turnKeywordsOf(const Server_Game *game, const EndOfTurnBuff &buff)
+{
+    QStringList keywords = buff.addKeywords;
+    if (game->getActivePlayer() == buff.targetPlayerId) {
+        keywords.append(buff.controllerTurnKeywords);
+    }
+    return keywords;
+}
 } // namespace
 
 bool keywordRemovalWalkActive()
@@ -205,11 +215,11 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         if (loss.kind == AbilityLossKind::None) {
             // Keywords granted until end of turn by Pump and PumpAll.
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
-                    buff.targetCardId != card->getId()) {
+                if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
+                    buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
                 }
-                for (const QString &granted : buff.addKeywords) {
+                for (const QString &granted : turnKeywordsOf(game, buff)) {
                     if (!keywords.contains(granted)) {
                         keywords.append(granted);
                     }
@@ -218,15 +228,15 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             }
         } else {
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
-                    buff.targetCardId != card->getId()) {
+                if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
+                    buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
                 }
                 // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
                 // applies first, the grant after it.
                 const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
                 if (survival == GrantedSurvival::Survives) {
-                    for (const QString &granted : buff.addKeywords) {
+                    for (const QString &granted : turnKeywordsOf(game, buff)) {
                         if (!keywords.contains(granted)) {
                             keywords.append(granted);
                         }
