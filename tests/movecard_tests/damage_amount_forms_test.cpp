@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -134,6 +135,16 @@ const char *kScripts[][2] = {
                "ReplaceWith$ DBReplace | PreventionEffect$ True | Description$ all but one\n"
                "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount\n"
                "SVar:ShieldAmount:ReplaceCount$DamageAmount/Minus.1\n"},
+    {"gisela",
+     "Name:Test Gisela\nManaCost:4 R W W\nTypes:Legendary Creature Angel\nPT:5/5\nK:Flying\nK:First Strike\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | ValidTarget$ "
+     "Opponent,Permanent.OppCtrl | ReplaceWith$ DmgTwice | Description$ double\n"
+     "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+     "SVar:X:ReplaceCount$DamageAmount/Twice\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.YouCtrl | ReplaceWith$ DBReplace | "
+     "PreventionEffect$ True | Description$ half\n"
+     "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount\n"
+     "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfUp\n"},
     {"noprevent", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -141,9 +152,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name :
-             {"Test Bolt Three", "Test Bolt Five", "Test Bolt One", "Test Bolt Seven", "Test Bear", "Test City",
-              "Test Barrier", "Test Furnace", "Test Halver", "Test Half Down", "Test All But One", "Test Torment"}) {
+        for (const char *name : {"Test Bolt Three", "Test Bolt Five", "Test Bolt One", "Test Bolt Seven", "Test Bear",
+                                 "Test City", "Test Barrier", "Test Furnace", "Test Halver", "Test Half Down",
+                                 "Test All But One", "Test Torment", "Test Gisela"}) {
             deck.addCard(name, "main");
         }
     }
@@ -338,6 +349,52 @@ protected:
     /// @p attacker (player 0's) attacks player @p defender; nobody blocks; combat damage is dealt.
     void combatHit(Server_Card *attacker, int defender)
     {
+        ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, defender));
+        ResponseContainer rc(0);
+        GameEventStorage dealt;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    }
+
+    static QString summaryOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::COMBAT_DAMAGE_DEALT) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    /// What the "Deal damage" preview says happens to @p victim's life; the first assignment's amount in @p assigned.
+    int previewedLife(int victim, int *assigned = nullptr)
+    {
+        Command_DealCombatDamage cmd;
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+        const auto *plan = dynamic_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+        if (!plan || !plan->can_deal() || plan->assignment_size() == 0) {
+            ADD_FAILURE() << "no plan to deal";
+            return 0;
+        }
+        if (assigned) {
+            *assigned = plan->assignment(0).amount();
+        }
+        for (const auto &total : plan->total()) {
+            if (total.player_id() == victim) {
+                return total.life_delta();
+            }
+        }
+        return 0;
+    }
+
+    /// @p attacker (player 0's) attacks player @p defender and nobody blocks; the damage is not dealt yet.
+    void attackUnblocked(Server_Card *attacker, int defender)
+    {
         game->setActivePhase(5);
         Command_DeclareAttacker attack;
         attack.set_card_id(attacker->getId());
@@ -359,10 +416,6 @@ protected:
             confirm.set_step(Command_ConfirmCombat::BLOCKERS);
             ASSERT_EQ(players[defender]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        ResponseContainer rc(0);
-        GameEventStorage dealt;
-        Command_DealCombatDamage deal;
-        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
 };
 
@@ -606,4 +659,81 @@ TEST_F(DamageAmountFormsTest, CombatDamageToTheOtherOpponentIsNotHalved)
     combatHit(attacker, 2);
     EXPECT_EQ(life(players[2]), 35);
     EXPECT_EQ(life(players[1]), 40);
+}
+
+// #4188, #4189: Gisela, Blade of Goldnight, with both of her lines on one card.
+TEST_F(DamageAmountFormsTest, GiselaDoublesASpellsDamageToOpponentsAndTheirPermanents)
+{
+    startGame();
+    put(players[0], "Test Gisela", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    typePt(theirs, "9/9");
+    ASSERT_EQ(boltTo(players[0], "Test Bolt Three", players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 34);
+    ASSERT_EQ(boltTo(players[0], "Test Bolt Three", theirs), Response::RespOk);
+    EXPECT_EQ(theirs->getDamage(), 6);
+    // "If a source would deal damage": another player's source counts too.
+    ASSERT_EQ(boltTo(players[1], "Test Bolt Three", players[2]), Response::RespOk);
+    EXPECT_EQ(life(players[2]), 34);
+}
+
+TEST_F(DamageAmountFormsTest, GiselaHalvesASpellsDamageToYouAndYourPermanents)
+{
+    startGame();
+    put(players[0], "Test Gisela", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(mine, "9/9");
+    ASSERT_EQ(boltTo(players[1], "Test Bolt Five", players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 38); // 3 of 5 prevented
+    ASSERT_EQ(boltTo(players[1], "Test Bolt Five", mine), Response::RespOk);
+    EXPECT_EQ(mine->getDamage(), 2);
+}
+
+TEST_F(DamageAmountFormsTest, TheCombatPreviewAndTheLogShowGiselasDoubling)
+{
+    startGame();
+    put(players[0], "Test Gisela", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "3/3");
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
+    int assigned = 0;
+    EXPECT_EQ(previewedLife(1, &assigned), -6);
+    EXPECT_EQ(assigned, 3); // what a deal is sent stays the creature's own damage
+    EXPECT_EQ(life(players[1]), 40);
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 34);
+    EXPECT_TRUE(summaryOf(dealt).contains("other effects change Test Bear's 3 damage to B to 6"))
+        << summaryOf(dealt).toStdString();
+}
+
+TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsGiselasHalving)
+{
+    startGame();
+    put(players[1], "Test Gisela", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "5/5");
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
+    EXPECT_EQ(previewedLife(1), -2); // 3 of 5 prevented
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_TRUE(summaryOf(dealt).contains("3 damage prevented")) << summaryOf(dealt).toStdString();
+}
+
+TEST_F(DamageAmountFormsTest, TheCombatPreviewCountsAShieldOnceAndUsesNothingUp)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "5/5");
+    addShield(1, -1, 2);
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
+    EXPECT_EQ(previewedLife(1), -3);
+    EXPECT_EQ(previewedLife(1), -3); // asking twice gives the same answer
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 37);
 }
