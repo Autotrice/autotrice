@@ -80,6 +80,7 @@
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_facts.h>
@@ -8524,7 +8525,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             targetedIdx.append(supportedLinks.size());
         }
         skippedTargetedBefore.append(false);
-        linkGates.append(link);
+        // The made card the fused ChangeCombatants link reads is not on the table yet: its gate is judged by the plan.
+        linkGates.append(link.api == QLatin1String("ChangeCombatants") &&
+                                 rules::changeCombatantsAfterMadeCard(link, chainSvars)
+                             ? rules::LinkGate::without(link)
+                             : link);
         supportedLinks.append(rules::LinkGate::without(link));
         if (link.has(QStringLiteral("ExcessSVar"))) {
             chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));

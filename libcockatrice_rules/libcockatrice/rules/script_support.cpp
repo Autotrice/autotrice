@@ -25,6 +25,7 @@
 #include "effects/alter_attribute.h"
 #include "effects/effect_static.h"
 #include "effects/fixed_tokens.h"
+#include "effects/seek_make_card.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
 #include "keyword_grant.h"
@@ -1657,7 +1658,8 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
             const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
             const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
                                    link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) &&
+                   !link.has(QStringLiteral("Defined"));
         }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
@@ -4061,8 +4063,11 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
             // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason.
             const bool read = !family.readsDefined || family.readsDefined(ability, what);
+            // ControlPlayer reads `Player.Chosen` only after a ChoosePlayer link of the chain.
+            const bool chosenPlayer = ability.api == QLatin1String("ControlPlayer") &&
+                                      PlayerSpec::parse(what).kind == PlayerSpec::Kind::ChosenPlayer && playerChosen;
             if (!cardForm && read) {
-                settled = supplied || definedPlayerSupported(what, triggerScope) ||
+                settled = supplied || chosenPlayer || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }
@@ -5200,7 +5205,11 @@ void checkChain(const CardFace &face,
     bool gateNeedsGuard = false;
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
-        const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        // MADE-CARD-ATTACKING: "the made card is still yours" gate of the ChangeCombatants after a MakeCard holds by
+        // construction (the card is conjured under the caster's control); the server does not read it.
+        const ScriptAbility ungifted = changeCombatantsAfterMadeCard(ability, face.svars) ? LinkGate::without(ability)
+                                       : giftGateOf(ability) != GiftGate::None            ? withoutGiftGate(ability)
+                                                                                          : ability;
         const LinkGate gate = LinkGate::parse(ungifted);
         if (gate.present) {
             // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the
