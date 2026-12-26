@@ -5317,9 +5317,31 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 key = one.param(QStringLiteral("SubAbility")).trimmed();
             }
         }
+        // t8-818c: an Optional$ / UnlessCost$ link may sit inside a coin or die branch rather than on the SubAbility$
+        // chain (Crooked Scales' lose-the-flip Destroy), so the branches are walked too.
+        bool branchAsks = false;
+        {
+            QSet<QString> seen;
+            QStringList todo;
+            for (const rules::ScriptAbility &one : raw) {
+                todo << one.param(QStringLiteral("WinSubAbility")) << one.param(QStringLiteral("LoseSubAbility"));
+                todo << one.param(QStringLiteral("SubAbility"));
+            }
+            while (!todo.isEmpty() && !branchAsks) {
+                const QString key = todo.takeLast().trimmed();
+                if (key.isEmpty() || seen.contains(key)) {
+                    continue;
+                }
+                seen.insert(key);
+                const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
+                branchAsks = one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+                todo << one.param(QStringLiteral("WinSubAbility")) << one.param(QStringLiteral("LoseSubAbility"))
+                     << one.param(QStringLiteral("SubAbility"));
+            }
+        }
         // t8-818c: a pass whose only links were declined (Optional$ True) leaves nothing in the chain, but the marker
         // must still stand so the later passes are asked.
-        const bool askingPass = std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
+        const bool askingPass = branchAsks || std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
             return one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
         });
         if (lazy && !halted && (chain.size() > passStart || askingPass)) {

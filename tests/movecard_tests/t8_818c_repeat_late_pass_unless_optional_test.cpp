@@ -99,7 +99,7 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Two passes: each takes a life unless a card is exiled from the graveyard (it is empty, so the payer can't pay),
+    // Two passes: each gains 1 and loses 3 unless a card is exiled from the graveyard (it is empty, so the payer can't pay),
     // and the WhenNotPaid sub is the one that counts the loop down.
     {"unlesser", "Name:Test Unlesser\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBPass | "
                  "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$2\n"
@@ -129,6 +129,14 @@ const char *kScripts[][2] = {
               "SVar:DBDec:DB$ StoreSVar | SVar$ Left | Type$ CountSVar | Expression$ Left/Minus.1 | "
               "SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | UnlessCost$ 3 | "
               "UnlessPayer$ You\n"},
+    // Crooked Scales' shape: heads ends the loop with a gain; tails destroys the imprinted card unless {3} is paid, and not paying ends it.
+    {"flipper", "Name:Test Flipper\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBFlip | "
+                "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$1\n"
+                "SVar:DBFlip:DB$ FlipCoin | WinSubAbility$ DBWin | LoseSubAbility$ DBLose\n"
+                "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 7 | SubAbility$ DBEnd\n"
+                "SVar:DBLose:DB$ Destroy | Defined$ Imprinted | UnlessCost$ 3 | UnlessPayer$ You | "
+                "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd\n"
+                "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
     // RepeatDefined$ with a stray RepeatSVarCompare$ EQ0: Forge reads only RepeatCompare$ (default GE1) there, so a
     // pass that remembers no land stops the loop.
     {"scales0",
@@ -144,7 +152,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0", "Test Payer"}) {
+         {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0", "Test Payer", "Test Flipper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -391,12 +399,36 @@ TEST_F(T818cFixture, PaidManaUnlessInALatePassIsPlannedAndUndoesWithThePass)
         ANSWER(p, 1); // pass 2 (nothing left to pay with, or declined): lose 3
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 0);
     GameEventStorage undoEvents;
     ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3); // the payment comes back
+}
+
+TEST_F(T818cFixture, LosingTheFlipAndPayingInsideACoinBranchRepeatsThePass)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int manaId = ManaTapper::counterIdFor(p, QLatin1Char('G'));
+    ASSERT_GE(manaId, 0);
+    ASSERT_TRUE(p->getCounters().value(manaId)->setCount(3));
+    testRng.queue = {2, 1}; // tails, then heads
+    Server_Card *spell = put(p, "Test Flipper", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ANSWER(p, 0); // tails: pay {3}
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard) {
+        ANSWER(p, 0);
+    }
+    EXPECT_TRUE(testRng.queue.empty()) << "the second coin was flipped";
+    EXPECT_EQ(p->getLifeTotal(), 47);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3);
 }
 
 QStringList reasonsOf(const char *text)
