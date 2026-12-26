@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -470,6 +471,58 @@ TEST_F(T8905ServerTest, UginCardGoesToHandWhenTheSpiritIsBounced)
     EXPECT_EQ(count(players[0], ZoneNames::HAND, name), handBefore + 1);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, name), 0);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+// Taking back the return puts the card face down again: only its owner, who could look at it, may see what it is.
+TEST_F(T8905ServerTest, UginCardGoesBackFaceDownWhenTheReturnIsUndone)
+{
+    const UginRun run = castUgin(*this);
+    ASSERT_NE(run.spirit, nullptr);
+    ASSERT_NE(run.exiled, nullptr);
+    ASSERT_TRUE(run.exiled->getFaceDown());
+    run.exiled->addMayLookFaceDown(players[0]->getPlayerId());
+    const int exiledId = run.exiled->getId();
+    moveTo(game, players[0], run.spirit, ZoneNames::GRAVE);
+    resolveTopOfStack(*this);
+    ASSERT_EQ(run.exiled->getZone()->getName(), QString(ZoneNames::HAND));
+
+    Command_UndoResolve cmd;
+    ResponseContainer rc(0);
+    GameEventStorage undo;
+    ASSERT_EQ(int(players[0]->cmdUndoResolve(cmd, rc, undo)), int(Response::RespOk));
+    ASSERT_EQ(run.exiled->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_TRUE(run.exiled->getFaceDown());
+    EXPECT_TRUE(run.exiled->mayLookFaceDown(players[0]->getPlayerId()));
+    EXPECT_FALSE(run.exiled->mayLookFaceDown(players[1]->getPlayerId()));
+    const std::string name = run.exiled->getName().toStdString();
+    int movesBack = 0;
+    for (const auto *item : undo.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_MoveCard::ext)) {
+            continue;
+        }
+        const Event_MoveCard &move = event.GetExtension(Event_MoveCard::ext);
+        if (move.start_zone() == ZoneNames::HAND && move.target_zone() == ZoneNames::EXILE) {
+            ++movesBack;
+            EXPECT_TRUE(move.face_down());
+            EXPECT_NE(move.card_name(), name) << "the move names the hidden card";
+        }
+    }
+    EXPECT_GT(movesBack, 0);
+    EXPECT_EQ(run.exiled->getId(), exiledId) << "earlier undo entries name the card by this id";
+
+    // The entry of the +1 is the newest one now, and its exile step can still be taken back.
+    ASSERT_TRUE(game->hasUndoEntries());
+    int exileSteps = 0;
+    for (const ResolveUndoStep &step : game->lastUndoEntry().steps) {
+        if (step.kind != ResolveUndoStep::Handler || step.data.value(QStringLiteral("exile")).toList().isEmpty()) {
+            continue;
+        }
+        ++exileSteps;
+        const QString refusal = EffectHandlerRegistry::instance().findFamily(step.handler)->checkUndo(game, step);
+        EXPECT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+    }
+    EXPECT_EQ(exileSteps, 1);
 }
 
 TEST_F(T8905ServerTest, UginLookIsDroppedWhenTheCardLeavesExile)

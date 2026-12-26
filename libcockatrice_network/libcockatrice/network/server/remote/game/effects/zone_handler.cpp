@@ -1219,6 +1219,14 @@ public:
         }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
+        // A card that lay face down in exile goes back face down on undo, shown to the players who could look at it.
+        const bool wasFaceDown = card->getFaceDown();
+        QVariantList lookers;
+        for (const Server_AbstractPlayer *each : game->getPlayers()) {
+            if (wasFaceDown && card->mayLookFaceDown(each->getPlayerId())) {
+                lookers.append(each->getPlayerId());
+            }
+        }
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
@@ -1288,6 +1296,10 @@ public:
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
+        if (wasFaceDown) {
+            undoStep.data.insert(QStringLiteral("faceDown"), true);
+            undoStep.data.insert(QStringLiteral("lookers"), lookers);
+        }
         undoStep.data.insert(QStringLiteral("bottom"), x == -1);
         if (destination == QLatin1String(ZoneNames::DECK) && x >= 1) {
             // T6: the card was put N cards down from the top; undo takes it from that index.
@@ -4038,6 +4050,9 @@ public:
         Server_CardZone *grave = owner->getZones().value(originOf(step)); // where the card came from
         Server_CardZone *from = holder->getZones().value(zoneName);
         CardToMove back;
+        if (step.data.value(QStringLiteral("faceDown")).toBool()) {
+            back.set_face_down(true); // it lay face down in exile: nobody else is shown it now
+        }
         if (zoneName == QLatin1String(ZoneNames::DECK)) {
             // The library addresses cards by position. T6: a single card put N down from the top sits at index N.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
@@ -4056,15 +4071,35 @@ public:
             back.set_card_id(moved ? moved->getId() : step.cardId);
             const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
             mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
+            backFaceDown(game, step, moved, grave);
             return;
         } else {
             back.set_card_id(step.cardId);
         }
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
+        Server_Card *moved = zoneName == QLatin1String(ZoneNames::DECK) ? from->getCards().value(back.card_id())
+                                                                        : from->getCard(back.card_id());
         mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
+        backFaceDown(game, step, moved, grave);
     }
 
 private:
+    /// After undo moved @p card back to @p origin: a card that lay face down there is again the one the players who
+    /// could look at it know. The face-down move gave it a new id, but the undo entries of earlier resolves (the one
+    /// that exiled it) name the id it had, so it gets that back and the clients are sent the state anew.
+    static void
+    backFaceDown(Server_Game *game, const ResolveUndoStep &step, Server_Card *card, const Server_CardZone *origin)
+    {
+        if (!step.data.value(QStringLiteral("faceDown")).toBool() || !card || card->getZone() != origin) {
+            return;
+        }
+        for (const QVariant &playerId : step.data.value(QStringLiteral("lookers")).toList()) {
+            card->addMayLookFaceDown(playerId.toInt());
+        }
+        card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        game->markRewindResync();
+    }
+
     /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
     /// the bottom) must still be where the move left it.
     static Server_Card *libMoved(Server_Game *game, const ResolveUndoStep &step)
