@@ -7249,7 +7249,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                   QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
                 return refusedPayment(
-                    result, QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
+                    result,
+                    QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
             }
             result.issues
                 << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(graveyardPick->raw);

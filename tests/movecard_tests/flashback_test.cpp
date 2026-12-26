@@ -108,10 +108,14 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
-    {"flasher", "Name:Test Flasher\nManaCost:R\nTypes:Instant\nK:Flashback:1 R\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
-    {"beamer", "Name:Test Beamer\nManaCost:3 R\nTypes:Instant\nK:Beam me up:1 R\nA:SP$ GainLife | Cost$ 3 R | Defined$ You | LifeAmount$ 2\n"},
-    {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
-    {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"flasher", "Name:Test Flasher\nManaCost:R\nTypes:Instant\nK:Flashback:1 R\nA:SP$ GainLife | Cost$ R | Defined$ "
+                "You | LifeAmount$ 2\n"},
+    {"beamer", "Name:Test Beamer\nManaCost:3 R\nTypes:Instant\nK:Beam me up:1 R\nA:SP$ GainLife | Cost$ 3 R | Defined$ "
+               "You | LifeAmount$ 2\n"},
+    {"plainspell",
+     "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife "
+                "| Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"},
     {"dearer", "Name:Test Dear Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:1 R\n"},
     {"tools", "Name:Test Tools\nManaCost:2\nTypes:Artifact\n"
@@ -126,8 +130,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Flasher", "Test Beamer", "Test Plain Spell", "Test Escaper", "Test Phoenix", "Test Odd Unearth",
-                             "Test Dear Phoenix", "Test Tools", "Test Stone"}) {
+    for (const char *name : {"Test Flasher", "Test Beamer", "Test Plain Spell", "Test Escaper", "Test Phoenix",
+                             "Test Odd Unearth", "Test Dear Phoenix", "Test Tools", "Test Stone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
