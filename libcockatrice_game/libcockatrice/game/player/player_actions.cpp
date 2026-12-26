@@ -22,6 +22,7 @@
 #include "libcockatrice/utility/clamped_arithmetic.h"
 #include "player_info.h"
 #include "player_logic.h"
+#include "unlock_door_command.h"
 
 #include <QAction>
 #include <QChar>
@@ -1759,6 +1760,26 @@ void PlayerActions::actTurnFaceUpPaid(QList<CardState *> selectedCards)
         }
         sendGameCommand(cmd);
     }
+}
+
+void PlayerActions::actUnlockDoorPaid(QList<CardState *> selectedCards)
+{
+    for (auto &card : selectedCards) {
+        if (!card || card->getZone()->getName() != ZoneNames::TABLE || !isRoomWithLockedDoor(card)) {
+            continue;
+        }
+        sendGameCommand(unlock_door::makeCommand(card->getId(),
+                                                 unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors())));
+    }
+}
+
+bool PlayerActions::isRoomWithLockedDoor(const CardState *card)
+{
+    if (!card || card->getFaceDown() || !card->getCard()) {
+        return false;
+    }
+    return card->getCardInfo().getCardType().contains(QStringLiteral("Room")) &&
+           !unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors()).isEmpty();
 }
 
 void PlayerActions::actHide(QList<CardState *> selectedCards)
