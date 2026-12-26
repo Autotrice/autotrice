@@ -61,6 +61,9 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// t8-763: what the permanent picked to pay a trigger's sacrifice cost was as it left, for a later link's
+    /// `Sacrificed` reference. Planning-time only: a resumed segment has none, and the reference is then Unknown.
+    QList<rules::CardFacts> paymentSacrificed;
     /// LKI: what each card a `Destroy | RememberLKI$` remembered was as it left (CR 608.2h), for
     /// `ConditionDefined$ RememberedLKI`. Planning-time only: a resumed segment has none, and the gate then refuses.
     QHash<const Server_Card *, rules::CardFacts> lkiFacts;
