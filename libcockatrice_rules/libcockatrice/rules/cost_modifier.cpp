@@ -354,6 +354,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             // matches it; ordinary spell pricing skips it.
             if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
                 mod.specialActionKind = SpecialActionKind::MorphUp;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Plotting"))) {
+                mod.specialActionKind = SpecialActionKind::Plot;
             }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
