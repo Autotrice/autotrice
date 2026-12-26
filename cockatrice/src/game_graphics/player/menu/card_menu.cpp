@@ -108,6 +108,7 @@ CardMenu::CardMenu(PlayerGraphicsItem *_player, CardItem *_card, bool _shortcuts
     aPlayFacedown = makeAction(this, [actions, sel]() { actions->actPlayFacedown(sel()); });
     aCastFacedown = makeAction(this, [actions, sel]() { actions->actCastFacedown(sel()); });
     aTurnFaceUpPaid = makeAction(this, [actions, sel]() { actions->actTurnFaceUpPaid(sel()); });
+    aUnlockDoorPaid = makeAction(this, [actions, sel]() { actions->actUnlockDoorPaid(sel()); });
     aHide = makeAction(this, [actions, sel]() { actions->actHide(sel()); });
     aReduceLifeByPower = makeAction(this, [actions, sel]() { actions->actReduceLifeByPower(sel()); });
 
@@ -226,6 +227,9 @@ void CardMenu::createTableMenu(bool canModifyCard)
     if (card->getFaceDown()) {
         addAction(aTurnFaceUpPaid); // KW-MORPH: the server pays the Morph or Disguise cost, or refuses
         addAction(aPeek);
+    }
+    if (PlayerActions::isRoomWithLockedDoor(card->getState())) {
+        addAction(aUnlockDoorPaid); // ROOM-UNLOCK: the server pays for the door, or refuses
     }
     addSeparator();
     addAction(aClone);
@@ -539,6 +543,7 @@ void CardMenu::retranslateUi()
     aPlayFacedown->setText(tr("Play &Face Down"));
     aCastFacedown->setText(tr("Cast Face Down (Morph/Disguise)"));
     aTurnFaceUpPaid->setText(tr("Turn Face Up (pay cost)"));
+    aUnlockDoorPaid->setText(tr("Unlock Door (pay cost)"));
     aRevealToAll->setText(tr("&All players"));
     //: Turn sideways or back again
     aTap->setText(tr("&Tap / Untap"));

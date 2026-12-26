@@ -264,7 +264,13 @@ void PlayerEventHandler::setCardAttrHelper(const GameEventContext &context,
             break;
         }
         case AttrActiveFace: {
-            // The desktop client draws the front face of a card; the server tracks the face for its rules.
+            // The desktop client draws the front face of a card; the server tracks the face for its rules. A Room's
+            // face switch names the door just unlocked: remember it so the paid unlock entry offers the other one.
+            if (!avalue.isEmpty() && !card->getUnlockedDoors().contains(avalue)) {
+                QStringList doors = card->getUnlockedDoors();
+                doors.append(avalue);
+                card->setUnlockedDoors(doors);
+            }
             break;
         }
         case AttrPT: {

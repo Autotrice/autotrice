@@ -198,6 +198,10 @@ public slots:
     void actCastFacedown(QList<CardState *> selectedCards);
     /// KW-MORPH: turns face-down permanents face up, having the server pay their Morph or Disguise cost.
     void actTurnFaceUpPaid(QList<CardState *> selectedCards);
+    /// True for a face-up Room whose name has a door the server has not reported unlocked.
+    static bool isRoomWithLockedDoor(const CardState *card);
+    /// ROOM-UNLOCK: pays for and unlocks the locked door of each selected Room on the battlefield.
+    void actUnlockDoorPaid(QList<CardState *> selectedCards);
     void actHide(QList<CardState *> selectedCards);
 
     void actMoveTopCardToPlay();
