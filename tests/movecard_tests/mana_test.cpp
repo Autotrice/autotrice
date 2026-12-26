@@ -1280,6 +1280,54 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
+// t8-1010 (CR 615): the painland's 1 damage meets the controller's prevention shields.
+TEST_F(ManaTest, PainlandDamageIsPreventedByAShieldOnTheController)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 3;
+    shield.sourceName = "Test Salve";
+
+    // The coloured half spends the shield: no life lost, 1 of 3 used.
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage tapped;
+    ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 2);
+
+    // Undo gives the shield back whole.
+    GameEventStorage undone;
+    EXPECT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 3);
+}
+
+TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 1;
+    shield.preventOnce = true;
+    shield.sourceName = "Test Salve";
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ok;
+    ASSERT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+}
+
 // #1985: the painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.
 TEST_F(ManaTest, PainlandSelfDamageIsDamageForLifeLossReplacements)
 {
