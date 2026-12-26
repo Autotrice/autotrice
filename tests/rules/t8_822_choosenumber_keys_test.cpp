@@ -52,8 +52,9 @@ TEST(T8_822ChooseNumber, RandomSecretOrRememberingChoicesAreNotKept)
 {
     for (const char *line :
          {"DB$ ChooseNumber | Min$ 0 | Max$ 7 | Random$ True", "DB$ ChooseNumber | Min$ 0 | Max$ 7 | Secretly$ True",
-          "DB$ ChooseNumber | Min$ 0 | Max$ 7 | RememberChosen$ True", "DB$ ChooseNumber | Min$ 0 | Max$ 7 | SubAbility$ DBX",
-          "AB$ ChooseNumber | Cost$ T | Min$ 0 | Max$ 7", "DB$ ChooseNumber | Defined$ Opponent | Min$ 0 | Max$ 7"}) {
+          "DB$ ChooseNumber | Min$ 0 | Max$ 7 | RememberChosen$ True",
+          "DB$ ChooseNumber | Min$ 0 | Max$ 7 | SubAbility$ DBX", "AB$ ChooseNumber | Cost$ T | Min$ 0 | Max$ 7",
+          "DB$ ChooseNumber | Defined$ Opponent | Min$ 0 | Max$ 7"}) {
         EXPECT_FALSE(ChooseNumberSpec::keptOnSource(ScriptAbility::parse(line), &kReadByStatic)) << line;
     }
 }
