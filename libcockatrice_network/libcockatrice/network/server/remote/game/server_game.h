@@ -88,6 +88,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct RestartRequest;
 struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
@@ -443,6 +444,15 @@ signals:
 private slots:
     void pingClockTimeout();
     void doStartGameIfReady(bool forceStartGame = false);
+
+public:
+    /// Starts a game on the seated players: fresh zones, rules state reset, replay rollover, first turn. The readiness
+    /// gates stay in doStartGameIfReady. @p keep is for a restart (a later slice); it is ignored and always nullptr.
+    void beginNewGame(const RestartRequest *keep);
+
+private:
+    /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
+    void resetRulesForNewGame();
 
 public:
     mutable QRecursiveMutex gameMutex;
