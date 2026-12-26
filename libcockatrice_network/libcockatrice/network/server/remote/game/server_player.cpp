@@ -991,23 +991,63 @@ struct ForetellStatics
     bool unknown = false; ///< a matching static the server can't price: pay the cost by hand
 };
 
-/// True when one of @p player's permanents changes what plotting costs (`ValidSpell$ Static.Plotting`, Doc Aurlock).
-/// The server doesn't work that price out, so the payment is left to the player.
-bool plotCostChanges(const rules::CardScriptLibrary &library, const Server_Player *player)
+/// What the board's `ValidSpell$ Static.Plotting` statics say about plotting a card for @p player (Doc Aurlock).
+struct PlotStatics
 {
-    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-        if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
-            continue;
-        }
-        const rules::CardFace *face = serverrules::faceOf(library, permanent);
-        if (face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &st) {
-                return st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Static.Plotting"));
-            })) {
-            return true;
+    QList<rules::CostModifier> mods; ///< the statics that price this plot, ready for applyCostModifiers
+    bool unknown = false;            ///< a matching static the server can't price: pay the cost by hand
+};
+
+PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
+{
+    PlotStatics out;
+    rules::SpellAbilityFacts plotting;
+    plotting.isSpecialAction = true;
+    plotting.specialAction = rules::SpellAbilityFacts::SpecialAction::Plot;
+    for (const Server_Player *participant : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &st : face->statics) {
+                if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Static.Plotting"))) {
+                    continue;
+                }
+                const QString effectZone = st.param(QStringLiteral("EffectZone")).trimmed();
+                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield") &&
+                    effectZone != QLatin1String("All")) {
+                    continue;
+                }
+                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
+                if (mod.applies != rules::CostModifier::Applies::SpecialAction ||
+                    mod.validSpellSelector.matches(plotting) != rules::Match::Yes) {
+                    continue;
+                }
+                const bool activatorApplies =
+                    mod.activator == rules::CostModifier::Activator::Any ||
+                    (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
+                    (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
+                const bool unreadable = !mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other ||
+                                        mod.activator == rules::CostModifier::Activator::Remembered ||
+                                        mod.activator == rules::CostModifier::Activator::EnchantedBy ||
+                                        mod.condition.conditional || mod.counted ||
+                                        mod.tally != rules::CostModifier::Tally::None || !mod.colors.isEmpty() ||
+                                        !mod.addMana.isEmpty() || !mod.extraParts.isEmpty() ||
+                                        (!mod.validCardText.isEmpty() && mod.validCardText != QLatin1String("Card"));
+                if (unreadable) {
+                    out.unknown = true;
+                } else if (activatorApplies) {
+                    out.mods.append(mod);
+                }
+            }
         }
     }
-    return false;
+    return out;
 }
 
 ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player)
@@ -1314,8 +1354,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     CostPayRequest request;
                     request.hasCost = true;
                     request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
-                    request.cost = plot.cost;
-                    const bool costChanges = plotCostChanges(*library, this);
+                    const PlotStatics plotStatics = plotStaticsFor(game, *library, this);
+                    request.cost = rules::applyCostModifiers(plot.cost, plotStatics.mods);
+                    const bool costChanges = plotStatics.unknown;
                     const CostPayResult paid =
                         costChanges ? CostPayResult()
                                     : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);

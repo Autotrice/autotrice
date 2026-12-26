@@ -4596,6 +4596,9 @@ void considerCostStatic(CostChanges &out,
     if (forSpecialAction && mod.applies == rules::CostModifier::Applies::SpecialAction) {
         const bool foretellStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::Foretell;
         const bool morphUpStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::MorphUp;
+        if (mod.specialActionKind == rules::CostModifier::SpecialActionKind::Plot) {
+            return; // plotting is priced where the card is plotted (server_player.cpp)
+        }
         if (foretellStatic && !castFacts.turnUpKeyword.isEmpty()) {
             return;
         }
