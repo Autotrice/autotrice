@@ -54,7 +54,7 @@ private:
 
 bool onBattlefield(const Server_Card *card)
 {
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+    return serverrules::onBattlefield(card);
 }
 
 class Handler : public EffectHandler

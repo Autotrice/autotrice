@@ -57,6 +57,11 @@ bool exists(const Server_Card *card)
     return card && !card->getPhasedOut();
 }
 
+bool onBattlefield(const Server_Card *card)
+{
+    return exists(card) && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+}
+
 QString affectedZoneWordOf(const QString &zoneName)
 {
     if (zoneName == QLatin1String(ZoneNames::TABLE)) {
