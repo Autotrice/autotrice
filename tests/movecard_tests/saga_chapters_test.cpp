@@ -1095,8 +1095,8 @@ class NamedChapterTest : public SagaChaptersTest
 {
 protected:
     /// Runs chapters II and III of a Test Prophecy, naming @p name. The hand holds two Test Named Spells and a Test
-    /// Other Spell afterwards.
-    Server_Card *runToChapterThree(const std::string &name)
+    /// Other Spell afterwards, less @p castBefore, which is cast between the two chapters.
+    Server_Card *runToChapterThree(const std::string &name, const QString &castBefore = QString())
     {
         for (const char *spell : {"Test Named Spell", "Test Named Spell", "Test Other Spell"}) {
             put(players[0], spell, ZoneNames::HAND);
@@ -1122,6 +1122,9 @@ protected:
         EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
         ges.sendToGame(game);
         EXPECT_EQ(saga->getChosenName().toStdString(), name);
+        if (!castBefore.isEmpty()) {
+            cast(castBefore);
+        }
         EXPECT_EQ(setLore(players[0], saga, 3), Response::RespOk);
         Server_Card *three = offerFor(players[0], 3);
         EXPECT_NE(three, nullptr);
@@ -1186,6 +1189,14 @@ TEST_F(NamedChapterTest, AnotherSpellOffersNothingAndTheNamedOneStillCounts)
     EXPECT_TRUE(offers(players[0]).isEmpty());
     cast("Test Named Spell"); // the second spell this turn, but the first with the name
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(NamedChapterTest, ANamedSpellCastBeforeTheChapterWasTheFirstOne)
+{
+    startGame();
+    ASSERT_NE(runToChapterThree("Test Named Spell", "Test Named Spell"), nullptr);
+    cast("Test Named Spell");
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the second one this turn";
 }
 
 TEST_F(NamedChapterTest, ANameNobodyCastsOffersNothing)
