@@ -955,6 +955,37 @@ TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedOverAPaidAbilityThatALaterCastKn
     expectSame(before);
 }
 
+/// #3713: an arrow from the ability names it too, without a change to the stack.
+TEST_F(UndoSnapshotEntriesTest, ARewindOverAnArrowFromAPaidAbilityNamesTheRightOrder)
+{
+    Server_Player *p = active();
+    Server_Card *horn = put(p, "Test Horn", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : p->getZones().value(ZoneNames::STACK)->getCards()) {
+        ability = card == spell ? ability : card;
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(run(p, aimCommand(p, ability, bear)), Response::RespOk);
+    ASSERT_EQ(run(p, aimCommand(p, ability, horn)), Response::RespOk);
+    const int index = game->findResolveRecord(firstId);
+    ASSERT_GT(entries(), index + 1);
+
+    const QString why = undoentries::paidAbilityInTheWay(game, index, p->getPlayerId());
+    EXPECT_TRUE(why.contains(QStringLiteral("one at a time"))) << why.toStdString();
+    EXPECT_NE(undo(p, firstId), Response::RespOk);
+    while (entries() > index + 1) {
+        ASSERT_EQ(undo(p), Response::RespOk);
+    }
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(stackSize(p), 0);
+}
+
 /// #3713: a rewind to a keyframe restores every player's stack.
 TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPaidAbilityWaits)
 {

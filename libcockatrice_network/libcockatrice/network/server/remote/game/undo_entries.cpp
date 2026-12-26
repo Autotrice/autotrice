@@ -495,7 +495,7 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
     using CardKey = QPair<int, int>;
     const int count = game->resolveRecordCount();
     QSet<CardKey> made;        // by the entries that go, which know what to do about a payment (keepEntry)
-    QSet<CardKey> namedLater;  // on a stack when one of the newer entries was made
+    QSet<CardKey> namedLater;  // cards on a stack that an entry names, which must be there when it is undone
     QMap<int, QSet<int>> left; // what the undo leaves on the stacks it restores
     bool onlySnapshots = true;
     for (int i = count - 1; i >= firstIndex; --i) {
@@ -506,6 +506,13 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
         }
         for (const Server_Card *card : entry.delta->added) {
             made.insert({entry.delta->placesAfter.value(card, ZoneKey(-1, QString())).first, card->getId()});
+        }
+        for (const auto &places : {entry.delta->places, entry.delta->placesAfter}) {
+            for (auto it = places.constBegin(); it != places.constEnd(); ++it) {
+                if (it.value().second == ZoneNames::STACK) {
+                    namedLater.insert({it.value().first, it.key()->getId()});
+                }
+            }
         }
         for (auto it = entry.delta->zones.constBegin(); it != entry.delta->zones.constEnd(); ++it) {
             if (it.key().second != ZoneNames::STACK) {
