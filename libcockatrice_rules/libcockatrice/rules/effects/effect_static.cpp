@@ -955,8 +955,10 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
     }
     // An Effect's triggers sit in the command zone in Forge; TriggerZones$ Command is only written when the
     // script says so, and effectTriggerLine() drops it (any other zone keeps the trigger manual there).
+    // A state trigger has no event card to be somewhere else, and Forge makes every Effect trigger active in the
+    // command zone whatever is written, so an `Always` line's zone is not read (effectEndsTriggerLine drops it).
     const QString zones = line.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+    if (line.api != QLatin1String("Always") && !zones.isEmpty() && zones != QLatin1String("Command")) {
         return false;
     }
     return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
@@ -1010,7 +1012,8 @@ ScriptAbility effectEndsTriggerLine(const QString &svarValue)
 {
     ScriptAbility line = effectTriggerLine(svarValue, true);
     for (int i = line.params.size() - 1; i >= 0; --i) {
-        if (line.params[i].first == QLatin1String("Static")) {
+        if (line.params[i].first == QLatin1String("Static") ||
+            (line.api == QLatin1String("Always") && line.params[i].first == QLatin1String("TriggerZones"))) {
             line.params.removeAt(i);
         } else if (line.params[i].first == QLatin1String("Execute")) {
             line.params[i].second = QString::fromLatin1(kEndsEffectNoopSvar);
@@ -2137,9 +2140,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const QStringList keys = rememberedKeys(trigger.api);
                 for (const QString &word : {QStringLiteral("Remembered"), QStringLiteral("Imprinted")}) {
                     const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
+                    // A state trigger that ends the Effect may count a remembered player's counters: the server
+                    // reads the Effect's players for it, so the link must keep them.
+                    const bool countsPlayers =
+                        endsEffect && word == QLatin1String("Remembered") &&
+                        TriggerSpec::parse(trigger).designation ==
+                            TriggerSpec::DesignationCondition::RememberedPlayerCounters;
+                    refused = refused || (countsPlayers && !spec.remembersPlayer);
                     const bool named =
                         std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                            return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(word);
+                            return pair.first != QLatin1String("TriggerDescription") &&
+                                   !(countsPlayers && pair.first == QLatin1String("CheckDefinedPlayer")) &&
+                                   pair.second.contains(word);
                         });
                     if (!kept) {
                         refused = refused || named;
