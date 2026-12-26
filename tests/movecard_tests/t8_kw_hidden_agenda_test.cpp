@@ -243,6 +243,20 @@ TEST_F(AgendaTest, TheNameIsNotSentToThePlayers)
     EXPECT_TRUE(info.chosen().empty()) << info.chosen();
 }
 
+TEST_F(AgendaTest, TheConspiracyStartsFaceDownSoOpponentsNeverSeeItsName)
+{
+    startGame();
+    for (const char *name : {"Brago's Favor", "Double Plot"}) {
+        Server_Card *card = find(players[0], ZoneNames::COMMAND, name);
+        ASSERT_NE(card, nullptr);
+        EXPECT_TRUE(card->getFaceDown());
+        ServerInfo_Card info;
+        card->getInfo(&info, false);
+        EXPECT_TRUE(info.face_down());
+        EXPECT_TRUE(info.name().empty()) << info.name();
+    }
+}
+
 TEST(AgendaKeyword, RowsAreNoLongerPlainManual)
 {
     int seen = 0;

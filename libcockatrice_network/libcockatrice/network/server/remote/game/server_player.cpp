@@ -261,7 +261,7 @@ void Server_Player::setupZones()
 
 void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone *sbZone, Server_CardZone *commandZone)
 {
-    // Hidden agenda / Double agenda (CR 717.2): the conspiracy starts face up in the command zone with a card name
+    // Hidden agenda / Double agenda (CR 717.2): the conspiracy starts face down in the command zone with a card name
     // chosen secretly. The name is stored on the card and never sent to the other players. The server picks it
     // (the deck's most numerous creature, the AI's BestCreatureInComputerDeck rule); a typed pre-game name is manual.
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -328,6 +328,9 @@ void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone
             continue;
         }
         Server_Card *card = from->getCard(index, nullptr, true);
+        // CR 702.106a-b: the conspiracy starts face down in the command zone, so its identity and abilities stay
+        // hidden until its owner turns it face up (by hand).
+        card->setFaceDown(true);
         commandZone->insertCard(card, -1, 0);
         const int wanted = agendaCount(card->getName());
         QStringList names = order.mid(0, wanted);

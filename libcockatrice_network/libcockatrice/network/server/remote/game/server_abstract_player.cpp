@@ -652,6 +652,7 @@ struct PreMoveLki
     bool hasAbilityLoss = false;
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
+    QList<DepartedGrant> grants; ///< AddTrigger$ lines statics gave the card on the battlefield (it is judged after)
 };
 
 /// COUNTERS-REMAIN: the card's own line says its counters stay through a zone change. Read before the card leaves its
@@ -739,6 +740,14 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
             if (!toTable) {
                 lki.hasDiesFacts = true;
                 lki.diesFacts = serverrules::factsOf(*library, card, true, true);
+                if (!lki.abilitiesLost && !lki.abilitiesLossUnknown) {
+                    for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(game, *library, card).lines) {
+                        if (!grant.gained && grant.grantor && grant.face) {
+                            lki.grants.append({QPointer<QObject>(const_cast<Server_Card *>(grant.grantor)), grant.face,
+                                               grant.svars, grant.hostPlayers, grant.hostPlayersKnown});
+                        }
+                    }
+                }
             }
         }
         if (preMoveLkiOut) {
@@ -1044,6 +1053,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     diesEv.abilitiesLost = lki->abilitiesLost;
                     diesEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
                 }
+                if (lki) {
+                    diesEv.departedGrants = lki->grants;
+                }
                 game->noteTriggerEvent(diesEv);
             }
             if (startzone->getName() != targetzone->getName()) {
@@ -1072,6 +1084,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     if (fromTable && lki && lki->hasAbilityLoss) {
                         zcEv.abilitiesLost = lki->abilitiesLost;
                         zcEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
+                        zcEv.departedGrants = lki->grants;
                     }
                 }
                 game->noteTriggerEvent(zcEv);

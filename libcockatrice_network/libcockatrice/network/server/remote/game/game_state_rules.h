@@ -280,14 +280,14 @@ inline bool rsame(const TriggerEvent::BlockerRecord &a, const TriggerEvent::Bloc
 inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
 {
     return a.kind == b.kind && a.subject == b.subject && a.subjectZoneChanges == b.subjectZoneChanges &&
-           a.newCardZoneChanges == b.newCardZoneChanges && a.name == b.name && a.activeFace == b.activeFace &&
-           a.providerId == b.providerId && a.faceDown == b.faceDown && a.abilitiesLost == b.abilitiesLost &&
-           a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.token == b.token &&
-           a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld && a.controllerId == b.controllerId &&
-           a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn && a.rollSides == b.rollSides &&
-           a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount && a.scryBottom == b.scryBottom &&
-           a.firstCardInDrawStep == b.firstCardInDrawStep && a.abilityToken == b.abilityToken &&
-           rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
+           a.departedGrants == b.departedGrants && a.newCardZoneChanges == b.newCardZoneChanges && a.name == b.name &&
+           a.activeFace == b.activeFace && a.providerId == b.providerId && a.faceDown == b.faceDown &&
+           a.abilitiesLost == b.abilitiesLost && a.abilitiesLossUnknown == b.abilitiesLossUnknown &&
+           a.token == b.token && a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld &&
+           a.controllerId == b.controllerId && a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn &&
+           a.rollSides == b.rollSides && a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount &&
+           a.scryBottom == b.scryBottom && a.firstCardInDrawStep == b.firstCardInDrawStep &&
+           a.abilityToken == b.abilityToken && rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
            a.spellPaidEvent == b.spellPaidEvent && rsame(a.target, b.target) &&
            a.spellOnlyTarget == b.spellOnlyTarget && rsame(a.priorTargets, b.priorTargets) &&
            a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) && a.counterType == b.counterType &&
