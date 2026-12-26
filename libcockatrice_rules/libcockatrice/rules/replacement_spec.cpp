@@ -924,10 +924,12 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
             const QRegularExpressionMatch m = payLife.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
             bool ok = false;
             const int amount = m.hasMatch() ? m.captured(1).toInt(&ok) : 0;
-            if (!onlyKeys(tap, tapKeys) || !ok || amount <= 0 ||
-                tap.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self") ||
+            // Defined and UnlessPayer must be written out; a missing one is not read as Self / You.
+            if (!onlyKeys(tap, tapKeys) || !ok || amount <= 0 || !tap.has(QStringLiteral("Defined")) ||
+                !tap.has(QStringLiteral("UnlessPayer")) ||
+                tap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
                 tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
-                tap.param(QStringLiteral("UnlessPayer"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+                tap.param(QStringLiteral("UnlessPayer")).trimmed() != QLatin1String("You")) {
                 out.reasons.append(QStringLiteral("etbchoose:subability"));
                 return true;
             }

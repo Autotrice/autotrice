@@ -2309,9 +2309,11 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
             // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
             // the land is the chosen type because of the choice its as-enters replacement makes, so any self-affecting
-            // chosen-type grant is kept out of the later steps that gate the replacement itself, so it does not
-            // take the replacement away (its mana abilities are read by the mana code, CR 305.7).
-            if (!(ts.isSelf && grant.chosenType)) {
+            // chosen-type grant (AffectedDefined$ Self) is kept out of the later steps that gate the replacement itself,
+            // so it does not take the replacement away (its mana abilities are read by the mana code, CR 305.7).
+            // A grant on another card (an Aura's AffectedDefined$ Enchanted) is not the card's own and is kept.
+            const bool grantsItself = ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+            if (!(ts.isSelf && grant.chosenType && grantsItself)) {
                 otherSteps.append(grantSteps.last());
             }
             result.facts.types = baseTypes;

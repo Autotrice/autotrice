@@ -150,6 +150,12 @@ protected:
         server.library.addScript("p/test_passage_opp.txt",
                                  passage("Test Passage Opp", "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | "
                                                              "UnlessCost$ PayLife<2> | UnlessPayer$ Opponent\n"));
+        server.library.addScript("p/test_passage_nodefined.txt",
+                                 passage("Test Passage NoDefined", "SVar:DBTap:DB$ Tap | ETB$ True | "
+                                                                   "UnlessCost$ PayLife<2> | UnlessPayer$ You\n"));
+        server.library.addScript("p/test_passage_nopayer.txt",
+                                 passage("Test Passage NoPayer", "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | "
+                                                                 "UnlessCost$ PayLife<2>\n"));
         server.library.addScript("i/island.txt",
                                  "Name:Island\nTypes:Basic Land Island\nA:AB$ Mana | Cost$ T | Produced$ U\n");
         for (int i = 0; i < 3; ++i) {
@@ -364,7 +370,8 @@ TEST_F(T81038MultiversalPassageTest, TheRealMultiversalPassageIsSupported)
 
 TEST_F(T81038MultiversalPassageTest, ATapFollowUpWithoutAPayLifeCostStaysManual)
 {
-    for (const char *name : {"Test Passage Plain", "Test Passage Mana", "Test Passage Reveal", "Test Passage Opp"}) {
+    for (const char *name : {"Test Passage Plain", "Test Passage Mana", "Test Passage Reveal", "Test Passage Opp",
+                              "Test Passage NoDefined", "Test Passage NoPayer"}) {
         const rules::CardFace &face = faceOf(game, server, name);
         EXPECT_FALSE(rules::EtbChooseSpec::parse(face).isReadable()) << name;
         const rules::FaceSupport support = rules::checkSupport(face);
@@ -388,12 +395,15 @@ TEST_F(T81038MultiversalPassageTest, PayingTheLifeLeavesItUntappedAndTheLandIsTh
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), 38);
 
+    // The mana is the real discriminator: the Island's U arrives and the Forest's G does not (the pool check on g
+    // alone would also pass if the counter were absent).
     GameEventStorage tapGes;
     ASSERT_EQ(tapForMana(land, tapGes), Response::RespOk);
     EXPECT_TRUE(land->getTapped());
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
     EXPECT_LE(pool(players[0], QStringLiteral("g")), 0) << "the printed Forest type's mana ability was lost (CR 305.7)";
     const QStringList types = serverrules::factsOf(server.library, land, true).types;
+    // factsOf reads card state, not the ability list; the lost Forest mana is covered by the pool checks above.
     EXPECT_TRUE(types.contains(QStringLiteral("Land")));
     EXPECT_TRUE(types.contains(QStringLiteral("Island"))) << "the land is the chosen basic type";
     EXPECT_FALSE(types.contains(QStringLiteral("Forest"))) << "the printed Forest type is lost (CR 305.7)";
