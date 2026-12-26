@@ -123,6 +123,7 @@ struct BoardEvalCache
     QList<StaticCardRef> cardsWithStatics;
     QList<StaticCardRef> typeGrantCards;
     QList<StaticCardRef> colorStaticCards;
+    QList<StaticCardRef> nameStaticCards; ///< NAME-STATIC: permanents with a `SetName$` line
     QList<StaticCardRef> cantTargetCards;
     QList<StaticCardRef> etbOtherCounterCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
