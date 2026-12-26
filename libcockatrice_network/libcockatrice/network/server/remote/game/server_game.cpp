@@ -4310,7 +4310,7 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                 if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
-                // #3911: one view of the board per player; the story a player gets below may change what others read.
+                // #3911: one view of the board per player.
                 const serverrules::BoardEvalScope evalScope(this, *library);
                 int story = 0;
                 bool unreadable = false;
