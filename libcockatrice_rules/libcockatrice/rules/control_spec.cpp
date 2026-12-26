@@ -675,8 +675,8 @@ bool isSinglePlayerRef(const QString &value)
         // BID-LIFE: the remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
         // earlier link that remembers one; several remembered players are refused at resolve.
         case PlayerSpec::Kind::RememberedPlayers:
-        // A RepeatEach pass's own player (`RepeatEachPlayer:<id>`): the pass loop writes the one it picked (Dack Fayden's
-        // per-card opponent) in place of ChosenPlayer.
+        // A RepeatEach pass's own player (`RepeatEachPlayer:<id>`): the pass loop writes the one it picked (Dack
+        // Fayden's per-card opponent) in place of ChosenPlayer.
         case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::HighestLife: // a tie names several: the handler refuses it at resolve
         case PlayerSpec::Kind::SourceController:

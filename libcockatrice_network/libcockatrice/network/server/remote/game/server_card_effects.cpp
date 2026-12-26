@@ -12326,9 +12326,10 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
-            // `ChoosePlayer | Choices$ Opponent.!IsRemembered` inside an imprinted-card loop (Dack Fayden, Helping Hand):
-            // the caster is asked once per card, each time without the opponents picked for earlier cards; when every
-            // opponent has been picked a new round starts with all of them. The pick is written into that pass's links.
+            // `ChoosePlayer | Choices$ Opponent.!IsRemembered` inside an imprinted-card loop (Dack Fayden, Helping
+            // Hand): the caster is asked once per card, each time without the opponents picked for earlier cards; when
+            // every opponent has been picked a new round starts with all of them. The pick is written into that pass's
+            // links.
             QList<Server_Player *> pickedOpponents;
             bool pickPending = false; // a question is open or the answers ran out: plan again with them
             for (Server_Card *each : subjects) {

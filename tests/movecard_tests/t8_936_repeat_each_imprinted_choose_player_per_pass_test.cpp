@@ -169,7 +169,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("dack", kDack);
-            for (const auto &[path, text] : kScripts) {
+        for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 4; ++i) {
@@ -366,7 +366,6 @@ protected:
         return n;
     }
 };
-
 
 } // namespace
 
