@@ -4609,6 +4609,11 @@ struct ChainFlow
     /// (CR 608.2c) and the resolve does not pause for it, so it stays manual.
     QString exchanged;
     bool paused = false; ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
+    /// t8-1039: an earlier link is a move the resolver pauses before (asksExiledCardMove), so the links from it on are
+    /// planned once the links ahead of it have run; writesSinceAskedMove is what that move and the links after it
+    /// write.
+    bool afterAskedMove = false;
+    linkfacts::Writes writesSinceAskedMove;
     bool plain = true;   ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
@@ -5522,6 +5527,7 @@ void checkChain(const CardFace &face,
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
                 return onlyLooksEarlier || pausedBefore || text.isEmpty() || isInteger(text) ||
+                       (flow.afterAskedMove && linkfacts::svarStableAfter(text, flow.writesSinceAskedMove)) ||
                        text.startsWith(QLatin1String("Number$")) ||
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
@@ -5642,6 +5648,13 @@ void checkChain(const CardFace &face,
             });
     }
     flow.writes.add(ability);
+    if (asksExiledCardMove(ability)) {
+        flow.afterAskedMove = true;
+        flow.writesSinceAskedMove = linkfacts::Writes{};
+    }
+    if (flow.afterAskedMove) {
+        flow.writesSinceAskedMove.add(ability);
+    }
     if (isRecordedChosenMove(ability)) {
         flow.chosenMoved = true;
     }
