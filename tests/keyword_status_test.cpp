@@ -49,15 +49,18 @@ class KeywordStatusTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Echo\n");
-        library.addScript("stinger", "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
-        library.addScript("rograkh", "Name:Test Rograkh\nManaCost:R\nTypes:Creature Kobold\nPT:0/1\nK:First Strike\nK:Partner\n");
+        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Extort\n");
+        library.addScript("stinger",
+                          "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
+        library.addScript("rograkh",
+                          "Name:Test Rograkh\nManaCost:R\nTypes:Creature Kobold\nPT:0/1\nK:First Strike\nK:Partner\n");
         library.addScript("glorp", "Name:Test Glorp\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Glorp\n");
         library.addScript("flyer", "Name:Test Flyer\nManaCost:1\nTypes:Creature Bird\nPT:1/1\nK:Flying\nK:Vigilance\n");
         library.addScript("martyr", "Name:Martyr of Sands\nManaCost:W\nTypes:Creature Human Cleric\nPT:1/1\n");
         library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
-        library.addScript("bushi", "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
-                                   "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Echo\n");
+        library.addScript("bushi",
+                          "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
+                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Extort\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -68,26 +71,34 @@ protected:
     rules::CardScriptLibrary library;
 };
 
+/// The parsed face of a creature with the one keyword line @p line, and the SVars some keywords read.
+rules::CardFace keywordFace(const char *line)
+{
+    return rules::CardScript::parse(QStringLiteral("Name:Test Keyword\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\n"
+                                                   "K:%1\nSVar:X:Count$xPaid\nSVar:TestSvar:DB$ Draw | NumCards$ 1\n"
+                                                   "SVar:TrigNotTribute:DB$ Draw | NumCards$ 1\n")
+                                        .arg(QString::fromLatin1(line)))
+        .faces.value(0);
+}
+
 } // namespace
 
-TEST_F(KeywordStatusTest, EchoOnlyCardIsPartialButStillFullyAutomatedForSba)
+TEST_F(KeywordStatusTest, ManualKeywordIsPartialButStillFullyAutomatedForSba)
 {
     const Result r = query("Test Squire");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Echo is not automated")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Echo by hand"))) << qPrintable(r.summary());
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Extort is not automated")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Extort by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Test Squire"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
 }
 
-TEST_F(KeywordStatusTest, InfectIsReadAndOnlyTheKnownProblemRemains)
+TEST_F(KeywordStatusTest, InfectAndWitherAreAutomated)
 {
-    const Result r = query("Test Stinger");
-    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_EQ(r.out.reasons_size(), 1); // Infect is read now; only the known problem for the keyword is left
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
+    EXPECT_EQ(query("Test Stinger").out.status(), Response_CardSupport::AUTOMATED);
+    EXPECT_EQ(query("Test Wither").out.status(), Response_CardSupport::AUTOMATED);
 }
 
 TEST_F(KeywordStatusTest, DeckOnlyKeywordIsIgnored)
@@ -101,7 +112,7 @@ TEST_F(KeywordStatusTest, GapsAreCountedPerFace)
     EXPECT_EQ(query("Test Bushi", QStringLiteral("Test Bushi")).out.status(), Response_CardSupport::AUTOMATED);
     const Result back = query("Test Bushi", QStringLiteral("Test Kenzo"));
     EXPECT_EQ(back.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(back.hasReason(QStringLiteral("Echo")));
+    EXPECT_TRUE(back.hasReason(QStringLiteral("Extort")));
 }
 
 TEST_F(KeywordStatusTest, UnknownKeywordIsPartial)
@@ -119,8 +130,9 @@ TEST_F(KeywordStatusTest, StillManualTableShipsEmptyAndTakesAParameter)
     const rules::CardFace &face = lookup.script->faces[0];
     const rules::FaceSupport support = rules::checkSupport(face);
     EXPECT_TRUE(rules::keywordGaps(face, support).isEmpty());
-    const QList<rules::StillManualNote> notes = {{QStringLiteral("Test Flyer"), QStringLiteral("Do the thing by hand.")},
-                                                 {QStringLiteral("Other"), QStringLiteral("Not this card.")}};
+    const QList<rules::StillManualNote> notes = {
+        {QStringLiteral("Test Flyer"), QStringLiteral("Do the thing by hand.")},
+        {QStringLiteral("Other"), QStringLiteral("Not this card.")}};
     const auto gaps = rules::keywordGaps(face, support, notes);
     ASSERT_EQ(gaps.size(), 1);
     EXPECT_EQ(gaps[0].code, QStringLiteral("manual:note"));
@@ -131,36 +143,168 @@ TEST_F(KeywordStatusTest, StillManualTableShipsEmptyAndTakesAParameter)
               QStringLiteral("manual:keyword"));
 }
 
-TEST_F(KeywordStatusTest, KnownProblemCardIsPartialWithIssueSentenceButStillFullyAutomated)
+TEST_F(KeywordStatusTest, KnownProblemRowsMatchByCardAndByKeyword)
 {
-    const Result r = query("Martyr of Sands");
-    ASSERT_TRUE(r.ok);
-    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2919: reveal the cards and sacrifice it by hand.")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("Known problem, see issue #2919: reveal the cards and sacrifice it by hand."))) << qPrintable(r.summary());
-    EXPECT_FALSE(r.summary().contains(QStringLiteral("play  by hand"))) << qPrintable(r.summary());
-    const auto lookup = library.find(QStringLiteral("Martyr of Sands"));
-    ASSERT_TRUE(lookup);
-    EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
+    const QList<rules::KnownProblem> problems = {
+        {QStringLiteral("Martyr of Sands"), QString(), 101, QStringLiteral("do this by hand")},
+        {QString(), QStringLiteral("Wither"), 102, QStringLiteral("do that by hand")}};
+    const auto gapsOf = [&](const char *name) {
+        const auto lookup = library.find(QString::fromLatin1(name));
+        const rules::CardFace &face = lookup.script->faces[0];
+        return rules::knownProblemGaps(face, rules::checkSupport(face), problems);
+    };
+    const auto card = gapsOf("Martyr of Sands");
+    ASSERT_EQ(card.size(), 1);
+    EXPECT_EQ(card[0].code, QStringLiteral("manual:known"));
+    EXPECT_EQ(card[0].sentence, QStringLiteral("Known problem, see issue #101: do this by hand."));
+    const auto keyword = gapsOf("Test Wither");
+    ASSERT_EQ(keyword.size(), 1);
+    EXPECT_EQ(keyword[0].sentence, QStringLiteral("Known problem, see issue #102: do that by hand."));
+    EXPECT_TRUE(gapsOf("Test Flyer").isEmpty());
 }
 
-TEST_F(KeywordStatusTest, KnownProblemKeywordRowReachesWither)
+/// A keyword the support check reads without a reason is one the server runs. Listing it as Manual or Partly tells the
+/// player to do it a second time, so the table must not.
+TEST(KeywordTable, NoByHandRowNamesAKeywordTheServerReads)
 {
-    const Result r = query("Test Wither");
-    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
+    const char *const forms[] = {"",         ":1",        ":2",          ":X",        ":1 R",   ":1:1 R",
+                                 ":1 R:2:2", ":Creature", ":Arcane:1 R", ":TestSvar", ":1 R:3", ":Sac<1/Creature>:3"};
+    for (const rules::KeywordAutomation &row : rules::keywordAutomationTable()) {
+        if (row.kind != rules::KeywordKind::Manual && row.kind != rules::KeywordKind::Partly) {
+            continue;
+        }
+        EXPECT_FALSE(row.hint.isEmpty()) << row.family.toStdString();
+        if (row.family == QLatin1String("Tribute")) {
+            continue; // the line is read, but with several opponents the server does not ask which one decides
+        }
+        for (const char *form : forms) {
+            const QString line = row.family + QString::fromLatin1(form);
+            const rules::CardFace face = keywordFace(line.toUtf8().constData());
+            for (const rules::KeywordSupport &read : rules::checkSupport(face).keywordLines) {
+                EXPECT_FALSE(read.family == row.family && read.parsed)
+                    << "the server reads K:" << line.toStdString() << ", but the table says it is done by hand";
+            }
+        }
+    }
 }
 
-TEST_F(KeywordStatusTest, FirebendingKnownProblemSaysAddTheManaByHand)
+TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
 {
-    library.addScript("firebender", "Name:Test Firebender\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\nK:Firebending:1\n");
-    const Result r = query("Test Firebender");
-    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2925: add the mana by hand.")));
-    const QString fbSummary = r.summary();
-    EXPECT_TRUE(fbSummary.contains(QStringLiteral("Known problem, see issue #2925: add the mana by hand.")));
-    EXPECT_FALSE(fbSummary.contains(QStringLiteral("play Firebending by hand")));
-    EXPECT_EQ(fbSummary.count(QStringLiteral("#2925")), 1);
+    const char *const lines[] = {
+        "Aftermath",
+        "All creatures able to block CARDNAME do so.",
+        "AlternateAdditionalCost:Sac<1/Creature>:3",
+        "Amplify:1",
+        "Bargain",
+        "Bestow:3 W",
+        "Blitz:1 R",
+        "Bloodthirst:1",
+        "CARDNAME can only attack alone.",
+        "CARDNAME can't attack alone.",
+        "CARDNAME can't attack or block alone.",
+        "CARDNAME can't attack or block.",
+        "CARDNAME can't attack unless a black or green creature also attacks.",
+        "CARDNAME can't attack unless a creature with greater power also attacks.",
+        "CARDNAME can't attack unless at least two other creatures attack.",
+        "CARDNAME can't block alone.",
+        "CARDNAME can't block unless a creature with greater power also blocks.",
+        "CARDNAME can't block unless at least two other creatures block.",
+        "CARDNAME must be blocked if able.",
+        "Champion:Creature",
+        "Compleated",
+        "Dash:1 R",
+        "Decayed",
+        "Disturb:1 W",
+        "Echo:1 R",
+        "Emerge:5 U",
+        "Encore:3 U",
+        "Firebending:1",
+        "Fortify:3",
+        "Freerunning:1 B",
+        "Graft:2",
+        "Gravestorm",
+        "Haunt:TestSvar",
+        "Hideaway:4",
+        "Impending:4:2 W",
+        "Infect",
+        "Level up:1",
+        "MayFlashCost:2",
+        "Modular:1",
+        "More Than Meets the Eye:1 R",
+        "MustBeBlockedByAll:Creature.withFlying",
+        "Mutate:1 G",
+        "Offspring:2",
+        "Plot:1 R",
+        "Prototype:1 R:2:2",
+        "Ravenous",
+        "Recover:1 B",
+        "Reinforce:1:1 W",
+        "Replicate:1 R",
+        "Riot",
+        "Scavenge:3 G",
+        "Spectacle:1 B",
+        "Splice:Arcane:1 R",
+        "Split second",
+        "Squad:2",
+        "Storied",
+        "Sunburst",
+        "Surge:1 R",
+        "Teamwork:2",
+        "Transfigure:1 B",
+        "Transmute:1 U",
+        "Unleash",
+        "Warp:1 R",
+        "Web-slinging:1 W",
+        "Wither",
+    };
+    for (const char *line : lines) {
+        const rules::CardFace face = keywordFace(line);
+        const rules::FaceSupport support = rules::checkSupport(face);
+        for (const rules::KeywordGap &gap :
+             rules::keywordGaps(face, support) + rules::knownProblemGaps(face, support)) {
+            ADD_FAILURE() << line << ": " << gap.sentence.toStdString();
+        }
+    }
+}
+
+/// With several opponents Tribute is still done by hand, so its card may not show as automated.
+TEST(KeywordTable, TributeIsPartlyAutomated)
+{
+    const rules::CardFace face = keywordFace("Tribute:2");
+    const auto gaps = rules::keywordGaps(face, rules::checkSupport(face));
+    ASSERT_EQ(gaps.size(), 1);
+    EXPECT_EQ(gaps[0].code, QStringLiteral("manual:partly"));
+}
+
+/// The forms of those keywords that the server can't read are still reported.
+TEST(KeywordTable, UnreadFormsAreStillReported)
+{
+    const char *const lines[] = {
+        "AlternateAdditionalCost:1 R",
+        "Blitz",
+        "Echo:Z",
+        "Encore:Discard<1/Card>",
+        "Firebending:Y",
+        "Freerunning:X U",
+        "Impending:X:2 W",
+        "MayFlashCost:Behold<1/Dragon>",
+        "Prototype:1 R",
+        "Splice:Arcane:Discard<1/Card>",
+        "Squad:ExileFromGrave<1/Card>",
+    };
+    for (const char *line : lines) {
+        const rules::CardFace face = keywordFace(line);
+        const auto gaps = rules::keywordGaps(face, rules::checkSupport(face));
+        ASSERT_EQ(gaps.size(), 1) << line;
+        EXPECT_EQ(gaps[0].code, QStringLiteral("manual:unread")) << line;
+    }
+}
+
+TEST_F(KeywordStatusTest, FirebendingIsAutomated)
+{
+    library.addScript("firebender",
+                      "Name:Test Firebender\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\nK:Firebending:1\n");
+    EXPECT_EQ(query("Test Firebender").out.status(), Response_CardSupport::AUTOMATED);
 }
 
 TEST_F(KeywordStatusTest, UnlistedCardIsUnchangedByKnownProblems)
@@ -173,12 +317,11 @@ TEST_F(KeywordStatusTest, UnlistedCardIsUnchangedByKnownProblems)
     EXPECT_TRUE(rules::knownProblemGaps(face, rules::checkSupport(face)).isEmpty());
 }
 
-TEST_F(KeywordStatusTest, KnownProblemTableHasOnlyTheListedIssues)
+TEST_F(KeywordStatusTest, KnownProblemRowsAreWellFormed)
 {
-    QSet<int> issues;
     for (const rules::KnownProblem &p : rules::knownProblems()) {
         EXPECT_NE(p.faceName.isEmpty(), p.keywordFamily.isEmpty());
-        issues.insert(p.issue);
+        EXPECT_GT(p.issue, 0);
+        EXPECT_FALSE(p.action.isEmpty());
     }
-    EXPECT_EQ(issues, (QSet<int>{2915, 2917, 2918, 2919, 2925}));
 }
