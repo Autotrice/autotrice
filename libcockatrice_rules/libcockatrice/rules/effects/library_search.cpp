@@ -376,7 +376,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // The search's pool is the top third of the library (Assemble the Team); any other Defined$ pool stays manual.
     if (ability.has(QStringLiteral("ChooseFromDefined")) &&
-        topFractionOfLibraryDivisor(ability.param(QStringLiteral("ChooseFromDefined"))) == 0) {
+        topFractionOfLibraryDivisor(ability.param(QStringLiteral("ChooseFromDefined"))) == 0 &&
+        // The cards an earlier link remembered (the chosen pile of a TwoPiles): the pick is among those.
+        ability.param(QStringLiteral("ChooseFromDefined")).trimmed() != QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("param:ChangeZone.ChooseFromDefined"));
     }
     reasons.append(reorderReasons(ability));

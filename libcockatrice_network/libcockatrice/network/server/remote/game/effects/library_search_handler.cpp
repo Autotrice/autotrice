@@ -742,7 +742,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     QList<Server_Card *> pool;
     // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
     const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
-    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0) {
+    // `ChooseFromDefined$ Remembered`: the pick is among the cards an earlier link remembered (a TwoPiles' chosen pile).
+    const bool defaultRemembered = spec.chooseFromDefined.trimmed() == QLatin1String("Remembered");
+    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0 && !defaultRemembered) {
         return manual;
     }
     for (Server_CardZone *zone : sources) {
@@ -764,7 +766,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
-    const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
+    const bool fromRemembered =
+        each.isEmpty() && (valid.contains(QLatin1String("IsRemembered")) || defaultRemembered);
     // `SameNameAsEach$`: the names of the referenced permanents, one found card for each.
     std::optional<QStringList> references;
     if (!spec.sameNameAsEach.isEmpty()) {
@@ -915,7 +918,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // narrower pool this search doesn't read).
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
-                                             !constrained && (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
+                                             !constrained && (spec.chooseFromDefined.isEmpty() || topDivisor > 0 || defaultRemembered)));
         // WITH-TOTAL-CMC: the found cards' mana values may add up to this at most.
         bool hasCmcLimit = false;
         int cmcLimit = 0;
