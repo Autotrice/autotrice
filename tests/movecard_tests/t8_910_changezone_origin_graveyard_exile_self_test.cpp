@@ -236,15 +236,21 @@ bool supported(const char *text)
     return !s.abilities.isEmpty();
 }
 
-TEST(T8910Support, SelfCardReturnFromGraveyardOrExileIsSupported)
+TEST(T8910Support, ActivatedSelfCardReturnFromGraveyardOrExileIsSupported)
 {
-    EXPECT_TRUE(supported("Name:Quagnoth\nManaCost:5 G\nTypes:Creature Beast\nPT:4/5\n"
-                          "T:Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | "
-                          "Execute$ TrigReturn | TriggerDescription$ x\n"
-                          "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand\n"));
     EXPECT_TRUE(supported("Name:Mister Immortal\nManaCost:1 G\nTypes:Creature Mutant\nPT:2/1\n"
                           "A:AB$ ChangeZone | Cost$ 2 G | Origin$ Graveyard,Exile | Destination$ Battlefield | "
                           "ActivationZone$ Graveyard | AdditionalActivationZone$ Exile | Tapped$ True\n"));
+}
+
+// A Discarded trigger is not watched as a leaver and has no source permanent to resolve Defined$ Self against, so
+// the server cannot run it: it stays refused.
+TEST(T8910Support, DiscardedTriggerSelfReturnStaysRefused)
+{
+    EXPECT_FALSE(supported("Name:Quagnoth\nManaCost:5 G\nTypes:Creature Beast\nPT:4/5\n"
+                           "T:Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | "
+                           "Execute$ TrigReturn | TriggerDescription$ x\n"
+                           "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand\n"));
 }
 
 TEST(T8910Support, PickAcrossBothZonesStaysRefused)
@@ -328,6 +334,27 @@ TEST_F(T8910ChangezoneOriginGraveyardExileSelfRun, ReturnsToHandFromEitherZoneAn
         delete game;
         game = nullptr;
     }
+}
+
+TEST_F(T8910ChangezoneOriginGraveyardExileSelfRun, CardAlreadyLeftBothZonesIsNoOp)
+{
+    startGame();
+    Server_Card *card = placeIn(QStringLiteral("Test Homing"), ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, ZoneNames::GRAVE, ges), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage mv;
+    ASSERT_EQ(players[0]->moveCard(mv, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::HAND),
+                                   0, 0),
+              Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], ability, res), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().count(card), 1);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
 }
 
 } // namespace

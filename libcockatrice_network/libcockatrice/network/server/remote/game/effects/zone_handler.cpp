@@ -2250,8 +2250,8 @@ public:
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
         // T8-910: `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
         // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
-        if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() && spec.chooser.isEmpty() &&
-            spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+        if (!ctx.targeted && link.kind == QLatin1String("AB") && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
+            spec.chooser.isEmpty() && spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
             !spec.atRandom && !spec.hasChangeNum) {
@@ -3087,6 +3087,14 @@ public:
                            : definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
+            }
+            // T8-910: the source card named by a two-zone origin has left both zones: nothing to move (CR 400.7).
+            if (definedAnywhere && spec.origins.size() > 1 && named.size() == 1 && named.first().card &&
+                named.first().card->getZone() &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::EXILE)) {
+                forgetOthers(spec, ctx);
+                return {};
             }
             // ZONE-SELF: the source card returns from exile like a remembered one.
             if (exileSelf) {

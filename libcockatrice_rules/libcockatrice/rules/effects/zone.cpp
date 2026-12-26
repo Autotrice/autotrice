@@ -1212,6 +1212,10 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
 /// `ChooseFromDefined$`) moves the source card itself. The resolver reads it as `Defined$ Self`.
 bool selfFromGraveyardOrExile(const ScriptAbility &ability)
 {
+    // Only an activated ability: a trigger (Quagnoth's Discarded) has no source permanent to read `Self` from.
+    if (ability.kind != QLatin1String("AB")) {
+        return false;
+    }
     const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
     if (zones != QLatin1String("Graveyard,Exile") && zones != QLatin1String("Exile,Graveyard")) {
         return false;
