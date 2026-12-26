@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
     add(effecthandlers::makeVoteDoneHandler());
+    add(effecthandlers::makeRestartGameHandler());
     add(effecthandlers::makeChangeSpeedHandler());
     add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());

@@ -4261,6 +4261,11 @@ void Server_Game::requestRestart(const RestartRequest &request)
     rules->pendingRestart = request;
 }
 
+void Server_Game::cancelRestart()
+{
+    rules->pendingRestart.reset();
+}
+
 bool Server_Game::hasPendingRestart() const
 {
     return rules->pendingRestart.has_value();
