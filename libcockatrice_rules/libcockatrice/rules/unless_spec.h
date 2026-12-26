@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -39,7 +40,7 @@ struct UnlessSpec
     /// t8-796a: the cost (or a part amount) names an SVar that reads `Count$ChosenNumber`, a number an earlier
     /// ChooseNumber link of the same resolve picks. The amount is known only when the plan reaches the link.
     bool readsChosenNumber = false;
-    Cost cost;            ///< the mana cost offered (a literal cost; empty when variable)
+    Cost cost; ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.
     bool variable = false;
@@ -149,6 +150,18 @@ struct UnlessSpec
 /// only while the source is still the same object, on the battlefield and controlled by the payer
 /// (server_unless_cost.h).
 bool isTriggeredSourceSelector(const QString &selector);
+
+/// t8-321: a cost written as a card's mana cost: `DefinedCost_Self`, `DefinedCost_ChosenCard`,
+/// `DefinedCost_Remembered_Minus2` (the mana cost reduced by 2 generic) and `DefinedSACost_TriggeredSpellAbility`.
+/// @p defined is the Defined$ word naming the card and @p reduce the generic mana taken off.
+struct DefinedCostSource
+{
+    QString defined;
+    int reduce = 0;
+};
+
+/// The card a `DefinedCost_*` / `DefinedSACost_*` part prices from, or nothing when @p kind is not one of those.
+std::optional<DefinedCostSource> definedCostSource(const QString &kind);
 
 } // namespace rules
 

@@ -519,19 +519,48 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             free = announced <= 0;
         }
         // t8-318: `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
-        // the card that bears the cost.
+        // the card that bears the cost. t8-321: the chosen card, the remembered card (less {N}) and the triggering
+        // spell are priced the same way, from the card the part's Defined$ word names.
         bool ownManaCost = false;
         for (const rules::CostPart &each : unless.allParts()) {
-            ownManaCost = ownManaCost || each.kind == QLatin1String("DefinedCost_Self");
-        }
-        if (ownManaCost) {
-            const rules::CardFace *face = ctx.sourcePermanent && ctx.library
-                                              ? serverrules::printedFaceOf(*ctx.library, ctx.sourcePermanent)
-                                              : nullptr;
-            if (!face) {
-                return false; // the card that bears the cost is gone: its mana cost can't be read
+            const std::optional<rules::DefinedCostSource> priced = rules::definedCostSource(each.kind);
+            if (!priced) {
+                continue;
             }
-            for (const rules::ManaShard &shard : rules::ManaCost::parse(face->manaCost).shards) {
+            ownManaCost = true;
+            const Server_Card *priceCard = nullptr;
+            if (priced->defined == QLatin1String("Self")) {
+                priceCard = ctx.sourcePermanent;
+            } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
+                priceCard = ctx.triggeredSpell;
+            } else if (ctx.library) {
+                // The one card an earlier link chose or remembered; none, or several, can't be priced as one cost.
+                QList<EffectTarget> named;
+                const QString refusal =
+                    definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(priced->defined), ctx, named);
+                if (refusal.isEmpty() && named.size() == 1) {
+                    priceCard = named.first().card;
+                }
+            }
+            const rules::CardFace *face =
+                priceCard && ctx.library ? serverrules::printedFaceOf(*ctx.library, priceCard) : nullptr;
+            if (!face) {
+                return false; // the card that prices the cost is gone or not one card: it can't be read
+            }
+            int reduce = priced->reduce;
+            for (rules::ManaShard shard : rules::ManaCost::parse(face->manaCost).shards) {
+                if (shard.kind == rules::ManaShard::X) {
+                    continue; // an X shard counts 0 off the stack or battlefield
+                }
+                if (shard.kind == rules::ManaShard::Generic && reduce > 0) {
+                    const int taken = qMin(reduce, shard.generic);
+                    reduce -= taken;
+                    shard.generic -= taken;
+                    shard.text = QString::number(shard.generic);
+                    if (shard.generic <= 0) {
+                        continue;
+                    }
+                }
                 cost.mana.shards.append(shard);
             }
         }
@@ -565,7 +594,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
 bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
 {
     for (const rules::CostPart &each : unless.allParts()) {
-        if (each.kind == QLatin1String("DefinedCost_Self")) {
+        if (rules::definedCostSource(each.kind)) {
             return true;
         }
     }

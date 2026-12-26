@@ -164,7 +164,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         // so the part carries none here.
         return part.selector.isEmpty() && part.description.isEmpty();
     }
-    if (part.kind == QLatin1String("DefinedCost_Self")) {
+    if (definedCostSource(part.kind)) {
         // t8-318: "pay its mana cost" (Disruption Aura, Essence Leak, Pendrell Flux). The mana is the source
         // permanent's own, known only when the cost is planned, so the part carries none here.
         return part.selector.isEmpty() && part.description.isEmpty();
@@ -429,6 +429,25 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
 }
 } // namespace
 
+std::optional<DefinedCostSource> definedCostSource(const QString &kind)
+{
+    static const QRegularExpression shape{QStringLiteral("^Defined(?:SA)?Cost_([A-Za-z]+)(?:_Minus([0-9]+))?$")};
+    const QRegularExpressionMatch match = shape.match(kind);
+    if (!match.hasMatch()) {
+        return std::nullopt;
+    }
+    const QString word = match.captured(1);
+    // Only the words the server can name a card by (Self, the chosen or remembered card, the triggering spell).
+    if (word != QLatin1String("Self") && word != QLatin1String("ChosenCard") && word != QLatin1String("Remembered") &&
+        word != QLatin1String("TriggeredSpellAbility")) {
+        return std::nullopt;
+    }
+    DefinedCostSource source;
+    source.defined = word;
+    source.reduce = match.captured(2).toInt();
+    return source;
+}
+
 bool isTriggeredSourceSelector(const QString &selector)
 {
     const QString form = selector.startsWith(QLatin1String("Card.")) ? selector.mid(5) : selector;
@@ -464,8 +483,8 @@ bool amountScalesPerCounter(const CostPart &part)
     }
     return kind != QLatin1String("ExileAnyGrave") && kind != QLatin1String("CollectEvidence") &&
            kind != QLatin1String("RemoveAnyCounter") && kind != QLatin1String("LifeTotalHalfUp") &&
-           kind != QLatin1String("Behold") && kind != QLatin1String("DefinedCost_Self") &&
-           kind != QLatin1String("ExileFromStack") && kind != QLatin1String("Mana");
+           kind != QLatin1String("Behold") && !definedCostSource(kind) && kind != QLatin1String("ExileFromStack") &&
+           kind != QLatin1String("Mana");
 }
 } // namespace
 
@@ -563,7 +582,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // t8-317: a bare-word part the shared table knows (LifeTotalHalfUp) is a cost part, not an unknown token. The
     // `Mandatory` word stays an unknown token until the check below reads it.
     for (const CostPart &each : std::as_const(partCost.parts)) {
-        if (each.raw == each.kind && costPartKind(each.kind)) {
+        if (each.raw == each.kind && (costPartKind(each.kind) || definedCostSource(each.kind))) {
             partCost.unknownTokens.removeAll(each.raw);
         }
     }
@@ -1024,7 +1043,7 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ ChooseCard | Defined$ %1 | Choices$ %2 | Mandatory$ True | RememberChosen$ True | "
                               "ChoiceTitle$ Choose %3")
                    .arg(who, part.selector, words.isEmpty() ? part.selector : words);
-    } else if (part.kind == QLatin1String("DefinedCost_Self")) {
+    } else if (definedCostSource(part.kind)) {
         // t8-318: the source's own mana cost is paid from the pool, so there is no effect link to run.
         return ScriptAbility();
     } else if (part.kind == QLatin1String("Return") && isTriggeredSourceSelector(part.selector)) {
@@ -1255,8 +1274,9 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("Behold")) {
         return QStringLiteral("behold %1").arg(what);
     }
-    if (part.kind == QLatin1String("DefinedCost_Self")) {
-        return QStringLiteral("its mana cost");
+    if (const std::optional<DefinedCostSource> priced = definedCostSource(part.kind)) {
+        return priced->reduce > 0 ? QStringLiteral("its mana cost reduced by {%1}").arg(priced->reduce)
+                                  : QStringLiteral("its mana cost");
     }
     if (part.kind == QLatin1String("Return")) {
         return QStringLiteral("return %1 %2 you control to your hand").arg(number).arg(what);
@@ -1278,8 +1298,7 @@ QString UnlessSpec::partText() const
     QStringList texts;
     for (const CostPart &each : allParts()) {
         if (each.amount >= 1 || UnlessSpec::isVariableAmount(each) || each.kind == QLatin1String("LifeTotalHalfUp") ||
-            each.kind == QLatin1String("DefinedCost_Self") ||
-            (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
+            definedCostSource(each.kind) || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
             (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {
             texts.append(textOf(each));
         }
