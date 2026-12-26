@@ -203,9 +203,9 @@ private:
     int value;
 };
 
-/// A closing ChooseDirection of a trigger (Mystic Barrier): the latest choice is kept on the source permanent, replacing
-/// the one before, for its `DefenderNotNearestToYouInChosenDirection` CantAttack static. Undone as one unit (the undo
-/// step restores the direction held before).
+/// A closing ChooseDirection of a trigger (Mystic Barrier): the latest choice is kept on the source permanent,
+/// replacing the one before, for its `DefenderNotNearestToYouInChosenDirection` CantAttack static. Undone as one unit
+/// (the undo step restores the direction held before).
 class KeepChosenDirectionEffect : public PlannedEffect
 {
 public:
@@ -222,8 +222,8 @@ public:
         if (!controller) {
             return;
         }
-        effecthandlers::applyChosenParity(card, controller,
-                                          right ? QStringLiteral("Right") : QStringLiteral("Left"), ges, undoSteps);
+        effecthandlers::applyChosenParity(card, controller, right ? QStringLiteral("Right") : QStringLiteral("Left"),
+                                          ges, undoSteps);
     }
 
 private:
@@ -892,7 +892,8 @@ public:
         ctx.remembered->chosenRight = keys.value(0) == right.key;
         if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
             // The check only lets a closing link through when the source keeps the choice for its statics.
-            out.effects.append(std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
+            out.effects.append(
+                std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
             return {};
         }
         out.counts = false; // a choice alone changes nothing on the board

@@ -170,7 +170,8 @@ static bool chosenByTrigger(const CardFace &face)
 {
     for (const ScriptAbility &trigger : face.triggers) {
         const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
-        if (execute.isValid() && execute.kind == QLatin1String("DB") && execute.api == QLatin1String("ChooseDirection") &&
+        if (execute.isValid() && execute.kind == QLatin1String("DB") &&
+            execute.api == QLatin1String("ChooseDirection") &&
             execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
             return true;
         }

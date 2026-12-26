@@ -40,7 +40,6 @@
 
 // The grouped movecard suite defines the global `RNG_Abstract *rng` (movecard_rng.cpp); this file only sets it.
 
-
 namespace
 {
 
@@ -108,7 +107,8 @@ const char *kScripts[][2] = {
                 "Execute$ TrigChooseDirection | Secondary$ True | TriggerDescription$ choose left or right.\n"
                 "SVar:TrigChooseDirection:DB$ ChooseDirection\n"
                 "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x\n"},
-    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n" "PT:2/2\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n"
+             "PT:2/2\n"},
     {"blade", "Name:Test Blade\nManaCost:1 U\nTypes:Artifact Equipment\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
@@ -117,7 +117,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Barrier", "Test Bear", "Test Blade", "Test Field"}) {
+        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Barrier",
+                                 "Test Bear", "Test Blade", "Test Field"}) {
             deck.addCard(name, "main");
         }
     }
