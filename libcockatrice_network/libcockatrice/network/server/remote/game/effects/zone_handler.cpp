@@ -2922,6 +2922,7 @@ public:
         // T8-778: imprinted cards going to the bottom of the library are placed by the same planner.
         if (!ctx.targeted &&
             (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary") ||
+             spec.defined == QLatin1String("BottomOfLibrary") ||
              (spec.defined == QLatin1String("Imprinted") && rules::isRandomLibraryBottom(link))) &&
             origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
