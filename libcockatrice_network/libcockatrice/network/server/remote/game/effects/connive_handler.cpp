@@ -23,8 +23,8 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "../server_card.h"
 #include "../server_cant_actions.h"
+#include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -764,8 +764,8 @@ public:
         }
         if (!serverrules::canDiscard(controller, ctx.caster)) {
             // The discard can't be asked up front here; a "can't discard" static stops it, so it stays manual.
-            const QString reason = QStringLiteral("a static stops %1 discarding; resolve it by hand")
-                                       .arg(controller->getPlayerName());
+            const QString reason =
+                QStringLiteral("a static stops %1 discarding; resolve it by hand").arg(controller->getPlayerName());
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
             return reason;
