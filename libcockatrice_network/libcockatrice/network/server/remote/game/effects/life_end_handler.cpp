@@ -20,6 +20,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_life_statics.h"
+#include "../server_lost_abilities.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -142,8 +143,30 @@ bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, 
         // An Animate-granted shield (The Book of Exalted Deeds): the permanent's controller can't lose and their
         // opponents can't win while the buff, which ends when the permanent leaves the battlefield, lasts.
         for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
-            if (buff.cantLoseShield && buff.targetCardId >= 0 && buff.targetPlayerId >= 0 &&
-                (buff.targetPlayerId == player->getPlayerId()) != win) {
+            if (!buff.cantLoseShield || buff.targetCardId < 0 || buff.targetPlayerId < 0 ||
+                buff.keptOnZoneChanges >= 0 || (buff.targetPlayerId == player->getPlayerId()) == win) {
+                continue;
+            }
+            // The permanent must still be on the battlefield and phased in (CR 702.26b), and the grant must outlast
+            // any later ability-removal effect (CR 613.1f, 613.7).
+            const Server_Card *holder = nullptr;
+            for (const Server_Player *candidate : ctx.players) {
+                if (candidate->getPlayerId() != buff.targetPlayerId) {
+                    continue;
+                }
+                const Server_CardZone *table = candidate->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (card->getId() == buff.targetCardId) {
+                        holder = card;
+                        break;
+                    }
+                }
+            }
+            if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
+                continue;
+            }
+            const AbilityLoss loss = abilityLossOf(ctx.game, *ctx.library, holder);
+            if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
                 return true;
             }
         }

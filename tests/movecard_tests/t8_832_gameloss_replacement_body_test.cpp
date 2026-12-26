@@ -465,6 +465,30 @@ TEST_F(GameLossBodyTest, AnAnimateGrantedCantLoseShieldStopsLossAndOpponentWinsU
     EXPECT_NE(promptOf(lose2).prompt().prompt_id(), 0u) << "with the Angel gone the loss is offered again";
 }
 
+TEST_F(GameLossBodyTest, APhasedOutAngelNoLongerShieldsTheLoss)
+{
+    startGame();
+    Server_Card *angel = put(players[0], "Test Angel");
+    ASSERT_NE(angel, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(angel->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage act;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, act), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+    GameEventStorage ability;
+    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last(), ability), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+
+    // CR 702.26b: a phased-out permanent doesn't exist, so its granted shield does nothing.
+    angel->setPhasedOut(true);
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    GameEventStorage lose;
+    ASSERT_EQ(resolve(players[0], doom, lose), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_NE(promptOf(lose).prompt().prompt_id(), 0u) << "a phased-out Angel can't shield the loss";
+}
+
 } // namespace
 
 namespace
