@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -102,12 +103,44 @@ const char *kScripts[][2] = {
     {"fact", "Name:Test Fact\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | EffectOwner$ TriggeredPlayer | "
              "Duration$ Permanent | StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"doctor", "Name:Test Doctor\nManaCost:1 W\nTypes:Instant\n"
+               "A:SP$ Draw | Defined$ Player | RememberDrawn$ True | NumCards$ 1 | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | "
+               "StaticAbilities$ STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
+               "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ "
+               "Player.IsRemembered,Permanent.RememberedPlayerCtrl | Description$ x\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"suspend", "Name:Test Suspend\nManaCost:1 R W\nTypes:Instant\n"
+                "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
+                "SubAbility$ DBEffect\n"
+                "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
+                "EffectOwner$ ImprintedOwner\n"
+                "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"suspendopp",
+     "Name:Test Suspend Opp\nManaCost:1 R W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
+     "EffectOwner$ ImprintedOwner.Opponent\n"
+     "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"sanctum", "Name:Test Sanctum Mother\nManaCost:1 G U R\nTypes:Creature Human\nPT:4/2\n"
+                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
+                "TrigRepeatEach\n"
+                "SVar:TrigRepeatEach:DB$ RepeatEach | RepeatSubAbility$ DBToken | RepeatPlayers$ Player | "
+                "ChangeZoneTable$ True | RepeatOptionalForEachPlayer$ True | SubAbility$ DBEffect\n"
+                "SVar:DBToken:DB$ Token | TokenScript$ sanctum | TokenTapped$ True | TokenOwner$ Player.IsRemembered | "
+                "RememberTokens$ True\n"
+                "SVar:DBEffect:DB$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | "
+                "StaticAbilities$ STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
+                "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ Player.IsRemembered | "
+                "Description$ x\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ctrl", "Test Sweep", "Test Until", "Test Fact"}) {
+    for (const char *name : {"Test Ctrl", "Test Sweep", "Test Until", "Test Fact", "Test Doctor", "Test Suspend"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -322,6 +355,66 @@ TEST_F(EffectOwnerTest, ATriggerEventPlayerWithoutATriggerRefusesAndChangesNothi
     resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_FALSE(refusalOf(ges).isEmpty());
+}
+
+TEST_F(EffectOwnerTest, ImprintedOwnerIsCleanAndRememberedOwnerOpponentOfYouStaysReportedInCoverage)
+{
+    const auto reasonsOf = [this](const char *name) {
+        QStringList all;
+        const auto lookup = server.library.find(QString::fromLatin1(name));
+        EXPECT_TRUE(lookup) << name;
+        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[0]).abilities) {
+            all += ability.reasons;
+        }
+        return all;
+    };
+    EXPECT_FALSE(reasonsOf("Test Suspend").contains(QStringLiteral("param:Effect.EffectOwner")));
+    // The Draw remembers cards, not players: the owner set is not a set of players alone, so it stays refused.
+    EXPECT_TRUE(reasonsOf("Test Doctor").contains(QStringLiteral("param:Effect.EffectOwner")));
+}
+
+TEST_F(EffectOwnerTest, ImprintedOwnerOpponentIsCleanInCoverageAndTheCardsOnlyZagorkaShapeStaysRefused)
+{
+    const auto reasonsOf = [this](const char *name) {
+        QStringList all;
+        const auto lookup = server.library.find(QString::fromLatin1(name));
+        EXPECT_TRUE(lookup) << name;
+        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[0]).abilities) {
+            all += ability.reasons;
+        }
+        return all;
+    };
+    EXPECT_FALSE(reasonsOf("Test Suspend Opp").contains(QStringLiteral("param:Effect.EffectOwner")));
+    EXPECT_TRUE(reasonsOf("Test Suspend Opp").isEmpty()) << reasonsOf("Test Suspend Opp").join(',').toStdString();
+    EXPECT_TRUE(reasonsOf("Test Sanctum Mother").contains(QStringLiteral("param:Effect.EffectOwner")));
+}
+
+TEST_F(EffectOwnerTest, TheCardsOnlyRememberedOwnerOpponentFormCreatesNoEffectAtPlay)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Doctor", ZoneNames::STACK);
+    GameEventStorage ges;
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    // The remembered set holds cards: the whole resolve is refused with a reason and changes nothing.
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(EffectOwnerTest, TheImprintedCardsOwnerOwnsTheEffectAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Suspend", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getEffectStatics()[0].controllerId, players[1]->getPlayerId());
+    GameEventStorage ges2;
+    ASSERT_EQ(undoResolve(players[0], ges2), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 } // namespace

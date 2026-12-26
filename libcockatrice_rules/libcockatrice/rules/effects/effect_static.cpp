@@ -2024,11 +2024,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // with such a producer (or the source's stored memory).
                 ownerWordOk = !hasTarget;
                 break;
+            case Kind::Unsupported:
+                // `RememberedOwner.Opponent`: the opponents among the players an earlier link remembered; checkChain
+                // keeps it to a chain whose remembered set is players alone.
+                ownerWordOk = PlayerSpec::isRememberedOpponentWord(ownerWord) && !hasTarget && noCounts;
+                break;
             case Kind::OpponentOf: {
-                // `RememberedOwner.Opponent`: every opponent of the remembered cards' owner; the same producer.
+                // `RememberedOwner.Opponent` / `ImprintedOwner.Opponent`: every opponent of the remembered or
+                // imprinted cards' owner; the same producer.
                 const PlayerSpec inner = PlayerSpec::parse(ownerSpec.innerForm);
                 ownerWordOk =
-                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
+                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController ||
+                                   inner.kind == Kind::ImprintedOwner || inner.kind == Kind::ImprintedController);
                 break;
             }
             case Kind::TargetedPlayer:
@@ -2041,6 +2048,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // `Player.IsRemembered` (Chandra, Roaring Flame) / bare `Remembered`: the players an earlier link
                 // remembered; checkChain keeps them to chains with such a producer.
                 ownerWordOk = !hasTarget && noCounts;
+                break;
+            case Kind::ImprintedOwner:
+            case Kind::ImprintedController:
+                // The owner / controller of the cards the source imprinted; the server refuses when it has none and
+                // checkChain keeps it to chains with an imprinting producer (or the source's stored memory).
+                ownerWordOk = !hasTarget;
                 break;
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
