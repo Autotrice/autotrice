@@ -350,8 +350,8 @@ TEST(RepeatPlayersTargetedForms, TargetedPlayerIsRead)
 // A value PlayerSpec cannot read stays refused.
 TEST(RepeatPlayersTargetedForms, UnreadFormStaysRefused)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ DBLose\n"
-                       "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ DBLose\n"
+                                   "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"));
     EXPECT_TRUE(raisesRepeatPlayers(reasons));
 }
