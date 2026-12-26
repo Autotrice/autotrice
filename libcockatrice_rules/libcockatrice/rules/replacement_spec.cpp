@@ -5797,8 +5797,8 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             // t8-911: "each opponent discards a card instead" (Words of Waste): the named players each pick a card of
             // their own to discard. Anything that reads the result (Magus of the Chains' RememberDiscarded, which
             // also draws again into the same replacement) or picks differently stays manual.
-            static const QSet<QString> discardKeys = {"Defined", "NumCards", "Mode", "SubAbility", "SpellDescription",
-                                                      "StackDescription"};
+            static const QSet<QString> discardKeys = {"Defined",    "NumCards",         "Mode",
+                                                      "SubAbility", "SpellDescription", "StackDescription"};
             bool amountOk = false;
             const int amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt(&amountOk);
             const QString mode = link.param(QStringLiteral("Mode")).trimmed();

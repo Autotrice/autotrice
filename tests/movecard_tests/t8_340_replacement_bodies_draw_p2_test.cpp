@@ -409,15 +409,15 @@ TEST_F(OnceOnlyDrawBodyTest, DiscardBodyMakesEachOpponentDiscardInsteadThenRetir
 TEST(DrawDiscardBodyParse, WordsOfWasteIsSupportedAndMagusStaysManual)
 {
     const rules::FaceSupport waste = rules::checkSupport(
-        rules::CardScript::parse(QStringLiteral(
-                                     "Name:Words of Waste\nManaCost:2 B\nTypes:Enchantment\n"
-                                     "A:AB$ Effect | Cost$ 1 | ReplacementEffects$ DrawReplace | SpellDescription$ x\n"
-                                     "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WasteCard | "
-                                     "Description$ x\n"
-                                     "SVar:WasteCard:DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ "
-                                     "TgtChoose | SubAbility$ ExileEffect\n"
-                                     "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | "
-                                     "Destination$ Exile\n"))
+        rules::CardScript::parse(
+            QStringLiteral("Name:Words of Waste\nManaCost:2 B\nTypes:Enchantment\n"
+                           "A:AB$ Effect | Cost$ 1 | ReplacementEffects$ DrawReplace | SpellDescription$ x\n"
+                           "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WasteCard | "
+                           "Description$ x\n"
+                           "SVar:WasteCard:DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ "
+                           "TgtChoose | SubAbility$ ExileEffect\n"
+                           "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | "
+                           "Destination$ Exile\n"))
             .faces[0]);
     EXPECT_FALSE(waste.vetoed) << waste.vetoReasons.join(QLatin1Char(';')).toStdString();
     ASSERT_EQ(waste.abilities.size(), 1);
