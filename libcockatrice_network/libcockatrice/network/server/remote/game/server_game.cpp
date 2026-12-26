@@ -9170,6 +9170,14 @@ int Server_Game::getCombatSerial() const
     return rules->combatSerial;
 }
 
+void Server_Game::forgetTurnedFaceUp(const Server_Card *card)
+{
+    const auto key = qMakePair(quintptr(card), card->getZoneChanges());
+    if (rules->turnHistory && rules->turnHistory->turnedFaceUp.contains(key)) {
+        editTurnHistory().turnedFaceUp.remove(key);
+    }
+}
+
 int Server_Game::getTurnHistoryEpoch() const
 {
     return rules->turnHistoryEpoch;

@@ -88,6 +88,9 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool on
             opponent = true;
         } else if (term == QLatin1String("Player")) {
             anyPlayer = true;
+        } else if (term == QLatin1String("Spell") || term.startsWith(QLatin1String("Spell."))) {
+            // A spell on the stack becoming a target is not noted or offered by the server: stays manual.
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
         } else {
             // The subject is judged while it is still on the battlefield (subjectIsLive), so `inZoneBattlefield` holds.
             QString card = term;

@@ -3876,6 +3876,7 @@ QString ManaTapper::undo(
                                                    permanent->getCounter(id) - 1);
                 }
             }
+            game->forgetTurnedFaceUp(permanent);
             permanent->setFaceDown(true);
             Event_FlipCard event;
             event.set_zone_name(ZoneNames::TABLE);

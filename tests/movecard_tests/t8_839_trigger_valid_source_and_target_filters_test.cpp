@@ -102,10 +102,13 @@ const char *kScripts[][2] = {
      "Name:Test Warden\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
      "T:Mode$ BecomesTarget | ValidSource$ Ability.Land+namedTest Maze+YouCtrl | ValidTarget$ Creature.Other | "
      "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"artisan",
-     "Name:Test Artisan\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
-     "T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedTest Artisan | ValidTarget$ Spell | "
-     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"artisan", "Name:Test Artisan\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
+                "T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedTest Artisan | ValidTarget$ "
+                "Creature.YouCtrl | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"spelltgt", "Name:Test SpellTgt\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
+                 "T:Mode$ BecomesTarget | ValidSource$ Activated | ValidTarget$ Spell | "
+                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"backup", "Name:Test Backup\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
                "T:Mode$ BecomesTarget | ValidTarget$ Creature.YouCtrl | ValidSource$ Ability.Backup | "
                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -128,9 +131,10 @@ std::string makeDeck()
                      : i < 14 ? "Test Artisan"
                      : i < 16 ? "Test Backup"
                      : i < 20 ? "Test Maze"
-                     : i < 25 ? "Test Bear"
-                     : i < 27 ? "Test Kaust"
-                              : "Test Bolt",
+                     : i < 24 ? "Test Bear"
+                     : i < 26 ? "Test Kaust"
+                     : i < 29 ? "Test Bolt"
+                              : "Test SpellTgt",
                      "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -353,6 +357,36 @@ TEST_F(TriggerValidSourceTest, BackupAbilityStaysManual)
     activated->setOfferedAbility(0, host);
     ASSERT_EQ(arrow(game, players[1], activated, players[0], bear), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0) << "no fact names a backup ability, so the trigger is never offered";
+}
+
+TEST_F(TriggerValidSourceTest, OtherSourceExcludesTheWatcherItself)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Artisan");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *other = put(players[1], "Test Artisan");
+    ASSERT_TRUE(watcher && bear && other);
+    Server_Card *own = put(players[1], "Test Bolt", ZoneNames::STACK);
+    own->setOfferedAbility(0, watcher);
+    ASSERT_EQ(arrow(game, players[1], own, players[0], bear), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0) << "the watcher's own ability is not Other";
+    Server_Card *foreign = put(players[1], "Test Bolt", ZoneNames::STACK);
+    foreign->setOfferedAbility(0, other);
+    ASSERT_EQ(arrow(game, players[1], foreign, players[0], bear), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1) << "another Test Artisan's activated ability";
+}
+
+TEST_F(TriggerValidSourceTest, SpellTargetStaysManual)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test SpellTgt");
+    Server_Card *host = put(players[1], "Test Bear");
+    ASSERT_TRUE(watcher && host);
+    Server_Card *spell = put(players[0], "Test Bolt", ZoneNames::STACK);
+    Server_Card *activated = put(players[1], "Test Bolt", ZoneNames::STACK);
+    activated->setOfferedAbility(0, host);
+    arrow(game, players[1], activated, players[0], spell);
+    EXPECT_EQ(offerCount(players[0]), 0) << "a spell as the target is never offered";
 }
 
 /// Player 0 attacks player 1 with @p attacker, unblocked, up to the combat damage.
