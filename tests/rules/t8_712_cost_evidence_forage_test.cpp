@@ -94,8 +94,10 @@ TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndXStaysManual
     EXPECT_EQ(joined(reasonsOf(kEnters, "AB$ ImmediateTrigger | Cost$ CollectEvidence<3> | Execute$ TrigGo",
                                "SVar:TrigGo:DB$ Draw\n")),
               "");
-    // An X amount still stays manual even when an SVar defines X.
-    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
+    // t8-967: an X amount the payer announces (`X:Count$xPaid`) is read as a trigger's own cost ...
+    EXPECT_TRUE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
+    // ... but one no SVar defines stays manual.
+    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>").isEmpty());
 }
 
 TEST(T8CostEvidenceForage, MinTotalCmcWithChangeNumStaysManual)
