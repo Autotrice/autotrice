@@ -6472,6 +6472,13 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (card->getFaceDown()) {
             continue;
         }
+        // faceOf also looks for ability loss, which walks the whole board: only a card with Dredge asks for it.
+        const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
+        if (!printed || std::none_of(printed->keywords.cbegin(), printed->keywords.cend(), [](const QString &keyword) {
+                return keyword.startsWith(QLatin1String("Dredge:"));
+            })) {
+            continue;
+        }
         const rules::CardFace *face = faceOf(library, card);
         for (const QString &keyword : face ? face->keywords : QStringList()) {
             if (!keyword.startsWith(QLatin1String("Dredge:"))) {

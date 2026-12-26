@@ -6022,9 +6022,14 @@ void Server_Game::holdUntapRestricted()
                 card->getDoesntUntap()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::faceOf(*library, card); // Layer 6 ability loss counts
-            if (!printed || !printed->keywords.contains(
-                                QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
+            // The text box is cheap to read; faceOf also looks for ability loss (Layer 6), which walks the whole board,
+            // so only a card with the keyword asks for it.
+            const auto mayStayTapped = [](const rules::CardFace *face) {
+                return face && face->keywords.contains(
+                                   QStringLiteral("You may choose not to untap CARDNAME during your untap step."));
+            };
+            if (!mayStayTapped(serverrules::textBoxFaceOf(*library, card)) ||
+                !mayStayTapped(serverrules::faceOf(*library, card))) {
                 continue;
             }
             active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
