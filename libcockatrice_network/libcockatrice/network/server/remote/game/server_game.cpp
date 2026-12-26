@@ -5553,7 +5553,11 @@ void Server_Game::phaseInActivePlayer()
         return;
     }
     GameEventStorage ges;
+    // The Phasing keyword: the permanents that have it phase out in the same step, simultaneously with the others
+    // phasing in (so what phases in now stays in); the set is read before anything phases in.
+    const QList<Server_Card *> keywordOut = phasing::keywordPhasingOut(this, player);
     phasing::phaseInForPlayer(this, player, ges);
+    phasing::phaseOutKeywordForPlayer(this, player, keywordOut, ges);
     ges.sendToGame(this);
 }
 
