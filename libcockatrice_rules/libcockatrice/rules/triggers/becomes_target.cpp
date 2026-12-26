@@ -45,6 +45,16 @@ bool spellTypeSource(const QString &source)
     return !source.isEmpty();
 }
 
+/// A ValidSource$ naming an ability on the stack by kind (`Activated`, `Triggered`, `Ability`) with host-card props.
+bool stackAbilitySource(const QString &source)
+{
+    if (source.contains(QLatin1Char(','))) {
+        return false;
+    }
+    const QString base = source.section(QLatin1Char('.'), 0, 0);
+    return base == QLatin1String("Activated") || base == QLatin1String("Triggered") || base == QLatin1String("Ability");
+}
+
 void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
 {
     using Filter = TriggerSpec::PlayerFilter;
@@ -117,6 +127,14 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool on
         // (Attached reads them too; one spec is one mode, so the two never share one).
         spec.anyAttachedSource = false;
         spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+    } else if (stackAbilitySource(source)) {
+        // `Activated`, `Triggered`, `Ability.Land+namedX+YouCtrl`, `Activated.Creature+Other+namedX`: an ability
+        // on the stack whose host card the selector judges (the offer carries the host's facts).
+        spec.anyAttachedSource = false;
+        spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+        if (!spec.validSource.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
+        }
     } else if (spellTypeSource(source)) {
         // `Spell.Aura`, `Spell.Creature+YouCtrl`, `Instant,Sorcery`: a spell whose own card the offer describes
         // (TriggerContext::sourceCard, set by the server for a spell source).
@@ -142,6 +160,8 @@ CardFacts sourceFacts(const TriggerContext &context)
     }
     source.onStackZone = true;
     source.abilityOnStack = !context.sourceIsSpell;
+    source.activatedAbilityOnStack = source.abilityOnStack && context.sourceIsActivated;
+    source.isSource = context.sourceIsWatcher;
     source.youControl = context.sourceIsController;
     return source;
 }
