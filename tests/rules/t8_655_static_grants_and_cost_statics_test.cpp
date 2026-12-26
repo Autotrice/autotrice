@@ -31,7 +31,7 @@ TEST(StaticGrantsAndCostStatics, UnlockCostReductionStaysManualUntilUnlockingIsP
     const FaceSupport s = check("Name:T\nManaCost:W U\nTypes:Enchantment Creature Fox\nPT:2/3\n"
                                 "S:Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1\n");
     EXPECT_TRUE(s.vetoed);
-    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:ReduceCost:validSpell:Static.Unlock")));
+    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:ReduceCost:unlock-not-priced")));
 }
 
 TEST(StaticGrantsAndCostStatics, GrantedAbilityWithACounterOrUntapCostIsRead)
