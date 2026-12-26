@@ -99,7 +99,39 @@ QString resolveOwners(const QString &word,
                       QList<Server_Player *> &owners)
 {
     QList<Server_Player *> named;
-    QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, named);
+    QString reason;
+    const rules::PlayerSpec wordSpec = rules::PlayerSpec::parse(word);
+    const rules::PlayerSpec innerSpec =
+        wordSpec.kind == rules::PlayerSpec::Kind::OpponentOf ? rules::PlayerSpec::parse(wordSpec.innerForm) : wordSpec;
+    // `RememberedOwner[.Opponent]` with `RememberObjects$ You`: the link itself remembers players, and a remembered
+    // player is their own owner (controller), so the word names them (or, for `.Opponent`, everyone else).
+    QList<Server_Player *> rememberedHere;
+    bool ownPlayers = false;
+    if (innerSpec.kind == rules::PlayerSpec::Kind::RememberedOwner ||
+        innerSpec.kind == rules::PlayerSpec::Kind::RememberedController) {
+        const auto parts = rules::rememberObjectParts(link.param(QStringLiteral("RememberObjects")));
+        ownPlayers =
+            !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) { return part.player; });
+        for (const auto &part : parts) {
+            if (!ownPlayers || !reason.isEmpty()) {
+                break;
+            }
+            reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(part.form), ctx, rememberedHere);
+        }
+    }
+    if (ownPlayers && reason.isEmpty()) {
+        if (wordSpec.kind == rules::PlayerSpec::Kind::OpponentOf) {
+            for (Server_Player *p : ctx.players) {
+                if (p && !rememberedHere.contains(p)) {
+                    named.append(p);
+                }
+            }
+        } else {
+            named = rememberedHere;
+        }
+    } else if (reason.isEmpty()) {
+        reason = definedresolver::resolvePlayers(wordSpec, ctx, named);
+    }
     for (Server_Player *p : named) {
         if (p && !p->getConceded() && !owners.contains(p)) {
             owners.append(p);
@@ -1086,9 +1118,6 @@ public:
         const QString form = spec.rememberObjects;
         const QString imprintForm = spec.imprintObjects;
         entry.imprints = !imprintForm.isEmpty();
-        if (owners.size() > 1 && (!form.isEmpty() || entry.imprints)) {
-            return QStringLiteral("this effect belongs to several players and remembers cards; apply it by hand");
-        }
         const QString sourceDisplayName = source ? source->getName() : detachedParent->sourceName;
         QString emblemName;
         QString emblemText;
@@ -1207,6 +1236,11 @@ public:
         }
         entry.remembersPlayer = !playerIds.isEmpty();
         entry.rememberedPlayers = playerIds;
+        // Several owners each get their own entry, which only a set of remembered players (the same for every
+        // owner) can be shared by: remembered cards would differ per entry, so that stays manual.
+        if (owners.size() > 1 && (!cardForms.isEmpty() || entry.imprints)) {
+            return QStringLiteral("this effect belongs to several players and remembers cards; apply it by hand");
+        }
 
         // The source is where its own effect can name it: on the battlefield, or (an ability that exiled it as its
         // cost) in exile.
@@ -1412,6 +1446,17 @@ public:
         effect->setCastKeywords(castKeywords);
         effect->setEmblemCard(emblemName, emblemText);
         out.effects.append(effect);
+        // One further entry per further owner (remembered players only; checked above): each is its own effect, so
+        // undo takes all.
+        for (int i = 1; i < owners.size(); ++i) {
+            EffectStatic other = entry;
+            other.controllerId = owners[i]->getPlayerId();
+            applyDuration(other);
+            auto more = std::make_shared<EffectStaticEffect>(ctx.game, other, cards, zones);
+            more->setStackable(spec.stackable);
+            more->setEmblemCard(emblemName, emblemText);
+            out.effects.append(more);
+        }
         return {};
     }
 
