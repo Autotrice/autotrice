@@ -105,10 +105,11 @@ const char *kScripts[][2] = {
               "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
               "UnlessCost$ Sac<1/Permanent.Other> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
-    {"selfqueen", "Name:Test Self Queen\nManaCost:2 B G\nTypes:Legendary Planeswalker Vraska\nLoyalty:4\n"
-                  "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
-                  "UnlessCost$ Sac<1/CARDNAME> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
-                  "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
+    {"selfqueen",
+     "Name:Test Self Queen\nManaCost:2 B G\nTypes:Legendary Planeswalker Vraska\nLoyalty:4\n"
+     "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
+     "UnlessCost$ Sac<1/CARDNAME> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
 };
 
 std::string makeDeck()
