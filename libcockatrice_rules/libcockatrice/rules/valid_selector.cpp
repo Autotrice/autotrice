@@ -2434,8 +2434,9 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
     who = rest.mid(name.size()).trimmed();
     QString damagedBy;
     int damagedCount = 0;
-    return !who.isEmpty() && (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount) ||
-                              who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource"));
+    return !who.isEmpty() &&
+           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount) ||
+            who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource"));
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
