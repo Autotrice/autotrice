@@ -7325,16 +7325,29 @@ bool staticLineRuns(const CardFace &face,
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
+/// Whether @p trigger executes a lone `DB$ ChooseDirection` (no SubAbility) and @p face carries a CantAttack static
+/// reading the chosen direction (Mystic Barrier): the permanent keeps the choice for that static. Any trigger Mode
+/// qualifies; the server runs only the ones it offers for a permanent on the battlefield.
+bool directionKeptForStatic(const CardFace &face, const ScriptAbility &trigger)
+{
+    const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
+    if (!execute.isValid() || execute.kind != QLatin1String("DB") || execute.api != QLatin1String("ChooseDirection") ||
+        !execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        return false;
+    }
+    return hasChosenDirectionStatic(face);
+}
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face,
-                  const ScriptAbility &trigger,
-                  QStringList &reasons,
-                  bool remembers = false,
-                  bool allowStaticRun = true,
-                  bool effectHosted = false,
-                  bool remembersPlayers = false,
-                  bool delayed = false)
+void checkTriggerImpl(const CardFace &face,
+                      const ScriptAbility &trigger,
+                      QStringList &reasons,
+                      bool remembers,
+                      bool allowStaticRun,
+                      bool effectHosted,
+                      bool remembersPlayers,
+                      bool delayed)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -7593,7 +7606,33 @@ void checkTrigger(const CardFace &face,
     checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope);
 }
 
+void checkTrigger(const CardFace &face,
+                  const ScriptAbility &trigger,
+                  QStringList &reasons,
+                  bool remembers = false,
+                  bool allowStaticRun = true,
+                  bool effectHosted = false,
+                  bool remembersPlayers = false,
+                  bool delayed = false)
+{
+    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed);
+    // The face's own trigger (not an Effect's) keeps its closing direction choice for the face's static.
+    if (!effectHosted && directionKeptForStatic(face, trigger)) {
+        reasons.removeAll(QStringLiteral("choosedirection:unused"));
+    }
+}
+
 } // namespace
+
+bool hasChosenDirectionStatic(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (CombatRestriction::parse(s, face.svars).defenderNotNearestChosen) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool isWitherDamageStatic(const ScriptAbility &ability)
 {

@@ -8025,6 +8025,7 @@ ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, Prompt
     state.players = seg.players;
     state.spellAscends = seg.spellAscends;
     state.triggerScope.hasSpawner = seg.card->hasSpawnerEvent();
+    state.triggerScope.keepsDirection = seg.card->isOfferedTrigger() && rules::hasChosenDirectionStatic(seg.face);
     state.triggerScope.hasGift =
         !seg.card->isOfferedAbility() && !seg.card->isOfferedTrigger() && rules::hasGiftKeyword(seg.face);
     state.offerEvent = seg.card->isOfferedTrigger() ? &seg.card->getOfferedEvent() : nullptr;
@@ -8720,6 +8721,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
 
     const auto definedPlayers = [&expansion](const QString &defined) { return expansion.definedPlayers(defined); };
     triggerScope.hasSpawner = card->hasSpawnerEvent();
+    triggerScope.keepsDirection = card->isOfferedTrigger() && rules::hasChosenDirectionStatic(face);
     triggerScope.hasGift = !card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face);
     QStringList &skippedWarnings = expansion.skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {

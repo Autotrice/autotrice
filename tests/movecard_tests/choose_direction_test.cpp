@@ -91,6 +91,9 @@ public:
     }
 };
 
+constexpr int kUpkeepPhase = 1;   // phase index of the upkeep step
+constexpr int kBarrierScript = 3; // index of the "barrier" entry in kScripts
+
 const char *kScripts[][2] = {
     {"direction", "Name:Test Direction\nManaCost:1 U\nTypes:Sorcery\n"
                   "A:SP$ ChooseDirection | SubAbility$ DBControl\n"
@@ -397,7 +400,7 @@ QStringList faceReasonsOf(const QString &text)
 
 TEST_F(ChooseDirectionTest, ABarrierFaceIsReadableAndAStaticWithNoChooserIsNot)
 {
-    EXPECT_EQ(faceReasonsOf(QString::fromUtf8(kScripts[3][1])), QStringList{});
+    EXPECT_EQ(faceReasonsOf(QString::fromUtf8(kScripts[kBarrierScript][1])), QStringList{});
     const QString noChooser = "Name:Test X\nTypes:Enchantment\n"
                               "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n";
     EXPECT_TRUE(faceReasonsOf(noChooser).contains("static:CantAttack.chosenDirection"));
@@ -405,6 +408,17 @@ TEST_F(ChooseDirectionTest, ABarrierFaceIsReadableAndAStaticWithNoChooserIsNot)
     EXPECT_TRUE(faceReasonsOf("Name:Test Y\nTypes:Enchantment\n"
                               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ T1\n"
                               "SVar:T1:DB$ ChooseDirection | SubAbility$ T2\nSVar:T2:DB$ GainLife | LifeAmount$ 1\n"
+                              "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
+                    .contains("choosedirection:unused"));
+    // A closing trigger choice with no CantAttack static on the face to read it stays manual.
+    EXPECT_TRUE(faceReasonsOf("Name:Test Z\nTypes:Enchantment\n"
+                              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ T1\n"
+                              "SVar:T1:DB$ ChooseDirection\n")
+                    .contains("choosedirection:unused"));
+    // So does a bare choice reached from a top-level ability, which the server cannot run off the battlefield.
+    EXPECT_TRUE(faceReasonsOf("Name:Test W\nTypes:Sorcery\n"
+                              "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ D1\n"
+                              "SVar:D1:DB$ ChooseDirection\n"
                               "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
                     .contains("choosedirection:unused"));
 }
@@ -463,7 +477,7 @@ TEST_F(ChooseDirectionTest, BarrierKeepsTheDirectionAndNewChoiceReplacesItAndLea
     GameEventStorage left;
     ASSERT_EQ(choose(players[0], pendingId(), 0, left), Response::RespOk);
     ASSERT_EQ(barrier->getChosenParity(), QStringLiteral("Left"));
-    game->setActivePhase(1);
+    game->setActivePhase(kUpkeepPhase);
     Server_Card *upkeep = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {

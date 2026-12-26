@@ -19,6 +19,7 @@
 #include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../replacement_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -1550,7 +1551,10 @@ ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkChooseDirection(const ScriptAbility &ability,
+                                 bool playerChosen,
+                                 const QMap<QString, QString> *svars,
+                                 const TriggerScope &scope)
 {
     static const QSet<QString> keys = {"Defined"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
@@ -1561,24 +1565,11 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
     bool read = !sub.isEmpty() &&
                 (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
                                QLatin1String("NextPlayerInChosenDirection"));
-    // KEPT-ON-SOURCE: a closing `DB$ ChooseDirection` of a trigger (Mystic Barrier) is kept on the source permanent
-    // for its `DefenderNotNearestToYouInChosenDirection` CantAttack static (the face check names a static with no such
-    // chooser). Not one another SVar chains to: that is an ability chain, whose later link reads the choice.
-    if (!read && svars && sub.isEmpty() && ability.kind == QLatin1String("DB")) {
+    // A closing `DB$ ChooseDirection` of an offered trigger (Mystic Barrier) is kept on the source permanent for the
+    // face's own `DefenderNotNearestToYouInChosenDirection` CantAttack static: the scope says the face has it. A
+    // top-level spell or ability never has the scope, so its bare choice stays unused.
+    if (!read && svars && sub.isEmpty() && ability.kind == QLatin1String("DB") && scope.keepsDirection) {
         read = true;
-        for (const QString &text : *svars) {
-            const ScriptAbility other = ScriptAbility::parse(text);
-            if (other.isValid() && other.api == ability.api && other.params == ability.params) {
-                continue; // the link itself
-            }
-            const QString next = other.isValid() ? other.param(QStringLiteral("SubAbility")).trimmed() : QString();
-            if (!next.isEmpty()) {
-                const ScriptAbility target = ScriptAbility::parse(svars->value(next));
-                if (target.isValid() && target.api == ability.api && target.params == ability.params) {
-                    read = false;
-                }
-            }
-        }
     }
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
@@ -1823,9 +1814,16 @@ void registerChooseChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("NameCard"), check);
     EffectCheck direction;
     direction.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseDirection(ability, playerChosen, nullptr);
+        return checkChooseDirection(ability, playerChosen, nullptr, TriggerScope());
     };
-    direction.checkWithSvars = checkChooseDirection;
+    direction.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                                  const TriggerScope &scope) {
+        return checkChooseDirection(ability, playerChosen, svars, scope);
+    };
+    direction.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen,
+                                  const QMap<QString, QString> *svars) {
+        return checkChooseDirection(ability, playerChosen, svars, TriggerScope());
+    };
     registry.add(QStringLiteral("ChooseDirection"), direction);
     EffectCheck evenOdd;
     evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {

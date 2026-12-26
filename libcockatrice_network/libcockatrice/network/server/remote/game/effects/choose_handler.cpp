@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -862,7 +863,11 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
-        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+        // Only an offered trigger has a source permanent here; its face was judged to carry the static that reads the
+        // kept choice before the trigger was offered (rules::checkTriggerLine).
+        rules::TriggerScope scope;
+        scope.keepsDirection = ctx.sourcePermanent != nullptr;
+        if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
             !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
         }
@@ -891,7 +896,8 @@ public:
         }
         ctx.remembered->chosenRight = keys.value(0) == right.key;
         if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
-            // The check only lets a closing link through when the source keeps the choice for its statics.
+            // The check only lets a closing link through when the source keeps the choice for its statics. The link
+            // changes state (the stored direction), so it counts as a change and out.counts stays true.
             out.effects.append(
                 std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
             return {};

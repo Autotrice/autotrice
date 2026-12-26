@@ -166,6 +166,8 @@ bool readActivations(const ScriptAbility &ability,
 
 /// Whether a trigger of @p face ends in a lone `DB$ ChooseDirection` (Mystic Barrier's "when it enters or at the
 /// beginning of your upkeep, choose left or right"): the permanent keeps the latest choice for its own statics.
+/// The trigger Mode is not checked: any trigger that ends in the lone choice qualifies, and checkSupport judges
+/// whether that trigger is one the server can run.
 static bool chosenByTrigger(const CardFace &face)
 {
     for (const ScriptAbility &trigger : face.triggers) {
