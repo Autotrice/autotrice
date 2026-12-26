@@ -1566,9 +1566,9 @@ QStringList checkChooseDirection(const ScriptAbility &ability,
                 (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
                                QLatin1String("NextPlayerInChosenDirection"));
     // A closing `DB$ ChooseDirection` of an offered trigger (Mystic Barrier) is kept on the source permanent for the
-    // face's own `DefenderNotNearestToYouInChosenDirection` CantAttack static. Only the server's plan sets the scope
-    // flag (after reading the face); the support check instead lifts `choosedirection:unused` for a trigger of that
-    // shape in checkTrigger (script_support.cpp). A top-level spell or ability never has the scope, so its bare choice
+    // face's own `DefenderNotNearestToYouInChosenDirection` CantAttack static. The server's plan and its trigger
+    // runtime set the scope flag (after reading the permanent's own face); the support check instead lifts
+    // `choosedirection:unused` for the face's own trigger of that shape (script_support.cpp, checkSupport). A top-level spell or ability never has the scope, so its bare choice
     // stays unused.
     if (!read && svars && sub.isEmpty() && ability.kind == QLatin1String("DB") && scope.keepsDirection) {
         read = true;

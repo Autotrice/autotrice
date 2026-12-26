@@ -595,10 +595,12 @@ TEST_F(ChooseDirectionTest, ABarrierDeclarationAgainstTheWrongOpponentIsReported
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
     game->setActivePhase(5); // declare attackers
-    auto declare = [&](int defender) {
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
+    second->setPT("2/2");
+    auto declare = [&](Server_Card *attacker, int defender) {
         ResponseContainer rc(0);
         Command_DeclareAttacker attack;
-        attack.set_card_id(bear->getId());
+        attack.set_card_id(attacker->getId());
         attack.set_defender_player_id(players[defender]->getPlayerId());
         attack.set_defender_card_id(-1);
         GameEventStorage ges;
@@ -610,8 +612,10 @@ TEST_F(ChooseDirectionTest, ABarrierDeclarationAgainstTheWrongOpponentIsReported
         }
         return barrierIssues;
     };
-    EXPECT_EQ(declare(1), 1); // not the nearest on the left
-    EXPECT_EQ(declare(3), 0); // the nearest on the left
+    EXPECT_EQ(declare(bear, 1), 1); // not the nearest on the left
+    // A fresh attacker for the second check: the first bear is already declared. Counted issues are all attackers'.
+    const int before = declare(second, 3);
+    EXPECT_EQ(before, 1); // only the first bear's report remains; the nearest on the left adds none
 }
 
 TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)

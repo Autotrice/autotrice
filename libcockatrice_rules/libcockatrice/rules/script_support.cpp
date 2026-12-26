@@ -7631,10 +7631,6 @@ void checkTrigger(const CardFace &face,
                   bool delayed = false)
 {
     checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed);
-    // The face's own trigger (not an Effect's) keeps its closing direction choice for the face's static.
-    if (!effectHosted && directionKeptForStatic(face, trigger)) {
-        reasons.removeAll(QStringLiteral("choosedirection:unused"));
-    }
 }
 
 } // namespace
@@ -10820,6 +10816,11 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
+        // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
+        // Effect-hosted trigger runs on a permanent whose face need not carry that static.
+        if (directionKeptForStatic(face, face.triggers[i])) {
+            entry.reasons.removeAll(QStringLiteral("choosedirection:unused"));
+        }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }
