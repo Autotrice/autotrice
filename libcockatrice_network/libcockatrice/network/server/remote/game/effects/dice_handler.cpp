@@ -249,7 +249,7 @@ public:
     }
     [[nodiscard]] QStringList apis() const override
     {
-        return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice"),
+        return {QStringLiteral("RollDice"),   QStringLiteral("FlipCoin"),    QStringLiteral("RollPlanarDice"),
                 QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("BlankLine")};
     }
 
