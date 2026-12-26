@@ -3,12 +3,36 @@
  *  @ingroup Tests
  */
 
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_play_permissions.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -127,6 +151,223 @@ const char *kStensia =
     "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 7\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+// Triple Triad's own Dig and Effect links (kTriple), on a sorcery instead of an upkeep trigger.
+const char *kScripts[][2] = {
+    {"triad", "Name:Test Triad\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ Dig | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ "
+              "True | SubAbility$ DBEffect\n"
+              "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ Play | SetChosenNumber$ "
+              "Count$ValidExile Card.YouOwn+IsRemembered$CardManaCost | SubAbility$ DBCleanup | ForgetOnMoved$ Exile\n"
+              "SVar:Play:Mode$ Continuous | MayPlay$ True | EffectZone$ Command | Affected$ "
+              "Card.IsRemembered+YouOwn,Card.IsRemembered+cmcLTX | AffectedZone$ Exile | MayPlayWithoutManaCost$ "
+              "True | Description$ x\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+              "SVar:X:Count$ChosenNumber\n"},
+    {"one", "Name:Test One\nManaCost:1\nTypes:Artifact\n"},
+    {"three", "Name:Test Three\nManaCost:3\nTypes:Artifact\n"},
+    {"five", "Name:Test Five\nManaCost:5\nTypes:Artifact\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Triad", "Test One", "Test Three", "Test Five"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 16; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+constexpr int kPlayers = 3;
+
+class TripleTriadGameTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[kPlayers];
+    QuietUserInterface *uis[kPlayers] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[kPlayers] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < kPlayers; ++i) {
+            users[i].set_name(std::string("Player") + char('A' + i));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = kPlayers,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < kPlayers; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        GameCommand phase;
+        phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(3);
+        ASSERT_EQ(send(active(), phase), Response::RespOk);
+    }
+
+    Server_Player *active() const
+    {
+        for (Server_Player *player : players) {
+            if (player->getPlayerId() == game->getActivePlayer()) {
+                return player;
+            }
+        }
+        return players[0];
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    static Server_CardZone *zone(const Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name of @p player's library to @p to (the top of the library for the deck).
+    static Server_Card *place(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            Server_Card *card = deck->getCards().at(i);
+            if (card->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone(player, to), 0, 0), Response::RespOk);
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Puts the card called @p name on top of @p player's library.
+    static Server_Card *putOnTop(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = place(player, name, ZoneNames::HAND);
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+        return card;
+    }
+
+    QList<int> permitted(const Server_Player *player)
+    {
+        QList<int> ids;
+        for (const auto &p : serverrules::playPermissionsOf(game, server.library, player->getPlayerId())) {
+            ids.append(p.cardId);
+        }
+        return ids;
+    }
+};
+
 QStringList reasonsOf(const char *script)
 {
     QStringList all;
@@ -174,4 +415,54 @@ TEST(T8817AfterEffect, TheRestStayManual)
     EXPECT_EQ(reasonsOf(kIronMan).join(',').toStdString(), "prompt:after-token");
     EXPECT_EQ(reasonsOf(kSzat).join(',').toStdString(), "amount:after-charm");
     EXPECT_EQ(reasonsOf(kStensia).join(',').toStdString(), "condition:after-token,prompt:after-token");
+}
+
+// The cards are in exile before the Effect counts: the caster owns a mana value 3 card, one opponent a 1 and the other
+// a 5. The caster may play their own and the lesser one, not the greater one.
+TEST_F(TripleTriadGameTest, TheEffectCountsTheCardsTheDigExiledAndGrantsTheLesserOnes)
+{
+    startGame();
+    Server_Player *caster = active();
+    QList<Server_Player *> others;
+    for (Server_Player *player : players) {
+        if (player != caster) {
+            others.append(player);
+        }
+    }
+    Server_Card *own = putOnTop(caster, "Test Three");
+    Server_Card *lesser = putOnTop(others[0], "Test One");
+    Server_Card *greater = putOnTop(others[1], "Test Five");
+    Server_Card *triad = place(caster, "Test Triad", ZoneNames::STACK);
+
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(triad->getId());
+    ASSERT_EQ(send(caster, command), Response::RespOk);
+
+    EXPECT_EQ(own->getZone(), zone(caster, ZoneNames::EXILE));
+    EXPECT_EQ(lesser->getZone(), zone(others[0], ZoneNames::EXILE));
+    EXPECT_EQ(greater->getZone(), zone(others[1], ZoneNames::EXILE));
+    const QList<int> mine = permitted(caster);
+    EXPECT_TRUE(mine.contains(own->getId())) << "the caster's own exiled card";
+    EXPECT_EQ(mine.size(), 2) << "the own card and the one of lesser mana value, not the greater one";
+    EXPECT_TRUE(permitted(others[0]).isEmpty());
+    EXPECT_TRUE(permitted(others[1]).isEmpty());
+}
+
+// A malformed chain of Cleanup links that loops back on itself is refused, not walked forever.
+TEST(T8817AfterEffect, ACyclicCleanupChainAfterACountingLinkStaysManual)
+{
+    const char *script =
+        "Name:Test Cycle\nManaCost:R\nTypes:Enchantment\n"
+        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigExile | "
+        "TriggerDescription$ x\n"
+        "SVar:TrigExile:DB$ Dig | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+        "RememberChanged$ True | SubAbility$ DBEffect\n"
+        "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ Play | "
+        "SetChosenNumber$ Count$ValidExile Card.YouOwn+IsRemembered$CardManaCost | SubAbility$ DBCleanA\n"
+        "SVar:DBCleanA:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBCleanB\n"
+        "SVar:DBCleanB:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBCleanA\n"
+        "SVar:Play:Mode$ Continuous | MayPlay$ True | EffectZone$ Command | Affected$ Card.IsRemembered+YouOwn | "
+        "AffectedZone$ Exile | Description$ x\n";
+    EXPECT_TRUE(reasonsOf(script).join(',').contains(QStringLiteral("amount:after-dig")))
+        << reasonsOf(script).join(',').toStdString();
 }
