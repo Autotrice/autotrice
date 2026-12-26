@@ -103,6 +103,7 @@ const char *kScripts[][2] = {
      "creatures\n"},
     {"legend", "Name:Test Legend\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
     {"legend2", "Name:Test Legend Two\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
+    {"wildtrampler", "Name:Test Wild Trampler\nManaCost:1 G\nTypes:Creature Beast\nPT:3/3\nK:Trample\n"},
     {"trampler", "Name:Test Trampler\nManaCost:1 W\nTypes:Creature Soldier\nPT:3/3\nK:Banding\nK:Trample\n"},
     {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -111,8 +112,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two",
-                             "Test Captain", "Test Legend", "Test Legend Two", "Test Spider", "Test Trampler"}) {
+    for (const char *name :
+         {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two", "Test Captain",
+          "Test Legend", "Test Legend Two", "Test Spider", "Test Trampler", "Test Wild Trampler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -212,9 +214,9 @@ protected:
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"},    {"Test Banded", "2/2"},     {"Test Banded Two", "2/2"},
-                                {"Test Knight", "2/2"},  {"Test Knight Two", "2/2"}, {"Test Spider", "1/3"},
-                                {"Test Trampler", "3/3"}};
+                                {"Test Bear", "2/2"},     {"Test Banded", "2/2"},       {"Test Banded Two", "2/2"},
+                                {"Test Knight", "2/2"},   {"Test Knight Two", "2/2"},   {"Test Spider", "1/3"},
+                                {"Test Trampler", "3/3"}, {"Test Wild Trampler", "3/3"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -308,31 +310,67 @@ TEST_F(BandingP2Test, ALoneBandingAttackerWithOneBlockerDealsItsDamageAtOnce)
     EXPECT_EQ(banded->getDamage(), 1);
 }
 
-TEST_F(BandingP2Test, TheDefendingPlayerDividesABandingAttackersDamage)
+TEST_F(BandingP2Test, TheDefendingPlayerDividesTheDamageOfAnAttackerBlockedByABandingCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Banded");
+    Server_Card *spare = put(players[1], "Test Bear");
+    fight(game, players, {bear}, {{wall, bear}, {spare, bear}});
+    dealDamage(players[0]);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the defending player has a choice to make";
+    EXPECT_EQ(pending->responderId, 1);
+    // Splits in blocker order: 0/2, 1/1, 2/0. Pick 0 to the banding blocker, 2 to the other bear.
+    ASSERT_EQ(answerOption(game, players[1], 0), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the other blocker took lethal damage";
+}
+
+TEST_F(BandingP2Test, ABandingAttackerBlockedByNonBandingCreaturesStillDividesItsOwnDamage)
 {
     startGame();
     Server_Card *banded = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
     Server_Card *bear = put(players[1], "Test Bear");
     fight(game, players, {banded}, {{spider, banded}, {bear, banded}});
-    dealDamage(players[0]);
-    const PendingResolve *pending = game->getPendingResolve();
-    ASSERT_NE(pending, nullptr) << "the defending player has a choice to make";
-    EXPECT_EQ(pending->responderId, 1);
-    // Splits in blocker order: 0/2, 1/1, 2/0. Lethal-first would have given the spider both; pick 0 to it, 2 to the
-    // bear.
-    ASSERT_EQ(answerOption(game, players[1], 0), Response::RespOk);
-    EXPECT_EQ(spider->getDamage(), 0);
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the bear took lethal damage";
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no blocker has banding: nobody is asked";
+    EXPECT_EQ(spider->getDamage(), 2) << "lethal-first: the first blocker takes it all";
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
-TEST_F(BandingP2Test, TheAttackingPlayerDividesABandingBlockersDamage)
+TEST_F(BandingP2Test, ABandsWithOtherBlockerNeedsAPartnerOfItsQualityToHandOverTheDamage)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *knight = put(players[1], "Test Knight");
+    Server_Card *other = put(players[1], "Test Bear");
+    fight(game, players, {bear}, {{knight, bear}, {other, bear}});
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no Knight beside it: nobody is asked";
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "lethal-first: the first blocker dies";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Knight");
+}
+
+TEST_F(BandingP2Test, ABandsWithOtherBlockerAndAMatchingQualityBlockerHandOverTheDamage)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *knight = put(players[1], "Test Knight");
+    Server_Card *knight2 = put(players[1], "Test Knight Two");
+    fight(game, players, {bear}, {{knight, bear}, {knight2, bear}});
+    dealDamage(players[0]);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, 1);
+}
+
+TEST_F(BandingP2Test, TheAttackingPlayerDividesTheDamageOfABlockerBlockingABandingCreature)
 {
     startGame();
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
-    Server_Card *wall = put(players[1], "Test Banded");
+    Server_Card *wall = put(players[1], "Test Bear"); // the blocker itself has no banding
     fight(game, players, {a, b}, {{wall, a}});
     ASSERT_TRUE(game->getCombat().findAttack(0, b->getId())->blocked) << "the band is blocked as a unit";
     dealDamage(players[0]);
@@ -346,14 +384,25 @@ TEST_F(BandingP2Test, TheAttackingPlayerDividesABandingBlockersDamage)
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the band's 4 damage killed the blocker";
 }
 
-TEST_F(BandingP2Test, ABandedTramplerStaysByHand)
+TEST_F(BandingP2Test, ATramplerBlockedByABandingCreatureStaysByHand)
+{
+    startGame();
+    Server_Card *trampler = put(players[0], "Test Wild Trampler");
+    Server_Card *wall = put(players[1], "Test Banded");
+    fight(game, players, {trampler}, {{wall, trampler}});
+    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
+    EXPECT_EQ(wall->getDamage(), 0);
+}
+
+TEST_F(BandingP2Test, ABandingTramplerBlockedByANonBandingCreatureTramplesOver)
 {
     startGame();
     Server_Card *trampler = put(players[0], "Test Trampler");
     Server_Card *spider = put(players[1], "Test Spider");
     fight(game, players, {trampler}, {{spider, trampler}});
-    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
-    EXPECT_EQ(spider->getDamage(), 0);
+    EXPECT_EQ(dealDamage(players[0]), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "lethal damage to the spider";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Spider");
 }
 
 } // namespace

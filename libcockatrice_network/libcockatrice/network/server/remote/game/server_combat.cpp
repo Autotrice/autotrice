@@ -2237,18 +2237,55 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
-/// BANDING (CR 702.22): `Banding` or `Bands with other` among the keywords. In a blocked attack a banding creature
-/// moves the damage assignment away from the default: with a banding attacker the defending player divides the
-/// attacker's damage, with a banding blocker the attacking player divides the blocker's damage. Either way the default
-/// division is wrong, so the damage stays manual.
+/// BANDING (CR 702.22): `Banding` among the keywords.
 bool hasBandingKeyword(const QStringList &keywords)
 {
-    for (const QString &keyword : keywords) {
-        if (keyword == QLatin1String("Banding") || keyword.startsWith(QLatin1String("Bands with other"))) {
+    return keywords.contains(QStringLiteral("Banding"));
+}
+
+/// BANDING (CR 702.22j/k): whether a group of creatures (the blockers of an attacker, or the attackers a blocker
+/// blocks) moves the damage assignment of the creature on the other side. That happens when one of them has Banding, or
+/// when one has `Bands with other:<quality>` and another creature of the group is of that quality. A "bands with
+/// other" creature alone changes nothing.
+bool groupHandsOverDamage(const rules::CardScriptLibrary &library, const QList<const Server_Card *> &group)
+{
+    QList<QStringList> keywords;
+    for (const Server_Card *card : group) {
+        keywords.append(combatKeywordsOf(library, card));
+        if (hasBandingKeyword(keywords.last())) {
             return true;
         }
     }
+    for (int i = 0; i < group.size(); ++i) {
+        for (const QString &kw : keywords[i]) {
+            if (!kw.startsWith(QLatin1String("Bands with other:"))) {
+                continue;
+            }
+            const rules::ValidSelector selector =
+                rules::keywordQualitySelector(kw.section(QLatin1Char(':'), 1, 1).trimmed());
+            if (!selector.isSupported()) {
+                continue;
+            }
+            for (int j = 0; j < group.size(); ++j) {
+                if (j != i && selector.matches(serverrules::factsOf(library, group[j], false)) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
     return false;
+}
+
+/// The cards of a combat side (player id, card id) that are still on the battlefield.
+QList<const Server_Card *> bandingGroupCards(Server_Game *game, const QList<QPair<int, int>> &ids)
+{
+    QList<const Server_Card *> cards;
+    for (const auto &id : ids) {
+        if (const Server_Card *card = tableCard(game, id.first, id.second)) {
+            cards.append(card);
+        }
+    }
+    return cards;
 }
 
 /// Whether the card is an attacker or a blocker in the combat.
@@ -2510,14 +2547,15 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         const QStringList keywords = combatKeywordsOf(library, card);
 
-        // BANDING (CR 702.22j): the defending player divides a banded attacker's damage among its blockers (askDivision
-        // asks them). A banded attacker with trample is the one shape left by hand.
-        if (attack.blocked && (attack.bandId != 0 || hasBandingKeyword(keywords)) &&
-            keywords.contains(QStringLiteral("Trample"))) {
+        // BANDING (CR 702.22j): the defending player divides the damage of an attacker blocked by a creature with
+        // banding (or by a "bands with other" pair) among its blockers (askDivision asks them). Such an attacker with
+        // trample is the one shape left by hand.
+        if (attack.blocked && keywords.contains(QStringLiteral("Trample")) &&
+            groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers))) {
             gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("banded attacker with trample"), QStringLiteral("combat"));
-            refuse(QStringLiteral("%1 is banded and tramples, so the defending player assigns its damage; send the "
-                                  "damage by hand")
+                              QStringLiteral("attacker blocked by banding with trample"), QStringLiteral("combat"));
+            refuse(QStringLiteral("%1 is blocked by banding and tramples, so the defending player assigns its "
+                                  "damage; send the damage by hand")
                        .arg(nameOf(card)),
                    pid, cid);
             continue;
@@ -3159,10 +3197,11 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     for (const CombatAttack &attack : state.getAttacks()) {
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
-        const bool banded = card && (attack.bandId != 0 || hasBandingKeyword(combatKeywordsOf(library, card)));
-        if (banded && attack.blocked && attack.blockers.size() >= 2) {
-            // BANDING (CR 702.22j): the defending player divides the attacker's damage, owing no lethal to anyone
-            // first.
+        const bool banded = card && attack.blocked && attack.blockers.size() >= 2 &&
+                            groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers));
+        if (banded) {
+            // BANDING (CR 702.22j): the attacker is blocked by a creature with banding, so the defending player
+            // divides its damage, owing no lethal to anyone first.
             if (const QString problem = askBandedDivision(attack, card, cursor);
                 !problem.isEmpty() || cursor.needed.valid) {
                 return problem;
@@ -3270,8 +3309,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
             }
             const QStringList keywords = combatKeywordsOf(library, blocker);
             int power = 0;
-            if (!hasBandingKeyword(keywords) ||
-                !dealsInStep(keywords, info.step, state.getDamageStep(), state.getDealtFirstStrike(), key) ||
+            if (!dealsInStep(keywords, info.step, state.getDamageStep(), state.getDealtFirstStrike(), key) ||
                 !combatDamageOf(game, library, blocker, key.first, power) || power <= 0) {
                 continue;
             }
@@ -3284,7 +3322,9 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
                     attackers.append(attacker);
                 }
             }
-            if (attackers.size() < 2) {
+            // BANDING (CR 702.22k): only a blocker that blocks a creature with banding (or a "bands with other"
+            // pair) is divided by the attacking player.
+            if (attackers.size() < 2 || !groupHandsOverDamage(library, attackers)) {
                 continue;
             }
             const QString problem = askFreeDivision(
