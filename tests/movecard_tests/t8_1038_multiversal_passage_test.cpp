@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -391,7 +392,11 @@ TEST_F(T81038MultiversalPassageTest, PayingTheLifeLeavesItUntappedAndTheLandIsTh
     ASSERT_EQ(tapForMana(land, tapGes), Response::RespOk);
     EXPECT_TRUE(land->getTapped());
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
-    EXPECT_LE(pool(players[0], QStringLiteral("g")), 0) << "the printed Forest type was lost (CR 305.7)";
+    EXPECT_LE(pool(players[0], QStringLiteral("g")), 0) << "the printed Forest type's mana ability was lost (CR 305.7)";
+    const QStringList types = serverrules::factsOf(server.library, land, true).types;
+    EXPECT_TRUE(types.contains(QStringLiteral("Land")));
+    EXPECT_TRUE(types.contains(QStringLiteral("Island"))) << "the land is the chosen basic type";
+    EXPECT_FALSE(types.contains(QStringLiteral("Forest"))) << "the printed Forest type is lost (CR 305.7)";
 }
 
 TEST_F(T81038MultiversalPassageTest, DecliningTheLifeEntersTapped)

@@ -916,7 +916,7 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         }
         // "Then you may pay N life. If you don't, it enters tapped" (Multiversal Passage): the self-Tap follow-up the
         // enters-tapped path already asks, here after the choice. Any other Tap form (no cost, another cost or payer)
-        // is not read.
+        // is refused with etbchoose:subability.
         const ScriptAbility tap = ScriptAbility::parse(face.svars.value(next));
         if (tap.isValid() && tap.kind == QLatin1String("DB") && tap.api == QLatin1String("Tap")) {
             static const QSet<QString> tapKeys = {"Defined", "ETB", "UnlessCost", "UnlessPayer"};
