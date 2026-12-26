@@ -3585,8 +3585,9 @@ static bool applyEffectEnterCopy(Server_Game *game,
             }
             const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
             if (!copied && source.rememberedCount == 1) {
-                // CR 608.2h / 707.12: the chosen creature left the battlefield (one zone change since it was chosen), so
-                // its last-known copiable values are copied; a token that ceased to exist has none and stays refused.
+                // CR 608.2h / 707.12: the chosen creature left the battlefield (one zone change since it was chosen),
+                // so its last-known copiable values are copied; a token that ceased to exist has none and stays
+                // refused.
                 for (const EffectStatic &entry : game->getEffectStatics()) {
                     if (entry.id != source.effectId || entry.remembered.size() != 1) {
                         continue;
