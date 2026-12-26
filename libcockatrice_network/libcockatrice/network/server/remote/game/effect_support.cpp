@@ -241,6 +241,12 @@ void applyTargetPlayerRefFacts(rules::CardFacts &facts,
     if (offer && offer->isRememberedKnown() && controller) {
         facts.rememberedPlayerKnown = true;
         facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());
+        // CR 601.2c / 608.2b: a spell whose cast line remembered its corrupted opponents judges `IsCorrupted` as of the
+        // cast, so an opponent who gained poison since is not corrupted for it and one who lost it still is.
+        if (!offer->isOfferedTrigger() && !offer->isOfferedAbility()) {
+            facts.controllerIsCorruptedKnown = true;
+            facts.controllerIsCorrupted = facts.controlledByRememberedPlayer;
+        }
     }
 }
 
@@ -4763,8 +4769,8 @@ int replacedDamageAmount(Server_Game *game,
         forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard);
     if (unpreventable) {
         // A redirecting shield (Reflect Damage, CR 614.9) is not prevention: it still applies (CR 615.12).
-        shield = qMin(shield, game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
-                                                    source, true));
+        shield = qMin(
+            shield, game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true));
     }
     // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below.
     enum StepKind

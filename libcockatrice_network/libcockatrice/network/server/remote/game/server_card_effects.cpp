@@ -1912,6 +1912,39 @@ void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOv
     min = qMin(min, max);
 }
 
+/// CR 601.2c: a target count that counts the corrupted opponents (`TargetMax$ OneEach` with
+/// `PlayerCountOpponents$HasPropertyIsCorrupted`) is fixed as the spell is cast. Answered from the cast-time snapshot
+/// (the players the spell's own `Static$ True` cast line remembered with `RememberObjects$ Opponent.IsCorrupted`),
+/// never from the board at resolve. Unset for any other amount, a spell with no snapshot, or a trigger or ability.
+std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
+                                            const rules::ScriptAbility &link,
+                                            const QString &key,
+                                            const QMap<QString, QString> &svars)
+{
+    if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
+        return std::nullopt;
+    }
+    const std::optional<QString> set =
+        rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
+    if (set != QLatin1String("Opponents")) {
+        return std::nullopt;
+    }
+    if (!spell->isRememberedKnown()) {
+        // CR 707.10: a copy of the spell was never cast, so no opponent was corrupted "as it was cast" and it adds no
+        // such target. A spell with no snapshot that is no copy stays unanswered.
+        return spell->getDestroyOnZoneChange() ? std::optional<int>(0) : std::nullopt;
+    }
+    bool snapshotted = false;
+    for (const QString &line : svars) {
+        const rules::ScriptAbility each = rules::ScriptAbility::parse(line);
+        snapshotted =
+            snapshotted || (each.api == QLatin1String("Bookkeeping") &&
+                            rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed()).kind ==
+                                rules::PlayerSpec::Kind::IsCorrupted);
+    }
+    return snapshotted ? std::optional<int>(spell->getRememberedPlayers().size()) : std::nullopt;
+}
+
 bool hasComputableX(const QMap<QString, QString> &svars)
 {
     return svars.contains(QStringLiteral("X")) &&
@@ -6053,10 +6086,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             rolled.params.append({rules::rolledDiceParam(), diceText.join(',')});
             rolled.params.append({rules::rolledKeptParam(), diceText.join(',')});
             rolled.params.append({rules::rolledRerollParam(), rerolled.join(',')});
-            rolled.params.append({rules::rolledHostParam(),
-                                  QStringLiteral("%1:%2")
-                                      .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                      .arg(sourcePermanent->getId())});
+            rolled.params.append(
+                {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                               .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                               .arg(sourcePermanent->getId())});
             chain.append(rolled);
             return;
         }
@@ -6291,10 +6324,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               "resolve it by hand"));
                     return;
                 }
-                rolled.params.append({rules::rolledHostParam(),
-                                      QStringLiteral("%1:%2")
-                                          .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                          .arg(sourcePermanent->getId())});
+                rolled.params.append(
+                    {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                                   .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                                   .arg(sourcePermanent->getId())});
             }
             if (!dice.isCoin) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
@@ -6382,21 +6415,23 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 if (flip + 1 == maxFlips) {
                     for (const int side : {1, 2}) {
                         const int count = onceCounts.value(side);
+                        const QString countName =
+                            side == 2 && !dice.loseCountSVar.isEmpty() ? dice.loseCountSVar : dice.countSVar;
                         if (count <= 0) {
                             continue;
                         }
-                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
-                        const QString saved = expandedSvars.value(dice.countSVar);
-                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        const bool hadSaved = expandedSvars.contains(countName);
+                        const QString saved = expandedSvars.value(countName);
+                        expandedSvars.insert(countName, QStringLiteral("Number$%1").arg(count));
                         chain.append(rules::ScriptAbility::parse(
                             QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
-                                .arg(dice.countSVar)
+                                .arg(countName)
                                 .arg(count)));
                         runBranch(side);
                         if (hadSaved) {
-                            expandedSvars.insert(dice.countSVar, saved);
+                            expandedSvars.insert(countName, saved);
                         } else {
-                            expandedSvars.remove(dice.countSVar);
+                            expandedSvars.remove(countName);
                         }
                         if (halted) {
                             return;
@@ -8680,7 +8715,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rangeContext.players = players;
                     rangeContext.plannedAscend = spellAscends;
                     int computed = 0;
-                    if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
+                    const std::optional<int> atCast = castCorruptedTargetCount(card, link, key, expandedSvars);
+                    if (atCast) {
+                        computed = *atCast;
+                    } else if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
                         return QStringLiteral("can't work out how many targets this spell takes (%1$ %2); "
                                               "resolve it by hand")
                             .arg(key, text);
@@ -11849,7 +11887,10 @@ QString runResolveSegment(SegmentContext &seg,
                 const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
                 QList<Server_Card *> matching;
                 for (Server_Card *each : std::as_const(subjects)) {
-                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND)) {
+                    // T8-789: the permanents a TapAll tapped are still on the battlefield, under their controller.
+                    const bool tappedOnTable =
+                        plan.cardStats && each->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND) && !tappedOnTable) {
                         return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
                                             QStringLiteral("the cards this effect repeats for can't be worked out "
                                                            "before the earlier effects run; resolve it by hand"));
@@ -11963,9 +12004,39 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            if (plan.damageFromCard) {
+                // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
+                // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
+                for (Server_Card *each : subjects) {
+                    const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    bool changesDamage = false;
+                    for (const QString &keyword : facts.keywords) {
+                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+                        changesDamage = changesDamage || name == QLatin1String("Lifelink") ||
+                                        name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
+                                        name == QLatin1String("Deathtouch") || name == QLatin1String("Protection");
+                    }
+                    if (!facts.keywordsKnown || changesDamage) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.damage-source"),
+                                            QStringLiteral("can't tell what %1 does when it deals damage; resolve it "
+                                                           "by hand")
+                                                .arg(nameOf(each)));
+                    }
+                }
+            }
             for (Server_Card *each : subjects) {
+                // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
+                const rules::CardFacts eachFacts =
+                    factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                const auto eachStat = [&eachFacts](const QString &stat) {
+                    return stat == QLatin1String("CardPower")       ? eachFacts.power
+                           : stat == QLatin1String("CardToughness") ? eachFacts.toughness
+                                                                    : eachFacts.cmc;
+                };
                 for (rules::ScriptAbility eachLink :
-                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
+                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId(),
+                                          plan.cardStats ? std::function<int(const QString &)>(eachStat)
+                                                         : std::function<int(const QString &)>())) {
                     if (plan.amountFromVotes) {
                         eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
                     }
@@ -15816,15 +15887,50 @@ QString runResolveSegment(SegmentContext &seg,
                 // control.
                 bool askingToken = false;
                 Server_Player *movedTo = nullptr;
-                if (const QString reason =
-                        effectsupport::applyTokenReplacements(library, handlerContext.players, plannedOwner,
-                                                              perOwnerPlan, handlerContext.ask, &askingToken, &movedTo);
+                Server_Card *copiedPermanent = nullptr;
+                if (const QString reason = effectsupport::applyTokenReplacements(
+                        library, handlerContext.players, plannedOwner, perOwnerPlan, handlerContext.ask, &askingToken,
+                        &movedTo, &copiedPermanent);
                     !reason.isEmpty()) {
                     return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
                 // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
                 Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
                 runningTotal = perOwnerPlan.total;
+                if (copiedPermanent) {
+                    // t8-438b (Mirrormind Crown, Moonlit Meditation): the player chose to create copies of the
+                    // permanent the replacement's holder is attached to, as many as the tokens would have been.
+                    int copies = 0;
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        copies += made.second;
+                    }
+                    if (perOwnerPlan.tapped || perOwnerPlan.attacking != rules::TokenEffect::Attacking::None ||
+                        perOwnerPlan.atEot != rules::TokenEffect::EndStep::None || perOwnerPlan.rememberTokens ||
+                        perOwnerPlan.addTriggersFromExiled || perOwnerPlan.rememberExiled || imprintTokens ||
+                        rememberSource || !perOwnerPlan.pt.isEmpty() || !perOwnerPlan.counterType.isEmpty() ||
+                        !perOwnerPlan.pumpKeywords.isEmpty() || perOwnerPlan.blockingTriggeredAttacker ||
+                        !chosenTokenType.isEmpty() || !chosenTokenColor.isEmpty()) {
+                        return QStringLiteral("%1 would copy tokens that enter with special instructions; create them "
+                                              "by hand")
+                            .arg(copiedPermanent->getName());
+                    }
+                    if (copies <= 0) {
+                        continue;
+                    }
+                    QString copyReason;
+                    const std::shared_ptr<PlannedEffect> copyEffect = effecthandlers::makeCopyTokensOfPermanent(
+                        library, tokenOwner, copiedPermanent, copies, &copyReason);
+                    if (!copyEffect) {
+                        return copyReason;
+                    }
+                    for (int n = 0; n < copies; ++n) {
+                        plannedTokenFacts.append(serverrules::factsOf(library, copiedPermanent, tokenOwner == caster));
+                    }
+                    Step copyStep{Step::Handler, {}, 0};
+                    copyStep.effect = copyEffect;
+                    steps.append(copyStep);
+                    continue;
+                }
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
                         plannedTokenFacts.append(effectsupport::plannedTokenFacts(
@@ -18635,7 +18741,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         int maxTargets = bounds.max;
         for (const QString &key : bounds.amounts) {
             int computed = 0;
-            if (effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+            const std::optional<int> atCast = castCorruptedTargetCount(spell, link, key, svarsFace->svars);
+            if (atCast || effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+                computed = atCast.value_or(computed);
                 (key == QLatin1String("TargetMax") ? maxTargets : minTargets) = qMax(0, computed);
             }
         }

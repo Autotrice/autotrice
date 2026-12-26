@@ -363,17 +363,6 @@ TEST(T8738Parse, VodalianWarMachineIsSupported)
     EXPECT_TRUE(dumpReasons("v/vodalian_war_machine.txt").isEmpty());
 }
 
-/// Geth's Summons keeps the corrupted opponents as it is cast, but its target count (`OneEach`) and its second
-/// `ValidTgts$` branch read `IsCorrupted` on the live board at resolution: a player who lost poison in between
-/// would change them. That is not faked, so the card stays manual.
-TEST(T8738Parse, GethsSummonsStaysManualForLiveCorruptedReads)
-{
-    if (realScript("g/geths_summons.txt").isEmpty()) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
-    EXPECT_FALSE(dumpReasons("g/geths_summons.txt").isEmpty());
-}
-
 /// The same cast-time memory with a resolve that reads only `Remembered` has no live read to drift, so it is run.
 TEST(T8738Parse, CastTimeCorruptedMemoryReadOnlyAsRememberedIsSupported)
 {

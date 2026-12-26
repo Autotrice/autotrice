@@ -1814,6 +1814,9 @@ public:
                         facts.youOwn = player == ctx.caster;
                     }
                     fillOwnedByIds(facts, ctx);
+                    // `RememberedPlayerCtrl` and the cast-time `IsCorrupted` read what the spell remembered.
+                    effectsupport::applyTargetPlayerRefFacts(facts, player->getGame(), ctx.players, ctx.caster, spell,
+                                                             player);
                     facts.xValue = xValue;
                     const rules::Match m =
                         (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);

@@ -1877,8 +1877,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 bool matches = true;
                 if (spec.kind == Kind::IsCorrupted) {
-                    const Server_Counter *poison = p->getCounters().value(p->getPoisonCounterId(), nullptr);
-                    matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
+                    matches = serverrules::controllerIsCorrupted(p); // three or more poison counters
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
                 } else if (spec.kind == Kind::IsMonarch) {

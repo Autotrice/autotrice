@@ -4045,8 +4045,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // graveyard, so this is read in every zone, not only on the battlefield.
         if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
             facts.controllerIsCorruptedKnown = true;
-            const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
-            facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+            facts.controllerIsCorrupted = controllerIsCorrupted(controller);
             // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the distinct sources that dealt
             // combat damage to that player this turn (one entry per source, however many times it hit).
             const std::shared_ptr<const rules::TurnHistory> damageHistory =
@@ -6283,6 +6282,13 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
     }
     return finish(false);
+}
+
+bool controllerIsCorrupted(const Server_Player *player)
+{
+    const Server_Counter *poison =
+        player ? player->getCounters().value(player->getPoisonCounterId(), nullptr) : nullptr;
+    return poison && poison->getCount() >= 3;
 }
 
 int countControlledPermanents(const Server_Player *player)

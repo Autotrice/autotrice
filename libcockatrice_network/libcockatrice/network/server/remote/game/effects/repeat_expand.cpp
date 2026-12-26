@@ -252,7 +252,9 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");
             // VOTE-COUNTS: a card vote that keeps every voted card (the cards stay where they were).
             const bool votes = link.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects");
-            if (!destroys && !sacrifices && !discards && !votes) {
+            // T8-789: a TapAll that remembers what it tapped; the permanents stay on the battlefield.
+            const bool taps = link.api == QLatin1String("TapAll") && key == QLatin1String("RememberTapped");
+            if (!destroys && !sacrifices && !discards && !votes && !taps) {
                 return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);
             }
             produced = true;

@@ -7049,6 +7049,20 @@ bool CountExpr::usesCastTimeValue() const
            });
 }
 
+std::optional<QString> CountExpr::corruptedPlayerSet() const
+{
+    // An SVar name is read through a plain reference.
+    const Node *node = root.get();
+    while (node && node->kind == Node::Ref && node->ops.isEmpty() && node->ref) {
+        node = node->ref.get();
+    }
+    if (!node || node->kind != Node::PlayersStatTest || !node->ops.isEmpty() || node->ref ||
+        node->listProp != QLatin1String("poison") || node->cmpOp != QLatin1String("GE") || node->cmpN != 3) {
+        return std::nullopt;
+    }
+    return node->listName;
+}
+
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);

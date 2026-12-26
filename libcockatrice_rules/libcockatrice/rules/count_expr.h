@@ -523,6 +523,10 @@ public:
     /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
     /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
     static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
+    /// `PlayerCountOpponents$HasPropertyIsCorrupted` (CR 601.2c: the count of targets is fixed as the spell is cast):
+    /// the player set it counts, "Opponents" or "Players" ("" for the bare form); unset for any other expression.
+    /// The server answers it from the cast-time snapshot of corrupted players, never from the board at resolve.
+    [[nodiscard]] std::optional<QString> corruptedPlayerSet() const;
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
     /// True when the amount reads a target other than the controller of the targeted card

@@ -73,9 +73,9 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                            rolledHighestParam(),
                                            rolledBasePtParam()};
         static const QSet<QString> coin = {
-            "WinSubAbility", "LoseSubAbility",  "HeadsSubAbility",  "TailsSubAbility",   "NoCall",
-            "Defined",       "Amount",          "FlipUntilYouLose", "ValidTgts",         "TgtPrompt",
-            rolledParam(),   rolledDiceParam(), rolledStoreParam(), "SaveNumFlipsToSVar"};
+            "WinSubAbility", "LoseSubAbility",  "HeadsSubAbility",  "TailsSubAbility",    "NoCall",
+            "Defined",       "Amount",          "FlipUntilYouLose", "ValidTgts",          "TgtPrompt",
+            rolledParam(),   rolledDiceParam(), rolledStoreParam(), "SaveNumFlipsToSVar", "RememberNumber"};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
@@ -193,6 +193,37 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             } else if (!svars->contains(name) && branchesRead(spec, *svars, name)) {
                 spec.headsCountOnce = true;
                 spec.countSVar = name;
+            }
+        }
+        if (svars && !hasHeadsTails && hasWinLose && !spec.untilLose && ability.has(QStringLiteral("Amount")) &&
+            !svars->contains(QStringLiteral("Wins")) && !svars->contains(QStringLiteral("Losses"))) {
+            // COIN-WINS: a Win/Lose branch that reads `Wins` / `Losses` runs once after every flip with the count of
+            // flips won / lost (each branch only above zero). Every branch that exists must read its own count,
+            // otherwise the branches keep running once per flip.
+            bool allRead = true;
+            for (const DiceSpec::Range &range : std::as_const(spec.ranges)) {
+                DiceSpec one;
+                one.ranges.append(range);
+                allRead = allRead &&
+                          branchesRead(one, *svars, range.low == 1 ? QStringLiteral("Wins") : QStringLiteral("Losses"));
+            }
+            if (allRead && !spec.ranges.isEmpty()) {
+                spec.headsCountOnce = true;
+                spec.countSVar = QStringLiteral("Wins");
+                spec.loseCountSVar = QStringLiteral("Losses");
+            }
+        }
+        if (ability.has(QStringLiteral("RememberNumber"))) {
+            // `RememberNumber$ Wins` also fills the remembered number, which no link here reads; one that does
+            // (Yusri's `Count$RememberedNumber`) stays manual.
+            bool read = false;
+            if (svars) {
+                for (const QString &value : std::as_const(*svars)) {
+                    read = read || value.contains(QLatin1String("RememberedNumber"));
+                }
+            }
+            if (!svars || read || ability.param(QStringLiteral("RememberNumber")).trimmed() != QLatin1String("Wins")) {
+                veto(QStringLiteral("RememberNumber"));
             }
         }
         if (svars && spec.untilLose && !hasHeadsTails && ability.has(QStringLiteral("WinSubAbility")) &&
@@ -336,7 +367,8 @@ static bool branchesRead(const DiceSpec &spec, const QMap<QString, QString> &sva
             for (const auto &[key, value] : link.params) {
                 if (key == QLatin1String("SubAbility")) {
                     next = value.trimmed();
-                } else if (word.match(value).hasMatch()) {
+                } else if (word.match(value).hasMatch() ||
+                           (svars.contains(value.trimmed()) && word.match(svars.value(value.trimmed())).hasMatch())) {
                     return true;
                 }
             }
@@ -427,6 +459,9 @@ void declareRollResults(CardFace &face)
             const DiceSpec coin = DiceSpec::parse(link, &face.svars);
             if (coin.headsCountOnce || coin.winsOnce) {
                 face.svars.insert(rollResultKey(coin.countSVar), coin.countSVar);
+                if (!coin.loseCountSVar.isEmpty()) {
+                    face.svars.insert(rollResultKey(coin.loseCountSVar), coin.loseCountSVar);
+                }
             }
             continue;
         }

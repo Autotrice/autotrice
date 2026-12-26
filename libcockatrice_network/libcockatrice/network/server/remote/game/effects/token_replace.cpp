@@ -13,6 +13,7 @@
 #include <QMap>
 #include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -244,10 +245,14 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                TokenPlan &plan,
                                const TokenAsk &ask,
                                bool *pending,
-                               Server_Player **controllerOut)
+                               Server_Player **controllerOut,
+                               Server_Card **copyOut)
 {
     if (controllerOut) {
         *controllerOut = nullptr;
+    }
+    if (copyOut) {
+        *copyOut = nullptr;
     }
     int before = plan.total;
     for (const auto &batch : plan.tokens) {
@@ -413,6 +418,38 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
 
+    // t8-438b: whether @p holder's "first time each turn" gate holds: the tokens its controller created this turn.
+    QString gateFailure;
+    auto firstTokensThisTurn = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face) {
+        Server_Game *game = p->getGame();
+        if (!game) {
+            gateFailure = QStringLiteral("%1 can't tell if this is the first time tokens are created this turn")
+                              .arg(holder->getName());
+            return false;
+        }
+        const QList<Server_Player *> live = serverrules::livePlayers(game);
+        rules::BoardView board =
+            serverrules::buildBoard(live, library, p, holder, serverrules::anyTypeChangingStatic(live, library));
+        board.yourTurn = game->getActivePlayer() == p->getPlayerId();
+        board.turnHistory = serverrules::turnHistoryFor(game);
+        board.viewerId = p->getPlayerId();
+        for (const Server_Player *other : live) {
+            if (other != p) {
+                board.opponentIds.append(other->getPlayerId());
+            }
+        }
+        const std::optional<int> made =
+            rules::CountExpr::parse(QStringLiteral("Count$ThisTurnEntered_Battlefield_Card.tokenCreated+YouOwn"),
+                                    face.svars)
+                .evaluate(board);
+        if (!made) {
+            gateFailure = QStringLiteral("%1 can't tell if this is the first time tokens are created this turn")
+                              .arg(holder->getName());
+            return false;
+        }
+        return *made == 0;
+    };
+
     QList<TokenLine> lines;
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -425,6 +462,35 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
                     (spec.tokenAmount.holderSolved && !holder->isSolved())) {
+                    continue;
+                }
+                const auto &gated = spec.tokenAmount;
+                if ((gated.holderAttached || gated.copyOfAttached) && !holder->getParentCard()) {
+                    continue;
+                }
+                if (gated.holderAttached && holder->getParentCard()) {
+                    // "attached to a creature": an Equipment stays attached to a permanent that stopped being one
+                    // (no CR 704.5n unattach here), so the host's current types are read.
+                    const rules::CardFacts host = serverrules::factsOf(library, holder->getParentCard(), p == owner);
+                    if (!host.typesKnown) {
+                        return QStringLiteral(
+                                   "%1 can't tell if it is attached to a creature; create the tokens by hand")
+                            .arg(holder->getName());
+                    }
+                    if (!host.types.contains(QStringLiteral("Creature"))) {
+                        continue;
+                    }
+                }
+                if (gated.oncePerTurn && before > 0) {
+                    // Tokens an earlier link of this resolve makes aren't in the turn history yet.
+                    return QStringLiteral("%1 can't tell if this is the first time tokens are created this turn; "
+                                          "create the tokens by hand")
+                        .arg(holder->getName());
+                }
+                if (gated.oncePerTurn && !firstTokensThisTurn(p, holder, *face)) {
+                    if (!gateFailure.isEmpty()) {
+                        return gateFailure;
+                    }
                     continue;
                 }
                 TokenLine line;
@@ -477,11 +543,33 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     };
 
     // "You may instead": the creating player answers once per creation event, before the lines are ordered.
+    bool copyChosen = false;
+    Server_Card *copiedHost = nullptr;
+    {
+        // CR 616.1: with two copy replacements the player picks which applies; that choice stays manual.
+        const TokenLine *firstCopy = nullptr;
+        for (const TokenLine &line : lines) {
+            if (!line.spec.tokenAmount.copyOfAttached) {
+                continue;
+            }
+            if (firstCopy) {
+                return QStringLiteral("%1 and %2 both copy these tokens; choose which applies and create the "
+                                      "tokens by hand")
+                    .arg(firstCopy->holder->getName(), line.holder->getName());
+            }
+            firstCopy = &line;
+        }
+    }
     for (int i = 0; i < lines.size(); ++i) {
         if (!lines[i].spec.tokenAmount.optional) {
             continue;
         }
         const QString name = lines[i].holder->getName();
+        if (lines[i].spec.tokenAmount.copyOfAttached) {
+            if (!copyOut) {
+                return QStringLiteral("%1 may replace these tokens with copies; create them by hand").arg(name);
+            }
+        }
         bool yes = false;
         for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
             const rules::Match m = it.value() > 0 ? matchOf(lines[i], it.key()) : rules::Match::No;
@@ -515,6 +603,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!ask) {
             return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
         }
+        const bool copyLine = lines[i].spec.tokenAmount.copyOfAttached;
+        Server_Card *copyTarget = copyLine ? const_cast<Server_Card *>(lines[i].holder->getParentCard()) : nullptr;
         PromptSpec prompt;
         prompt.responderId = owner->getPlayerId();
         prompt.text = QStringLiteral("%1: replace the tokens being created?").arg(name);
@@ -548,6 +638,39 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!choices.isEmpty()) {
             lines[i].spec.tokenAmount.replaceScripts = choices.value(keys.value(0).toInt()).second;
             lines[i].kind += QLatin1Char('|') + keys.value(0);
+        }
+        if (copyLine) {
+            *copyOut = copyTarget;
+            copiedHost = copyTarget;
+            copyChosen = true;
+            lines.removeAt(i--);
+        }
+    }
+    if (copyChosen) {
+        // The other lines read the copies' types (CR 616.1: replacements apply to the event as it now stands), not the
+        // planned token scripts: a line the copy would answer differently, or can't be answered for, stays manual.
+        const rules::CardFacts copyFacts = serverrules::factsOf(library, copiedHost, true);
+        for (const TokenLine &line : lines) {
+            rules::CardFacts copy = copyFacts;
+            copy.youControl = line.holderIsOwner;
+            copy.isToken = true;
+            copy.tokenKnown = true;
+            const rules::Match asCopy = line.spec.tokenAmount.validToken.matches(copy);
+            for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
+                if (it.value() > 0 && (asCopy == rules::Match::Unknown || asCopy != matchOf(line, it.key()))) {
+                    return QStringLiteral("%1 and a copy replacement apply to these tokens; choose their order and "
+                                          "create them by hand")
+                        .arg(line.holder->getName());
+                }
+            }
+        }
+        // The copies take their own values; a line that adds or swaps token kinds can't be told apart from them.
+        for (const TokenLine &line : lines) {
+            const auto &changes = line.spec.tokenAmount;
+            if (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty()) {
+                return QStringLiteral("%1 and a copy replacement apply to these tokens; create them by hand")
+                    .arg(line.holder->getName());
+            }
         }
     }
     if (lines.isEmpty()) {
