@@ -57,9 +57,18 @@ TEST(TrainT8_716Durations, ExileOnLostFalseStaysManual)
         << spec.reasons.join(',').toStdString();
 }
 
+TEST(TrainT8_716Durations, ThisTurnAndNextTurnIsRead)
+{
+    const EffectStaticSpec spec =
+        parseEffect(QStringLiteral("DB$ Effect | StaticAbilities$ S | Duration$ ThisTurnAndNextTurn"), kNoCombatDamage);
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(',').toStdString();
+    EXPECT_TRUE(spec.thisTurnAndNextTurn);
+}
+
 TEST(TrainT8_716Durations, UnbuiltDurationsStayManual)
 {
-    for (const char *d : {"ThisTurnAndNextTurn", "UntilTheEndOfYourNextUpkeep", "UntilTargetedUntaps"}) {
+    // UntilTargetedUntaps is read since #3900, but only for an Effect that remembers cards; this one remembers none.
+    for (const char *d : {"UntilTheEndOfYourNextUpkeep", "UntilTargetedUntaps"}) {
         const EffectStaticSpec spec = parseEffect(
             QStringLiteral("DB$ Effect | StaticAbilities$ S | Duration$ ") + QLatin1String(d), kNoCombatDamage);
         EXPECT_TRUE(spec.reasons.contains(QStringLiteral("duration:") + QLatin1String(d))) << d;

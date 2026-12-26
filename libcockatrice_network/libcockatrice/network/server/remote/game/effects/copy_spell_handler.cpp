@@ -209,6 +209,11 @@ public:
             }
             // A copy copies the choices made for the original: X, kicker, blitz cost, gift and the foretell state, and
             // the chosen modes (707.10).
+            // The players the original's cast line remembered ride the copy too: its targets are those of the
+            // original, judged as of the cast (601.2c, 707.10). The copy token is removed whole on undo.
+            if (original->isRememberedKnown() && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
+                copy->setRemembered({}, original->getRememberedPlayers(), true);
+            }
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
             copy->setTimesCostRepeated(original->getTimesCostRepeated());
