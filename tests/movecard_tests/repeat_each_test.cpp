@@ -211,12 +211,18 @@ const char *kScripts[][2] = {
      "Name:Test Charm Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBLoop,DBAll,DBBurn | CharmNum$ 2\n"
      "SVar:DBAll:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"
      "SVar:DBBurn:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 4\n"
-     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ "
+     "DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ "
+     "DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
     // The same Charm with a sibling mode that remembers what it discards: the loop may start on a stale set.
     {"charmdirty",
      "Name:Test Charm Dirty\nManaCost:B\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBLoop,DBPitch | CharmNum$ 2\n"
      "SVar:DBPitch:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True\n"
-     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ "
+     "DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ "
+     "DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
     // The same shape with no Cleanup: the trailing Draw reads players nobody cleared, so it stays manual.
     {"uncleanedloop",
      "Name:Test Uncleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | "
@@ -303,16 +309,17 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain",          "Test All",       "Test Halve",       "Test Mill",
-                             "Test Late",           "Test Stale",     "Test Cards",       "Test Remember",
-                             "Test Each",           "Test Ordered",   "Test Grave",       "Test Selfie",
-                             "Test Exiler",         "Test Bouncer",   "Test Forgetful",   "Test Relayer",
-                             "Test Sweeper",        "Test Imprint",   "Test Recall",      "Test Nest",
-                             "Test Power",          "Test Value",     "Test Both",        "Test Leech",
-                             "Rakdos Charm",        "Sylvan Library", "Test Razer",       "Test Smite",
-                             "Test Pitch",          "Test Golem",     "Test Wheel Deal",  "Test Winds",
-                             "Test Tariff",         "Test No Wheel",  "Test Leaky Wheel", "Test Cleaned Loop",
-                             "Test Uncleaned Loop", "Test Charm Loop", "Test Charm Dirty", "Test Equalizer", "Test Hand Toll",   "Test Field Toll"}) {
+    for (const char *name : {"Test Drain",          "Test All",        "Test Halve",       "Test Mill",
+                             "Test Late",           "Test Stale",      "Test Cards",       "Test Remember",
+                             "Test Each",           "Test Ordered",    "Test Grave",       "Test Selfie",
+                             "Test Exiler",         "Test Bouncer",    "Test Forgetful",   "Test Relayer",
+                             "Test Sweeper",        "Test Imprint",    "Test Recall",      "Test Nest",
+                             "Test Power",          "Test Value",      "Test Both",        "Test Leech",
+                             "Rakdos Charm",        "Sylvan Library",  "Test Razer",       "Test Smite",
+                             "Test Pitch",          "Test Golem",      "Test Wheel Deal",  "Test Winds",
+                             "Test Tariff",         "Test No Wheel",   "Test Leaky Wheel", "Test Cleaned Loop",
+                             "Test Uncleaned Loop", "Test Charm Loop", "Test Charm Dirty", "Test Equalizer",
+                             "Test Hand Toll",      "Test Field Toll"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
