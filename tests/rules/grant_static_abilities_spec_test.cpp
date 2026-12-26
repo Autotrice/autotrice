@@ -46,7 +46,8 @@ TEST(GrantStaticAbilitiesSpecTest, OtherStaticsStayManual)
     // Not just keywords for itself.
     for (const char *line : {"Mode$ Continuous | Affected$ Card.Self | AddPower$ 2",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | Condition$ PlayerTurn",
+                             "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | Condition$ NotPlayerTurn",
+                             "Mode$ Continuous | Affected$ Card.Self | AddPower$ 2 | Condition$ PlayerTurn",
                              "Mode$ Continuous | AddKeyword$ Flying"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QString::fromUtf8(line)}});
         EXPECT_TRUE(s.unsupported.contains("grants:staticAbilities")) << line;
@@ -55,6 +56,16 @@ TEST(GrantStaticAbilitiesSpecTest, OtherStaticsStayManual)
     // An unsupported keyword is refused with the keyword's own reason.
     EXPECT_FALSE(parse(kAnimate, {{"St", "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Ward:PayLife<2>"}})
                      .isSupported());
+}
+
+TEST(GrantStaticAbilitiesSpecTest, KeywordOnYourTurnIsKeptApart)
+{
+    // Restless Spire, read since #4055: the keyword holds on its controller's turn only, so it is not a plain grant.
+    const AnimateSpec s = parse(
+        kAnimate, {{"St", "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | Condition$ PlayerTurn"}});
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+    EXPECT_EQ(s.controllerTurnKeywords, QStringList{"Flying"});
+    EXPECT_FALSE(s.keywords.contains("Flying"));
 }
 
 TEST(GrantStaticAbilitiesSpecTest, CombatStaticIsGranted)

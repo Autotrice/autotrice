@@ -186,6 +186,31 @@ private:
     int placerId; ///< PLACER: who puts the counters; -1 is the resolving player
 };
 
+/// `RememberCostMana$ True`: the mana the resolving ability's cost spent is noted on the source permanent (overwriting
+/// an earlier note), if that is still the same object on the battlefield. Hand-paid (nothing recorded) changes nothing.
+class NoteCostManaEffect : public PlannedEffect
+{
+public:
+    NoteCostManaEffect(QList<Subject> _subjects, QList<int> _spent)
+        : subjects(std::move(_subjects)), spent(std::move(_spent))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    {
+        for (const Subject &subject : subjects) {
+            Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
+            if (table && table->getCard(subject.card->getId()) == subject.card) {
+                subject.card->setNotedMana(spent);
+            }
+        }
+    }
+
+private:
+    QList<Subject> subjects;
+    QList<int> spent;
+};
+
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
 /// player Defined$ names. A player's counter is found by name; the first time one is needed it is created at 0 (so a
 /// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step,
@@ -414,7 +439,7 @@ public:
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("TriggeredCounterMap")) || link.has(QStringLiteral("RememberCards")) ||
                link.has(QStringLiteral("RememberPut")) || link.has(QStringLiteral("RememberAmount")) ||
-               link.has(QStringLiteral("UpTo")) || link.has(QStringLiteral("MaxFromEffect")) ||
+               link.has(QStringLiteral("RememberCostMana")) || link.has(QStringLiteral("UpTo")) || link.has(QStringLiteral("MaxFromEffect")) ||
                link.has(QStringLiteral("EachExistingCounter")) ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter") ||
                link.has(QStringLiteral("RandomType")) || link.has(QStringLiteral("CounterNumPerDefined")) ||
@@ -1392,6 +1417,10 @@ public:
                     }
                 }
             }
+        }
+        if (link.param(QStringLiteral("RememberCostMana")).trimmed() == QLatin1String("True") && ctx.spell &&
+            !ctx.spell->getManaSpent().isEmpty()) {
+            out.effects.append(std::make_shared<NoteCostManaEffect>(subjects, ctx.spell->getManaSpent()));
         }
         markProduced(totalAdded);
         return {};

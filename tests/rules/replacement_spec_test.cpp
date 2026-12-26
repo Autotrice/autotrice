@@ -679,14 +679,17 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
 
-TEST(ReplacementDamageDoublers, EnchantedPlayerLineIsReadAndChosenPlayerLineStaysManual)
+TEST(ReplacementDamageDoublers, EnchantedPlayerAndChosenPlayerLinesAreRead)
 {
     // The player an Aura enchants is read since #3119 (Curse of Bloodletting).
     EXPECT_EQ(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
               ReplacementSpec::DamageAmountLine);
-    EXPECT_NE(
-        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen").kind,
-        ReplacementSpec::DamageAmountLine);
+    // The player the permanent's controller chose is read since #4040 (Sawhorn Nemesis).
+    const ReplacementSpec chosen =
+        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen");
+    EXPECT_EQ(chosen.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenPlayer);
+    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenCtrl);
 }
 
 // C1-2: RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.

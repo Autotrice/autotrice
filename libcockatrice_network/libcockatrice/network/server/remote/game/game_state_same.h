@@ -174,7 +174,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&
            same(a.etbReplacementApplied, b.etbReplacementApplied) && same(a.etbCountersApplied, b.etbCountersApplied) &&
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
-           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.chosenName, b.chosenName) &&
+           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.notedMana, b.notedMana) && same(a.chosenName, b.chosenName) &&
            a.chosenNameSecret == b.chosenNameSecret && same(a.chosenMode, b.chosenMode) &&
            same(a.chosenPlayerId, b.chosenPlayerId) && a.chosenNumber == b.chosenNumber &&
            same(a.chosenNumberSecret, b.chosenNumberSecret) && same(a.chosenParity, b.chosenParity) &&

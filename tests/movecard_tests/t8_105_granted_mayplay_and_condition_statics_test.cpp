@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
@@ -332,7 +333,7 @@ TEST_F(GrantedMayPlayTest, GatedGrantedMayPlayStaysRefused)
     EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "a gated MayPlay line is not run by the server";
 }
 
-TEST_F(GrantedMayPlayTest, ConditionedGrantedKeywordStaysRefused)
+TEST_F(GrantedMayPlayTest, KeywordGrantedForYourTurnIsKeptApart)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -340,7 +341,10 @@ TEST_F(GrantedMayPlayTest, ConditionedGrantedKeywordStaysRefused)
     ASSERT_EQ(arrow(players[0], card, bear), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], card, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "a Condition line is not run by the server";
+    // Read since #4055: first strike counts on its controller's turn only, so it is not a plain keyword.
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().controllerTurnKeywords, QStringList{QStringLiteral("First Strike")});
+    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.isEmpty());
 }
 
 TEST_F(GrantedMayPlayTest, GrantedCantAttackUnlessIsApplied)

@@ -50,9 +50,12 @@ TEST(RemoveCreatureTypesLayers, WhatStaysManual)
                            "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
                            "AddKeyword$ Defender")
                      .vetoed);
-    // A written name is read since #3766; a chosen one is not.
+    // A written name is read since #3766 and the source's chosen name since #4075; no other choice is.
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
+                           "RemoveCreatureTypes$ True | SetName$ ChosenName")
+                     .vetoed);
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
-                          "RemoveCreatureTypes$ True | SetName$ ChosenName")
+                          "RemoveCreatureTypes$ True | SetName$ ChosenCard")
                     .vetoed);
 }
 
