@@ -199,6 +199,17 @@ public:
                     controller->getGame(), QStringLiteral("partial:step-skipped"),
                     subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),
                     QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
+                Event_GameLogNotice blockedNotice;
+                blockedNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                blockedNotice.set_card_name(subject ? subject->getName().toStdString()
+                                                    : std::string(tokens > 0 ? "Recruit" : "Connive"));
+                blockedNotice.set_value(1);
+                blockedNotice.set_reason(
+                    QStringLiteral("a replacement effect changes where %1 would go when discarded, so the discard and "
+                                   "the counter are left to you; do them by hand")
+                        .arg(c->getName())
+                        .toStdString());
+                ges.enqueueGameEvent(blockedNotice, controller->getPlayerId());
                 return;
             }
         }
