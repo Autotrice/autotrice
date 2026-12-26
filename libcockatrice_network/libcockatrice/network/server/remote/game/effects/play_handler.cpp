@@ -268,6 +268,9 @@ public:
             }
         }
 
+        // #4130: the undo puts this back, so the card is again the object other permanents remember (Living Lore).
+        const CardRulesState rulesBefore = card->snapshotRules();
+
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
@@ -328,6 +331,7 @@ public:
         undoStep.handler = kFamily;
         undoStep.playerId = caster->getPlayerId();
         undoStep.cardId = card->getId();
+        undoStep.countered.rules = rulesBefore;
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
@@ -1273,6 +1277,9 @@ public:
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
+        if (origZone->getCards().contains(card)) {
+            card->restoreRules(step.countered.rules);
+        }
         const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
         if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
             // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
