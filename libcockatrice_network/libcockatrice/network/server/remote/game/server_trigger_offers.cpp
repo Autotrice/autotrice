@@ -79,6 +79,8 @@ struct Watcher
     /// The zone the card sits in. A printed trigger names the zones it watches from (`TriggerZones$`); battlefield by
     /// default.
     QString zone = ZoneNames::TABLE;
+    /// A Conspiracy in the command zone: its triggers naming no zone watch from there (Summoner's Bond).
+    bool conspiracyInCommand = false;
     bool printedLost = false;
     bool lossUnknown = false;
     /// The SVars a copy's `Without:` edit (DoesntHaveThisAbility$) removed: trigger lines that run them never match.
@@ -949,14 +951,24 @@ void offerTriggers(Server_Game *game,
                 }
                 const auto lookup = library->find(card->getName());
                 bool names = false;
-                for (int f = 0; lookup && f < lookup.script->faces.size() && !names; ++f) {
+                bool conspiracy = false;
+                for (int f = 0; lookup && f < lookup.script->faces.size(); ++f) {
                     for (const rules::ScriptAbility &trigger : lookup.script->faces[f].triggers) {
                         names = names || rules::triggerZoneNames(trigger).contains(forgeZone);
+                        // Forge: a Conspiracy's trigger naming no zone watches from the command zone (Summoner's Bond).
+                        const bool bare = zoneName == ZoneNames::COMMAND &&
+                                          rules::triggerZoneNames(trigger).isEmpty() &&
+                                          lookup.script->faces[f].types.contains(QStringLiteral("Conspiracy"));
+                        conspiracy =
+                            conspiracy || (zoneName == ZoneNames::COMMAND &&
+                                           lookup.script->faces[f].types.contains(QStringLiteral("Conspiracy")));
+                        names = names || bare;
                     }
                 }
                 if (names) {
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
+                    watcher.conspiracyInCommand = conspiracy;
                     if (zoneName == ZoneNames::GRAVE) {
                         // Yixlid Jailer: a card in a graveyard with no abilities triggers nothing from there.
                         const AbilityLoss loss = abilityLossOf(game, *library, card);
@@ -1705,6 +1717,7 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                context.spell.card.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 // t8-765: `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
                 // The context is reused across watchers, so reset it for each one.
                 context.spell.card.chosenEvenOdd.reset();
@@ -1971,6 +1984,7 @@ void offerTriggers(Server_Game *game,
                 // `Creature.NamedCard`: the name the trigger's own source chose (Adriana's Valor, Hidden agenda).
                 context.facts.sourceChosenKnown = watcher.card != nullptr;
                 context.facts.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                context.facts.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
@@ -2374,7 +2388,8 @@ void offerTriggers(Server_Game *game,
                 // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
                 // card that left it was a battlefield watcher); an effect's or a granted trigger has no zone of its
                 // own.
-                if (!watcher.granted && watcher.effectId < 0 && !spec.watchesFrom(watcher.zone)) {
+                if (!watcher.granted && watcher.effectId < 0 && !spec.watchesFrom(watcher.zone) &&
+                    !(watcher.conspiracyInCommand && spec.watchZones.isEmpty())) {
                     continue;
                 }
                 // X binding (t8-191): the spell filter's SVar test reads the watcher's value before matching.
