@@ -25,7 +25,6 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
-#include <optional>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -40,6 +39,7 @@
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
