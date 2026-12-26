@@ -12207,31 +12207,30 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
-            laterepeat::Context repeatContext{
-                seg,
-                game,
-                card,
-                caster,
-                handlerContext,
-                steps,
-                remembered,
-                prompts,
-                ges,
-                allowPause,
-                choiceResolvedToNoOp,
-                optionalRepeatSeen,
-                repeatLimitHit,
-                pausedAtLink,
-                pauseApiName,
-                ask,
-                [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf, int group) {
-                    spliceAt(marker, spliced, passOf, group);
-                },
-                [&](Server_Player *payer, rules::ManaPool spend) {
-                    Step payStep{Step::Handler, {}, 0};
-                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payer, spend);
-                    steps.append(payStep);
-                }};
+            laterepeat::Context repeatContext{seg,
+                                              game,
+                                              card,
+                                              caster,
+                                              handlerContext,
+                                              steps,
+                                              remembered,
+                                              prompts,
+                                              ges,
+                                              allowPause,
+                                              choiceResolvedToNoOp,
+                                              optionalRepeatSeen,
+                                              repeatLimitHit,
+                                              pausedAtLink,
+                                              pauseApiName,
+                                              ask,
+                                              [&](int marker, const QList<rules::ScriptAbility> &spliced,
+                                                  const QList<int> *passOf,
+                                                  int group) { spliceAt(marker, spliced, passOf, group); },
+                                              [&](Server_Player *payer, rules::ManaPool spend) {
+                                                  Step payStep{Step::Handler, {}, 0};
+                                                  payStep.effect = std::make_shared<UnlessPaymentEffect>(payer, spend);
+                                                  steps.append(payStep);
+                                              }};
             bool paused = false;
             if (const std::optional<QString> refusal = laterepeat::planMarker(repeatContext, linkIndex, &paused)) {
                 return *refusal;
