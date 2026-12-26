@@ -6386,7 +6386,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
                 continue;
             }
             const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
@@ -7555,7 +7555,7 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
         const Server_CardZone *table =
             (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger() || !serverrules::exists(permanent)) {
                 continue;
             }
             const auto skips = [&](const rules::CardFace *face) {
@@ -8019,7 +8019,7 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
         const Server_CardZone *table =
             (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger() || !serverrules::exists(permanent)) {
                 continue;
             }
             const auto skips = [&](const rules::CardFace *face) {

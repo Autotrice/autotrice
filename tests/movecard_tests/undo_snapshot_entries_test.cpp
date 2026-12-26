@@ -4,12 +4,14 @@
  *  between) newest first. Made-up cards.
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
@@ -117,6 +119,17 @@ const char *kScripts[][2] = {
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"horn", "Name:Test Horn\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
+    // #3912: permanents that change the turn while they are there (like Stasis, Intruder Alarm and Upwelling).
+    {"stasis", "Name:Test Stasis\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True\n"},
+    {"alarm", "Name:Test Alarm\nManaCost:2 U\nTypes:Enchantment\n"
+              "R:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Land | ValidStepTurnToController$ You | "
+              "Layer$ CantHappen\n"},
+    {"well", "Name:Test Well\nManaCost:3 G\nTypes:Enchantment\nS:Mode$ UnspentMana\n"},
+    {"no_extra_turns", "Name:Test No Extra Turns\nManaCost:3\nTypes:Artifact\n"
+                       "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
+    {"odd_step", "Name:Test Odd Step\nManaCost:2 B\nTypes:Enchantment\n"
+                 "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ NoSuchPhaseAtAll | Skip$ True\n"},
 };
 
 std::string makeDeck()
@@ -1215,4 +1228,183 @@ TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGrou
         ASSERT_EQ(undo(p), Response::RespOk);
         EXPECT_EQ(counters(), 2 - i);
     }
+}
+
+// ---- #3912: a phased-out permanent changes nothing about the turn (CR 702.26b) ----------------------------------
+
+class PhasedOutTurnTest : public UndoSnapshotEntriesTest
+{
+protected:
+    /// Puts a card that isn't in the deck on the battlefield of @p player.
+    Server_Card *make(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        auto *card = new Server_Card({name, QString()}, player->newCardId(), 0, 0);
+        hand->insertCard(card, -1, 0);
+        const QList<Server_Card *> before = table->getCards();
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&move}, table, 0, 0), Response::RespOk);
+        for (Server_Card *moved : table->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        ADD_FAILURE() << name.toStdString() << " did not arrive";
+        return nullptr;
+    }
+
+    static void setAttr(Server_Card *card, CardAttribute attribute, bool on)
+    {
+        auto *player = card->getZone()->getPlayer();
+        GameEventStorage ges;
+        ASSERT_EQ(player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), attribute,
+                                            on ? QStringLiteral("1") : QStringLiteral("0")),
+                  Response::RespOk);
+    }
+
+    Response::ResponseCode passTurn()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return run(active(), command);
+    }
+
+    int lastEntryCalled(const QString &name) const
+    {
+        for (int i = entries() - 1; i >= 0; --i) {
+            if (game->resolveRecordAt(i).spellName == name) {
+                return game->resolveRecordAt(i).id;
+            }
+        }
+        return -1;
+    }
+};
+
+TEST_F(PhasedOutTurnTest, APhasedOutStasisLetsPlayersUntapAndComesBackAtItsControllersUntapStep)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *stasis = make(mine, QStringLiteral("Test Stasis"));
+    Server_Card *land = put(other, "Test Meadow", ZoneNames::TABLE);
+    setAttr(land, AttrTapped, true);
+    setAttr(stasis, AttrPhasedOut, true);
+    ASSERT_TRUE(stasis->getPhasedOut());
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    EXPECT_FALSE(land->getTapped()) << "Stasis isn't there, so the untap step happens";
+    EXPECT_TRUE(stasis->getPhasedOut()) << "not its controller's untap step";
+    setAttr(land, AttrTapped, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    EXPECT_FALSE(stasis->getPhasedOut());
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    EXPECT_TRUE(land->getTapped()) << "it is back and skips the untap step again";
+}
+
+TEST_F(PhasedOutTurnTest, NothingPhasesInWhileASecondStasisSkipsTheUntapStep)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *away = make(mine, QStringLiteral("Test Stasis"));
+    ASSERT_NE(make(other, QStringLiteral("Test Stasis")), nullptr);
+    Server_Card *land = put(mine, "Test Meadow", ZoneNames::TABLE);
+    setAttr(away, AttrPhasedOut, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    setAttr(land, AttrTapped, true);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    EXPECT_TRUE(away->getPhasedOut()) << "phasing in is part of the step that was skipped (CR 502.1)";
+    EXPECT_TRUE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, UndoOfTheTurnChangePhasesStasisOutAgain)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *stasis = make(mine, QStringLiteral("Test Stasis"));
+    Server_Card *land = put(mine, "Test Meadow", ZoneNames::TABLE);
+    setAttr(stasis, AttrPhasedOut, true);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    setAttr(land, AttrTapped, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    ASSERT_FALSE(stasis->getPhasedOut());
+    ASSERT_FALSE(land->getTapped());
+
+    const int turn = lastEntryCalled(QStringLiteral("Next turn"));
+    ASSERT_GE(turn, 0);
+    ASSERT_EQ(undo(other, turn), Response::RespOk);
+    EXPECT_EQ(active(), other);
+    EXPECT_TRUE(stasis->getPhasedOut());
+    EXPECT_TRUE(land->getTapped());
+
+    ASSERT_EQ(passTurn(), Response::RespOk); // the same turn change again does the same
+    EXPECT_EQ(active(), mine);
+    EXPECT_FALSE(stasis->getPhasedOut());
+    EXPECT_FALSE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutUntapRestrictionHoldsNothing)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *alarm = make(mine, QStringLiteral("Test Alarm"));
+    Server_Card *land = put(other, "Test Meadow", ZoneNames::TABLE);
+    setAttr(land, AttrTapped, true);
+    const auto held = [&] {
+        return effectsupport::untapRestrictedCards(game, server.library, other->getPlayerId())
+            .contains({other->getPlayerId(), land->getId()});
+    };
+    EXPECT_TRUE(held());
+    setAttr(alarm, AttrPhasedOut, true);
+    EXPECT_FALSE(held());
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentLeavesExtraTurnsAndUnspentManaAlone)
+{
+    Server_Player *mine = active();
+    Server_Card *well = make(mine, QStringLiteral("Test Well"));
+    Server_Counter *pool = mine->getCounters().value(ManaTapper::counterIdFor(mine, QLatin1Char('G')), nullptr);
+    ASSERT_NE(pool, nullptr);
+    const auto leftAfterAStep = [&] {
+        game->setActivePhase(3);
+        EXPECT_TRUE(pool->setCount(2) || pool->getCount() == 2);
+        game->setActivePhase(4);
+        return pool->getCount();
+    };
+    EXPECT_EQ(leftAfterAStep(), 2);
+    setAttr(well, AttrPhasedOut, true);
+    EXPECT_EQ(leftAfterAStep(), 0);
+
+    Server_Card *noExtra = make(players[1 - mine->getPlayerId()], QStringLiteral("Test No Extra Turns"));
+    setAttr(noExtra, AttrPhasedOut, true);
+    game->addExtraTurns(mine->getPlayerId(), 1);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    EXPECT_EQ(active(), mine) << "the extra turn is taken";
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantReadDoesNotHoldASkipBack)
+{
+    Server_Player *mine = active();
+    Server_Card *odd = make(mine, QStringLiteral("Test Odd Step"));
+    game->addPhaseSkip(mine->getPlayerId(), 1 << 2, Server_Game::PhaseSkipSpan::NextOne);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getActivePhase(), 2) << "a line it can't read leaves the steps to the players";
+    setAttr(odd, AttrPhasedOut, true);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getActivePhase(), 3);
 }

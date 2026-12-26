@@ -5440,7 +5440,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                 continue;
             }
             const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
