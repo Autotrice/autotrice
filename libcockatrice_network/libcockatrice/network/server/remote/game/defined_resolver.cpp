@@ -828,7 +828,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         }
                     }
                 }
-            } else if (!chosen && ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+            } else if (!chosen && ctx.remembered &&
+                       (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
                 // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
                 cards = ctx.remembered->imprinted;
             } else if (const auto departed =

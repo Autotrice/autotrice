@@ -323,6 +323,9 @@ struct TurnHistory
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
+    /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
+    QSet<QPair<quintptr, int>> turnedFaceUp;
     /// Whether @p key blocked in any combat this turn.
     [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
     {

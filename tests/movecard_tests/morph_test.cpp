@@ -600,10 +600,13 @@ TEST_F(MorphTest, TurnFaceUpPaysMorphCostAndUndoes)
     EXPECT_EQ(pool(p, "w"), 0);
     EXPECT_EQ(pool(p, "x"), 0);
     EXPECT_EQ(angel->getPT(), QStringLiteral("4/5"));
+    const auto turnedKey = qMakePair(quintptr(angel), angel->getZoneChanges());
+    ASSERT_TRUE(game->getTurnHistory() && game->getTurnHistory()->turnedFaceUp.contains(turnedKey));
 
     GameEventStorage ges;
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_TRUE(angel->getFaceDown());
+    EXPECT_FALSE(game->getTurnHistory()->turnedFaceUp.contains(turnedKey)) << "turned back down: not turned up";
     EXPECT_EQ(pool(p, "w"), 2);
     EXPECT_EQ(pool(p, "x"), 2);
 }

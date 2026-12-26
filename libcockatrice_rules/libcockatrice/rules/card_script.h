@@ -133,9 +133,15 @@ bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
 /// count the server reads. Returns `N` or `X`, or an empty string when the amount can't be read.
 /// The ability line a graveyard token-copy keyword stands for (CR 702.128a Embalm): "<cost>, exile this card from your
 /// graveyard: create a token that's a copy of it, except it's <colour>, a <type> in addition, and has no mana cost.
-/// Activate only as a sorcery." @p family is `Embalm`; empty when @p family is not one, or @p cost is empty or has
+/// Activate only as a sorcery." @p family is `Embalm` or `Eternalize` (CR 702.129a: black 4/4); empty when @p family is
+/// not one, or @p cost is empty or has
 /// `| $ : <` (left manual).
 QString graveyardTokenCopyAbility(const QString &family, const QString &cost);
+
+/// The ability line for a graveyard keyword, printed or granted (one text source): `Embalm` (graveyardTokenCopyAbility)
+/// or `Encore` (CR 702.141). For Encore the SVar its RepeatSubAbility$ names is written into @p svars when given.
+/// Empty when @p family is another keyword or @p cost is empty or has `| $ : <`.
+QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap<QString, QString> *svars = nullptr);
 
 QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 

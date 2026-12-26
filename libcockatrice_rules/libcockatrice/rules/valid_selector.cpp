@@ -2935,12 +2935,13 @@ ValidSelector ValidSelector::parse(const QString &text,
         "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
         "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
         "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
-        "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown",
-        "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "AttachedHere", "!equipped", "!Attached", "enchanted",
-        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined",
-        "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "!attackedLastTurn", "turnedFaceUpThisTurn", "!turnedFaceUpThisTurn", "blockedThisTurn", "!blockedThisTurn",
+        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
+        "AttachedHere", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
+        "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "HasDevoured", "FullyUnlocked", "foretold",
+        "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
+        "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
+        "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4296,8 +4297,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("blockedBySource") || prop == QLatin1String("blockedBySourceLKI")) {
             // The LKI form reads the same combat entry; a source that left the battlefield leaves it unknown.
             m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedThisTurn")) {
-            m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedThisTurn") || prop == QLatin1String("turnedFaceUpThisTurn")) {
+            // turnedFaceUpThisTurn: the turn history's face-up record, the same shape as the block record.
+            const bool faceUp = prop == QLatin1String("turnedFaceUpThisTurn");
+            const bool known = faceUp ? card.turnedFaceUpKnown : card.blockedThisTurnKnown;
+            const bool holds = faceUp ? card.turnedFaceUp : card.blockedThisTurn;
+            m = !known ? Match::Unknown : holds ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedOrBeenBlockedSinceYourLastUpkeep")) {
             m = !card.blockedSinceUpkeepKnown          ? Match::Unknown
                 : card.blockedOrBeenBlockedSinceUpkeep ? Match::Yes

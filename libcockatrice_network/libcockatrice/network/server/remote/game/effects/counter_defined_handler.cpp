@@ -200,6 +200,19 @@ public:
     {
     }
 
+    int plannedPlayerCounter(const Server_Player *player, const QString &kind) const override
+    {
+        int total = 0;
+        if (rules::playerCounterKey(kind) == rules::playerCounterKey(name)) {
+            for (int i = 0; i < players.size(); ++i) {
+                if (players.at(i) == player) {
+                    total += amounts.value(i);
+                }
+            }
+        }
+        return total;
+    }
+
     static int idByName(const Server_Player *p, const QString &name)
     {
         for (const Server_Counter *counter : p->getCounters()) {
@@ -482,10 +495,12 @@ public:
             for (const Server_Player *p : who) {
                 const int id = PlayerCounterEffect::idByName(p, kind);
                 const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
-                if (!have || have->getCount() < count) {
+                const int held = (have ? have->getCount() : 0) +
+                                 (ctx.plannedPlayerCounters ? ctx.plannedPlayerCounters(p, kind) : 0);
+                if (held < count) {
                     return QStringLiteral("%1 has %2 %3 and %4 are needed")
                         .arg(p->getPlayerName())
-                        .arg(have ? have->getCount() : 0)
+                        .arg(held)
                         .arg(kind)
                         .arg(count);
                 }

@@ -201,8 +201,8 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     QList<Server_Card *> changed;
     const QList<Server_Card *> cards = table->getCards();
     for (Server_Card *card : cards) {
-        if (!card->getPhasedOut()) {
-            continue;
+        if (!card->getPhasedOut() || card->getPhasedOutHeld()) {
+            continue; // held: "phases out until ...", only the effect that ends it phases it in
         }
         // A `Mode$ CantPhaseIn` static keeps it phased out (with whatever phased out attached to it).
         if (!serverrules::canPhaseIn(card)) {

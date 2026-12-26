@@ -444,7 +444,7 @@ TEST_F(EffectImprintRememberTest, ForgetOnMovedWatchesTheRememberedSetOnly)
     // The source leaves exile: it is forgotten from the remembered set; the imprinted record is not pruned.
     Server_Card *back = move(players[0], exiled, ZoneNames::HAND);
     ASSERT_NE(back, nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     const EffectStatic *entry = onlyEffect();
     ASSERT_NE(entry, nullptr);
     ASSERT_EQ(entry->remembered.size(), 1);

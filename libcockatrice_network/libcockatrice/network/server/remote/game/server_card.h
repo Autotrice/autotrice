@@ -525,6 +525,10 @@ struct CardRulesState
     /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
     /// (-1: none or paid by hand). Z, R, U as xPaid.
     int costCountersRemoved = -1;
+    /// COST-ROLL-X, server-only: the die a `RollDice<1/SIDES/NAME>` activation cost rolled, stored as the ability's
+    /// SVar `costRollName` (-1: none or paid by hand, so the amount that reads it stays manual). Z, R, U as xPaid.
+    int costRollResult = -1;
+    QString costRollName;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -671,6 +675,9 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// PHASING: "phases out until ..." (`WontPhaseInNormal$`): the untap step leaves it phased out. Z: phasing in, any
+    /// move off the battlefield; R: no, the clients only see phased_out; U: no, kept live with phasedOut.
+    bool phasedOutHeld = false;
     /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
     /// controller's next untap step", so the controller's next untap-all clears it instead of keeping it. A manual
     /// doesn't-untap toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the
@@ -1445,6 +1452,19 @@ public:
     void setCostCountersRemoved(int value)
     {
         rules.costCountersRemoved = value;
+    }
+    int getCostRollResult() const
+    {
+        return rules.costRollResult;
+    }
+    const QString &getCostRollName() const
+    {
+        return rules.costRollName;
+    }
+    void setCostRollResult(const QString &name, int value)
+    {
+        rules.costRollName = value < 0 ? QString() : name;
+        rules.costRollResult = value;
     }
     const QList<int> &getManaSpent() const
     {
@@ -2671,10 +2691,20 @@ public:
     {
         rules.summoningSick = sick;
     }
+    /// Phased out and not by the untap step's phasing in: only an effect that says so phases it in.
+    bool getPhasedOutHeld() const
+    {
+        return rules.phasedOut && rules.phasedOutHeld;
+    }
+    void setPhasedOutHeld(bool held)
+    {
+        rules.phasedOutHeld = held;
+    }
     void setPhasedOut(bool out, bool indirectly = false)
     {
         rules.phasedOut = out;
         rules.phasedOutIndirectly = out && indirectly;
+        rules.phasedOutHeld = out && rules.phasedOutHeld;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

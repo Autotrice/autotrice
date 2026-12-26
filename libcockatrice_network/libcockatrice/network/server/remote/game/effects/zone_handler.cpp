@@ -453,7 +453,10 @@ bool readsExiledWith(const rules::CardFace *face)
         return false;
     }
     const auto reads = [](const rules::ScriptAbility &line) {
+        // T8-815: a Manifest/Cloak whose players are named by what the source exiled (`DefinedPlayer$ Player.
+        // HasCardsInExile_Card.ExiledWithSource_GE1`).
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               line.param(QStringLiteral("DefinedPlayer")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
                // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
                (line.api == QLatin1String("ManaReflected") &&
@@ -873,6 +876,7 @@ public:
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
         // A commander put onto the battlefield from the command zone by an ability was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
+        const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
             CardToMove move;
@@ -892,6 +896,9 @@ public:
             moveCards(ges, enterer, hand, {card}, to, x);
         }
         owner->commanderMoveIsNotACast = false;
+        // Entering a command zone designates the card as a commander (tax and damage counters included); this
+        // resolve made it one, so undo takes the designation back after moving the card out again.
+        const bool becameCommander = !wasCommander && card->isCommander() && enterer->ownsCommander(card);
         if (foretold) {
             // `Foretold$ True` (CR 702.143): castable from exile on a later turn; a move out of exile clears it.
             card->setForetoldEpoch(game->getTurnEpoch());
@@ -938,6 +945,15 @@ public:
             undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
         }
         undoSteps.append(undoStep);
+        if (becameCommander) {
+            ResolveUndoStep commanderStep;
+            commanderStep.kind = ResolveUndoStep::Handler;
+            commanderStep.handler = QStringLiteral("AlterAttribute");
+            commanderStep.playerId = enterer->getPlayerId();
+            commanderStep.cardId = card->getId();
+            commanderStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Commander"));
+            undoSteps.append(commanderStep);
+        }
     }
 
 private:
@@ -2351,7 +2367,8 @@ public:
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
             for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
                                        QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
-                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
+                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare"),
+                                       QStringLiteral("RandomOrder"), QStringLiteral("ShuffleChangedPile")}) {
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
@@ -2618,7 +2635,9 @@ public:
         // `DefinedPlayer$ Targeted`, so its imprint is kept on the source the same way (Parallax Nexus).
         const bool chooserKeepsPick =
             playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
-            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer"));
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer") ||
+             (spec.chooser == QLatin1String("You") && destination == QLatin1String(ZoneNames::EXILE) &&
+              !spec.rememberChanged)); // t8-813: the caster looks at the target's hand and exiles from it
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
@@ -2778,11 +2797,15 @@ public:
         // for remembered, imprinted or chosen cards returned from a graveyard.
         if (!spec.staticEffect.isEmpty() &&
             (anyOrigin || handSelf || stackLink || spec.transformed || destination != QLatin1String(ZoneNames::TABLE) ||
-             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
-             (!ctx.targeted && (spec.defined.isEmpty() || ((spec.defined == QLatin1String("Remembered") ||
-                                                            spec.defined == QLatin1String("Imprinted") ||
-                                                            spec.defined == QLatin1String("ChosenCard")) &&
-                                                           origin != QLatin1String(ZoneNames::GRAVE)))))) {
+             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) &&
+              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted &&
+                (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")))) ||
+             (!ctx.targeted &&
+              (spec.defined.isEmpty() ||
+               ((spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")) &&
+                origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::EXILE)))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
         if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
@@ -2903,8 +2926,11 @@ public:
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
+        // T8-778: imprinted cards going to the bottom of the library are placed by the same planner.
         if (!ctx.targeted &&
-            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary")) &&
+            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary") ||
+             spec.defined == QLatin1String("BottomOfLibrary") ||
+             (spec.defined == QLatin1String("Imprinted") && rules::isRandomLibraryBottom(link))) &&
             origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
@@ -4272,6 +4298,7 @@ private:
         const bool destinationOk =
             oppExilePick || graveExilePick ||
             (fromHand && destination == QLatin1String(ZoneNames::GRAVE) && spec.origins.size() == 1) ||
+            (fromHand && destination == QLatin1String(ZoneNames::COMMAND) && spec.origins.size() == 1) ||
             destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
             destination == QLatin1String(ZoneNames::EXILE) ||
             (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
@@ -4796,6 +4823,8 @@ private:
                         ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
                     : destination == QLatin1String(ZoneNames::GRAVE)
                         ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
+                    : destination == QLatin1String(ZoneNames::COMMAND)
+                        ? QStringLiteral("Choose %1 from %2 to put into the command zone").arg(what, where)
                         : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
                               .arg(what, where,
                                    x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),

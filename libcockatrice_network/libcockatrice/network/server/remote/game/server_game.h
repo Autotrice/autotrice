@@ -752,6 +752,8 @@ public:
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// A permanent turned face down again (a Morph payment undone) was not turned face up this turn after all.
+    void forgetTurnedFaceUp(const Server_Card *card);
     /// The number of the last combat that began, counted over the whole game. Unlike TurnHistory::combatsBegun it stays
     /// when an undo of a resolve or of mana puts the turn history back; only going back to a whole earlier state of the
     /// game takes it back.
@@ -1105,6 +1107,22 @@ public:
     /// #2325: true when @p viewer is the admin seat controlling the test player @p playerId, so it sees what that
     /// player sees (its hand, prompts and other private events).
     bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722: the player controlling @p playerId's turn right now, or -1.
+    int turnControllerOf(int playerId) const;
+    bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
+    int turnControlledBy(const Server_AbstractParticipant *viewer) const;
+    /// The seat @p controller may act for because it controls that player's turn, else null.
+    Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
+    /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.
+    int setPendingTurnControl(int playerId, int controllerId);
+    int pendingTurnControlSerial(int playerId) const;
+    int pendingTurnController(int playerId) const;
+    /// CR 722: @p playerId left the game or conceded: forgets the turn control it controls or is controlled by, now
+    /// and pending. True if anything changed (the caller resends the state).
+    bool dropTurnControlOf(int playerId);
+    /// Undo of setPendingTurnControl: puts the entry it replaced back (serial 0: there was none).
+    void restorePendingTurnControl(int playerId, int controllerId, int serial);
     /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
     Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
@@ -1264,7 +1282,7 @@ public:
     /// effect stays valid after the effect has ended.
     void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
-    void pruneEffectStatics();
+    void pruneEffectStatics(GameEventStorage &ges);
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.

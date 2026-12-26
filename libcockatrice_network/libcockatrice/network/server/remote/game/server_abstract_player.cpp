@@ -1819,6 +1819,10 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     setConceded(true);
+    // CR 722: a conceded controller or controlled player ends that control; everyone's state names who controls whom.
+    if (game->dropTurnControlOf(playerId)) {
+        game->markRewindResync();
+    }
     undoentries::forgetHistory(game);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
@@ -1830,6 +1834,8 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->unattachCards(ges, this);
         clearZones();
         game->recomputeStatics(ges);
+        // What that ended raised events (a held permanent phasing in tapped): offered with this command.
+        game->offerTriggers(ges);
     } else {
         game->removeArrowsRelatedToPlayer(ges, this);
         game->unattachCards(ges, this);
@@ -3210,8 +3216,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
-        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() &&
-        !targetCard->isOfferedTrigger()) {
+        targetZone->getName() == ZoneNames::TABLE && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(),
                             startCard);
     }

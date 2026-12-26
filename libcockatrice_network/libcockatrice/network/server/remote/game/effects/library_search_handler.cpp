@@ -369,9 +369,10 @@ public:
                            QString _destination,
                            bool _faceDown,
                            RememberedCards *_remembered = nullptr,
-                           Server_Card *_planned = nullptr)
+                           Server_Card *_planned = nullptr,
+                           bool _fromBottom = false)
         : player(_player), destination(std::move(_destination)), faceDown(_faceDown), remembered(_remembered),
-          planned(_planned)
+          planned(_planned), fromBottom(_fromBottom)
     {
     }
 
@@ -382,9 +383,10 @@ public:
         if (!to || !deck || deck->getCards().isEmpty()) {
             return; // "the top card of your library" as the line resolves: an earlier link may have taken it
         }
-        Server_Card *card = deck->getCards().first();
+        // T8-811: `Defined$ BottomOfLibrary` takes the last card; the undo puts it back at that index.
+        const int pos = fromBottom ? int(deck->getCards().size()) - 1 : 0;
+        Server_Card *card = deck->getCards().at(pos);
         const int oldId = card->getId();
-        const int pos = 0;
         const bool bottom = destination == QLatin1String(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(pos); // a library is addressed by position
@@ -423,6 +425,7 @@ private:
     bool faceDown;
     RememberedCards *remembered; ///< Q6b: where a moved top card is remembered, or null
     Server_Card *planned;        ///< Q6b: the top card the planning pass remembered, or null
+    bool fromBottom;             ///< T8-811: the card is the bottom of the library, not the top
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -1227,6 +1230,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
+    if (link.param(QStringLiteral("ShuffleChangedPile")).trimmed() == QLatin1String("True")) {
+        // T8-778: the exiled pile's order says nothing about the order the cards were picked in.
+        for (int i = 0; i < chosenIds.size() - 1; ++i) {
+            chosenIds.swapItemsAt(i, int(rng->rand(i, chosenIds.size() - 1)));
+        }
+    }
     auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
@@ -1249,8 +1258,12 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     using Zone = rules::ZoneMoveSpec::Zone;
     // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
     // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
-    const bool top = spec.defined == QLatin1String("TopOfLibrary");
-    if (!top && (!ctx.remembered || !ctx.remembered->produced)) {
+    const bool fromBottom = spec.defined == QLatin1String("BottomOfLibrary");
+    const bool top = spec.defined == QLatin1String("TopOfLibrary") || fromBottom;
+    // T8-778: `Defined$ Imprinted` (a pick's unchosen rest), and cards going to the library's bottom in random order.
+    const bool imprinted = spec.defined == QLatin1String("Imprinted");
+    const bool randomBottom = rules::isRandomLibraryBottom(link);
+    if (!top && !imprinted && (!ctx.remembered || !ctx.remembered->produced)) {
         return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                               "resolve it by hand");
     }
@@ -1259,14 +1272,17 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         const bool plain =
             spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
-            (spec.exileFaceDown && spec.destination != Zone::Exile)) {
+            (spec.exileFaceDown && spec.destination != Zone::Exile) ||
+            (fromBottom && (!plain || spec.hasLibraryPosition || spec.exileFaceDown))) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                               QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
         }
-    } else if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
+    } else if ((!randomBottom && spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
                 spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
-               !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
+               !spec.changeType.isEmpty() || (!randomBottom && spec.hasLibraryPosition)) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                          QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
         return manual;
     }
     const rules::LinkCondition condition = rules::LinkCondition::parse(link);
@@ -1301,16 +1317,47 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return {}; // the condition fails: the link does nothing
         }
     }
-    const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
-                                : spec.destination == Zone::Exile     ? QString(ZoneNames::EXILE)
-                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
-                                                                      : QString(ZoneNames::HAND);
+    // T8-778: `DestAltSVar$` picks the second destination when its test passes; the mover is asked unless the
+    // script says MANDATORY.
+    Zone target = spec.destination;
+    if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        int value = 0;
+        if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+            const QString reason = QStringLiteral("can't work out where the card goes; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+        if (useAlternative && !spec.destAltSVarMandatory) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Put the cards into the alternative zone?");
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            useAlternative = keys.value(0) == QLatin1String("yes");
+        }
+        if (useAlternative) {
+            target = *spec.alternativeDestination;
+        }
+    }
+    const QString destination = target == Zone::Battlefield ? QString(ZoneNames::TABLE)
+                                : target == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : target == Zone::Exile     ? QString(ZoneNames::EXILE)
+                                : target == Zone::Library   ? QString(ZoneNames::DECK)
+                                                            : QString(ZoneNames::HAND);
     QList<int> ids;
     QList<Server_Card *> moving;
     QHash<int, QString> manualTableReasons;
     QList<Server_Card *> named;
-    if (top) {
+    if (top || imprinted) {
         QList<EffectTarget> resolved;
         if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                  QString(ZoneNames::DECK), resolved);
@@ -1385,8 +1432,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                 ctx.remembered->produced = true;
                 planned = moving.first();
             }
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
-                searcher, destination, spec.exileFaceDown, spec.rememberChanged ? ctx.remembered : nullptr, planned));
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown,
+                                                                        spec.rememberChanged ? ctx.remembered : nullptr,
+                                                                        planned, fromBottom));
         }
         return {};
     }
@@ -1408,9 +1456,15 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     }
     // "Then shuffle" happens even when no card is left to move: the search looked through the library all the same.
     if (!ids.isEmpty() || paramTrue(link, QStringLiteral("Shuffle"))) {
+        if (randomBottom) {
+            for (int i = 0; i < ids.size() - 1; ++i) {
+                ids.swapItemsAt(i, int(rng->rand(i, ids.size() - 1)));
+            }
+        }
         out.effects.append(std::make_shared<LibrarySearchEffect>(
-            ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
-            SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false, QStringList{},
+            ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered && ctx.remembered->revealed,
+            nameOf(ctx.spell), randomBottom ? SearchMode::Position : SearchMode::Move,
+            paramTrue(link, QStringLiteral("Shuffle")), randomBottom ? -1 : 0, false, QStringList{},
             std::move(manualTableReasons), nullptr, nullptr, nullptr, spec.exileFaceDown));
     }
     return {};

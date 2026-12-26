@@ -84,7 +84,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser = {});
+                                           const QString &numberChooser = {},
+                                           bool lateStore = false);
 
 namespace
 {
@@ -519,6 +520,10 @@ bool graveyardKeywordPump(const ScriptAbility &ability)
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, read at resolve
     if (text == QLatin1String("Harmonize")) {
         text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
+    if (const int colon = text.indexOf(QLatin1Char(':'));
+        colon > 0 && !graveyardKeywordAbility(text.left(colon), text.mid(colon + 1).trimmed()).isEmpty()) {
+        return true; // Embalm / Encore: offered as the ability they stand for (grantedGraveyardKeywordAbilities)
     }
     const AltCastSpec spec = AltCastSpec::parse(text);
     return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth ||
@@ -4804,10 +4809,26 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
 {
     ScriptAbility link = ability;
     for (int depth = 0; depth < 16; ++depth) {
-        if (!link.isValid() || !plainBeforePause(link.api)) {
+        if (!link.isValid()) {
             return false;
         }
         const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        // T8-817: the resolver's pausableChain lets a link that isn't plain stand when only Cleanup links follow it (a
+        // Dig's Effect that stamps the count of the cards it exiled, then the Cleanup).
+        if (!plainBeforePause(link.api)) {
+            int cleanups = 0;
+            for (QString key = sub; !key.isEmpty();) {
+                if (++cleanups > 16) {
+                    return false; // a Cleanup chain that loops back on itself
+                }
+                const ScriptAbility after = ScriptAbility::parse(face.svars.value(key));
+                if (!after.isValid() || after.api != QLatin1String("Cleanup")) {
+                    return false;
+                }
+                key = after.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            return true;
+        }
         if (sub.isEmpty()) {
             return true;
         }
@@ -6577,11 +6598,29 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("WitherDamage") && rules::isWitherDamageStatic(ability)) {
+        return; // the server reads it with the source's keywords (serverrules::witherDamageActive)
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
     statics::checkContinuous(face, ability, reasons);
+}
+
+bool witherDamageLineOk(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("WitherDamage")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {"Mode", "Description", "Secondary"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key) && !isIgnoredParam(key)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
@@ -7098,6 +7137,11 @@ void checkTrigger(const CardFace &face,
 
 } // namespace
 
+bool isWitherDamageStatic(const ScriptAbility &ability)
+{
+    return witherDamageLineOk(ability);
+}
+
 bool linkPlansRememberedCards(const ScriptAbility &ability)
 {
     return plansRememberedCards(ability);
@@ -7302,7 +7346,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser)
+                                           const QString &numberChooser,
+                                           bool lateStore)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -7410,7 +7455,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                 !conditioned &&
                 // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
                 // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                withUnless.api != QLatin1String("StoreSVar") &&
+                // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
+                // after the loop, in the same plan, so its store may carry the late unless.
+                (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
                 (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
                 unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                 !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
@@ -8031,10 +8078,12 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
         // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
         ScriptAbility plain = ability;
-        plain.params.removeIf(
-            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
+        plain.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
+        });
         return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText);
+                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
@@ -8307,7 +8356,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
     }
     if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Echo") ||
         family == QLatin1String("Embalm") || family == QLatin1String("Encore") || family == QLatin1String("Equip") ||
-        family == QLatin1String("Fortify") || family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
+        family == QLatin1String("Eternalize") || family == QLatin1String("Fortify") ||
+        family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
         return costed();
     }
     if (family == QLatin1String("Blitz")) {
@@ -9388,7 +9438,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Scavenge")) {
             // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
-            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual.
+            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
+            // Eternalize (CR 702.128a, 702.129a) are expanded by graveyardTokenCopyAbility.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
@@ -9405,7 +9456,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
-        } else if (entry.family == QLatin1String("Embalm")) {
+        } else if (entry.family == QLatin1String("Embalm") || entry.family == QLatin1String("Eternalize")) {
             // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
             // cost it can't write, or a second line, stays manual.
             entry.recognised = true;
@@ -9415,7 +9466,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
             if (sameKind != 1 ||
                 graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:Embalm.shape"));
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
@@ -9834,14 +9885,11 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
-/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice, in a shape the server does not run.
 static bool rollsAsItEnters(const CardFace &face)
 {
-    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
-        const QStringList parts = keyword.split(QLatin1Char(':'));
-        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
-               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
-    });
+    const EtbRollPt roll = EtbRollPt::parse(face);
+    return roll.present && !roll.isValid();
 }
 
 struct CachedFaceSupport
@@ -9937,7 +9985,7 @@ FaceSupport checkSupport(const CardFace &face)
         // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
         // C1-5: a `ReplaceWith$ <DB$>` body whose every link is supported is applied by the draw gate, not vetoed.
         if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported &&
-            !spec.bodySupported(face)) {
+            !BeginPhaseOptional::parse(r, face).supported && !spec.bodySupported(face)) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -10155,7 +10203,8 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported) {
+        if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported ||
+            BeginPhaseOptional::parse(r, face).supported) {
             return true;
         }
     }

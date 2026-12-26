@@ -705,7 +705,11 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
     if (Server_Card *damageSource = request.replacedSourceCard) {
         const rules::CardFace *sourceFace =
             request.outer.library ? serverrules::faceOf(*request.outer.library, damageSource) : nullptr;
-        keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+        QStringList sourceKeywords = sourceFace ? sourceFace->keywords : QStringList();
+        if (request.outer.library && serverrules::witherDamageActive(request.outer.game, *request.outer.library)) {
+            sourceKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+        }
+        keywordDamage = effectsupport::keywordDamageOf(sourceKeywords);
         if (damageSource->isCommander()) {
             return refuse(request, {},
                           QStringLiteral("this redirected damage from %1 is commander damage, which the server "
@@ -980,7 +984,11 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         effectsupport::KeywordDamage keywordDamage;
         if (request.outer.library && damageSource) {
             const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, damageSource);
-            keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+            QStringList sourceKeywords = sourceFace ? sourceFace->keywords : QStringList();
+            if (serverrules::witherDamageActive(request.outer.game, *request.outer.library)) {
+                sourceKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+            }
+            keywordDamage = effectsupport::keywordDamageOf(sourceKeywords);
         }
         if (keywordDamage.poison && named.first()->getPoisonCounterId() < 0) {
             return QStringLiteral("%1 has no poison counter; deal the damage by hand")

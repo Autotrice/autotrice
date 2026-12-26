@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -169,7 +170,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            int effectId,
                            const Server_Card *subject,
                            const QString &originZone,
-                           const QString &destinationZone)
+                           const QString &destinationZone,
+                           int eventZoneChanges)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.id != effectId || (!entry.remembers && !entry.imprints)) {
@@ -190,7 +192,13 @@ void markTriggerRemembered(rules::CardFacts &facts,
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
                 return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
                        inZone(object) &&
-                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1);
+                       (object.zoneChanges < 0 ||
+                        // The leaving event names the count the card had as it left: that is the object it
+                        // remembered (or the one after, when it was recorded where it arrived). A source that left
+                        // and came back within one resolve is two changes on by the time the trigger is offered.
+                        (eventZoneChanges >= 0
+                             ? (object.zoneChanges == eventZoneChanges || object.zoneChanges == eventZoneChanges + 1)
+                             : subject->getZoneChanges() - object.zoneChanges <= 1));
             });
         };
         if (entry.remembers) {
@@ -831,6 +839,41 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.emblemCardId == card->getId() && entry.controllerId == controllerId) {
             return true;
+        }
+    }
+    return false;
+}
+
+ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("EffectStatic");
+    step.playerId = entry.controllerId;
+    step.cardId = entry.sourceCardId;
+    step.data.insert(QStringLiteral("ended"), true);
+    step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
+    step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+    return step;
+}
+
+bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || !exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (rules::isWitherDamageStatic(line)) {
+                    return true;
+                }
+            }
         }
     }
     return false;

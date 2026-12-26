@@ -84,7 +84,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Bloodthirst)", K::Read);
     add(R"(Myriad)", K::Read);
     add(R"(Intimidate)", K::Read);
-    add(R"(Banding)", K::Partly, R"(form the band, assign and send the combat damage)");
+    add(R"(Banding)", K::Partly, R"(assign and send the combat damage of a banded fight)");
     add(R"(Doctor's companion)", K::Ignored);
     add(R"(Dash)", K::Read);
     add(R"(Undying)", K::Read);
@@ -131,7 +131,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Battle cry)", K::Read);
     add(R"(Annihilator)", K::Read);
     add(R"(Melee)", K::Read);
-    add(R"(Eternalize)", K::Manual, R"(pay, exile it from the graveyard and make the token copy)");
+    add(R"(Eternalize)", K::Read);
     add(R"(Tribute)", K::Partly,
         R"(with more than one opponent, choose who decides, then put on the counters or do the unpaid effect by hand)");
     add(R"(Training)", K::Read);

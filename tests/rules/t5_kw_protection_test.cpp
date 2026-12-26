@@ -177,15 +177,15 @@ TEST(ProtectionKeyword, BareProtectionInASharedKeywordLineIsUnderstood)
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
 }
 
-TEST(ProtectionKeyword, ADefinedQualityFromIsStillNotGrantable)
+TEST(ProtectionKeyword, EachCMCAmongDefinedIsStillNotGrantable)
 {
     // It has no reader: granting it would make the protected card's answers wrong, so the static stays vetoed.
     const KeywordGrant grant = KeywordGrant::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from "
-                             "NotCommanderColorID"),
+                             "EachCMCAmongDefined"),
         {}, true);
     EXPECT_FALSE(grant.supported());
-    EXPECT_TRUE(grant.unsupported.join(',').contains(QLatin1String("keyword:Protection from NotCommanderColorID")))
+    EXPECT_TRUE(grant.unsupported.join(',').contains(QLatin1String("keyword:Protection from EachCMCAmongDefined")))
         << grant.unsupported.join(',').toStdString();
 }
 

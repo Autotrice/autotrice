@@ -166,12 +166,15 @@ ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0
 
 /// Why v1 can't pay @p cost: `Cost::unsupportedReasons()`, plus `cost:no-cost` and `cost:unknown` for
 /// `no cost` and mana that did not parse.
-QStringList unsupportedOf(const Cost &cost)
+QStringList unsupportedOf(const Cost &cost, bool allowRollDice)
 {
     if (cost.mana.noCost) {
         return {QStringLiteral("cost:no-cost")};
     }
-    QStringList reasons = cost.unsupportedReasons();
+    // One die at most: CostPayer rolls a single `RollDice<1/SIDES/NAME>` part, and only for an activated ability.
+    const qsizetype dice = std::count_if(cost.parts.begin(), cost.parts.end(),
+                                         [](const CostPart &p) { return p.isRollDice(); });
+    QStringList reasons = cost.unsupportedReasons(allowRollDice && dice <= 1);
     // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
         reasons.append(QStringLiteral("cost:unknown"));
@@ -492,7 +495,8 @@ PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers,
-                        const ManaConversion &conversion)
+                        const ManaConversion &conversion,
+                        bool allowRollDice)
 {
     PaymentPlan plan;
     Cost effective = cost;
@@ -510,7 +514,7 @@ PaymentPlan planPayment(const Cost &cost,
     plan.effectiveCost = effective;
     plan.needsTap = effective.tap;
 
-    plan.reasons = unsupportedOf(effective);
+    plan.reasons = unsupportedOf(effective, allowRollDice);
     if (!plan.reasons.isEmpty()) {
         plan.status = PaymentPlan::Unsupported;
         return plan;
@@ -640,9 +644,10 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion)
+                     const ManaConversion &conversion,
+                     bool allowRollDice)
 {
-    const QStringList unsupported = unsupportedOf(effectiveCost);
+    const QStringList unsupported = unsupportedOf(effectiveCost, allowRollDice);
     if (!unsupported.isEmpty()) {
         return QStringLiteral("cost is not payable automatically (%1)").arg(unsupported.join(QStringLiteral(", ")));
     }

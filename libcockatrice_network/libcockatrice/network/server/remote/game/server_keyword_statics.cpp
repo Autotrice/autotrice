@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
@@ -314,6 +315,37 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         if (untyped && found.size() < basics.size()) {
             unknown = true;
             out.append(keyword);
+        }
+        return out;
+    }
+    if (line.ability && rules::isDefinedManaValueProtection(*line.ability, keyword)) {
+        // KEYWORD-DEFINED: protection from each mana value among the permanents KeywordDefined$ names now.
+        const rules::ValidSelector defined =
+            rules::ValidSelector::parse(line.ability->param(QStringLiteral("KeywordDefined")).trimmed());
+        QList<int> values;
+        bool unread = false;
+        for (const Server_Player *player : players) {
+            for (const Server_Card *perm : serverrules::permanentsOf(player)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, perm, player == line.player, perm == line.source, false, line.source);
+                const rules::Match match = defined.matches(facts);
+                if (match == rules::Match::Yes && facts.cmcKnown) {
+                    if (!values.contains(facts.cmc)) {
+                        values.append(facts.cmc);
+                    }
+                } else if (match != rules::Match::No) {
+                    unread = true;
+                }
+            }
+        }
+        std::sort(values.begin(), values.end());
+        QStringList out;
+        for (const int value : values) {
+            out.append(QStringLiteral("Protection:Card.cmcEQ") + QString::number(value));
+        }
+        if (unread) {
+            unknown = true;
+            out.append(unknownProtection);
         }
         return out;
     }
@@ -661,7 +693,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
                                 rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars) ||
-                                rules::isOwnChosenValueProtection(ability, kw, face->svars)) {
+                                rules::isOwnChosenValueProtection(ability, kw, face->svars) ||
+                                rules::isDefinedManaValueProtection(ability, kw)) {
                                 entry.allLiteral = false;
                                 break;
                             }
@@ -1435,6 +1468,33 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
             const Server_CardZone *attachedZone = attached->getZone();
             if (attachedZone && attachedZone->getPlayer() != you) {
                 youKnown = false; // an Aura an opponent controls may be the grantor
+            }
+        }
+        // `Protection from NotCommanderColorID`: the identity of the controller's commanders. With no commander the
+        // identity is undefined (CR 903.4f), so the creature gets no protection from it. When another player controls
+        // something attached, "your commander" may be that player's, so the answer stays unknown.
+        holder.commanderColorsKnown = youKnown;
+        const auto *youPlayer = qobject_cast<const Server_Player *>(you);
+        holder.noCommander = youPlayer && youPlayer->getCommanders().isEmpty();
+        if (!youPlayer) {
+            holder.commanderColorsKnown = false;
+        }
+        for (const Server_Card *commander : youPlayer ? youPlayer->getCommanders() : QList<const Server_Card *>()) {
+            const auto found = library.find(commander->getName());
+            if (!found) {
+                holder.commanderColorsKnown = false;
+                break;
+            }
+            const QString letters = rules::colorIdentity(*found.script);
+            static const QList<QPair<QChar, QString>> names = {{QLatin1Char('W'), QStringLiteral("White")},
+                                                               {QLatin1Char('U'), QStringLiteral("Blue")},
+                                                               {QLatin1Char('B'), QStringLiteral("Black")},
+                                                               {QLatin1Char('R'), QStringLiteral("Red")},
+                                                               {QLatin1Char('G'), QStringLiteral("Green")}};
+            for (const auto &entry : names) {
+                if (letters.contains(entry.first) && !holder.commanderColors.contains(entry.second)) {
+                    holder.commanderColors.append(entry.second);
+                }
             }
         }
         const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
