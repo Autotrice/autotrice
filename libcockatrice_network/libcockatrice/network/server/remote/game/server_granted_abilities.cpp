@@ -437,7 +437,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 }
                 for (const Server_Card *source : zone->getCards()) {
                     const rules::CardFace *face =
-                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                        source->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, source);
                     if (!face) {
                         continue;
                     }

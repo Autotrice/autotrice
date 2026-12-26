@@ -115,6 +115,8 @@ public:
     /// Sends the events queued so far and empties the queue, keeping the context, the private player and the judge
     /// flags for the events queued after it. For a game change that clients must see after what came before it.
     void flushToGame(Server_Game *game);
+    /// Takes the events queued after the first @p count out again: what they tell was put back.
+    void dropEventsAfter(int count);
 };
 
 class ResponseContainer

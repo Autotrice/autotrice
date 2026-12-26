@@ -766,6 +766,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 /// CHANGE-TEXT (effects/change_text_handler.cpp): ChangeText colour word / basic land type swap, noted in the
 /// annotation.
 std::shared_ptr<const EffectHandler> makeChangeTextHandler();
+/// EXCHANGE-TEXT-BOX (effects/exchange_text_box_handler.cpp): two creatures swap text boxes (Exchange of Words).
+std::shared_ptr<const EffectHandler> makeExchangeTextBoxHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 /// ChangeX (effects/change_x_handler.cpp): rewrites the X of the spell a trigger is about.
 std::shared_ptr<const EffectHandler> makeChangeXHandler();

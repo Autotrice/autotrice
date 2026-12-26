@@ -38,6 +38,11 @@ int rememberedPlayerId(const QString &defined);
 /// damage waits for the resolve to end, and the zone table is display only. Empty when the choice is not that shape.
 QString assignGroupPassLink(const ScriptAbility &choice);
 
+/// Whether @p link is a `RepeatEach` whose own `SubAbility$` names the same SVar as its `RepeatSubAbility$` (Cirdan the
+/// Shipwright's put loop). The loop already ran that link once per pass, so the trailing run is a no-op: it must not
+/// run again after the loop, where `Remembered` is empty. Check and resolver both skip it through this.
+bool trailingSubAbilityIsLoopBody(const ScriptAbility &link);
+
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
  * player (`RepeatPlayers$ Player`, `Opponent`, `Player.Opponent`, or `OppNonDefendingPlayer`: every opponent of the

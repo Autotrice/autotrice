@@ -407,6 +407,7 @@ private:
             const Server_CardZone *zone = card->getZone();
             // A card exiled face down may still be played by the one the permission names (who may then look at
             // it, see playPermissionsOf). In any other zone a face-down card says nothing of itself.
+            // (Face-down exile is allowed on purpose: the grant still applies to a card exiled face down.)
             if (!zone || (card->getFaceDown() && zone->getName() != QLatin1String(ZoneNames::EXILE))) {
                 continue;
             }

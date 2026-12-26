@@ -103,12 +103,12 @@ TEST(T8_214RemainingSingleOptions, PutCounterChoicesWithSubjectStaysManual)
     EXPECT_TRUE(has(reasons, "param:PutCounter.Choices-with-subject")) << joined(reasons);
 }
 
-TEST(T8_214RemainingSingleOptions, DrawUptoWithRememberDrawnStaysManual)
+TEST(T8_214RemainingSingleOptions, DrawUptoWithRememberDrawnIsRead)
 {
-    // Truce: the up-to draw is planned by the RememberDrawn draw handler, which draws the full amount.
+    // Truce: the RememberDrawn draw handler asks each drawer how many to draw (T8-833).
     const QStringList reasons =
         reasonsOf("Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced");
-    EXPECT_TRUE(has(reasons, "param:Draw.Upto")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "param:Draw.Upto")) << joined(reasons);
 }
 
 TEST(T8_214RemainingSingleOptions, DrawnTriggerCardTypeStaysManual)

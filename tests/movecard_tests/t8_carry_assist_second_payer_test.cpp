@@ -1,7 +1,6 @@
-/** @file train_t8_584_assist_test.cpp
- *  @brief Assist (CR 702.132): the keyword line is recognised by the support check (not an unknown keyword), and the
- *         server refuses to auto-pay it: CostPayer has no second payer, so the caster would be charged full
- *         price. Made-up cards in Forge syntax; a malformed line is not recognised.
+/** @file t8_carry_assist_second_payer_test.cpp
+ *  @brief Assist (CR 702.132): the keyword line is fully read, the caster is asked which player helps, that player is
+ *         asked how much generic mana they pay, and the share comes out of their own pool. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -22,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -90,8 +90,11 @@ public:
 // instead: see t8_560_required_extra_cost_ask_which_cost_at_test.cpp.)
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"assist", "Name:Test Choice Cost\nManaCost:B\nTypes:Sorcery\nK:Assist\n"
+    {"assist", "Name:Test Choice Cost\nManaCost:2 B\nTypes:Sorcery\nK:Assist\n"
                "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Select target creature\n"},
+    {"zeroassist", "Name:Test Zero Assist\nManaCost:B\nTypes:Sorcery\nK:Assist\nA:SP$ Draw | NumCards$ 1\n"},
+    {"medallion", "Name:Test Medallion\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1\n"},
     // The same printed cost without the keyword: the server prices it and pays it by itself.
     {"plain", "Name:Test Plain Cost\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
 };
@@ -99,7 +102,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Choice Cost", "Test Plain Cost"}) {
+    for (const char *name : {"Test Choice Cost", "Test Plain Cost", "Test Zero Assist", "Test Medallion"}) {
         for (int i = 0; i < 5; ++i) {
             deck.addCard(name, "main");
         }
@@ -284,7 +287,6 @@ protected:
     }
 };
 
-
 rules::FaceSupport supportFor(const char *text)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
@@ -293,7 +295,7 @@ rules::FaceSupport supportFor(const char *text)
 }
 } // namespace
 
-TEST(AssistKeyword, RecognisedButStillManual)
+TEST(AssistKeyword, IsReadWithNoPaymentReason)
 {
     const rules::FaceSupport support = supportFor("Name:Test Huddle\n"
                                                   "ManaCost:2 U\n"
@@ -302,11 +304,9 @@ TEST(AssistKeyword, RecognisedButStillManual)
                                                   "A:SP$ Draw | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2\n"
                                                   "Oracle:Assist\\nTwo target players each draw a card.\n");
     ASSERT_EQ(support.keywordLines.size(), 1);
-    const rules::KeywordSupport &line = support.keywordLines[0];
-    EXPECT_TRUE(line.recognised);
-    EXPECT_FALSE(line.parsed) << "no second payer exists, so auto-pay must stay refused";
-    ASSERT_EQ(line.reasons.size(), 1);
-    EXPECT_EQ(line.reasons[0], QStringLiteral("keyword:Assist.payment"));
+    EXPECT_TRUE(support.keywordLines[0].recognised);
+    EXPECT_TRUE(support.keywordLines[0].parsed);
+    EXPECT_TRUE(support.keywordLines[0].reasons.isEmpty());
 }
 
 TEST(AssistKeyword, ParameterisedLineIsAShapeProblem)
@@ -322,24 +322,136 @@ TEST(AssistKeyword, ParameterisedLineIsAShapeProblem)
     EXPECT_TRUE(support.keywordLines[0].reasons.contains(QStringLiteral("keyword:Assist.shape")));
 }
 
-// Assist (CR 702.132): another player pays part of the cost, so the server refuses to auto-pay the full cost.
-TEST_F(AssistAutoPayTest, AutoPayIsRefusedSoTheCasterIsNotChargedFullPrice)
+TEST_F(AssistAutoPayTest, TheNamedPlayerPaysTheirShareFromTheirOwnPool)
 {
     startGame();
-    Server_Player *p = players[0];
-    Server_Card *spell = put(p, "Test Choice Cost", ZoneNames::STACK);
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    setPool(p, "b", 1);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
 
     GameEventStorage ges;
-    const Paid asked = pay(p, spell, ges);
+    const Paid asked = pay(caster, spell, ges);
     ASSERT_EQ(asked.code, Response::RespOk);
-    ASSERT_TRUE(asked.hasResponse);
-    EXPECT_EQ(asked.response.status(), Response_PayCost::NEEDS_CHOICE);
-    EXPECT_FALSE(asked.response.paid());
-    EXPECT_TRUE(asked.hasIssueContaining("cost may be changed"));
-    EXPECT_TRUE(asked.hasIssueContaining("check the payment"));
-    EXPECT_TRUE(asked.hasIssueContaining("Test Choice Cost"));
-    EXPECT_EQ(pool(p, "b"), 1) << "no mana is spent before the caster confirms";
-    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr) << "the caster is asked which player assists";
+    EXPECT_EQ(first->responderId, caster->getPlayerId());
+    int helperIndex = -1;
+    for (int i = 0; i < first->spec.options.size(); ++i) {
+        if (first->spec.options[i].key == QStringLiteral("p%1").arg(helper->getPlayerId())) {
+            helperIndex = i;
+        }
+    }
+    ASSERT_GE(helperIndex, 0);
+    Command_PromptResponse named;
+    named.set_prompt_id(first->promptId);
+    named.add_option(helperIndex);
+    ResponseContainer rc1(0);
+    ASSERT_EQ(caster->cmdPromptResponse(named, rc1, ges), Response::RespOk);
+
+    const PendingResolve *second = game->getPendingResolve();
+    ASSERT_NE(second, nullptr) << "the helper is asked how much they pay";
+    EXPECT_EQ(second->responderId, helper->getPlayerId());
+    ASSERT_EQ(second->spec.options.size(), 3) << "0..generic part of the cost";
+    EXPECT_EQ(pool(caster, "b"), 1) << "nothing is paid before the helper answers";
+    Command_PromptResponse amount;
+    amount.set_prompt_id(second->promptId);
+    amount.add_option(2);
+    ResponseContainer rc2(0);
+    ASSERT_EQ(helper->cmdPromptResponse(amount, rc2, ges), Response::RespOk);
+
+    EXPECT_EQ(pool(helper, "r"), 1) << "the helper paid {2}";
+    EXPECT_EQ(pool(caster, "b"), 0) << "the caster paid the {B}";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AssistAutoPayTest, ChoosingNoHelperChargesTheCasterFullPrice)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(players[1], "r", 3);
+
+    GameEventStorage ges;
+    ASSERT_EQ(pay(caster, spell, ges).code, Response::RespOk);
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr);
+    Command_PromptResponse none;
+    none.set_prompt_id(first->promptId);
+    ResponseContainer rc(0);
+    // The pool is short, so the payment is refused: the answer itself is accepted but the cost is not paid.
+    caster->cmdPromptResponse(none, rc, ges);
+
+    EXPECT_EQ(pool(caster, "b"), 1) << "the pool is short of {2}{B}, so nothing is spent";
+    EXPECT_EQ(pool(players[1], "r"), 3);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AssistAutoPayTest, NoOneIsAskedWhenNobodyElseHasMana)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 3);
+
+    GameEventStorage ges;
+    const Paid paid = pay(caster, spell, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(pool(caster, "b"), 0) << "paid in full by the caster";
+}
+
+TEST_F(AssistAutoPayTest, ASpellWithNoGenericCostIsPaidWithoutAPromptEvenIfSomeoneCouldHelp)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *spell = put(caster, "Test Zero Assist", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(players[1], "r", 3);
+
+    GameEventStorage ges;
+    const Paid paid = pay(caster, spell, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no generic mana, so nobody is asked";
+    EXPECT_EQ(pool(caster, "b"), 0) << "paid by itself";
+    EXPECT_EQ(pool(players[1], "r"), 3);
+}
+
+TEST_F(AssistAutoPayTest, TheHelperMayOnlyPayWhatIsLeftOfTheGenericCostAfterAReduction)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    ASSERT_NE(put(caster, "Test Medallion"), nullptr);
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
+
+    GameEventStorage ges;
+    ASSERT_EQ(pay(caster, spell, ges).code, Response::RespOk);
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr);
+    int helperIndex = -1;
+    for (int i = 0; i < first->spec.options.size(); ++i) {
+        if (first->spec.options[i].key == QStringLiteral("p%1").arg(helper->getPlayerId())) {
+            helperIndex = i;
+        }
+    }
+    ASSERT_GE(helperIndex, 0);
+    Command_PromptResponse named;
+    named.set_prompt_id(first->promptId);
+    named.add_option(helperIndex);
+    ResponseContainer rc1(0);
+    ASSERT_EQ(caster->cmdPromptResponse(named, rc1, ges), Response::RespOk);
+
+    const PendingResolve *second = game->getPendingResolve();
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->spec.options.size(), 2) << "the cost is {1}{B} after the reduction: 0..1";
 }

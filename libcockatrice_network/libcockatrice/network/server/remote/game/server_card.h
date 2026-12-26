@@ -109,6 +109,11 @@ struct TriggerEventRecord
     /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$
     /// TriggeredDefendingPlayer).
     int defendingPlayer = -1;
+    /// The planeswalker or battle (a card of defendingPlayer's battlefield) an attacker attacks, -1 when it attacks the
+    /// player. defendingIsPlaneswalker says which (Defined$ TriggeredDefender.Opponent & Valid
+    /// Planeswalker.TriggeredDefender). Z: n/a; R: no; U: yes (whole record).
+    int defendingCardId = -1;
+    bool defendingIsPlaneswalker = false;
     /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
     int attackerController = -1;
     /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
@@ -2231,6 +2236,11 @@ public:
     QString departedCopyOf(int zoneChangesThen) const
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
+    }
+    /// The zone-change count of the card's last leaving of a battlefield (-1 before it left one).
+    int departedZoneChangesOf() const
+    {
+        return rules.departedZoneChanges;
     }
     /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
     /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either

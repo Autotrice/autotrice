@@ -773,6 +773,25 @@ inline bool svarStableAfter(const QString &text, const Writes &writes)
     return svarReads(text, reads) && !conflicts(reads, writes);
 }
 
+/// True when @p text is the damage the resolving source has dealt this turn (`Count$TotalDamageDoneByThisTurn`). The
+/// turn's tally is written after the resolve, so a guard adds the damage the resolve has dealt so far to it.
+inline bool ownDamageCount(const QString &text)
+{
+    return text.trimmed() == QLatin1String("Count$TotalDamageDoneByThisTurn");
+}
+
+/// True when @p link deals damage that is not the resolve's own tally: a damage link other than a plain DealDamage from
+/// the source (the resolver counts only that into the damage a later gate reads).
+inline bool dealsUntalliedDamage(const ScriptAbility &link)
+{
+    if (link.api == QLatin1String("DealDamage")) {
+        return link.has(QStringLiteral("DamageSource")) || link.has(QStringLiteral("RelativeTarget")) ||
+               link.has(QStringLiteral("DamageMap"));
+    }
+    return link.api == QLatin1String("DamageAll") || link.api == QLatin1String("EachDamage") ||
+           link.api == QLatin1String("Fight") || link.api == QLatin1String("DamageResolve");
+}
+
 /// True when @p link may move a card that is not on the battlefield, or put one onto it. The board a later amount is
 /// planned against doesn't show such a move (it only models permanents that leave), so a remembered card is still read
 /// in its old zone. Unknown effects count as moving.
