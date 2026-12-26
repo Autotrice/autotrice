@@ -11260,6 +11260,7 @@ QString runResolveSegment(SegmentContext &seg,
                         const Server_Card *about = passCards.value(passOf.at(at), nullptr);
                         if (about && about->getZone()->getPlayer() == payer) {
                             spec.text += QStringLiteral(" (for %1)").arg(nameOf(about));
+                            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(about);
                         }
                         spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};

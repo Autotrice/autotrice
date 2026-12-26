@@ -224,6 +224,18 @@ const char *kScripts[][2] = {
      "Name:Test Tariff\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | "
      "RepeatSubAbility$ DBSac\nSVar:DBSac:DB$ Sacrifice | Defined$ Player.IsRemembered | Amount$ 1 | SacValid$ "
      "Creature | UnlessCost$ PayLife<1> | UnlessPayer$ Player.IsRemembered\n"},
+    // Sylvan Library-like: a payment is asked for each chosen card, once in the hand and once on the battlefield.
+    {"handtoll",
+     "Name:Test Hand Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ ChooseCard | Defined$ You | ChoiceZone$ Hand | Choices$ "
+     "Card.YouOwn | Amount$ 1 | Mandatory$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | RepeatCards$ "
+     "Card.ChosenCard | Zone$ Hand | RepeatSubAbility$ DBLose | SubAbility$ DBClean\nSVar:DBLose:DB$ LoseLife | "
+     "Defined$ You | LifeAmount$ 3 | UnlessCost$ PayLife<1> | UnlessPayer$ You\nSVar:DBClean:DB$ Cleanup | "
+     "ClearChosenCard$ True\n"},
+    {"fieldtoll",
+     "Name:Test Field Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl | "
+     "Amount$ 1 | Mandatory$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ ChosenCard | "
+     "RepeatSubAbility$ DBLose | SubAbility$ DBClean\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | "
+     "UnlessCost$ PayLife<1> | UnlessPayer$ You\nSVar:DBClean:DB$ Cleanup | ClearChosenCard$ True\n"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -238,6 +250,18 @@ const char *kRealScripts[][2] = {
     {"r/rakdos_charm.txt", "rakdos"},
     {"s/sylvan_library.txt", "sylvan"},
 };
+
+/// The question as the players who aren't asked get it.
+Event_PromptRequest othersRequestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
@@ -254,14 +278,14 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain",      "Test All",     "Test Halve",    "Test Mill",     "Test Late",
-                             "Test Stale",      "Test Cards",   "Test Remember", "Test Each",     "Test Ordered",
-                             "Test Grave",      "Test Selfie",  "Test Exiler",   "Test Bouncer",  "Test Forgetful",
-                             "Test Relayer",    "Test Sweeper", "Test Imprint",  "Test Recall",   "Test Nest",
-                             "Test Power",      "Test Value",   "Test Both",     "Test Leech",    "Rakdos Charm",
-                             "Sylvan Library",  "Test Razer",   "Test Smite",    "Test Pitch",    "Test Golem",
-                             "Test Wheel Deal", "Test Winds",   "Test Tariff",   "Test No Wheel", "Test Leaky Wheel",
-                             "Test Equalizer"}) {
+    for (const char *name :
+         {"Test Drain",      "Test All",       "Test Halve",     "Test Mill",     "Test Late",        "Test Stale",
+          "Test Cards",      "Test Remember",  "Test Each",      "Test Ordered",  "Test Grave",       "Test Selfie",
+          "Test Exiler",     "Test Bouncer",   "Test Forgetful", "Test Relayer",  "Test Sweeper",     "Test Imprint",
+          "Test Recall",     "Test Nest",      "Test Power",     "Test Value",    "Test Both",        "Test Leech",
+          "Rakdos Charm",    "Sylvan Library", "Test Razer",     "Test Smite",    "Test Pitch",       "Test Golem",
+          "Test Wheel Deal", "Test Winds",     "Test Tariff",    "Test No Wheel", "Test Leaky Wheel", "Test Equalizer",
+          "Test Hand Toll",  "Test Field Toll"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1218,6 +1242,10 @@ TEST_F(RepeatEachTest, SylvanLibraryCancelledAfterShowingTheDrawStillDraws)
             ask = requestOf(paying);
             ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
             EXPECT_NE(ask.prompt().text().find("(for "), std::string::npos) << ask.prompt().text();
+            // The card is in the hand, so only its holder reads which one it is.
+            const std::string others = othersRequestOf(paying).prompt().text();
+            EXPECT_FALSE(others.empty());
+            EXPECT_EQ(others.find("(for "), std::string::npos) << others;
         }
         GameEventStorage cancelled;
         game->cancelPromptFor(p->getPlayerId(), cancelled);
@@ -1227,6 +1255,49 @@ TEST_F(RepeatEachTest, SylvanLibraryCancelledAfterShowingTheDrawStillDraws)
             EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
         }
     }
+}
+
+TEST_F(RepeatEachTest, APaymentForAHiddenCardNamesItOnlyToItsHolder)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(put(p, "Forest", ZoneNames::HAND), nullptr); // a second card, so the choice is asked
+    CAST(spell, "Test Hand Toll", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    unsigned bear = 0;
+    while (int(bear) < pick.prompt().options_size() && pick.prompt().options(int(bear)).label() != "Test Bear") {
+        ++bear;
+    }
+    ASSERT_LT(int(bear), pick.prompt().options_size());
+    GameEventStorage paying;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {bear}, paying), Response::RespOk);
+    ASSERT_EQ(requestOf(paying).prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    EXPECT_NE(requestOf(paying).prompt().text().find("(for Test Bear)"), std::string::npos);
+    const std::string others = othersRequestOf(paying).prompt().text();
+    EXPECT_FALSE(others.empty());
+    EXPECT_EQ(others.find("Test Bear"), std::string::npos) << others;
+}
+
+TEST_F(RepeatEachTest, APaymentForAPermanentNamesItToEveryone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Bear"), nullptr);
+    ASSERT_NE(put(p, "Test Bear"), nullptr); // a second creature, so the choice is asked
+    CAST(spell, "Test Field Toll", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage paying;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, paying), Response::RespOk);
+    ASSERT_EQ(requestOf(paying).prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    EXPECT_NE(othersRequestOf(paying).prompt().text().find("(for Test Bear)"), std::string::npos)
+        << othersRequestOf(paying).prompt().text();
 }
 
 TEST_F(RepeatEachTest, SylvanLibraryAtLowLifeOffersOnlyThePaymentLeft)
