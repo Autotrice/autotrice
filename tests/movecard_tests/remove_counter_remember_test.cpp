@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -538,9 +539,41 @@ TEST_F(RemoveCounterRememberTest, CultistWithNoTargetDoesNothingAndGivesNoDiscou
     Server_Card *trigger = offer(players[0]);
     ASSERT_NE(trigger, nullptr);
     ASSERT_EQ(resolveOffer(trigger), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the up-to-one target is asked for";
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    Command_PromptResponse none;
+    none.set_prompt_id(game->getPendingResolve()->promptId);
+    ASSERT_EQ(send(players[0], [&] {
+                  GameCommand c;
+                  c.MutableExtension(Command_PromptResponse::ext)->CopyFrom(none);
+                  return c;
+              }()),
+              Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offer(players[0]), nullptr) << "the trigger resolved with no prompt left open";
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     Server_Card *gem = place(players[0], QStringLiteral("Test Gem"), ZoneNames::STACK);
     EXPECT_EQ(priced(gem), "5");
+}
+
+TEST_F(RemoveCounterRememberTest, CultistTriggerStillDiscountsWhenTheCultistResolvedFirst)
+{
+    startGame();
+    Server_Card *target = put(players[0], QStringLiteral("Test Remover"));
+    ASSERT_TRUE(target->setCounterByType(QStringLiteral("+1/+1"), 3));
+    Server_Card *cultist = cast(players[0], QStringLiteral("Test Cultist"));
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(aim(trigger, players[0], target), Response::RespOk);
+    GameCommand resolveSpell;
+    resolveSpell.MutableExtension(Command_ResolveCard::ext)->set_card_id(cultist->getId());
+    ASSERT_EQ(send(players[0], resolveSpell), Response::RespOk);
+    trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(resolveOffer(trigger), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *gem = place(players[0], QStringLiteral("Test Gem"), ZoneNames::STACK);
+    EXPECT_EQ(priced(gem), "2");
 }
 
 TEST_F(RemoveCounterRememberTest, CultistDiscountOutlivesTheCultistAndNeverPaysColoured)

@@ -12918,6 +12918,11 @@ QString runResolveSegment(SegmentContext &seg,
                     link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
                     remembered.produced = true;
                 }
+                // Up to one target with none chosen: nothing is removed and the remembered total is 0.
+                if (rules::removesAllFromPermanentOrOpponent(link)) {
+                    remembered.produced = true;
+                    remembered.amount = 0;
+                }
                 continue;
             }
         }
