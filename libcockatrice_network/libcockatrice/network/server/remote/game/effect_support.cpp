@@ -4356,9 +4356,13 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                           library, victimCard, mine, holder && victimCard == holder,
                           holder && holder->getParentCard() == victimCard, holder)) == rules::Match::Yes;
             }
+            hit = hit || (p.targetChosenCtrl && holder && holder->getChosenPlayerId() >= 0 &&
+                          holder->getChosenPlayerId() == victim->getPlayerId());
         } else {
             hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine) ||
-                  (p.targetEnchantedPlayer && holder && holder->getEnchantedPlayerId() == victim->getPlayerId());
+                  (p.targetEnchantedPlayer && holder && holder->getEnchantedPlayerId() == victim->getPlayerId()) ||
+                  (p.targetChosenPlayer && holder && holder->getChosenPlayerId() >= 0 &&
+                   holder->getChosenPlayerId() == victim->getPlayerId());
         }
         if (!hit) {
             return false;
