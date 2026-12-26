@@ -5390,7 +5390,12 @@ DamageBodyHit damageBody(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
-        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+        // t8-960: a line an Animate granted lives on the buff, not on any printed face the index reads.
+        bool granted = false;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            granted = granted || !buff.addDamageLines.isEmpty();
+        }
+        if (!granted && (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
             return out;
         }
     }
@@ -5433,6 +5438,42 @@ DamageBodyHit damageBody(Server_Game *game,
                 out.spec = spec;
                 out.effectId = -1;
             }
+        }
+    }
+    // t8-960: a DamageBodyLine an Animate granted until end of turn (Sokrates): judged like the permanent's own line,
+    // read from the animating card's face where its SVars live.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty()) {
+            continue;
+        }
+        auto *holderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *holder = table ? table->getCard(buff.targetCardId) : nullptr;
+        const auto lookup = library.find(buff.sourceName);
+        if (!holder || holder->getFaceDown() || !serverrules::exists(holder) || !lookup) {
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : buff.addDamageLines) {
+            if (!grantor.svars.contains(name)) {
+                continue;
+            }
+            const rules::ReplacementSpec spec =
+                rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
+                !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            ++hits;
+            out.holder = holder;
+            out.holderController = holderPlayer;
+            out.body = spec.damageBody;
+            out.spec = spec;
+            out.effectId = -1;
         }
     }
     // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
