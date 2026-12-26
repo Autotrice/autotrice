@@ -452,13 +452,13 @@ public:
     /// gates stay in doStartGameIfReady. @p keep is a restart: seats stay as they are, no d20, the activator goes
     /// first, and the kept cards enter the activator's battlefield as new objects. nullptr is an ordinary start.
     void beginNewGame(const RestartRequest *keep);
-    /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
-    /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
+    /// Asks for a restart once the current command is over: runs from the epilogue, whatever is still on the stack or
+    /// asked (CR 727.1: the old game is over). The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
     /// Drops a request that has not run (undo of the effect that made it); does nothing once it has run.
     void cancelRestart();
     bool hasPendingRestart() const;
-    /// Whether the pending restart may run now: the stack is empty and no resolve waits.
+    /// Whether a restart is asked for that runs as soon as the current command is over.
     bool restartReady() const;
     /// Runs the pending restart when it is ready; true when it ran. Call only once a command is over (its undo scope
     /// finished and journaled), never from inside one: the restart resets the resolve history the scope diffs against.
