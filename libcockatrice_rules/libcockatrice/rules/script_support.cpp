@@ -1618,6 +1618,12 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
         }
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
+        // Branch arm can send the remembered cards to hand or the library bottom
+        if (link.api == QLatin1String("ChangeZoneAll") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+            return !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+        }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
                link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") &&
