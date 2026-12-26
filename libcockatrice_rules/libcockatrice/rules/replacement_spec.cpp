@@ -1822,9 +1822,9 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
-                                           "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent",
-                                           "Layer"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken", "EffectOnly",
+                                           "ReplaceWith", "Description", "Secondary",  "ValidPlayer",
+                                           "Optional",    "IsPresent",   "Layer"};
     // t8-438a: an Effect's line (Crafty Cutpurse) lives in the Command zone; only a controller change is read there.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool commandZone = zones == QLatin1String("Command");

@@ -32,8 +32,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -285,9 +285,7 @@ TEST(T8438aTokenReplaceControllerParse, ReplaceControllerIsATokenLineAndStrictAb
     using rules::ReplacementSpec;
     rules::CardFace face;
     face.svars.insert("R", "DB$ ReplaceToken | Type$ ReplaceController | NewController$ You");
-    auto parse = [&](const QString &line) {
-        return ReplacementSpec::parse(face, rules::ScriptAbility::parse(line));
-    };
+    auto parse = [&](const QString &line) { return ReplacementSpec::parse(face, rules::ScriptAbility::parse(line)); };
     const ReplacementSpec spec = parse("Event$ CreateToken | ActiveZones$ Command | ValidToken$ Card.OppCtrl | "
                                        "ReplaceWith$ R | Layer$ Control");
     EXPECT_EQ(spec.kind, ReplacementSpec::TokenAmountLine);

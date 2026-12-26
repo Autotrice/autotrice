@@ -331,9 +331,9 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (const serverrules::EffectReplacementSource &source :
                  serverrules::effectReplacementSources(players.first()->getGame(), library)) {
                 for (const rules::ScriptAbility &r : source.lines) {
-                    if (const QString why = considerController(rules::cachedReplacementSpec(*source.face, r),
-                                                               source.card->getName(), source.controller,
-                                                               requestedOwner == source.controller);
+                    if (const QString why =
+                            considerController(rules::cachedReplacementSpec(*source.face, r), source.card->getName(),
+                                               source.controller, requestedOwner == source.controller);
                         !why.isEmpty()) {
                         return why;
                     }

@@ -14534,7 +14534,8 @@ QString runResolveSegment(SegmentContext &seg,
             for (Server_Player *plannedOwner : tokenOwners) {
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
-                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's control.
+                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's
+                // control.
                 bool askingToken = false;
                 Server_Player *movedTo = nullptr;
                 if (const QString reason =
