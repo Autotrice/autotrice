@@ -1647,6 +1647,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             list.append(facts);
         }
         board.remembered = list;
+        QList<int> handOwners; // T8-610
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (zone && zone->getName() == QLatin1String(ZoneNames::HAND) && zone->getPlayer()) {
+                handOwners.append(zone->getPlayer()->getPlayerId());
+            }
+        }
+        board.rememberedHandOwnerIds = handOwners;
         board.rememberedAmount = ctx.remembered->amount;
         // Forge's remembered set holds the iteration player too (RepeatEach over players, a Discard's
         // RememberDiscardingPlayers): `Count$RememberedSize` counts it. A cleared set has neither.
