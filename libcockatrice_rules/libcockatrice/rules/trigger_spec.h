@@ -195,6 +195,8 @@ struct TriggerSpec
     /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
     /// first upkeep"): the event player must not be one the source remembers.
     bool playerNotRemembered = false;
+    /// FacesDilemma: `Random$ True`, only a dilemma whose modes were chosen at random.
+    bool randomOnly = false;
     /// Taps triggers: `Attacker$ True` only when the tap came from declaring the permanent an attacker, `False` only
     /// when it did not (1 / -1); 0 for either.
     int tapAttacker = 0;
