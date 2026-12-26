@@ -955,6 +955,11 @@ struct ReplacementSpec
         QStringList choices;
         /// Choice: `Defined$ Opponent` (Tribute): an opponent of the controller answers, not the controller.
         bool opponentChooses = false;
+        /// Choice of a type (`DB$ ChooseType`, Banner of Kinship): the `SubAbility$ PutCounter | ETB$ True` that
+        /// follows it puts @ref chooseCounterAmount (a `Count$Valid ...` SVar text) counters of @ref chooseCounterType
+        /// on the card once the type is chosen. Both are empty when nothing follows.
+        QString chooseCounterType;
+        QString chooseCounterAmount;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
