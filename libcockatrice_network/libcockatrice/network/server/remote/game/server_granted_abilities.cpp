@@ -278,8 +278,50 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, name, uncertain, stamp});
         }
         for (const QString &name : grantor.grant.replacements) {
-            result.append(
-                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain, stamp});
+            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain,
+                           stamp, grantor.source});
+        }
+    }
+    return result;
+}
+
+QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
+                                              const rules::CardFacts &facts,
+                                              const Server_Player *controller,
+                                              int ownerId) const
+{
+    QList<GrantedStatic> result;
+    if (grantors.isEmpty() || !replacementLines || entering->getFaceDown()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, entering);
+    for (const Grantor &grantor : grantors) {
+        if (grantor.source == entering) {
+            continue; // a permanent grants nothing before it is on the battlefield
+        }
+        const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
+        bool uncertain = grantor.uncertain;
+        if (grantor.grant.condition.conditional) {
+            const rules::Match gate = walk.gate(outer, grantor.grant.condition);
+            if (gate == rules::Match::No) {
+                continue;
+            }
+            uncertain = uncertain || gate == rules::Match::Unknown;
+        }
+        rules::CardFacts judged = facts;
+        judged.youControl = controller == grantor.player;
+        judged.isSource = false;
+        judged.ownerKnown = ownerId >= 0;
+        judged.ownerId = ownerId;
+        judged.youOwn = ownerId >= 0 && grantor.player && ownerId == grantor.player->getPlayerId();
+        const rules::Match match = grantor.grant.affected.matches(judged);
+        if (match == rules::Match::No) {
+            continue;
+        }
+        uncertain = uncertain || match == rules::Match::Unknown;
+        for (const QString &name : grantor.grant.replacements) {
+            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain,
+                           0, grantor.source});
         }
     }
     return result;
