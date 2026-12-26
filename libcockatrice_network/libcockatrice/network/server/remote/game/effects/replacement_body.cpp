@@ -1430,7 +1430,14 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                         prompt.options.append(option);
                     }
                     QStringList keys;
-                    if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    if (!ctx.ask) {
+                        // No way to put the question (non-combat card damage): don't prevent the damage and
+                        // sacrifice nothing.
+                        return refuse(request, link.api,
+                                      QStringLiteral("this sacrifice needs a choice the server can't ask here; "
+                                                     "resolve it by hand"));
+                    }
+                    if (!ctx.ask(prompt, keys)) {
                         break; // the resolver reports the question; this plan is redone with the answer
                     }
                     picked.clear();

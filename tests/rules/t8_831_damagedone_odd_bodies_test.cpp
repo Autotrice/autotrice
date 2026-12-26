@@ -43,6 +43,11 @@ TEST(T8831Odd, SacrificeThatManyStillRefusesWhatTheHandlerCannotJudge)
     QString other = QString::fromLatin1(kDralnu);
     other.replace(QStringLiteral("SacValid$ Permanent"), QStringLiteral("SacValid$ Permanent.YouDontCtrl"));
     EXPECT_NE(checkSupport(CardScript::parse(other).faces[0]).vetoReasons.size(), 0);
+    for (const char *typed : {"Creature", "Land", "Artifact", "Enchantment", "Creature.YouCtrl"}) {
+        QString t = QString::fromLatin1(kDralnu);
+        t.replace(QStringLiteral("SacValid$ Permanent"), QStringLiteral("SacValid$ ") + QString::fromLatin1(typed));
+        EXPECT_NE(checkSupport(CardScript::parse(t).faces[0]).vetoReasons.size(), 0) << typed;
+    }
     QString random = QString::fromLatin1(kDralnu);
     random.replace(QStringLiteral("Amount$ X"), QStringLiteral("Amount$ X | Random$ True"));
     EXPECT_NE(checkSupport(CardScript::parse(random).faces[0]).vetoReasons.size(), 0);

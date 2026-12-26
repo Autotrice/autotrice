@@ -3765,8 +3765,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // many of their own permanents through the sacrifice handler; the count is the damage the line replaces.
         static const QSet<QString> pickKeys = {"Defined",    "SacValid",         "Amount",
                                                "SubAbility", "SpellDescription", "StackDescription"};
-        static const QRegularExpression pickable(
-            QStringLiteral("^(Permanent|Creature|Land|Artifact|Enchantment)(\\.YouCtrl)?$"));
+        // Only untyped permanents: the body offers every sacrificable permanent, so a type selector isn't filtered.
+        static const QRegularExpression pickable(QStringLiteral("^Permanent(\\.YouCtrl)?$"));
         const QString sacValid = link.param(QStringLiteral("SacValid")).trimmed();
         if (sacValid != QLatin1String("Self")) {
             return onlyKeys(link, pickKeys) && pickable.match(sacValid).hasMatch() &&

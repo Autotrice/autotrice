@@ -302,3 +302,20 @@ TEST_F(T8831SacTest, UndoPutsTheSacrificedPermanentsBack)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 }
+
+TEST_F(T8831SacTest, MorePermanentsThanDamageNeverPreventsTheDamageWhileSacrificingNothing)
+{
+    startGame();
+    Server_Card *lich = put(players[0], "Test Lich");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    GameEventStorage ges;
+    bolt(players[1], lich, ges);
+    const int sacrificed = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    const bool lichSurvives = zone(players[0], ZoneNames::TABLE)->getCards().contains(lich);
+    // Either the controller is asked to pick three (nothing moved yet, the Lich still there) or the resolve is left
+    // to the players with the damage dealt; never "no damage and nothing sacrificed" with the spell resolved.
+    EXPECT_TRUE(sacrificed == 3 || !lichSurvives || zone(players[1], ZoneNames::STACK)->getCards().size() > 0)
+        << noticeText(ges).toStdString();
+}
