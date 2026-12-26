@@ -8,10 +8,10 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
-#include "game/server_play_permissions.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -41,14 +41,14 @@
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -385,7 +385,6 @@ protected:
     }
 };
 
-
 /// Brokkos in the graveyard, then moved to the stack the way a cast from there does.
 #define CAST_FROM_GRAVE(spell, p)                                                                                      \
     Server_Card *spell = put(p, "Test Brokkos", ZoneNames::GRAVE);                                                     \
@@ -458,7 +457,6 @@ TEST_F(T8849PlayAndLookTest, TheGraveyardMutateSpellMergesOverTheHostAndUndoSepa
     ASSERT_NE(back, nullptr);
     EXPECT_TRUE(back->isMutateCast());
 }
-
 
 } // namespace
 
