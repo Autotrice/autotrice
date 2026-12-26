@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
+#include "server_life_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -96,7 +97,10 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  int graveCommitted = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
-        return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
+        // CR 119.4/119.8: a life payment needs life that can change; not a cast/activate cost, so Angel of Jubilation
+        // style locks don't apply.
+        return payer->hasLifeCounter() &&
+               serverrules::payableLife(payer, rules::LifePayment::NotACost) >= part.amount;
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         // t8-317: half your life rounded up is always payable while you have a life total.
