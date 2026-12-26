@@ -4416,9 +4416,9 @@ struct ChainFlow
     /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
     bool untalliedDamage = false; ///< an earlier link deals damage the resolver's own damage tally leaves out
-    bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
+    bool remembers = false;       ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool votedObjects = false;    ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false;    ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -6367,7 +6367,8 @@ void checkChain(const CardFace &face,
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
-    const QString sub = ability.param(QStringLiteral("SubAbility"));
+    // A RepeatEach whose trailing SubAbility$ is its own RepeatSubAbility$ ends with the loop (checked as its body).
+    const QString sub = trailingSubAbilityIsLoopBody(ability) ? QString() : ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
     noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -6785,7 +6786,8 @@ bool staticChainAsksNothing(const CardFace &face,
 {
     static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
                                        "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
-                                       "Cleanup",    "Bookkeeping", "StoreSVar",  "Reveal",    "ImmediateTrigger"};
+                                       "Cleanup",    "Bookkeeping", "StoreSVar",  "Reveal",    "ImmediateTrigger",
+                                       "AddTurn"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -9866,14 +9868,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Dredge.shape"));
             }
         } else if (entry.family == QLatin1String("Assist")) {
-            // CR 702.132: another player pays up to the generic part of the cost. CostPayer pays from one player's
-            // pool only (no second payer, no prompt to the other player), so the line is recognised here and the server
-            // refuses auto-pay for it (kCostKeywords in server_mana.cpp); checkKeywords itself is informational.
+            // CR 702.132: another player pays up to the generic part of the cost. CostPayer asks the caster for the
+            // player and that player for the amount (KW-ASSIST), then pays their share from their own pool.
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Assist")) {
                 entry.reasons.append(QStringLiteral("keyword:Assist.shape"));
             }
-            entry.reasons.append(QStringLiteral("keyword:Assist.payment"));
         } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
             // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
             entry.recognised = true;

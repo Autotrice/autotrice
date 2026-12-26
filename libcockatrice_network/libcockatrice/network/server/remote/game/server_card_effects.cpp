@@ -4378,7 +4378,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         return;
     }
     auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
-        const QString sub = fromLink.param(QStringLiteral("SubAbility"));
+        // A RepeatEach whose SubAbility$ is its own RepeatSubAbility$ ran it in the passes; nothing follows the loop.
+        const QString sub =
+            rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : fromLink.param(QStringLiteral("SubAbility"));
         if (!sub.isEmpty() && !halted && !state.noFollowSubs) {
             // SPLICE: a link of a spliced card reads that card's SVars too.
             const QString subText =
@@ -12836,6 +12838,15 @@ QString runResolveSegment(SegmentContext &seg,
                         for (const Server_Card *held : outcome.remembered) {
                             request.seededRemembered.append(const_cast<Server_Card *>(held));
                         }
+                        // t8-438d: and the number it was given (`SetChosenNumber$`), read as `Count$ChosenNumber`. The
+                        // draw gate retires the Effect after the body, so the body's own tail link is left out.
+                        for (const EffectStatic &held : game->getEffectStatics()) {
+                            if (held.id == outcome.effectId) {
+                                request.seededChosenNumber = held.chosenNumber;
+                                break;
+                            }
+                        }
+                        request.effectRetiredByCaller = true;
                     }
                     request.usedReplacements = &dctx.usedReplacements;
                     request.chainUse = &chainUse;
