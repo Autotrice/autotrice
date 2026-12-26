@@ -193,7 +193,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Prevent all combat damage that would be dealt to and dealt by CARDNAME.)", K::Read);
     add(R"(MayEffectFromOpeningDeck)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Fortify)", K::Read);
-    add(R"(Double agenda)", K::Partly, R"(the server picks the secret names; only the first is read by NamedCard)");
+    add(R"(Double agenda)", K::Read);
     add(R"(Decayed)", K::Read);
     add(R"(CARDNAME must be blocked by two or more creatures if able.)", K::Read);
     add(R"(CARDNAME must be blocked by exactly one creature if able.)", K::Read);

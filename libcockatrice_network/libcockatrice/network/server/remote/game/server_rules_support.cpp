@@ -4031,6 +4031,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
         facts.sourceChosenName = source->getChosenName();
+        facts.sourceChosenNames = source->getChosenNames();
         facts.sourceChosenModeKnown = true;
         facts.sourceChosenMode = source->getChosenMode();
         facts.chosenCardKnown = true;

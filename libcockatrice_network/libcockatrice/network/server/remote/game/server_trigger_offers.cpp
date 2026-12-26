@@ -1705,6 +1705,7 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                context.spell.card.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 // t8-765: `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
                 // The context is reused across watchers, so reset it for each one.
                 context.spell.card.chosenEvenOdd.reset();
@@ -1971,6 +1972,7 @@ void offerTriggers(Server_Game *game,
                 // `Creature.NamedCard`: the name the trigger's own source chose (Adriana's Valor, Hidden agenda).
                 context.facts.sourceChosenKnown = watcher.card != nullptr;
                 context.facts.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                context.facts.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());

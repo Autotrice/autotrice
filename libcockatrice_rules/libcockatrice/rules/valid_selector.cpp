@@ -4438,9 +4438,23 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("NamedCard")) {
             // E7: the card bears the name its source stored; with nothing named it matches nothing, and with no source
             // to read it stays Unknown (never "every card").
-            m = !card.sourceChosenKnown           ? Match::Unknown
-                : card.sourceChosenName.isEmpty() ? Match::No
-                                                  : namedMatch(card, card.sourceChosenName);
+            if (!card.sourceChosenKnown) {
+                m = Match::Unknown;
+            } else if (card.sourceChosenName.isEmpty()) {
+                m = Match::No;
+            } else {
+                // Double agenda: the card bears any one of the stored names.
+                m = namedMatch(card, card.sourceChosenName);
+                for (const QString &other : card.sourceChosenNames) {
+                    if (m == Match::Yes) {
+                        break;
+                    }
+                    const Match more = namedMatch(card, other);
+                    if (more != Match::No) {
+                        m = more;
+                    }
+                }
+            }
         } else if (prop == QLatin1String("ChosenCard") || prop == QLatin1String("ChosenCardStrict")) {
             // `ChosenCardStrict` is the identity test: the card itself, not another card with its name.
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::Yes : Match::No;
