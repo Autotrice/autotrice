@@ -56,6 +56,7 @@
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -226,7 +227,9 @@ public:
         ce.controllerId = takerId;
         ce.kind = ControlEffect::Kind::Resolution;
         ce.baselineControllerId = holderId;
-        if (untilEndOfTurn) {
+        if (untilEndOfCombat) {
+            ce.duration = serverrules::Duration::endOfCombat();
+        } else if (untilEndOfTurn) {
             ce.duration = endsAtPlayerTurn >= 0
                               ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
                               : serverrules::Duration();
@@ -308,6 +311,10 @@ public:
     {
         endsAtPlayerTurn = playerId;
     }
+    void setUntilEndOfCombat()
+    {
+        untilEndOfCombat = true;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
@@ -317,6 +324,7 @@ private:
     bool reattached = false;
     QVariantList reattachedChildren;
     int endsAtPlayerTurn = -1;
+    bool untilEndOfCombat = false;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -488,6 +496,12 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QList<EffectTarget> subjects;
+        if (spec.defined == QLatin1String("Self") &&
+            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+             (ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)))) {
+            return {}; // the source has left the battlefield: nothing is exchanged (CR 701.12a)
+        }
         if (!spec.defined.isEmpty()) {
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
@@ -495,7 +509,8 @@ public:
                 return reason;
             }
         }
-        if (ctx.targeted) {
+        // A Remembered pair with no ValidTgts$ of its own ignores what an earlier link of the chain targeted.
+        if (ctx.targeted && !spec.validTgts.isEmpty()) {
             subjects.append(ctx.targets);
         }
         if (!ctx.caster) {
@@ -507,7 +522,7 @@ public:
         Server_Card *cards[2] = {subjects[0].card, subjects[1].card};
         Server_Player *holders[2] = {subjects[0].controller, subjects[1].controller};
         for (int i = 0; i < 2; ++i) {
-            if (!holders[i] || cards[i]->getParentCard() || cards[i]->isOfferedTrigger()) {
+            if (!holders[i] || cards[i]->isOfferedTrigger()) {
                 return {};
             }
             Server_CardZone *table = tableOf(holders[i]);
@@ -562,10 +577,19 @@ public:
             }
         }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[1], holders[0], cards[0], false, false,
-                                                               QStringList(), sourceName));
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
-                                                               QStringList(), sourceName));
+        // An attached Aura / Equipment changes hands with its permanent unattached (CR 303.4e, 301.5d); undo is refused
+        // only once the attachments differ from those recorded here, as in the single-card take.
+        for (int i = 0; i < 2; ++i) {
+            auto effect = std::make_shared<GainControlEffect>(ctx.game, holders[1 - i], holders[i], cards[i], false,
+                                                              false, QStringList(), sourceName);
+            if (cards[i]->getParentCard()) {
+                effect->setReattached();
+            }
+            for (Server_Card *child : cards[i]->getAttachedCards()) {
+                effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
+            out.effects.append(effect);
+        }
         if (spec.rememberExchanged && ctx.remembered) {
             // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
             ctx.remembered->produced = true;
@@ -654,15 +678,25 @@ public:
             }
             return effect;
         };
-        if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
+        if (!massTake && !spec.toOwner && !spec.randomPlayer && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = massTake                                        ? 0
+        const int towardTaker = massTake || spec.randomPlayer                   ? 0
                                 : !spec.toOwner && *ctx.remembered->chosenRight ? 1
                                                                                 : int(seats.size()) - 1;
+        // `ChangeController$ Random`: the draw is among the players still in the game.
+        QList<Server_Player *> randomSeats;
+        for (Server_Player *seat : seats) {
+            if (!seat->getConceded()) {
+                randomSeats.append(seat);
+            }
+        }
+        if (spec.randomPlayer && (randomSeats.isEmpty() || !rng)) {
+            return QStringLiteral("no player can be drawn at random here; change control by hand");
+        }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
@@ -700,6 +734,8 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
                 // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
@@ -712,7 +748,10 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
-                Server_Player *taker = massTake ? massTaker : seats[(i + towardTaker) % seats.size()];
+                Server_Player *taker = massTake ? massTaker
+                                       : spec.randomPlayer
+                                           ? randomSeats.at(int(rng->rand(0, int(randomSeats.size()) - 1)))
+                                           : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
                         // Already the taker's: no change of control, but "untap them" and "they gain haste until end
@@ -729,6 +768,10 @@ public:
                     if (hasTimedOrWhileSourceResolution(ctx.game, card, &whileSource, &turnBound)) {
                         return QStringLiteral("%1 is already under another change of control; take it by hand")
                             .arg(nameOf(card));
+                    }
+                } else if (spec.randomPlayer) {
+                    if (taker == holder) {
+                        continue; // drawn its own controller: nothing changes
                     }
                 } else if (spec.toOwner) {
                     // findOwner also objects to attachments, which are handled natively, so only the player is read.
@@ -928,6 +971,7 @@ public:
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
         const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
+        const bool untilEndOfCombat = spec.duration == rules::ControlSpec::Duration::UntilEndOfCombat;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -982,7 +1026,7 @@ public:
             bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
                 hasTimedOrWhileSourceResolution(ctx.game, card, &entryIsWhileSource, &entryTurnBound) &&
-                (entryTurnBound || untilNextTurnEnd ||
+                (entryTurnBound || untilNextTurnEnd || untilEndOfCombat ||
                  (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
@@ -993,6 +1037,9 @@ public:
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
                                                               ctx.spell ? ctx.spell->getName() : QString());
+            if (untilEndOfCombat) {
+                effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
+            }
             if (untilNextTurnEnd) {
                 if (!ctx.caster) {
                     return QStringLiteral("the player whose turn ends this is not known here; change control by hand");

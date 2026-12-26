@@ -7,6 +7,7 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -55,10 +56,14 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // plain Manifest and Cloak read it: dread, Incubate, filtered rememberings and every other form stay manual.
     // Cloak also names its default source (`Defined$ TopOfLibrary`), which is the same as no Defined$.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    // ACTING-PLAYER: `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) manifests the top card of P's
-    // library; the handler reads it as `DefinedPlayer$ P`.
+    // ACTING-PLAYER: with `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) the caster manifests the top card
+    // of P's library. Only that one card, for the caster: another manifester, a target or an amount stays manual.
     if ((ability.api == QLatin1String("Manifest") || cloak) && !PlayerSpec::topOfLibraryPlayer(defined).isEmpty()) {
-        allowed.insert(QStringLiteral("Defined"));
+        if (!ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("DefinedPlayer"), QStringLiteral("You")).trimmed() == QLatin1String("You") &&
+            ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+            allowed.insert(QStringLiteral("Defined"));
+        }
     } else if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
         allowed.insert(QStringLiteral("Defined"));
     } else if (cloak && defined == QLatin1String("TopOfLibrary")) {
@@ -68,7 +73,37 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         // permanent's controller). Only a form naming one player is read; the server plans the Incubator for them.
         allowed.insert(QStringLiteral("Defined"));
     }
+    // CHOICE-ZONE: `Choices$ Card.YouCtrl (or Card.YouOwn) | ChoiceZone$ Hand` on a plain Manifest picks cards
+    // of the caster's own hand (Scroll of Fate); the handler asks the hand's owner and manifests the picks. A
+    // trailing filter narrows the pool; an unsupported term is reported as `valid:`.
+    const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+    const auto namesOwnHand = [](const QString &value) {
+        for (const QString &base : {QStringLiteral("Card.YouCtrl"), QStringLiteral("Card.YouOwn")}) {
+            if (value == base || value.startsWith(base + QLatin1Char('+'))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // Cloak's `Choices$` names the hand without a `ChoiceZone$` (Vannifar); Manifest writes it out.
+    const QString choiceZone = ability.param(QStringLiteral("ChoiceZone")).trimmed();
+    const bool handChoices =
+        (ability.api == QLatin1String("Manifest") || cloak) && namesOwnHand(choices) &&
+        (choiceZone == QLatin1String("Hand") || (cloak && !ability.has(QStringLiteral("ChoiceZone")))) &&
+        !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
+        !ability.has(QStringLiteral("Defined"));
+    if (handChoices) {
+        allowed.insert(QStringLiteral("Choices"));
+        if (ability.has(QStringLiteral("ChoiceZone"))) {
+            allowed.insert(QStringLiteral("ChoiceZone"));
+        }
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (handChoices) {
+        for (const QString &part : ValidSelector::parse(choices).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
     // CLOAK-TAPPED: a flag (True taps the cloaked card); any other value is not read.
     const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
     if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&
@@ -93,7 +128,18 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
-        if (ability.api == QLatin1String("Incubate") || !(players.contains(who) || who == QLatin1String("Targeted"))) {
+        // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
+        // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
+        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+        const bool ofRemembered =
+            !ability.has(QStringLiteral("ValidTgts")) &&
+            (kind == PlayerSpec::Kind::RememberedController || kind == PlayerSpec::Kind::RememberedOwner) &&
+            !PlayerSpec::parse(who).negated;
+        // T8-815: "the exiled card's owner": the players with a card in exile that the source exiled.
+        const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
+                                        !ability.has(QStringLiteral("ValidTgts"));
+        if (ability.api == QLatin1String("Incubate") ||
+            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered || ofExiledWithSource)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

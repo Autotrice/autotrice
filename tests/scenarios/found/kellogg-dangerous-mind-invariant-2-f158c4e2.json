@@ -1,0 +1,164 @@
+{
+    "cards": [
+        "Kellogg, Dangerous Mind",
+        "Plains",
+        "Forest",
+        "Island",
+        "Swamp",
+        "Mountain"
+    ],
+    "name": "kellogg-dangerous-mind-invariant-2-f158c4e2",
+    "origin": "found by sim_runner --probe-card \"Kellogg, Dangerous Mind\" --policy alt --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table (44 non-token cards, started with 43)\n  A.table: Plains#32(T), Plains#28, Plains#34, Plains#30, Isla)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Kellogg, Dangerous Mind"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Kellogg, Dangerous Mind",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Kellogg, Dangerous Mind",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Kellogg, Dangerous Mind",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Kellogg, Dangerous Mind",
+            "do": "resolve"
+        },
+        {
+            "card": "Kellogg, Dangerous Mind",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "tokens": [
+        "c_a_treasure_sac"
+    ],
+    "xfail": "f158c4e2 invariant:2 (Kellogg, Dangerous Mind): card conservation: seat A: extra Kellogg, Dangerous Mind in A.table ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, ..."
+}

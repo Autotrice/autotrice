@@ -59,8 +59,10 @@ TEST(ReblameDotlessParams, TokenParamsNameToken)
 {
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | AtEOT$ Library"),
               QStringList{QStringLiteral("token-param:Token.AtEOT")});
-    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenPower$ 3"),
-              QStringList{QStringLiteral("token-param:Token.TokenToughness")});
+    // One side alone is read since #3032: the token script prints the other (Urabrask's Forge, `*/1`).
+    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{});
+    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenBlocking$ Targeted"),
+              QStringList{QStringLiteral("token-param:Token.TokenBlocking")});
     // XMin$/XMax$ became generic link keys in #1865 (checkParams judges them for every API), so the Token reader no
     // longer names them; two keys it still refuses show that each reason names the API.
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | XMin$ 1 | XMax$ 3"), QStringList{});

@@ -45,6 +45,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -169,6 +170,16 @@ const char *kScripts[][2] = {
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ 1 | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    // Mundungu's cost, and mana with a sacrifice: the targeted spell's controller pays both or neither.
+    {"snublife", "Name:Test Snublife\nManaCost:1 U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 1 PayLife<1>\n"},
+    {"snubland", "Name:Test Snubland\nManaCost:1 U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 1 Sac<1/Land>\n"},
+    // Chain Lightning's own lines: the target may pay to copy the spell.
+    {"chain", "Name:Test Chain\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SubAbility$ DBCopy\n"
+              "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Parent | Controller$ TargetedOrController | UnlessPayer$ "
+              "TargetedOrController | UnlessCost$ R R | UnlessSwitched$ True | MayChooseTarget$ True\n"},
     // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
     {"parent", "Name:Test Parent\nManaCost:1 G\nTypes:Sorcery\n"
                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDrain\n"
@@ -273,6 +284,29 @@ const char *kScripts[][2] = {
                  "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Card.TriggeredSource> | "
                  "UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    // t8-321: a cost priced from the card an earlier link remembered (Flash's "pay its mana cost reduced by {2}").
+    {"flasher", "Name:Test Flasher\nManaCost:U\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
+                "RememberChanged$ True | SubAbility$ DBPay\n"
+                "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"flasheropt", "Name:Test Flasheropt\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
+                   "TargetMin$ 0 | TargetMax$ 1 | RememberChanged$ True | SubAbility$ DBPay\n"
+                   "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                   "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // t8-321 (Flash): a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
+    {"flashhand", "Name:Test Flashhand\nManaCost:R\nTypes:Instant\n"
+                  "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                  "ChangeNum$ 1 | RememberChanged$ True | SubAbility$ DBSac\n"
+                  "SVar:DBSac:DB$ SacrificeAll | Defined$ Remembered | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                  "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bigbear", "Name:Test Bigbear\nManaCost:3 G\nTypes:Creature Bear\nPT:3/3\n"},
+    {"nocostbear", "Name:Test Nocostbear\nTypes:Creature Bear\nPT:1/1\n"},
+    {"freebear", "Name:Test Freebear\nManaCost:no cost\nTypes:Creature Bear\nPT:1/1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -298,7 +332,9 @@ std::string makeDeck()
           "Abandon Attachments", "Crypt Lurker",    "Test Subsa",        "Test Subsb",      "Test Subsc",
           "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
           "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
-          "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner"}) {
+          "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner",
+          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear",   "Test Nocostbear",
+          "Test Flashhand"}) {
         deck.addCard(name, "main");
     }
     // #2351
@@ -310,7 +346,8 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     // #2783
-    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless"}) {
+    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless", "Test Chain",
+                             "Test Snublife", "Test Snubland"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -504,6 +541,19 @@ protected:
         return send(from, command);
     }
 
+    Response::ResponseCode graveArrowCmd(Server_Player *from, Server_Card *source, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(from->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_target_card_id(target->getId());
+        return send(from, command);
+    }
+
     static int countIn(Server_Player *player, const char *zoneName, const QString &name)
     {
         int n = 0;
@@ -652,7 +702,10 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     // G9b: PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").hasPart);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
+    // t8-320: the trigger's own player controls the permanent the trigger is on, and the server pays the sacrifice
+    // only while the source is on the payer's battlefield.
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ Player.Opponent").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
     // t5b-cost-unless: one part plus mana is one whole cost too: the mana from the pool and the life through its link.
     spec = parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You");
@@ -800,7 +853,7 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessPayingSpendsXAndUndoReturnsIt)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 5);
 }
 
-TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolDeductsNothing)
+TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolAsksAgain)
 {
     startGame();
     Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
@@ -817,8 +870,13 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolDeductsNothing)
     GameEventStorage ges;
     ResponseContainer rc2(0);
     ASSERT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
-    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the pool can't cover X: paid by hand";
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the pool can't cover X: asked again";
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "nothing is taken";
     EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "not paid: countered";
 }
 
 TEST_F(UnlessPaysTest, VariableUnlessOfZeroAsksNothingAndCountsAsPaid)
@@ -863,6 +921,90 @@ TEST_F(UnlessPaysTest, VariableUnlessForTheCasterAsksTheCasterForX)
     ResponseContainer rc2(0);
     ASSERT_EQ(players[0]->cmdPromptResponse(decline, rc2, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatRemembersIt)
+{
+    // t8-321 (Flash): the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
+    // happen.
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, bear), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("{1}{G}"))) << pending->spec.text.toStdString();
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing happens before the answer";
+    ASSERT_TRUE(answer(players[0], 1)); // decline
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromAHandCardPutOntoTheBattlefieldSacrificesItWhenDeclined)
+{
+    // t8-321 (Flash): the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
+    // so declining the {1}{G} sacrifices it instead of refusing as "not on the battlefield".
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Flashhand", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    for (int guard = 0;
+         guard < 4 && game->getPendingResolve() && game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+         ++guard) {
+        ASSERT_TRUE(answer(players[0], 0));
+    }
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("{1}{G}"))) << pending->spec.text.toStdString();
+    ASSERT_TRUE(answer(players[0], 1)); // decline
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithNoManaCostCountsAsDeclinedWithoutAsking)
+{
+    // CR 118.6: a card with no mana cost has no cost to pay, so the caster can't pay and the effect happens.
+    startGame();
+    Server_Card *bear = place(players[0], "Test Freebear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, bear), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing is owed, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithAnEmptyManaCostCountsAsDeclinedWithoutAsking)
+{
+    // CR 118.6: a script with no `ManaCost:` line (a token, an animated land) has no mana cost, so it can't be paid
+    // for.
+    startGame();
+    Server_Card *land = place(players[0], "Test Nocostbear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, land), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing is owed, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardAsksNothingWhenNoCardWasChosen)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Flasheropt", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    resolveCmd(players[0], spell);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no card, so no cost to price";
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing was owed: the payer has paid";
 }
 
 TEST_F(UnlessPaysTest, UnreadableVariableAmountStaysManual)
@@ -1755,6 +1897,144 @@ TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4) << "one undo unit: the mana comes back";
 }
 
+// #3621: a "pay" without the mana used to count as paid when the payer is the target's controller, so the spell was
+// saved for free. It is asked again, and only mana that was taken saves the spell.
+TEST_F(UnlessPaysTest, CounterUnlessPayingWithAnEmptyPoolAsksAgainAndThenTakesTheMana)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *leak = place(players[0], "Test Leak", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], leak, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], leak), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the mana was not there: asked again";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1) << "nothing has happened yet";
+
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(4));
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the 3 is taken once";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1);
+}
+
+// #3621: mana and life are one cost: short of the mana, the life is not lost either.
+TEST_F(UnlessPaysTest, CounterUnlessManaAndLifeTakesNeitherWhileTheManaIsMissing)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snublife", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    const int life = lifeOf(players[1]);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again";
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[1]), life) << "no life for a cost that was not paid";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(1));
+    ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[1]), life - 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[1]), life);
+}
+
+// #3621: the mana is read before the sacrifice, so the land that made the mana can still be the one sacrificed.
+TEST_F(UnlessPaysTest, CounterUnlessTheLandTappedForTheManaCanAlsoBeSacrificed)
+{
+    startGame();
+    Server_Card *forest = place(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubland", ZoneNames::STACK);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again";
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Forest"), 1) << "nothing is sacrificed without the mana";
+
+    GameCommand tap;
+    auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+    tapMana->set_card_id(forest->getId());
+    tapMana->set_ability_index(0);
+    ASSERT_EQ(send(players[1], tap), Response::RespOk) << "they may tap mana while the question is open";
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 0) << "the mana is taken";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Forest"), 1) << "and the same land is sacrificed";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the tapped mana is back in the pool";
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Forest"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Snubland"), 1);
+}
+
+// Chain Lightning: without {R}{R} the targeted player gets no copy, however often they answer "pay".
+TEST_F(UnlessPaysTest, CopyForTheTargetedPlayerHappensOnlyWhenTheManaIsTaken)
+{
+    startGame();
+    Server_Card *chain = place(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_NE(chain, nullptr);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(chain->getId());
+    arrow->set_target_player_id(players[1]->getPlayerId());
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    const int life = lifeOf(players[1]);
+    const int red = ManaTapper::counterIdFor(players[1], QLatin1Char('R'));
+    ASSERT_GE(red, 0);
+
+    ASSERT_EQ(resolveCmd(players[0], chain), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again, not copied for free";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0);
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0) << "declined: no copy";
+    EXPECT_EQ(lifeOf(players[1]), life - 3) << "the damage happens either way";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), life);
+    ASSERT_EQ(countIn(players[0], ZoneNames::STACK, "Test Chain"), 1);
+    EXPECT_TRUE(players[1]->getCounters().value(red)->setCount(2));
+    ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(red)->getCount(), 0) << "{R}{R} is taken";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 1) << "paid: they get the copy";
+    EXPECT_EQ(lifeOf(players[1]), life - 3);
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(red)->getCount(), 2) << "one undo takes it all back";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Chain"), 0);
+    EXPECT_EQ(lifeOf(players[1]), life);
+}
+
 TEST_F(UnlessPaysTest, CounterUnlessWithoutAutomationAsksNothing)
 {
     startGame(false);
@@ -2010,6 +2290,7 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
     Server_Card *victim2 = place(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *counter2 = place(players[0], "Test Subsd", ZoneNames::STACK);
     ASSERT_EQ(stackArrowCmd(players[0], counter2, players[1], victim2), Response::RespOk);
+    EXPECT_TRUE(players[1]->getCounters().value(ManaTapper::counterIdFor(players[1], QLatin1Char('G')))->setCount(3));
     ASSERT_EQ(resolveCmd(players[0], counter2), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";

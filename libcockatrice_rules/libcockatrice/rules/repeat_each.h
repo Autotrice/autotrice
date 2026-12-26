@@ -18,6 +18,9 @@ namespace rules
 /// writes `RepeatEachPlayer:<player id>` into each iteration's links.
 /// Not a Forge name on purpose: Forge's own `Defined$ RememberedPlayer` outside a RepeatEach has no player to resolve.
 constexpr const char *kRememberedPlayer = "RepeatEachPlayer";
+/// Written by RepeatEachPlan::instantiate() on an Effect link of a `NextTurnForEachPlayer$` loop: the player whose next
+/// turn the effect lasts through (it does nothing before that turn begins).
+constexpr const char *kStartsOnTurnOf = "__StartsOnTurnOf";
 
 /// `Defined$` value naming the controller of the card a RepeatEach over cards is on (`RememberedController`). The
 /// plan writes it into the chain; RepeatEachPlan::instantiateCard() turns it into `RepeatEachPlayer:<controller id>`.
@@ -78,9 +81,17 @@ struct RepeatEachPlan
     {
         Players,
         Opponents,
+        /// `RepeatPlayers$ You`: one pass, for the caster (a vote's per-player count read for just you).
+        You,
         /// `OppNonDefendingPlayer`: every opponent except the player the attacking creature is attacking (Myriad).
         /// The resolver knows the defending player from the trigger event; without one it refuses the loop.
         OpponentsExceptDefender,
+        /// `Player.Allies`: the caster's teammates. The engine has no teams (every player stands alone), so the loop
+        /// runs no pass.
+        Allies,
+        /// A player filter PlayerSpec reads (`playersForm`): `Opponent.LostLifeThisTurn`, `Player.NotedFor<name>`,
+        /// `Player.HasCardsInHand_Card_LTX`. The resolver names the players with definedresolver::resolvePlayers.
+        Spec,
     };
     /// A numeric parameter of a chain link whose value reads the iteration's player.
     struct Amount
@@ -114,8 +125,12 @@ struct RepeatEachPlan
     };
 
     Who who = Who::Players;
+    QString playersForm; ///< Who::Spec: the PlayerSpec form the resolver reads
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
+    /// `DefinedCards$ Remembered.<type>`: the selector (`Card.<type>`) the remembered cards must match,
+    /// Over::DefinedCards
+    QString definedValid;
     /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
     /// run the chain once each. Over::Types
     QString typesValid;
@@ -128,6 +143,8 @@ struct RepeatEachPlan
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
+    /// `NextTurnForEachPlayer$ True`: each pass's Effect links carry `__StartsOnTurnOf$ <player id>` (instantiate()).
+    bool nextTurnForEachPlayer = false;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
     /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
     /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.
@@ -154,6 +171,10 @@ struct RepeatEachPlan
     bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
+    /// `AmountFromVotes$ True`: each pass reads how many votes its card got as `Votes`. Only a loop over the cards a
+    /// vote remembered (`DefinedCards$ Remembered`, `UseImprinted$ True`) has them; the resolver inlines the count
+    /// into the pass's links.
+    bool amountFromVotes = false;
     /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
     /// so each pass sees only its own card and the links after the loop see empty memory.
     bool clearRemembered = false;

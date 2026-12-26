@@ -10,10 +10,11 @@
 #include <QSet>
 #include <QTextStream>
 #include <algorithm>
-#include <iostream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/keyword_automation.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -63,6 +64,108 @@ QString percent(int part, int whole)
     return whole == 0 ? QStringLiteral("-") : QString::number(100.0 * part / whole, 'f', 1) + QLatin1Char('%');
 }
 
+// The table row a K: family belongs to: the exact family, else the word before the first space
+// (`MustBeBlockedBy Creature.Dalek`), as the status text does. Empty when the table has no row.
+QString tableFamilyOf(const QString &family, const QSet<QString> &tableFamilies)
+{
+    if (tableFamilies.contains(family)) {
+        return family;
+    }
+    const qsizetype space = family.indexOf(QLatin1Char(' '));
+    if (space > 0 && tableFamilies.contains(family.left(space))) {
+        return family.left(space);
+    }
+    return QString();
+}
+
+// "## Keyword status": what keywordAutomationTable(), stillManualNotes() and knownProblems() say, with the number of
+// Forge cards (script files) whose script has that K: keyword. Sorted, so the output is the same on every run. Only
+// our own short wording goes in: no Oracle text, reminder text or Forge descriptions.
+QString keywordStatusMarkdown(const QHash<QString, QSet<QString>> &keywordFiles)
+{
+    QSet<QString> tableFamilies;
+    for (const rules::KeywordAutomation &row : rules::keywordAutomationTable()) {
+        tableFamilies.insert(row.family);
+    }
+    QHash<QString, QSet<QString>> cardsByRow;
+    for (auto it = keywordFiles.cbegin(); it != keywordFiles.cend(); ++it) {
+        const QString row = tableFamilyOf(it.key(), tableFamilies);
+        if (!row.isEmpty()) {
+            cardsByRow[row].unite(it.value());
+        }
+    }
+    QList<rules::KeywordAutomation> rows = rules::keywordAutomationTable();
+    std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.family < b.family; });
+    QList<rules::KnownProblem> problems = rules::knownProblems();
+    std::sort(problems.begin(), problems.end(), [](const auto &a, const auto &b) {
+        if (a.issue != b.issue) {
+            return a.issue < b.issue;
+        }
+        const QString ka = a.keywordFamily.isEmpty() ? a.faceName : a.keywordFamily;
+        const QString kb = b.keywordFamily.isEmpty() ? b.faceName : b.keywordFamily;
+        return ka < kb;
+    });
+    const auto levelName = [](rules::KeywordKind kind) {
+        switch (kind) {
+            case rules::KeywordKind::Read:
+                return QStringLiteral("Read");
+            case rules::KeywordKind::Partly:
+                return QStringLiteral("Partly");
+            case rules::KeywordKind::Manual:
+                return QStringLiteral("Manual");
+            case rules::KeywordKind::Ignored:
+                return QStringLiteral("Ignored");
+        }
+        return QString();
+    };
+    int counts[4] = {0, 0, 0, 0};
+    for (const rules::KeywordAutomation &row : rows) {
+        ++counts[int(row.kind)];
+    }
+    QString out;
+    QTextStream k(&out);
+    k << "## Keyword status\n\n"
+      << "Legal notice: see [Legal in the README](../README.md#legal).\n\n"
+      << "From `keywordAutomationTable()`, `stillManualNotes()` and `knownProblems()` in keyword_automation.cpp. "
+      << "Read: the server runs it. Partly: part of it runs. Manual: a player does it by hand. Ignored: deck "
+      << "building only. Cards: Forge card scripts with a `K:` line of that keyword. " << rows.size()
+      << " keywords: " << counts[int(rules::KeywordKind::Read)] << " Read, " << counts[int(rules::KeywordKind::Partly)]
+      << " Partly, " << counts[int(rules::KeywordKind::Manual)] << " Manual, "
+      << counts[int(rules::KeywordKind::Ignored)] << " Ignored.\n\n"
+      << "| Keyword | Level | Cards | Still done by hand |\n|---|---|---:|---|\n";
+    for (const rules::KeywordAutomation &row : rows) {
+        QStringList hand;
+        if (!row.hint.isEmpty()) {
+            hand << row.hint;
+        }
+        for (const rules::KnownProblem &p : problems) {
+            if (p.keywordFamily == row.family) {
+                hand << QStringLiteral("known problem, see issue #%1").arg(p.issue);
+            }
+        }
+        k << "| `" << cell(row.family) << "` | " << levelName(row.kind) << " | " << cardsByRow.value(row.family).size()
+          << " | " << (hand.isEmpty() ? QStringLiteral("nothing") : cell(hand.join(QStringLiteral("; ")))) << " |\n";
+    }
+    k << "\n### Still manual\n\n";
+    QList<rules::StillManualNote> notes = rules::stillManualNotes();
+    std::sort(notes.begin(), notes.end(), [](const auto &a, const auto &b) {
+        return a.faceName != b.faceName ? a.faceName < b.faceName : a.sentence < b.sentence;
+    });
+    if (notes.isEmpty()) {
+        k << "No card-specific notes.\n";
+    }
+    for (const rules::StillManualNote &n : notes) {
+        k << "- " << n.faceName << ": " << n.sentence << "\n";
+    }
+    k << "\n### Known problems\n\n";
+    for (const rules::KnownProblem &p : problems) {
+        k << "- " << (p.keywordFamily.isEmpty() ? p.faceName : p.keywordFamily) << " (#" << p.issue
+          << "): " << rules::knownProblemSentence(p) << "\n";
+    }
+    k << "\n";
+    return out;
+}
+
 } // namespace
 
 TEST(ForgeCoverage, Report)
@@ -83,7 +186,7 @@ TEST(ForgeCoverage, Report)
     int faces = 0, unnamed = 0, vetoed = 0, automated = 0, fullyAutomated = 0, nothingToDo = 0;
     int abilities = 0, abilitiesSupported = 0, spells = 0, spellsSupported = 0;
     int tierFull = 0, tierPartly = 0, tierManual = 0; // no blockers / automated with blockers / nothing automated
-    QHash<QString, int> reasons;      // each reason counted once per face
+    QHash<QString, int> reasons;                      // each reason counted once per face
     QHash<QString, int> unknownKeys;
     // Faces whose ONLY blocker is that reason, split by where it comes from.
     QHash<QString, int> soleSpell, soleAbility, soleStatic;
@@ -116,11 +219,12 @@ TEST(ForgeCoverage, Report)
         int lines = 0, parsed = 0;
         QHash<QString, int> reasons;
     };
-    QHash<QString, KeywordTally> keywordTally; // by family (text before the first ':')
+    QHash<QString, KeywordTally> keywordTally;  // by family (text before the first ':')
+    QHash<QString, QSet<QString>> keywordFiles; // family -> script files with a K: line of it
     int kLines = 0, kRecognised = 0, kParsed = 0, kFaces = 0;
     int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rRedirects = 0, rCounterAmounts = 0, rUnsupported = 0;
-    int facesUnvetoedByR = 0;      // vetoed before S1 only by R: lines, no longer vetoed
-    int facesStillVetoedByR = 0;   // still vetoed by an unsupported R: line
+    int facesUnvetoedByR = 0;    // vetoed before S1 only by R: lines, no longer vetoed
+    int facesStillVetoedByR = 0; // still vetoed by an unsupported R: line
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
         for (const CardFace &face : script->faces) {
@@ -209,6 +313,7 @@ TEST(ForgeCoverage, Report)
                         hasSupportedR = true;
                         break;
                     case ReplacementSpec::UntapPrevention:
+                    case ReplacementSpec::UntapCounterRemoval:
                     case ReplacementSpec::DamagePrevention:
                         ++rDoesntUntap;
                         hasSupportedR = true;
@@ -240,6 +345,7 @@ TEST(ForgeCoverage, Report)
                 ++kLines;
                 kRecognised += k.recognised ? 1 : 0;
                 kParsed += k.parsed ? 1 : 0;
+                keywordFiles[k.family].insert(path);
                 KeywordTally &t = keywordTally[k.family];
                 ++t.lines;
                 t.parsed += k.parsed ? 1 : 0;
@@ -357,14 +463,15 @@ TEST(ForgeCoverage, Report)
     QTextStream s(&out);
     s << "Forge coverage: " << files << " files, " << faces << " faces (" << unnamed << " without a name)\n";
     s << "Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n";
-    s << "Faces with no abilities, statics or replacements: " << nothingToDo << " ("
-      << percent(nothingToDo, faces) << ")\n";
+    s << "Faces with no abilities, statics or replacements: " << nothingToDo << " (" << percent(nothingToDo, faces)
+      << ")\n";
     s << "Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces) << ")\n";
     s << "Faces vetoed by a static or replacement: " << vetoed << " (" << percent(vetoed, faces) << ")\n";
     s << "Replacements (R: lines): " << rLines << " total, " << rEntersTapped << " self enters tapped, " << rDoesntUntap
-      << " self doesn't untap, " << rRedirects << " graveyard redirects, " << rCounterAmounts << " counter amounts, " << rUnsupported << " unsupported (conditional, global and the rest)\n";
-    s << "Faces un-vetoed by supported replacements: " << facesUnvetoedByR << "; faces still vetoed by an R: line: "
-      << facesStillVetoedByR << "\n";
+      << " self doesn't untap, " << rRedirects << " graveyard redirects, " << rCounterAmounts << " counter amounts, "
+      << rUnsupported << " unsupported (conditional, global and the rest)\n";
+    s << "Faces un-vetoed by supported replacements: " << facesUnvetoedByR
+      << "; faces still vetoed by an R: line: " << facesStillVetoedByR << "\n";
     s << "Abilities supported: " << abilitiesSupported << " / " << abilities << " ("
       << percent(abilitiesSupported, abilities) << ")\n";
     s << "Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
@@ -382,7 +489,8 @@ TEST(ForgeCoverage, Report)
         s << "  " << count << "\t" << value << "\n";
     }
     s << "\nWhitelisted APIs (A: chains that use them; supported; top blockers):\n";
-    for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage", "Token"}) {
+    for (const char *api :
+         {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage", "Token"}) {
         const ApiTally t = apiTally.value(QString::fromLatin1(api));
         s << "  " << api << ": " << t.supported << " / " << t.chains << " (" << percent(t.supported, t.chains) << ")";
         const auto top = ranked(t.reasons);
@@ -469,8 +577,7 @@ TEST(ForgeCoverage, Report)
             }
             k << " |\n";
         }
-        k << "\n"
-          << otherLines << " further `K:` lines (" << others << " keyword names) have no spec parser yet.\n\n";
+        k << "\n" << otherLines << " further `K:` lines (" << others << " keyword names) have no spec parser yet.\n\n";
         k << "### Top 25 keyword names without a spec parser\n\n| Lines | Keyword |\n|---:|---|\n";
         int shown = 0;
         for (const auto &[family, lines] : ranked(keywordLines)) { // K: names only, never R: Event$ names
@@ -525,8 +632,9 @@ TEST(ForgeCoverage, Report)
                 QStringList ks;
                 for (const KeywordSupport &k : support.keywordLines) {
                     if (k.recognised) {
-                        ks << k.family + (k.parsed ? QString() : QStringLiteral(" [") + k.reasons.join(QLatin1Char(',')) +
-                                                                       QLatin1Char(']'));
+                        ks << k.family + (k.parsed ? QString()
+                                                   : QStringLiteral(" [") + k.reasons.join(QLatin1Char(',')) +
+                                                         QLatin1Char(']'));
                     }
                 }
                 if (!ks.isEmpty()) {
@@ -616,8 +724,8 @@ TEST(ForgeCoverage, Report)
           << percent(tierFull, faces) << ")\n"
           << "- Partly automated (something automated, something blocked): " << tierPartly << " ("
           << percent(tierPartly, faces) << ")\n"
-          << "- Manual (nothing automated, something blocked): " << tierManual << " ("
-          << percent(tierManual, faces) << ")\n"
+          << "- Manual (nothing automated, something blocked): " << tierManual << " (" << percent(tierManual, faces)
+          << ")\n"
           << "- Files: " << files << ", faces: " << faces << "\n"
           << "- Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n"
           << "- Faces with no abilities, statics or replacements: " << nothingToDo << " ("
@@ -630,10 +738,11 @@ TEST(ForgeCoverage, Report)
           << "- Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
           << percent(spellsSupported, spells) << ")\n\n"
           << "## Top 25 refusal reasons by card face\n\n"
-          << "Every blocking reason counted once per face, whether or not it is the only one. These drive the next slices.\n\n"
+          << "Every blocking reason counted once per face, whether or not it is the only one. These drive the next "
+             "slices.\n\n"
           << "| Faces | Reason |\n|---:|---|\n"
           << topReasons << "\n"
-          << md << kmd;
+          << md << kmd << keywordStatusMarkdown(keywordFiles);
     }
     const QString topPath = qEnvironmentVariable("FORGE_COVERAGE_TOP");
     if (!topPath.isEmpty()) {

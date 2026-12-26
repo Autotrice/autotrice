@@ -37,7 +37,9 @@ struct ManaNeeds
 {
     QList<Alt> alts{Alt()};
     bool valid = true; ///< false when a shard names a type outside `WUBRGC`
-    bool snow = false; ///< the cost has `{S}`: any mana pays it here (the pool does not know its source)
+    /// The `{S}` symbols: any mana pays one here (the pool does not know its source), so each reading counts them in
+    /// its generic mana, but they are not generic: Delve and Improvise can't pay them (CR 107.4h).
+    int snow = 0;
 
     /// Folds one shard's options in: every reading so far crossed with every option.
     void apply(const QList<Alt> &options)
@@ -76,7 +78,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -128,7 +130,7 @@ ManaNeeds needsOf(const ManaCost &mana)
             case ManaShard::Snow: {
                 Alt a;
                 a.generic = 1;
-                needs.snow = true;
+                ++needs.snow;
                 needs.apply({a});
                 break;
             }
@@ -137,17 +139,42 @@ ManaNeeds needsOf(const ManaCost &mana)
                 break;
         }
     }
+    if (minimumMana > 0) {
+        // A SetCost floor applies after the payer picked how to read each shard (CR 601.2f), so a reading that pays
+        // life for Phyrexian shards still has to pay the floor in mana.
+        QList<Alt> raised;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic += qMax(0, minimumMana - a.manaCount());
+            if (!raised.contains(a)) {
+                raised.append(a);
+            }
+        }
+        needs.alts = raised;
+    }
+    if (genericPaid > 0) {
+        QList<Alt> left;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic -= genericPaid;
+            if (a.generic >= needs.snow && !left.contains(a)) {
+                left.append(a);
+            }
+        }
+        needs.alts = left;
+    }
     return needs;
 }
 
 /// Why v1 can't pay @p cost: `Cost::unsupportedReasons()`, plus `cost:no-cost` and `cost:unknown` for
 /// `no cost` and mana that did not parse.
-QStringList unsupportedOf(const Cost &cost)
+QStringList unsupportedOf(const Cost &cost, bool allowRollDice)
 {
     if (cost.mana.noCost) {
         return {QStringLiteral("cost:no-cost")};
     }
-    QStringList reasons = cost.unsupportedReasons();
+    // One die at most: CostPayer rolls a single `RollDice<1/SIDES/NAME>` part, and only for an activated ability.
+    const qsizetype dice = std::count_if(cost.parts.begin(), cost.parts.end(),
+                                         [](const CostPart &p) { return p.isRollDice(); });
+    QStringList reasons = cost.unsupportedReasons(allowRollDice && dice <= 1);
     // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
         reasons.append(QStringLiteral("cost:unknown"));
@@ -454,11 +481,22 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
+int mostGenericOwed(const Cost &effectiveCost)
+{
+    int most = 0;
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
+    for (const Alt &alt : needs.alts) {
+        most = qMax(most, alt.generic - needs.snow);
+    }
+    return most;
+}
+
 PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers,
-                        const ManaConversion &conversion)
+                        const ManaConversion &conversion,
+                        bool allowRollDice)
 {
     PaymentPlan plan;
     Cost effective = cost;
@@ -476,15 +514,15 @@ PaymentPlan planPayment(const Cost &cost,
     plan.effectiveCost = effective;
     plan.needsTap = effective.tap;
 
-    plan.reasons = unsupportedOf(effective);
+    plan.reasons = unsupportedOf(effective, allowRollDice);
     if (!plan.reasons.isEmpty()) {
         plan.status = PaymentPlan::Unsupported;
         return plan;
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana);
-    if (needs.snow) {
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana, effective.genericPaid);
+    if (needs.snow > 0) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
     }
@@ -606,9 +644,10 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion)
+                     const ManaConversion &conversion,
+                     bool allowRollDice)
 {
-    const QStringList unsupported = unsupportedOf(effectiveCost);
+    const QStringList unsupported = unsupportedOf(effectiveCost, allowRollDice);
     if (!unsupported.isEmpty()) {
         return QStringLiteral("cost is not payable automatically (%1)").arg(unsupported.join(QStringLiteral(", ")));
     }
@@ -627,7 +666,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;

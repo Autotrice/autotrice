@@ -238,12 +238,19 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             if (param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
+            // T8-675: forgetting the imprinted cards only narrows the set, which was planned with them gone.
+            if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
+                param.second.trimmed() == QLatin1String("Imprinted")) {
+                continue;
+            }
             const bool destroys = (link.api == QLatin1String("Destroy") || link.api == QLatin1String("DestroyAll")) &&
                                   key == QLatin1String("RememberDestroyed");
             const bool sacrifices =
                 link.api == QLatin1String("Sacrifice") && key == QLatin1String("RememberSacrificed");
             const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");
-            if (!destroys && !sacrifices && !discards) {
+            // VOTE-COUNTS: a card vote that keeps every voted card (the cards stay where they were).
+            const bool votes = link.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects");
+            if (!destroys && !sacrifices && !discards && !votes) {
                 return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);
             }
             produced = true;

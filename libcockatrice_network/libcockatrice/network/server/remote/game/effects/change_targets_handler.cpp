@@ -339,6 +339,20 @@ public:
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
                 addSpell(each.card);
             }
+        } else if (spec.defined == QLatin1String("ValidStack SpellAbility")) {
+            // Every other spell and ability on the stack (the resolving object itself is not "other"); each asks for
+            // its own new targets below.
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+                if (!stack) {
+                    continue;
+                }
+                for (Server_Card *each : stack->getCards()) {
+                    if (each != ctx.spell) {
+                        addSpell(each);
+                    }
+                }
+            }
         } else if (spec.defined == QLatin1String("Remembered")) {
             if (!ctx.remembered) {
                 return QStringLiteral("no memory to change a target from; change it by hand");
@@ -394,13 +408,11 @@ public:
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
-            // The spell's arrows, by whoever drew them, in the order they were drawn.
+            // The spell's arrows from the controller only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
-            for (auto *player : ctx.game->getPlayers()) {
-                for (Server_Arrow *candidate : player->getArrows()) {
-                    if (candidate->getStartCard() == spell) {
-                        arrows.append({spell, candidate});
-                    }
+            for (Server_Arrow *candidate : controller->getArrows()) {
+                if (candidate->getStartCard() == spell) {
+                    arrows.append({spell, candidate});
                 }
             }
             std::sort(arrows.begin(), arrows.end(),

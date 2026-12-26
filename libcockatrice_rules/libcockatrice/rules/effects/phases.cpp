@@ -8,20 +8,56 @@
 // Creature.TargetedPlayerCtrl`), any number of a Defined$ subject's cards (`AnyNumber$ True`: the caster picks), and
 // the swap "phased-out creatures phase in, creatures with phasing phase out"
 // (AllValid$ + PhaseInOrOut$), and the permanents it affects are remembered for the later links of the resolve
-// (`RememberAffected$`, `RememberValids$`). Everything else on the link is refused with its own reason: other
-// AllValid$ and PhaseInOrOut$ forms, WontPhaseInNormal$, UnlessCost$, Tapped$, Condition*.
+// (`RememberAffected$`, `RememberValids$`); "phases out until ..." (`WontPhaseInNormal$ True`: the untap step leaves
+// it phased out) and the link that ends it (`Defined$ Remembered | PhaseInOrOut$ True`, optionally `Tapped$ True` on
+// what phases in). Everything else on the link is refused with its own reason: other AllValid$, PhaseInOrOut$,
+// WontPhaseInNormal$, AnyNumber$ and Tapped$ forms (Tapped$ only on the remembered toggle), UnlessCost$, Condition*.
+// The refusals are pinned in t8_691d_phases_refusal_tests_test.cpp.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
 
 namespace
 {
+
+/// A selector the mass phase-out can judge from the card, the resolving source permanent (`Other`) and the cards the
+/// resolve remembered (`IsRemembered`, "all but the ones chosen"). The server's planMass supplies no keyword facts and
+/// no other source data, so a selector reading any of them (`Self`, `hasKeyword...`, an X or a share-with test...)
+/// stays manual rather than being judged wrongly.
+bool isCardOnlySelector(const ValidSelector &selector)
+{
+    if (!selector.isSupported() || selector.usesX() || selector.usesDefender() || selector.readsDamagedBy() ||
+        !selector.keywordsRead().isEmpty() || !selector.shareValidRefs().isEmpty()) {
+        return false;
+    }
+    static const QStringList sourceWords = {"Self",     "Remembered", "Imprinted",   "Chosen",     "Triggered",
+                                            "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy", "Enchanted",
+                                            "Equipped", "hasKeyword", "withKeyword"};
+    const QString source = QString(selector.source).remove(QStringLiteral("IsRemembered"));
+    for (const QString &word : sourceWords) {
+        if (source.contains(word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `Defined$ Remembered | PhaseInOrOut$ True`: each remembered permanent that is phased out phases in, and any other
+/// phases out.
+bool isRememberedToggle(const ScriptAbility &ability)
+{
+    return ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+           ability.param(QStringLiteral("PhaseInOrOut")).trimmed() == QLatin1String("True") &&
+           !ability.has(QStringLiteral("AllValid")) && !ability.has(QStringLiteral("ValidTgts")) &&
+           !ability.has(QStringLiteral("AnyNumber"));
+}
 
 /// `AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True` (Time and Tide).
 bool isPhasingSwap(const ScriptAbility &ability)
@@ -38,8 +74,9 @@ bool isPhasingSwap(const ScriptAbility &ability)
 
 QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts",    "TargetMin", "TargetMax",        "Defined",       "AllValid",
-                                          "PhaseInOrOut", "AnyNumber", "RememberAffected", "RememberValids"};
+    static const QSet<QString> allowed = {"ValidTgts",      "TargetMin",         "TargetMax", "Defined",
+                                          "AllValid",       "PhaseInOrOut",      "AnyNumber", "RememberAffected",
+                                          "RememberValids", "WontPhaseInNormal", "Tapped"};
     // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
     // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as
     // one, and a count the server can't read stays `expr:Phases.TargetMax`.
@@ -53,6 +90,18 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
     }
     const bool all = ability.has(QStringLiteral("AllValid"));
     const bool inOrOut = ability.has(QStringLiteral("PhaseInOrOut"));
+    const bool toggle = isRememberedToggle(ability);
+    if (ability.has(QStringLiteral("WontPhaseInNormal")) &&
+        (ability.param(QStringLiteral("WontPhaseInNormal")).trimmed() != QLatin1String("True") || inOrOut)) {
+        reasons.append(QStringLiteral("param:Phases.WontPhaseInNormal"));
+    }
+    if (ability.has(QStringLiteral("Tapped")) &&
+        (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") || !toggle)) {
+        reasons.append(QStringLiteral("param:Phases.Tapped"));
+    }
+    if (toggle) {
+        return reasons;
+    }
     if (all || inOrOut) {
         const QString valid = ability.param(QStringLiteral("AllValid")).trimmed();
         if (isPhasingSwap(ability)) {
@@ -64,6 +113,11 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
             if (target.players != TargetSpec::None && !target.hasCards) {
                 return reasons;
             }
+        }
+        // Mass phase-out: every permanent on the battlefield that matches the selector (Teferi's Realm).
+        if (all && !inOrOut && !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts")) &&
+            isCardOnlySelector(ValidSelector::parse(valid))) {
+            return reasons;
         }
         if (all) {
             reasons.append(QStringLiteral("param:Phases.AllValid"));
@@ -98,12 +152,20 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
 
 /// `DB$ EndOfTurn | Defined$ Self | AtEOT$ Sacrifice`: a delayed trigger at the beginning of the next end step. The
 /// end-step duty runner does the `AtEOT$` action (EndStepDuty), so the action must be one it knows.
-/// `ConditionActivationLimit$` (Dragon Whelp's fourth activation) is not counted for an ability with no
-/// ActivationLimit$, so the link stays manual with that reason.
+/// `ConditionActivationLimit$ GE4` (Dragon Whelp's fourth activation) compares this turn's activation count of the
+/// ability that reached the link; the server counts activations of an ability whose chain carries the key, and
+/// refuses the link by hand when the link is not reached from an activated ability.
 QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts"};
+    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts", "ConditionActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ConditionActivationLimit"))) {
+        ConditionCompare compare;
+        if (!ConditionCompare::parse(ability.param(QStringLiteral("ConditionActivationLimit")).trimmed(), compare) ||
+            !compare.operandSVar.isEmpty() || compare.op == ConditionCompare::Mod) {
+            reasons.append(QStringLiteral("param:EndOfTurn.ConditionActivationLimit"));
+        }
+    }
     if (!ability.has(QStringLiteral("AtEOT"))) {
         reasons.append(QStringLiteral("param:EndOfTurn.AtEOT"));
     }

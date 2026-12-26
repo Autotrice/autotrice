@@ -113,7 +113,7 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
     // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
     for (const char *body :
-         {"Count$ChosenSize", "Count$Foretold.1.0", "Count$Intensity",
+         {"Count$ChosenSize", "Count$Intensity",
           "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
           "Count$ValidCommand Effect.YouCtrl+namedWandering Effect", "Remembered$Valid Card.cmcLEY"}) {
         CardFace face;
@@ -124,6 +124,12 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
+    // Whether the spell was foretold is read since #3253.
+    CardFace foretold;
+    foretold.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Foretold.1.0"));
+    foretold.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    EXPECT_EQ(chainReasons(foretold, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Side")),
+              QStringList{});
 }
 
 TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
@@ -149,14 +155,17 @@ TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
     }
 }
 
-TEST(T6GateSvarCompareA, ModuloCompareStaysManual)
+TEST(T6GateSvarCompareA, ModuloCompareIsReadWhenTheRemainderIsPossible)
 {
-    // Chaos Moon: `ConditionSVarCompare$ M21` (a modulo comparison) is not a form ConditionCompare parses.
+    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count (#3551).
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Permanent")}};
-    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
-                                                     "ConditionSVarCompare$ M21"),
-                                      svars),
-                          QStringLiteral("param:Effect.ConditionSVarCompare")));
+    const QString line = QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
+                                        "ConditionSVarCompare$ %1");
+    const QString reason = QStringLiteral("param:Effect.ConditionSVarCompare");
+    const QStringList odd = linkReasons(line.arg(QStringLiteral("M21")), svars);
+    EXPECT_FALSE(hasReason(odd, reason)) << odd.join(' ').toStdString();
+    // No number leaves remainder 2 when divided by 2, so that compare stays manual.
+    EXPECT_TRUE(hasReason(linkReasons(line.arg(QStringLiteral("M22")), svars), reason));
 }
 
 TEST(T6GateSvarCompareA, EveryRegisteredFamilyKeepsTheGateToTheResolver)

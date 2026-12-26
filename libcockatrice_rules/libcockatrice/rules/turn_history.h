@@ -38,6 +38,7 @@ struct TurnAttacker
     int defenderId = -1;                ///< the attacked player, or the controller of the attacked planeswalker/battle
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
+    int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
 };
 
 /// A spell cast this turn.
@@ -85,6 +86,7 @@ struct TurnSacrifice
     int playerId = -1; ///< the player who sacrificed it
     int ownerId = -1;  ///< -1 when not known
     CardFacts facts;   ///< typesKnown is false when hidden (face-down)
+    QPair<quintptr, int> card{0, -1}; ///< the object sacrificed (card, zone changes then); only compared
 };
 
 /// Noncombat damage one source dealt this turn, with the source as it was when it dealt it (last-known facts).
@@ -93,6 +95,18 @@ struct TurnDamage
     int controllerId = -1; ///< who controlled the source then
     int amount = 0;        ///< damage actually dealt (prevented damage is not recorded)
     CardFacts facts;
+};
+
+/// One source's combat damage to a player this turn (PROWL, FREERUNNING): who controlled the source, whether it was a
+/// commander, and its creature type words as they were when it dealt the damage (`*` for a Changeling, `?` for a
+/// source whose types were unreadable).
+struct TurnCombatHit
+{
+    int controllerId = -1;
+    int playerId = -1; ///< the damaged player
+    bool isCommander = false;
+    bool commanderKnown = false;
+    QSet<QString> types;
 };
 
 /// One damage event this turn, with both sides as they were when it happened: the source (identity, controller and
@@ -165,9 +179,12 @@ struct TurnHistory
 
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
+    QHash<int, int> explored; ///< by player id: times a permanent that player controlled explored this turn
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
+    /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
+    QHash<int, int> handStarted;
     QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
@@ -192,6 +209,8 @@ struct TurnHistory
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
+    /// Who held the monarch designation as this turn began (-1: nobody). `BeginTurn$ You` on a BecomeMonarch trigger.
+    int monarchAtTurnStart = -1;
     /// The previous turn's moves, carried over when a turn begins (`Count$LastTurnEntered_...`).
     QList<TurnMove> movesLastTurn;
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
@@ -232,15 +251,21 @@ struct TurnHistory
     /// The previous turn's damageTaken and combatDamageTaken, carried over when a turn begins.
     QHash<int, int> damageTakenLastTurn;
     QHash<int, int> combatDamageTakenLastTurn;
-    /// PROWL: for each player dealt combat damage this turn, the creature type words of the sources that dealt it
-    /// (`*` for a Changeling, `?` for a source whose types were unreadable).
-    QHash<int, QSet<QString>> combatDamageTypesTaken;
+    /// PROWL / FREERUNNING: each source's combat damage to a player this turn, with its controller and commander flag.
+    QList<TurnCombatHit> combatDamageSources;
     /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
     QHash<QPair<quintptr, int>, int> damageDoneBy;
     QHash<QPair<quintptr, int>, int> damageReceived;
     /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
     /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
     QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
+    /// The objects that dealt damage, or combat damage, in an earlier turn: `dealtDamagetoAny` and
+    /// `dealtCombatDamagetoAny` last as long as the object does. The flag says an earlier turn's record was cut short.
+    QSet<QPair<quintptr, int>> damageDoneEarlierBy;
+    QSet<QPair<quintptr, int>> combatDamageDoneEarlierBy;
+    bool damageEarlierTruncated = false;
+    /// Takes over what @p previous, the turn before, knew about the objects that ever dealt damage.
+    void carryDamageDealers(const TurnHistory &previous);
     QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
     /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
     bool combatDamageRecipientUnknown = false;
@@ -268,9 +293,15 @@ struct TurnHistory
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
+    /// The part of attackedOpponentsByPlayer aimed at the player, not at a planeswalker or battle of theirs: what
+    /// "attacked you" reads (attackedPlayersLastTurn).
+    QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedDirectlyByPlayer;
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// End steps finished this turn: raised as an extra end step is entered after the first
+    /// (`Count$FinishedEndOfTurnsThisTurn`).
+    int endStepsFinished = 0;
     /// Each player's two newest combats as (turn epoch, combat number this turn), oldest first, recorded as a combat
     /// begins (the active player's). Carried into the next turn's history, so "your last combat" counts a combat in
     /// which nothing was picked; an undo that restores this turn's history takes it back too (Charm ChoiceRestriction$
@@ -292,6 +323,9 @@ struct TurnHistory
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
+    /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
+    QSet<QPair<quintptr, int>> turnedFaceUp;
     /// Whether @p key blocked in any combat this turn.
     [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
     {
@@ -312,6 +346,9 @@ struct TurnHistory
 
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);
+    /// Takes the declared attackers from @p now: undoing a resolve or a payment brings an earlier history back, but
+    /// doesn't declare or take back attackers.
+    void keepAttackersOf(const TurnHistory &now);
     void addCast(const TurnCast &cast);
     void addActivation(const TurnActivation &activation);
     void addLandPlay(const TurnLandPlay &play);
@@ -328,6 +365,8 @@ struct TurnHistory
     /// Drops the newest cast by @p playerId from `casts` and from every per-player window that kept it (a cast
     /// taken back). The caller has already checked it is the newest.
     void forgetLastCast(int playerId);
+    /// Records how often @p playerId's cast @p card was kicked, known once it is paid (-1: not known any more).
+    void setCastKicks(int playerId, quintptr card, int timesKicked);
     /// Spells @p viewerId cast since their own last turn began that match @p filter; nullopt when a matching spell's
     /// facts could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const;
@@ -394,7 +433,8 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
                                                 int viewerId,
                                                 std::optional<quintptr> sourceCard = std::nullopt,
-                                                const QStringList &distinctTypes = {}) const;
+                                                const QStringList &distinctTypes = {},
+                                                bool greatestManaValue = false) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).
@@ -403,7 +443,11 @@ struct TurnHistory
     /// nullopt when an in-scope sacrifice could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
                                                      int viewerId,
-                                                     SacrificeScope scope = SacrificeScope::AnyPlayer) const;
+                                                     SacrificeScope scope = SacrificeScope::AnyPlayer,
+                                                     std::optional<QPair<quintptr, int>> self = std::nullopt) const;
+    /// `PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn`: how many distinct card types are among the permanents
+    /// @p viewerId sacrificed this turn; nullopt when a sacrifice's types are unknown or entries were dropped.
+    [[nodiscard]] std::optional<int> countSacrificedTypes(int viewerId) const;
 };
 
 } // namespace rules

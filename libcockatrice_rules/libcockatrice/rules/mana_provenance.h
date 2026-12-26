@@ -78,6 +78,8 @@ struct SpentProvenance
     int snowHigh[6] = {0, 0, 0, 0, 0, 0};
     QList<Source> sources; ///< per tapped permanent
     int unknownHigh = 0;   ///< most unknown-origin mana that may be in the spend
+    /// Phyrexian mana symbols the payment paid with 2 life each (Compleated lowers starting loyalty by 2 for each).
+    int phyrexianLife = 0;
     /// Is at least @p atLeast mana of @p fact (ManaOrigin::Fact) spent: Yes at both ends, No at neither, else Unknown.
     [[nodiscard]] Match atLeastFrom(int fact, int atLeast) const;
     /// Is at least @p atLeast snow mana of @p type (a ManaPool index, WUBRGC) spent: Yes, No or Unknown as above.

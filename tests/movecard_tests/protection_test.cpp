@@ -13,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -132,18 +133,32 @@ const char *kScripts[][2] = {
     // A spell with no colour choice of its own: the handler has no chosen colour to read.
     {"blindward", "Name:Test Blind Ward\nManaCost:1 W\nTypes:Instant\nA:SP$ Protection | ValidTgts$ Creature | "
                   "Gains$ ChosenColor\n"},
+    // True-Name Nemesis, Runed Halo and Absolute Virtue: a chosen player, a chosen name and each opponent.
+    {"nemesis", "Name:Test Nemesis\nManaCost:1 U U\nTypes:Creature Merfolk\nPT:3/1\n"
+                "S:Mode$ Continuous | AddKeyword$ Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName | "
+                "AffectedDefined$ Self | Description$ x\n"},
+    {"halo", "Name:Test Halo\nManaCost:W W\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ You | AddKeyword$ Protection:ChosenName | Description$ x\n"},
+    {"virtue", "Name:Test Virtue\nManaCost:W W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ You | AddKeyword$ Protection:Player.Opponent:each of your opponents | "
+               "Description$ x\n"},
+    {"sweep", "Name:Test Sweep\nManaCost:1 R\nTypes:Sorcery\n"
+              "A:SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ Player | NumDmg$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Pro Red",    "Test Pro Artifact", "Test Pro Multi",       "Test Pro Everything", "Test Pro Vampire",
-          "Test Red Bear",   "Test White Bear",   "Test Golem",           "Test Red Bolt",       "Test Red Bolt",
-          "Test Red Bolt",   "Test Red Bolt",     "Test White Bolt",      "Test White Bolt",     "Test White Bolt",
-          "Test White Bolt", "Test Blade",        "Test Floating Shield", "Test Blind Ward",     "White Knight",
-          "Black Knight"}) {
+    for (const char *name : {"Test Pro Red",        "Test Pro Artifact", "Test Pro Multi",
+                             "Test Pro Everything", "Test Pro Vampire",  "Test Red Bear",
+                             "Test White Bear",     "Test Golem",        "Test Red Bolt",
+                             "Test Red Bolt",       "Test Red Bolt",     "Test Red Bolt",
+                             "Test White Bolt",     "Test White Bolt",   "Test White Bolt",
+                             "Test White Bolt",     "Test Blade",        "Test Floating Shield",
+                             "Test Blind Ward",     "White Knight",      "Black Knight",
+                             "Test Nemesis",        "Test Halo",         "Test Virtue",
+                             "Test Sweep",          "Test Sweep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -293,7 +308,7 @@ protected:
                                 {"Test Pro Red", "2/4"},        {"Test Pro Artifact", "2/4"}, {"Test Pro Multi", "2/4"},
                                 {"Test Pro Everything", "2/4"}, {"Test Pro Vampire", "2/4"},  {"Test Red Bear", "2/4"},
                                 {"Test White Bear", "2/4"},     {"Test Golem", "3/3"},        {"White Knight", "2/4"},
-                                {"Black Knight", "2/4"}};
+                                {"Black Knight", "2/4"},        {"Test Nemesis", "2/4"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -562,6 +577,8 @@ TEST_F(ProtectionTest, CombatDamageFromTheProtectedColourIsPrevented)
     startGame();
     Server_Card *red = put(players[0], "Test Red Bear");
     Server_Card *pro = put(players[1], "Test Pro Red");
+    typePt(red, "2/4"); // both survive 2 damage, so it can be read
+    typePt(pro, "2/4");
     attackAndAdvance({red});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], pro, 0, red->getId(), b), Response::RespOk);
@@ -569,6 +586,7 @@ TEST_F(ProtectionTest, CombatDamageFromTheProtectedColourIsPrevented)
     GameEventStorage ges;
     ResponseContainer rc(0);
     ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(pro->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(pro->getDamage(), 0);
     EXPECT_EQ(red->getDamage(), 2) << "the blocker is not protected from the attacker's damage the other way";
 }
@@ -676,6 +694,113 @@ TEST_F(ProtectionTest, TrailingExceptions)
     const ProtectionSpec unread = ProtectionSpec::parse("Protection:Card.Red:red:Odd.Thing");
     EXPECT_TRUE(unread.exceptionUnreadable);
     EXPECT_EQ(unread.matches(redInstant), Match::Unknown);
+}
+
+/// The life total of @p player.
+static int lifeOf(Server_Player *player)
+{
+    return player->getCounters().value(0)->getCount();
+}
+
+TEST_F(ProtectionTest, TheChosenPlayersCreatureCantBlock)
+{
+    startGame();
+    Server_Card *nemesis = put(players[0], "Test Nemesis");
+    nemesis->setChosenPlayerId(players[1]->getPlayerId());
+    Server_Card *blocker = put(players[1], "Test White Bear");
+    attackAndAdvance({nemesis});
+    GameEventStorage ges;
+    EXPECT_NE(block(players[1], blocker, 0, nemesis->getId(), ges), Response::RespOk);
+}
+
+TEST_F(ProtectionTest, AnotherPlayersCreatureCanStillBlock)
+{
+    startGame();
+    Server_Card *nemesis = put(players[0], "Test Nemesis");
+    nemesis->setChosenPlayerId(players[2]->getPlayerId());
+    Server_Card *blocker = put(players[1], "Test White Bear");
+    attackAndAdvance({nemesis});
+    GameEventStorage ges;
+    EXPECT_EQ(block(players[1], blocker, 0, nemesis->getId(), ges), Response::RespOk);
+}
+
+TEST_F(ProtectionTest, OnlyTheChosenPlayersSpellsCantTargetOrDamage)
+{
+    startGame();
+    Server_Card *nemesis = put(players[0], "Test Nemesis");
+    nemesis->setChosenPlayerId(players[1]->getPlayerId());
+    Server_Card *chosenBolt = put(players[1], "Test Red Bolt", ZoneNames::STACK);
+    arrowTo(players[1], chosenBolt, nemesis);
+    EXPECT_NE(resolveCard(players[1], chosenBolt), Response::RespOk);
+    EXPECT_EQ(nemesis->getDamage(), 0);
+    // Damage that doesn't target is prevented too.
+    Server_Card *chosenSweep = put(players[1], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[1], chosenSweep), Response::RespOk);
+    EXPECT_EQ(nemesis->getDamage(), 0);
+    Server_Card *otherSweep = put(players[2], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[2], otherSweep), Response::RespOk);
+    EXPECT_EQ(nemesis->getDamage(), 1);
+    Server_Card *otherBolt = put(players[2], "Test Red Bolt", ZoneNames::STACK);
+    arrowTo(players[2], otherBolt, nemesis);
+    EXPECT_EQ(resolveCard(players[2], otherBolt), Response::RespOk);
+    EXPECT_EQ(nemesis->getDamage(), 3);
+}
+
+TEST_F(ProtectionTest, WithoutAChosenPlayerTheAnswerIsUnknown)
+{
+    startGame();
+    Server_Card *nemesis = put(players[0], "Test Nemesis");
+    Server_Card *bear = put(players[1], "Test White Bear");
+    EXPECT_EQ(protectedFrom(*server.getCardScriptLibrary(), nemesis, bear), rules::Match::Unknown);
+    nemesis->setChosenPlayerId(players[1]->getPlayerId());
+    EXPECT_EQ(protectedFrom(*server.getCardScriptLibrary(), nemesis, bear), rules::Match::Yes);
+}
+
+TEST_F(ProtectionTest, APlayerProtectedFromAChosenNameTakesNoDamageFromIt)
+{
+    startGame();
+    Server_Card *halo = put(players[0], "Test Halo");
+    halo->setChosenName(QStringLiteral("Test Sweep"));
+    const int own = lifeOf(players[0]);
+    const int other = lifeOf(players[2]);
+    Server_Card *sweep = put(players[1], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[1], sweep), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), own);
+    EXPECT_EQ(lifeOf(players[2]), other - 1) << "only the enchantment's controller is protected";
+    halo->setChosenName(QStringLiteral("Test Red Bear"));
+    Server_Card *second = put(players[1], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[1], second), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), own - 1) << "a source with another name still deals damage";
+}
+
+TEST_F(ProtectionTest, CombatDamageFromTheChosenNameIsPrevented)
+{
+    startGame();
+    Server_Card *halo = put(players[1], "Test Halo");
+    halo->setChosenName(QStringLiteral("Test Red Bear"));
+    Server_Card *red = put(players[0], "Test Red Bear");
+    Server_Card *white = put(players[0], "Test White Bear");
+    const int life = lifeOf(players[1]);
+    attackAndAdvance({red, white});
+    GameEventStorage b;
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), life - 2) << "only the white bear's damage is dealt";
+}
+
+TEST_F(ProtectionTest, APlayerProtectedFromOpponentsStillTakesTheirOwnDamage)
+{
+    startGame();
+    put(players[0], "Test Virtue");
+    const int life = lifeOf(players[0]);
+    Server_Card *theirs = put(players[1], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[1], theirs), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life);
+    Server_Card *own = put(players[0], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(resolveCard(players[0], own), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life - 1);
 }
 
 TEST_F(ProtectionTest, RealKnights)

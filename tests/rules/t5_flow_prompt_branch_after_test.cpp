@@ -116,9 +116,9 @@ TEST(FlowPromptBranchAfter, PicksThatNeedAnAnswerStayManual)
     expectReason(
         afterEarlier(kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True")),
         QStringLiteral("prompt:after-changezone"));
-    expectReason(afterEarlier(kHandChange,
-                              QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True")),
-                 QStringLiteral("prompt:after-changezone"));
+    // Remembering what the pick took asks nothing more (#3294).
+    expectEmptyReasons(afterEarlier(
+        kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True")));
     // A count the pick can't read when it is asked.
     expectReason(afterEarlier(kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")),
                  QStringLiteral("prompt:after-changezone"));
@@ -143,7 +143,7 @@ TEST(FlowPromptBranchAfter, BranchOnAStoredExcessAmountIsAccepted)
 
 TEST(FlowPromptBranchAfter, BranchOnForetoldAfterAChooseTypeIsAccepted)
 {
-    // Haunting Voyage: foretold is fixed before the cast. (The Branch reader still refuses the count itself, so
+    // Haunting Voyage: foretold is fixed before the cast. (The Branch reader accepts the count itself now; so
     // this pins only that no earlier-link reason is added.)
     QMap<QString, QString> svars = unguardableBranchSvars(QStringLiteral("Count$Foretold.1.0"));
     svars.insert(QStringLiteral("Later"), kBranch);

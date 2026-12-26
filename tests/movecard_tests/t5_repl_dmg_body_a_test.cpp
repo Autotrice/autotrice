@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -478,7 +479,7 @@ TEST_F(DamageRunChainTest, PutCounterBodyPutsThatManyOnTheHolderAndUndoes)
     startGame();
     Server_Card *bubble = put(players[1], "Test Bubble");
     Server_Card *bear = put(players[0], "Test Bear");
-    bear->setPT("3/3");
+    typePt(bear, "3/3");
     const int before = lifeOf(players[1]);
     GameEventStorage ges;
     ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);

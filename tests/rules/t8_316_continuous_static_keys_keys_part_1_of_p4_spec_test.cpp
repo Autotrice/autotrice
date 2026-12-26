@@ -47,7 +47,10 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
                             "Types:Enchantment\n"
                             "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
     const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    // Only selectors read those facts. Activation, triggers, statics and keywords don't, so the line stays manual
+    // (#3020).
+    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities")))
+        << reasons.join(",").toStdString();
 }
 
 // Sky Tether: a line that grants a keyword and removes another at once. The keyword layer reads both halves

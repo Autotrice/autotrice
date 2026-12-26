@@ -8,6 +8,8 @@
 #include "../trigger_mode.h"
 #include "event_params.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -19,8 +21,23 @@ void parseAlways(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::State;
     spec.noResolvingCheck = true;
     eventparams::checkParams(trigger, spec, QStringLiteral("Always"), {"Execute", "TriggerZones", "OptionalDecider"});
+    // `CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract`: a remembered player's counters. Only an
+    // Effect keeps such a set, so script_support refuses the form on every other line. Forge's default count of
+    // matching players (GE1) is the one read; `DefinedPlayerCompare$` keeps its own reason.
+    static const QRegularExpression counters(
+        QStringLiteral("^Player\\.IsRemembered\\+counters_([A-Z]{2}\\d+)_([A-Za-z]+)$"));
+    const QRegularExpressionMatch counted =
+        counters.match(trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed());
+    ConditionCompare compare;
+    if (counted.hasMatch() && ConditionCompare::parse(counted.captured(1), compare) && compare.operandSVar.isEmpty()) {
+        spec.designation = TriggerSpec::DesignationCondition::RememberedPlayerCounters;
+        spec.designationCompare = compare;
+        spec.designationType = counted.captured(2);
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:Always.CheckDefinedPlayer"));
+    }
     // Without a condition the server could never tell when the state holds.
-    if (!trigger.has(QStringLiteral("IsPresent")) && !trigger.has(QStringLiteral("CheckSVar"))) {
+    if (spec.designation == TriggerSpec::DesignationCondition::None && !trigger.has(QStringLiteral("IsPresent")) &&
+        !trigger.has(QStringLiteral("CheckSVar"))) {
         spec.unsupported.append(QStringLiteral("trigger-param:Always.(none)"));
     }
 }

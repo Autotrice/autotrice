@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -36,7 +37,14 @@ struct UnlessSpec
     };
 
     bool present = false; ///< the link has UnlessCost$
-    Cost cost;            ///< the mana cost offered (a literal cost; empty when variable)
+    /// t8-796a: the cost (or a part amount) names an SVar that reads `Count$ChosenNumber`, a number an earlier
+    /// ChooseNumber link of the same resolve picks. The amount is known only when the plan reaches the link.
+    bool readsChosenNumber = false;
+    /// t8-321: a part prices the cost from the card an earlier link of the same resolve chose or remembered
+    /// (`DefinedCost_ChosenCard`, `DefinedCost_Remembered_Minus2`). Like readsChosenNumber, what is owed is known only
+    /// when the plan reaches the link, so the link is planned late.
+    bool pricesEarlierCard = false;
+    Cost cost; ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.
     bool variable = false;
@@ -59,6 +67,9 @@ struct UnlessSpec
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
+    /// t8-644: with `perCounter`, how many times the pick-and-put payment of an AddCounter on another permanent is
+    /// repeated (the counters on the source, set by the server when it plans the payment). Unused otherwise.
+    int repeatPayments = 1;
     QStringList unsupported; ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
@@ -80,6 +91,11 @@ struct UnlessSpec
     /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
     /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
     bool manaX = false;
+    /// t8-721: the trigger root cost repeats a mana part `Mana<..\NumTimes>` and the link says `Announce$ NumTimes`:
+    /// the payer announces the count (0 up to timesMax) when asked, the server records it as the paid X and prices the
+    /// unit cost in `cost` that many times. @c timesMax is `AnnounceMax$` (-1 for none).
+    bool manaTimes = false;
+    int timesMax = -1;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;
@@ -138,6 +154,18 @@ struct UnlessSpec
 /// only while the source is still the same object, on the battlefield and controlled by the payer
 /// (server_unless_cost.h).
 bool isTriggeredSourceSelector(const QString &selector);
+
+/// t8-321: a cost written as a card's mana cost: `DefinedCost_Self`, `DefinedCost_ChosenCard`,
+/// `DefinedCost_Remembered_Minus2` (the mana cost reduced by 2 generic) and `DefinedSACost_TriggeredSpellAbility`.
+/// @p defined is the Defined$ word naming the card and @p reduce the generic mana taken off.
+struct DefinedCostSource
+{
+    QString defined;
+    int reduce = 0;
+};
+
+/// The card a `DefinedCost_*` / `DefinedSACost_*` part prices from, or nothing when @p kind is not one of those.
+std::optional<DefinedCostSource> definedCostSource(const QString &kind);
 
 } // namespace rules
 

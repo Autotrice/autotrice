@@ -171,12 +171,19 @@ struct LinkGate
     /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
     /// only when the selector reads what survives the move (types, colours, names), see lkiSelectorReadable().
     bool lki = false;
+    bool lkiNeedsFacts = false; ///< a RememberedLKI selector the moved card cannot answer
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
     /// ConditionDefined$ Returned: the cards the activated ability's cost returned to hand, read from the facts
     /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
     bool returned = false;
+    /// ConditionDefined$ Discarded: the cards the activated ability's discard cost paid, read from the facts recorded
+    /// when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool discarded = false;
+    /// ConditionDefined$ Tapped: the permanents the activated ability's tapXType cost tapped, read from the facts
+    /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool tapped = false;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone that match the selector. Empty = the battlefield. Ignored when ConditionDefined$ is set,
     /// as in Forge.
@@ -499,7 +506,21 @@ struct LinkGate
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
                 // A cast flag (`Kicked <n>`, `Bargain`) is fixed when the spell was cast, so no link of the resolve
                 // can.
-                if (!StaticCondition::isCastFlag(out.named.named)) {
+                // Threshold and Delirium read only the caster's graveyard (a zone other than the ones with a fact of
+                // their own), Hellbent only the hand: a link that doesn't move cards through them can't change them.
+                // A gated link that remembers what it produced stays manual after an earlier link: when the gate is
+                // false the producer is skipped and a later ungated RememberedCard tail has nothing to read.
+                bool remembers = false;
+                for (const auto &param : link.params) {
+                    remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
+                }
+                if (StaticCondition::isCastFlag(out.named.named)) {
+                } else if (out.named.named == QLatin1String("Threshold") ||
+                           out.named.named == QLatin1String("Delirium")) {
+                    out.reads.facts.bits |= linkfacts::Other;
+                } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
+                    out.reads.facts.bits |= linkfacts::Hand;
+                } else {
                     out.reads.facts.add(linkfacts::Facts::everything());
                 }
             }
@@ -731,8 +752,7 @@ struct LinkGate
                 out.reasons.append(QStringLiteral("valid:") + part);
             }
         }
-        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty() &&
-            out.rememberedPlayerForm.isEmpty()) {
+        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty() && out.rememberedPlayerForm.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
         out.stateDependent = changing.match(present).hasMatch();
@@ -743,17 +763,27 @@ struct LinkGate
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.sacrificed = form == QLatin1String("Sacrificed");
             out.returned = form == QLatin1String("Returned");
+            out.discarded = DefinedSpec::parse(form).kind == DefinedSpec::Kind::DiscardedCards;
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
-            if (out.lki && !lkiSelectorReadable(present)) {
-                out.reasons.append(QStringLiteral("defined:") + form);
-            }
-            if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
+            out.tapped = out.defined.kind == DefinedSpec::Kind::PaidTapped;
+            // The moved card can no longer answer such a selector: it needs the facts a `Destroy | RememberLKI$`
+            // recorded (the caller checks that one runs first; the resolver refuses a card without them).
+            out.lkiNeedsFacts = out.lki && !lkiSelectorReadable(present);
+            // TopOfLibrary is read by the generic gate only (linkgate::definedCards names the caster's top card); the
+            // other readers of definedForm() have no library to look in.
+            const bool topOfLibrary = out.defined.kind == DefinedSpec::Kind::TopOfLibrary;
+            if (!out.parentTarget && !out.sacrificed && !out.returned && !out.tapped && !topOfLibrary &&
+                !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed && !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
+        if (!out.sacrificed && !out.returned && !out.tapped &&
+            !out.discarded) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
+        }
+        if (out.defined.kind == DefinedSpec::Kind::TopOfLibrary) {
+            out.reads.facts.bits |= linkfacts::Library; // the top card changes when an earlier link moves a card
         }
         if (out.onBattlefield) {
             out.reads.facts.bits |= linkfacts::Members; // counts the permanents on the battlefield

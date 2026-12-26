@@ -130,8 +130,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
                                 !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
-    const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
-                                                                spec.duration == CopySpec::Duration::UntilYourNextTurn);
+    // T8-506: a Clone that lasts while its source stays attached / on the battlefield is ended by the same sweep.
+    const bool tempClone =
+        spec.api == CopySpec::Api::Clone &&
+        (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn ||
+         spec.duration == CopySpec::Duration::UntilUnattached ||
+         spec.duration == CopySpec::Duration::UntilHostLeavesPlay);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
         !(pumpAsKeywords &&
           (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
@@ -154,13 +158,19 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   spec.definedName.isEmpty() && spec.choices.isEmpty() && !copyPermanentHandlesSubject(spec.defined)) {
+                   spec.definedName.isEmpty() && spec.choices.isEmpty() && spec.validSupportedCopy.isEmpty() &&
+                   !copyPermanentHandlesSubject(spec.defined)) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
         // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
         // joins the combat in the handler's copy step, the same one the single-source copy uses.
-        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+        // `Defined$ TriggeredSpellAbilityTargets` narrows the pick to the triggering spell's targets (Vesuvan
+        // Duplimancy); the handler reads that set and filters it by the selector. Other `Defined$` sets stay manual.
+        const bool choicesAmongSpellTargets =
+            DefinedSpec::parse(spec.defined).kind == DefinedSpec::TriggeredSpellAbilityTargets;
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted ||
+                                        (!spec.defined.isEmpty() && !choicesAmongSpellTargets) ||
                                         (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
@@ -178,11 +188,19 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
+        // `TokenBlocking$ <card>`: the tokens enter blocking that card. The handler reads the pass's imprinted card
+        // (Mirror Match) and adds the tokens to its attack's blockers, so only the form where the blocked card is
+        // the copied imprinted set is planned; every other reference stays manual.
+        if (spec.blocking && (spec.blockingDefined != QLatin1String("Imprinted") ||
+                              spec.defined != QLatin1String("Imprinted") || spec.populate)) {
+            reasons.append(QStringLiteral("param:CopyPermanent.TokenBlocking"));
+        }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
         // included) is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
-                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
-                                spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty();
+                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsNoManaCost ||
+                                spec.setsCreatureTypes || spec.removeCardTypes || spec.removeSubTypes ||
+                                !spec.newName.isEmpty() || !spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty;
         // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
         // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
         // a face-down token or a token without a script: the handler refuses those at resolve.)
@@ -221,6 +239,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             (spec.cloneTarget == QLatin1String("Self") && spec.clonesDefinedCard());
         if (!spec.cloneTarget.isEmpty() && !cloneForm) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+        // `CloneZone$` is run only for the named-becomer form (planCloneOntoNamed in copy_permanent_handler.cpp).
+        if (spec.cloneZoneBattlefield && !spec.clonesOntoNamedCard()) {
+            reasons.append(QStringLiteral("param:Clone.CloneZone"));
         }
         if (spec.intoPlayTapped) {
             reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));

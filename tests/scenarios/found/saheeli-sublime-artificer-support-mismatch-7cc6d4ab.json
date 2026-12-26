@@ -1,0 +1,123 @@
+{
+    "cards": [
+        "Mountain",
+        "Island",
+        "Saheeli, Sublime Artificer",
+        "Forest",
+        "Plains",
+        "Swamp"
+    ],
+    "name": "saheeli-sublime-artificer-support-mismatch-7cc6d4ab",
+    "origin": "found by sim_runner --probe-card \"Saheeli, Sublime Artificer\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Saheeli, Sublime Artificer code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Saheeli, Sublime Artificer",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Saheeli, Sublime Artificer"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 7
+    },
+    "steps": [
+        {
+            "card": "Saheeli, Sublime Artificer",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Saheeli, Sublime Artificer",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 1
+            }
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        }
+    ],
+    "tokens": [
+        "c_1_1_a_servo"
+    ]
+}

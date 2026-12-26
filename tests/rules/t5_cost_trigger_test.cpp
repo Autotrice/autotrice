@@ -180,11 +180,9 @@ TEST(T5CostTrigger, ExiledMoveToGraveKeepsOnlyTheOpponentExilePick)
     // so that form stays manual with its own reason instead of paying the opponent-exile pick.
     EXPECT_TRUE(specOf("ExiledMoveToGrave<1/Card.OppOwn/card>").isSupported());
     const QString exiledWith = QStringLiteral("ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
-    const UnlessSpec source = specOf(exiledWith);
-    EXPECT_FALSE(source.isSupported());
-    EXPECT_FALSE(costSupported(kEnters, exiledWith));
-    EXPECT_TRUE(
-        costReasons(kEnters, exiledWith).join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:") + exiledWith));
+    // t8-764: the cards exiled with the source are read from the server's exiled-with record instead.
+    EXPECT_TRUE(specOf(exiledWith).isSupported());
+    EXPECT_TRUE(costSupported(kEnters, exiledWith));
 }
 
 TEST(T5CostTrigger, TriggeredSourcesAreReturnedOrSacrificed)
@@ -217,8 +215,7 @@ TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
         {QStringLiteral("Mana<1 G\\NumTimes>"), QStringLiteral("SVar:NumTimes:Count$Valid Artifact.YouCtrl\n")},
         {QStringLiteral("X R"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
         {QStringLiteral("X X"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
-        {QStringLiteral("CollectEvidence<3>"), QString()},
-        {QStringLiteral("CollectEvidence<4>"), QString()},
+        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
         {QStringLiteral("Forage"), QString()},
         {QStringLiteral("SubCounter<X/LOYALTY>"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
     };
@@ -231,8 +228,9 @@ TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
     }
     // A supported exile followed by an unread part is refused as a whole, naming the whole cost.
     const QStringList mixed =
-        costReasons(kDies, QStringLiteral("ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>"));
+        costReasons(kDies, QStringLiteral("ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>"),
+                    "SVar:X:Count$Valid Artifact.YouCtrl\n");
     EXPECT_TRUE(mixed.join(QLatin1Char(' '))
-                    .contains(QStringLiteral("trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>")))
+                    .contains(QStringLiteral("trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>")))
         << mixed.join(QLatin1Char(',')).toStdString();
 }

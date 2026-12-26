@@ -134,11 +134,9 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsIt
 TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
 {
     // Half a life total is not linear, the source is one card, and one counter of any type is a fixed one. A counter
-    // on another permanent picks that permanent anew for each payment (#2772: Sheltering Ancient).
-    for (const char *cost :
-         {"LifeTotalHalfUp", "Sac<1/CARDNAME>", "RemoveAnyCounter<1/Any/Permanent>",
-          "ExileAnyGrave<1/Card.TriggeredCard>", "AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>",
-          "AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>"}) {
+    // on another permanent is read since t8-644 (one pick per payment), so it is not in this list.
+    for (const char *cost : {"LifeTotalHalfUp", "Sac<1/CARDNAME>", "RemoveAnyCounter<1/Any/Permanent>",
+                             "ExileAnyGrave<1/Card.TriggeredCard>"}) {
         const UnlessSpec spec = UnlessSpec::parse(
             ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
                                                 "UnlessPerCounter$ AGE")
@@ -318,7 +316,7 @@ TEST(T8077ActingPlayerReaderPayer, RealScriptPaymentLinksPassTheirSupportCheck)
     EXPECT_GT(checked, 100);
 }
 
-TEST(T8077ActingPlayerReaderPayer, ShelteringAncientStaysManualAndAborothDoesNot)
+TEST(T8077ActingPlayerReaderPayer, ShelteringAncientAndAborothAreAutomated)
 {
     const auto upkeep = [](const char *cost) {
         const FaceSupport s = checkSupport(CardScript::parse(QStringLiteral("Name:Test\nManaCost:1 G\nTypes:Creature\n"
@@ -327,12 +325,12 @@ TEST(T8077ActingPlayerReaderPayer, ShelteringAncientStaysManualAndAborothDoesNot
                                                .faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
-    EXPECT_FALSE(upkeep("AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>:Put a counter."));
+    EXPECT_TRUE(upkeep("AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>:Put a counter."));
     EXPECT_TRUE(upkeep("AddCounter<1/M1M1>:Put a -1/-1 counter on CARDNAME."));
 }
 
 // The cards of #2783 and #2772, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
-TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAreAutomatedAndShelteringAncientIsNot)
+TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAndShelteringAncientAreAutomated)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     if (folder.isEmpty()) {
@@ -357,5 +355,5 @@ TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAreAutomatedAndShelteringAnci
           "r/rent_is_due.txt", "c/charismatic_conqueror.txt", "r/reservoir_kraken.txt", "a/aboroth.txt"}) {
         EXPECT_EQ(unsupported(path).join(QLatin1Char(',')).toStdString(), std::string()) << path;
     }
-    EXPECT_TRUE(unsupported("s/sheltering_ancient.txt").contains(QStringLiteral("unless:per-counter")));
+    EXPECT_FALSE(unsupported("s/sheltering_ancient.txt").contains(QStringLiteral("unless:per-counter")));
 }

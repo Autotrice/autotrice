@@ -5,7 +5,8 @@
 // Planning reads the library once and changes nothing; the answers are stored as card ids, so an answer that no
 // longer fits the library (a shuffle, a draw) refuses the resolve instead of acting on the wrong card.
 // WithMayLook$ keeps a permission on the exiled cards so the activator's zone view shows them while they are face
-// down; ForceRevealToController$ / ForceRevealToChoser$ send the looked cards to that player privately.
+// down; ForceRevealToController$ / ForceRevealToChoser$ send the looked cards to that player privately, ForceReveal$
+// to the player it names. DefinedExiler$ records the named player as the one who exiled the cards.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -25,15 +26,19 @@
 #include <QHash>
 #include <QSet>
 #include <QVariant>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -208,10 +213,21 @@ struct LookResult
     /// DIG-WITHMAYLOOK: the player who may look at the face-down exiled cards (the activator), -1 without
     /// WithMayLook$.
     int mayLookPlayerId = -1;
-    /// ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private reveal.
+    /// DefinedExiler$: the player recorded as having exiled the cards, -1 to keep the move's own record.
+    int exilerPlayerId = -1;
+    /// ForceReveal$ / ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private
+    /// reveal.
     QList<int> privateRevealTo;
     bool fromBottom = false;   ///< FromBottom$: the bottom cards of the library are looked at, in library order
     QString exileCountersType; ///< ExileWithCounters$: the counter put on each exiled card
+    /// DIG-FACEDOWN: `FaceDown$ True`, the cards put onto the battlefield enter face down; `FaceDownPower$` /
+    /// `FaceDownToughness$` give them a P/T other than 2/2.
+    bool faceDown = false;
+    bool hasFaceDownPT = false;
+    int faceDownPower = 0;
+    int faceDownToughness = 0;
+    /// `GainControl$ True`: the caster, who receives the cards on their own battlefield (null: the looked player).
+    Server_Player *taker = nullptr;
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -279,14 +295,21 @@ public:
             }
         }
         Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE);
-        Server_CardZone *tableZone = player->getZones().value(ZoneNames::TABLE);
+        Server_Player *enterer = result.taker ? result.taker : player;
+        Server_CardZone *tableZone = enterer->getZones().value(ZoneNames::TABLE);
         QList<int> movedGrave;
         QList<int> movedHand;
         QList<int> movedExile;
         QList<int> movedTable;
+        QList<int> movedTableOld; ///< the library id of each card of movedTable, before it moved
         for (int id : result.grave) {
             if (moveFromLibrary(player, ges, id, grave, 0)) {
                 movedGrave.append(id);
+                if (game && result.api == QLatin1String("Surveil")) {
+                    if (Server_Card *surveilled = grave->getCard(id)) {
+                        surveilled->setSurveilledEpoch(game->getTurnHistoryEpoch()); // `Card.surveilledThisTurn`
+                    }
+                }
             }
         }
         for (int id : result.hand) {
@@ -302,6 +325,10 @@ public:
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
                 exileOldIds.append(id);
+                // The move recorded the resolving controller; leaving exile again (the undo included) clears it.
+                if (result.exilerPlayerId >= 0) {
+                    card->setExiledByPlayerId(result.exilerPlayerId);
+                }
             }
         }
         // DIG-PARAMS: ExileWithCounters$ marks each exiled card with a counter of that type (the permission a later
@@ -334,8 +361,31 @@ public:
             }
         }
         for (int id : result.table) {
-            if (tableZone && moveFromLibrary(player, ges, id, tableZone, 0)) {
+            if (!tableZone) {
+                continue;
+            }
+            if (result.faceDown || enterer != player) {
+                // DIG-FACEDOWN / GainControl$: the card keeps its object but may get a new id on the other
+                // battlefield, so it is followed by pointer.
+                const int libPos = positionOf(deck, id);
+                Server_Card *card = libPos >= 0 ? deck->getCards().value(libPos, nullptr) : nullptr;
+                if (!card || !moveFromLibrary(player, ges, id, tableZone, 0, result.faceDown)) {
+                    continue;
+                }
+                movedTable.append(card->getId());
+                movedTableOld.append(id);
+                if (result.faceDown && result.hasFaceDownPT) {
+                    // The player's own number: recomputePtStatics leaves a ptOverride card alone.
+                    const QString ptString = QString::number(result.faceDownPower) + QLatin1Char('/') +
+                                             QString::number(result.faceDownToughness);
+                    enterer->setCardAttrHelper(ges, enterer->getPlayerId(), tableZone->getName(), card->getId(), AttrPT,
+                                               ptString);
+                    card->setBasePT(ptString);
+                    card->setPtOverride(true);
+                }
+            } else if (moveFromLibrary(player, ges, id, tableZone, 0)) {
                 movedTable.append(id);
+                movedTableOld.append(id);
             }
         }
         if (result.withCountersAmount > 0 && !result.withCountersType.isEmpty() && tableZone) {
@@ -343,11 +393,11 @@ public:
                 if (Server_Card *card = tableZone->getCard(id)) {
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
                     const int counters = library ? effectsupport::replacedCounterCount(
-                                                       *library, players, card, player, result.withCountersType,
-                                                       result.withCountersAmount, player, enteringWith(game, card))
+                                                       *library, players, card, enterer, result.withCountersType,
+                                                       result.withCountersAmount, enterer, enteringWith(game, card))
                                                  : result.withCountersAmount;
                     if (counters > 0) {
-                        (void)mutators::setCardCounterByType(ges, player->getPlayerId(), tableZone, card,
+                        (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), tableZone, card,
                                                              result.withCountersType, counters);
                     }
                 }
@@ -355,13 +405,13 @@ public:
         }
         if (result.tapped) {
             for (int id : movedTable) {
-                mutators::setCardTapped(player, ges, id, true, false);
+                mutators::setCardTapped(enterer, ges, id, true, false);
             }
         }
         if (result.defenderPlayerId >= 0 && game && tableZone) {
             for (int id : movedTable) {
                 if (Server_Card *entered = tableZone->getCard(id)) {
-                    combat::enterAttacking(game, ges, player, entered, result.defenderPlayerId, -1);
+                    combat::enterAttacking(game, ges, enterer, entered, result.defenderPlayerId, -1);
                 }
             }
         }
@@ -400,8 +450,9 @@ public:
         if (game) {
             // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
             if (result.api == QLatin1String("Scry")) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(),
-                                      int(result.looked.size())); // TriggerCount$ScryNum
+                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(), int(result.looked.size()),
+                                      -1,
+                                      int(result.bottom.size())); // TriggerCount$ScryNum, ScryBottom
             } else if (result.api == QLatin1String("Surveil")) {
                 // The cards looked at, for `Count$YouSurveilThisTurn`.
                 game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId(),
@@ -424,6 +475,8 @@ public:
         step.data.insert(QStringLiteral("exile"), toVariants(movedExile));
         step.data.insert(QStringLiteral("exileOld"), toVariants(exileOldIds));
         step.data.insert(QStringLiteral("table"), toVariants(movedTable));
+        step.data.insert(QStringLiteral("tableOld"), toVariants(movedTableOld));
+        step.data.insert(QStringLiteral("tableHolder"), enterer->getPlayerId());
         undoSteps.append(step);
 
         QStringList parts;
@@ -609,10 +662,6 @@ public:
             return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
                        // 701.25c)
         }
-        if (count > kMaxLook) {
-            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
-                .arg(api, QString::number(count), QString::number(kMaxLook));
-        }
         int change = 1;
         const QString changeText = link.param(QStringLiteral("ChangeNum")).trimmed();
         const bool takeAll = isDig && changeText == QLatin1String("All");
@@ -627,6 +676,12 @@ public:
         QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
         if (changeValid.isEmpty()) {
             changeValid = link.param(QStringLiteral("ChangeType")).trimmed(); // Forge's older spelling of the filter
+        }
+        // The cap bounds what a player is offered to choose from. Exiling every card looked at ("all but the bottom
+        // N") offers nothing, so a library of any size can be done.
+        if (count > kMaxLook && !rules::digExilesEveryLookedCard(link)) {
+            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
+                .arg(api, QString::number(count), QString::number(kMaxLook));
         }
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
@@ -690,14 +745,24 @@ public:
         // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
         // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
         // ChangeValid$ ...IsRemembered reads "the revealed card".
-        const bool revealOptional =
-            isDig && !revealAll && link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
-            link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
+        const bool revealOptional = isDig && !revealAll &&
+                                    link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
+                                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
         const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
+        // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
+        // `ImprintRest$ True` keeps the unpicked ones for it.
+        const bool changeLater = link.param(QStringLiteral("ChangeLater")).trimmed() == QLatin1String("True");
+        const bool imprintRest = link.param(QStringLiteral("ImprintRest")).trimmed() == QLatin1String("True");
+        if ((changeLater && (!remember || !ctx.remembered)) || (imprintRest && !changeLater)) {
+            const QString reason = QStringLiteral("this pick has no later move to make; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         if (isDig && (pickedZone.isEmpty() || restZone.isEmpty() || restZone == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("Dig puts cards somewhere the server doesn't; resolve it by hand");
         }
@@ -711,7 +776,10 @@ public:
         const QString spellName = nameOf(ctx.spell);
         // DIG-PARAMS: a targeted Dig looks at the target player's library and the caster chooses (Forge's default).
         QList<Server_Player *> lookers;
-        if (ctx.targeted) {
+        // Defined$ beside a target may name another library (`ValidTgts$ Opponent | Defined$ You`).
+        const QString definedWord = link.param(QStringLiteral("Defined")).trimmed();
+        if (ctx.targeted && (definedWord.isEmpty() || definedWord == QLatin1String("Targeted") ||
+                             definedWord == QLatin1String("TargetedPlayer"))) {
             if (!ctx.targetPlayer) {
                 const QString reason = QStringLiteral("%1 needs a player target").arg(api);
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
@@ -735,9 +803,41 @@ public:
                 return reason;
             }
         }
+        // ForceReveal$ / DefinedExiler$: the one player each names (null without the parameter).
+        Server_Player *revealTo = nullptr;
+        Server_Player *exiler = nullptr;
+        for (const auto &[key, out] : {std::pair{QStringLiteral("ForceReveal"), &revealTo},
+                                       std::pair{QStringLiteral("DefinedExiler"), &exiler}}) {
+            if (!isDig || !link.has(key)) {
+                continue;
+            }
+            rules::ScriptAbility who = link;
+            who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(key)});
+            QList<Server_Player *> named;
+            QString reason = effecthandlers::definedChoosers(who, ctx, named);
+            if (reason.isEmpty() && named.size() != 1) {
+                reason = QStringLiteral("can't tell which one player %1$ means; resolve it by hand").arg(key);
+            }
+            if (!reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            *out = named.first();
+        }
+        // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
+        if (isDig && ctx.remembered &&
+            link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->cards.clear();
+        }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
-        const bool attacking = isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
+        const bool attackingDefender =
+            isDig && link.param(QStringLiteral("Attacking")).trimmed() ==
+                         QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+        const bool attacking =
+            attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
@@ -752,7 +852,57 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        if (attackingDefender) {
+            // The controller chooses the defending player or a planeswalker they control; only the plain player case
+            // is automated, so a defender with a planeswalker is resolved by hand.
+            const int defendingId =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+            Server_Player *defender = defendingId >= 0 ? findLivePlayer(ctx.game, defendingId) : nullptr;
+            const Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            bool hasPlaneswalker = false;
+            if (table) {
+                if (!ctx.library) {
+                    hasPlaneswalker = true;
+                } else {
+                    for (Server_Card *permanent : table->getCards()) {
+                        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                        if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
+                            hasPlaneswalker = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasPlaneswalker) {
+                const QString reason =
+                    QStringLiteral("the defending player controls a planeswalker, so which it attacks is your choice; "
+                                   "resolve the attack by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
+        // DIG-FACEDOWN: the picked cards enter the battlefield face down (the support check allows it for a Dig that
+        // ends on the battlefield only); GainControl$ True puts them under the caster's control.
+        const bool faceDown = isDig && link.param(QStringLiteral("FaceDown")).trimmed() == QLatin1String("True");
+        const bool gainControl = isDig && link.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True");
+        bool hasFaceDownPT = false;
+        int faceDownPower = 0;
+        int faceDownToughness = 0;
+        if (isDig && (faceDown || gainControl) && pickedZone != QLatin1String(ZoneNames::TABLE)) {
+            return QStringLiteral("Dig FaceDown$/GainControl$ is only supported for Battlefield; resolve it by hand");
+        }
+        if (faceDown && link.has(QStringLiteral("FaceDownPower"))) {
+            bool powerOk = false;
+            bool toughnessOk = false;
+            faceDownPower = link.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
+            faceDownToughness = link.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+            if (!powerOk || !toughnessOk) {
+                return QStringLiteral("this Dig's face-down power and toughness aren't numbers; resolve it by hand");
+            }
+            hasFaceDownPT = true;
+        }
         // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
         const bool fromBottom = isDig && link.param(QStringLiteral("FromBottom")).trimmed() == QLatin1String("True");
         const QString exileCountersType = isDig ? link.param(QStringLiteral("ExileWithCounters")).trimmed() : QString();
@@ -785,6 +935,9 @@ public:
         }
 
         for (Server_Player *p : lookers) {
+            // GainControl$: the picks enter under the caster's control, so their counters, tapping and attack are the
+            // caster's.
+            Server_Player *const enteringPlayer = gainControl && ctx.caster ? ctx.caster : p;
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
@@ -800,6 +953,23 @@ public:
             if (chooserPending) {
                 return {};
             }
+            // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
+            // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
+            if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = p->getPlayerId();
+                may.text = QStringLiteral("Do you want to %1?").arg(api.toLower());
+                may.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
+                may.options.append({QStringLiteral("no"), QStringLiteral("No")});
+                QStringList mayReply;
+                if (!ctx.ask(may, mayReply)) {
+                    return {};
+                }
+                if (mayReply.value(0) != QLatin1String("yes")) {
+                    continue;
+                }
+            }
             // A targeted Dig whose caster picks for the target may not put the target's cards into a hand or onto
             // the battlefield; a Choser$ naming a third player is the script's own intent, and the cards still go to
             // p's zones.
@@ -811,11 +981,30 @@ public:
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
             const int chooserPlayerId = chooser ? chooser->getPlayerId() : -1;
             const int activatorId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            // "If you would scry a number of cards, scry that many plus N instead": the scrying player's own lines.
+            int lookCount = count;
+            if (api == QLatin1String("Scry")) {
+                const Server_Card *unknown = nullptr;
+                lookCount +=
+                    effectsupport::replacedEventBonus(*ctx.library, ctx.players, p, rules::ReplacementSpec::ScryEvent,
+                                                      rules::ReplacementSpec::ScryAmountLine, &unknown);
+                if (unknown || lookCount > kMaxLook) {
+                    const QString reason =
+                        unknown ? QStringLiteral("%1 changes how this scry is done; resolve it by hand")
+                                      .arg(nameOf(unknown))
+                                : QStringLiteral("Scry %1 is more than the server looks at; resolve it by hand")
+                                      .arg(lookCount);
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+            }
             // The top (or FromBottom$: bottom) cards as they will be once the earlier links have taken theirs out of
             // the library. Both keep library order, top first.
             QList<int> indexes;
             for (int i = fromBottom ? int(deck->getCards().size()) - 1 : 0;
-                 fromBottom ? i >= 0 && indexes.size() < count : i < deck->getCards().size() && indexes.size() < count;
+                 fromBottom ? i >= 0 && indexes.size() < lookCount
+                            : i < deck->getCards().size() && indexes.size() < lookCount;
                  i += fromBottom ? -1 : 1) {
                 Server_Card *card = deck->getCards().at(i);
                 if (!ctx.remembered || !ctx.remembered->movedFromLibrary.contains(card)) {
@@ -859,26 +1048,33 @@ public:
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = chooser->getPlayerId();
-                confirm.text = looked.size() == 1
-                                   ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
-                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
+                confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
+                confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                                  : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
                 confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
                 confirm.options.append({QStringLiteral("no"), QStringLiteral("No")});
                 QStringList reply;
                 if (!ctx.ask(confirm, reply)) {
                     return {};
                 }
+                // Answered either way, the remembered set is known: empty after a "no", so the declined card is
+                // not IsRemembered and isn't offered.
+                if (ctx.remembered) {
+                    ctx.remembered->produced = true;
+                }
                 if (reply.value(0) == QLatin1String("yes")) {
                     for (Server_Card *c : looked) {
                         result.announced.append(c->getName());
                         if (ctx.remembered) {
                             ctx.remembered->cards.append(c);
-                            ctx.remembered->produced = true;
                         }
                     }
                 }
             }
-            if ((forceRevealToController || withMayLook) && activatorId >= 0) {
+            // As in Forge, ForceReveal$ names who is shown the cards in the activator's place.
+            if (revealTo) {
+                result.privateRevealTo.append(revealTo->getPlayerId());
+            } else if ((forceRevealToController || withMayLook) && activatorId >= 0) {
                 result.privateRevealTo.append(activatorId);
             }
             if (forceRevealToChoser && chooserPlayerId >= 0 && !result.privateRevealTo.contains(chooserPlayerId)) {
@@ -935,7 +1131,7 @@ public:
                 rules::CardFacts selectorRefs;
                 for (const rules::ValidSelector &kind : kinds) {
                     serverrules::fillSelectorRefFacts(selectorRefs, kind, ctx.game, *ctx.library,
-                                                      ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                                      ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
                 }
                 for (Server_Card *c : looked) {
                     const bool mine = p == ctx.caster;
@@ -983,6 +1179,38 @@ public:
                         }
                     }
                 }
+                // `ForEachColorPair$` / `WithDifferentPowers$`: what the cards taken must be like as a set.
+                rules::SetConstraint constraint;
+                constraint.onePerColorPair = link.has(QStringLiteral("ForEachColorPair"));
+                constraint.differentPowers = link.has(QStringLiteral("WithDifferentPowers"));
+                auto factsFor = [&](const Server_Card *c) {
+                    return serverrules::factsOf(*ctx.library, c, p == ctx.caster, false);
+                };
+                if (constraint.onePerColorPair) {
+                    // Only two-colour cards can be taken, and one of each pair among them must be.
+                    QList<Server_Card *> twoColored;
+                    QSet<QString> pairs;
+                    for (Server_Card *c : std::as_const(eligible)) {
+                        const rules::CardFacts facts = factsFor(c);
+                        if (!facts.colorsKnown) {
+                            const QString reason =
+                                QStringLiteral("Dig can't read the colors of %1; resolve it by hand").arg(c->getName());
+                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                              link.api, reason, QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        if (facts.colors.size() != 2) {
+                            continue;
+                        }
+                        QStringList colors = facts.colors;
+                        colors.sort();
+                        pairs.insert(colors.join(QLatin1Char('/')));
+                        twoColored.append(c);
+                    }
+                    eligible = twoColored;
+                    unchecked.clear();
+                    change = int(pairs.size());
+                }
                 int take = qMin(change, int(eligible.size()));
                 int sureCount = int(eligible.size() - unchecked.size());
                 if (multiple) {
@@ -1002,17 +1230,47 @@ public:
                     // nothing to take
                 } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
-                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
+                } else if (!multiple && link.param(QStringLiteral("RandomChange")).trimmed() == QLatin1String("True")) {
+                    // RandomChange$: the cards taken are drawn at random from the matching ones, not picked.
+                    QList<Server_Card *> pool = eligible;
+                    // Each draw is kept on the spell, so a replan (after the OrderCards prompt) or an undo takes the
+                    // same cards again instead of rolling a different subset and failing the stored answers as stale.
+                    for (int i = 0; i < take; ++i) {
+                        const QString shape =
+                            QStringLiteral("digRandom|%1#%2#%3").arg(p->getPlayerId()).arg(ctx.plannedLinkIndex).arg(i);
+                        const int key = -(11000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+                        std::optional<int> rank = ctx.spell ? ctx.spell->getRolledResult(key) : std::nullopt;
+                        if (!rank) {
+                            rank = static_cast<int>(rng->rand(0, 1000000));
+                            if (ctx.spell) {
+                                ctx.spell->setRolledResult(key, *rank);
+                            }
+                        }
+                        chosen.append(pool.takeAt(*rank % int(pool.size())));
+                    }
+                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3%5")
                                          .arg(n)
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
                                               : take == 1 ? QStringLiteral("a card")
                                                           : QStringLiteral("up to %1 cards").arg(take),
-                                              pickedName, yours) +
+                                              pickedName, yours,
+                                              constraint.onePerColorPair   ? QStringLiteral(" (one of each color pair)")
+                                              : constraint.differentPowers ? QStringLiteral(" (different powers)")
+                                                                           : QString()) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
+                }
+                if (constraint.onePerColorPair || constraint.differentPowers) {
+                    QList<rules::CardFacts> facts;
+                    for (const Server_Card *c : std::as_const(chosen)) {
+                        facts.append(factsFor(c));
+                    }
+                    if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                        return bad;
+                    }
                 }
                 if (multiple && !chosen.isEmpty()) {
                     // One card for each kind at most: the chosen cards must fill different kinds.
@@ -1029,7 +1287,7 @@ public:
                     for (const Server_Card *c : looked) {
                         result.announced.append(c->getName());
                     }
-                } else if (!revealAnswered && !noReveal &&
+                } else if (!revealAnswered && !noReveal && !faceDown &&
                            !(exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE))) {
                     for (const Server_Card *c : chosen) {
                         result.announced.append(c->getName());
@@ -1039,7 +1297,7 @@ public:
                     for (Server_Card *c : chosen) {
                         ctx.remembered->cards.append(c);
                         if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
-                            ctx.remembered->enteringBattlefield.insert(c, p);
+                            ctx.remembered->enteringBattlefield.insert(c, enteringPlayer);
                         }
                     }
                     ctx.remembered->produced = true;
@@ -1089,7 +1347,7 @@ public:
                 }
             }
             const bool orderRest =
-                !isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder);
+                !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder));
             if (isDig && randomRest) {
                 for (int i = 0; i < ordered.size() - 1; ++i) {
                     ordered.swapItemsAt(i, int(rng->rand(i, ordered.size() - 1)));
@@ -1135,7 +1393,8 @@ public:
                 }
                 // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card). The
                 // optional reveal already remembered them when it was answered.
-                if (!revealAnswered && link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                if (!revealAnswered &&
+                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
                     for (Server_Card *c : looked) {
                         ctx.remembered->cards.append(c);
                     }
@@ -1146,7 +1405,7 @@ public:
                 if (revealAnswered) {
                     for (Server_Card *c : looked) {
                         if (chosen.contains(c) && pickedZone == QLatin1String(ZoneNames::TABLE)) {
-                            ctx.remembered->enteringBattlefield.insert(c, p);
+                            ctx.remembered->enteringBattlefield.insert(c, enteringPlayer);
                         }
                     }
                 }
@@ -1154,7 +1413,18 @@ public:
             int defenderPlayerId = -1;
             if (attacking && !chosen.isEmpty()) {
                 bool pending = false;
-                if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending); !reason.isEmpty()) {
+                if (attackingDefender) {
+                    defenderPlayerId =
+                        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+                    if (defenderPlayerId < 0) {
+                        const QString reason =
+                            QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                } else if (const QString reason = chooseAttackDefender(ctx, enteringPlayer, defenderPlayerId, pending);
+                           !reason.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
                                       QStringLiteral("resolve"));
                     return reason;
@@ -1182,21 +1452,53 @@ public:
                     result.hand.append(id);
                 }
             };
-            for (const Server_Card *c : chosen) {
+            // ChosenZone$ (DigMultiple): of the chosen cards one goes there and the others to DestinationZone$.
+            const Server_Card *chosenZoneCard = nullptr;
+            const QString chosenZone = multiple && link.has(QStringLiteral("ChosenZone"))
+                                           ? zoneOfForge(link.param(QStringLiteral("ChosenZone")).trimmed())
+                                           : QString();
+            if (!chosenZone.isEmpty() && !chosen.isEmpty()) {
+                if (chosen.size() == 1) {
+                    chosenZoneCard = chosen.first();
+                } else {
+                    QList<Server_Card *> one;
+                    if (!pick(QStringLiteral("Choose one of the chosen cards to put onto the %1")
+                                  .arg(effectsupport::forgeZone(chosenZone).toLower()),
+                              1, 1, chosen, one)) {
+                        return {};
+                    }
+                    chosenZoneCard = one.value(0, nullptr);
+                }
+                if (chosenZoneCard && chosenZone != QLatin1String(ZoneNames::HAND) &&
+                    chosenZone != QLatin1String(ZoneNames::DECK)) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosenZoneCard,
+                            QStringLiteral("Library"), effectsupport::forgeZone(chosenZone))) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                }
+            }
+            if (changeLater && imprintRest) {
+                ctx.remembered->imprinted.append(ordered);
+                ctx.remembered->imprintedProduced = true;
+            }
+            for (const Server_Card *c : changeLater ? decltype(chosen){} : chosen) {
                 if (api == QLatin1String("Scry")) {
                     result.bottom.append(c->getId());
                 } else if (api == QLatin1String("Surveil")) {
                     result.grave.append(c->getId());
                 } else {
-                    place(c->getId(), pickedZone, pickedPos);
-                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                    const QString zone = c == chosenZoneCard ? chosenZone : pickedZone;
+                    place(c->getId(), zone, pickedPos);
+                    // A face-down permanent has no printed abilities to inspect (CR 708.2a).
+                    if (zone == QLatin1String(ZoneNames::TABLE) && !faceDown) {
                         if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
                             result.manualTableReasons.insert(c->getId(), why);
                         }
                     }
                 }
             }
-            for (const Server_Card *c : ordered) {
+            for (const Server_Card *c : changeLater ? decltype(ordered){} : ordered) {
                 if (isDig) {
                     place(c->getId(), restZone, restPos);
                     if (restZone == QLatin1String(ZoneNames::TABLE)) {
@@ -1209,10 +1511,13 @@ public:
                 }
             }
             if (ctx.remembered) {
-                for (Server_Card *c : looked) {
+                for (Server_Card *c : changeLater ? decltype(looked){} : looked) {
                     const int id = c->getId();
                     if (!result.top.contains(id) && !result.bottom.contains(id) && !result.mid.contains(id)) {
                         ctx.remembered->movedFromLibrary.insert(c);
+                    }
+                    if (exileFaceDown && result.exile.contains(id)) {
+                        ctx.remembered->exiledFaceDown.insert(c);
                     }
                 }
                 // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top
@@ -1234,8 +1539,14 @@ public:
             result.tapped = tapped;
             result.defenderPlayerId = defenderPlayerId;
             result.exileFaceDown = exileFaceDown;
+            result.exilerPlayerId = exiler ? exiler->getPlayerId() : -1;
             result.fromBottom = fromBottom;
             result.exileCountersType = exileCountersType;
+            result.faceDown = faceDown;
+            result.hasFaceDownPT = hasFaceDownPT;
+            result.faceDownPower = faceDownPower;
+            result.faceDownToughness = faceDownToughness;
+            result.taker = gainControl && ctx.caster != p ? ctx.caster : nullptr;
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
@@ -1243,6 +1554,16 @@ public:
             const auto planLook = [&]() -> QString {
                 out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
                                                                        ctx.library, ctx.players));
+                // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
+                // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
+                // is not on the battlefield when it runs.
+                if (isDig && link.has(QStringLiteral("StaticEffect")) &&
+                    pickedZone == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
+                    rules::ZoneMoveSpec staticSpec;
+                    staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                    staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                    return effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                }
                 return {};
             };
             // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
@@ -1255,6 +1576,38 @@ public:
                 }
             } else {
                 planLook();
+            }
+            if (isDig && link.has(QStringLiteral("FaceDownSetType")) && !chosen.isEmpty()) {
+                // The types beyond the face-down Creature, put on the cards once they have entered.
+                rules::ZoneMoveSpec typeSpec;
+                typeSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                typeSpec.hasDestination = true;
+                for (const QString &part : link.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'))) {
+                    typeSpec.faceDownSetType.append(part.trimmed());
+                }
+                QList<Server_Card *> enteredCards;
+                for (Server_Card *c : chosen) {
+                    enteredCards.append(c);
+                }
+                if (const QString reason = effecthandlers::planStaticEffectBuff(typeSpec, ctx, enteredCards, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
+            // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
+            // was declined or did not reach the battlefield gets nothing.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) && link.has(QStringLiteral("StaticEffect")) &&
+                !chosen.isEmpty()) {
+                rules::ZoneMoveSpec staticSpec;
+                staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                    !reason.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
             }
             if (isDig && imprint) {
                 imprintCards.append(chosen);
@@ -1299,7 +1652,13 @@ public:
         for (const char *zoneName : {ZoneNames::EXILE, ZoneNames::TABLE}) {
             const QString key = QLatin1String(zoneName) == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("exile")
                                                                                            : QStringLiteral("table");
-            Server_CardZone *zone = p->getZones().value(zoneName);
+            // GainControl$: the cards went onto the caster's battlefield.
+            Server_Player *holder =
+                findLivePlayer(game, step.data.value(QStringLiteral("tableHolder"), step.playerId).toInt());
+            if (key == QLatin1String("table") && !holder && !fromVariants(step.data.value(key)).isEmpty()) {
+                return QStringLiteral("the player who took control of the cards is no longer in the game");
+            }
+            Server_CardZone *zone = (key == QLatin1String("table") ? holder : p)->getZones().value(zoneName);
             for (int id : fromVariants(step.data.value(key))) {
                 if (!zone || !zone->getCard(id)) {
                     return QStringLiteral("a card %1 put into %2 has left it").arg(p->getPlayerName(), key);
@@ -1369,8 +1728,23 @@ public:
                 card->setId(exiledFrom[i]);
             }
         }
-        for (int id : fromVariants(step.data.value(QStringLiteral("table")))) {
-            moveToLibrary(p, ges, p->getZones().value(ZoneNames::TABLE), id, 0);
+        Server_Player *tableHolder =
+            findLivePlayer(game, step.data.value(QStringLiteral("tableHolder"), step.playerId).toInt());
+        const QList<int> onTable = fromVariants(step.data.value(QStringLiteral("table")));
+        const QList<int> tableFrom = fromVariants(step.data.value(QStringLiteral("tableOld")));
+        for (int i = 0; i < onTable.size(); ++i) {
+            // Back to the owner's library (a card taken with GainControl$ was another player's); a face-down card may
+            // have a new id, which goes back to its library id.
+            Server_CardZone *tableZone = tableHolder ? tableHolder->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = tableZone ? tableZone->getCard(onTable[i]) : nullptr;
+            const Server_AbstractPlayer::CrossOwnerMoves cross(p); // a taken card goes back to its owner
+            if (!tableZone) {
+                continue; // checkUndo refuses this case; never fall back to the library owner's own battlefield
+            }
+            moveToLibrary(p, ges, tableZone, onTable[i], 0);
+            if (card && i < tableFrom.size() && tableFrom[i] != onTable[i]) {
+                card->setId(tableFrom[i]);
+            }
         }
         // Every card looked at is in the library again; put them back in their first order, on top or (FromBottom$)
         // at the bottom.

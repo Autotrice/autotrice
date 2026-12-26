@@ -101,7 +101,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 for (const QString &prop : props) {
                     const QString name = prop.startsWith(QLatin1Char('!')) ? prop.mid(1) : prop;
                     if (name != QLatin1String("wasCastByYou") && name != QLatin1String("wasCastFromYourHandByYou") &&
-                        name != QLatin1String("escaped")) {
+                        name != QLatin1String("escaped") && name != QLatin1String("impended")) {
                         understood = false;
                     }
                     selfProps.append(prop);
@@ -196,7 +196,8 @@ EtbDevour EtbDevour::parseFace(const CardFace &face)
     }
     for (const ScriptAbility &line : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, line);
-        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour) {
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour &&
+            spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Reveal) {
             continue;
         }
         if (!spec.enterPrompt.reasons.isEmpty()) {
@@ -209,6 +210,7 @@ EtbDevour EtbDevour::parseFace(const CardFace &face)
         }
         result.perCreature = spec.enterPrompt.perSacrifice;
         result.selector = spec.enterPrompt.sacrificeSelector;
+        result.reveal = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Reveal;
     }
     return result;
 }

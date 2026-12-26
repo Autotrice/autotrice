@@ -142,3 +142,17 @@ TEST(DigDestinationsTest, RealCardsClearTheDigReasons)
         }
     }
 }
+
+TEST(DigDestinationsTest, ExilingEveryLookedCardHasNoLookCap)
+{
+    // #2725: nothing is chosen, so "all but the bottom N" may cover a whole library (or none of it).
+    EXPECT_EQ(check("DB$ Dig | DigNum$ 54 | ChangeNum$ All | DestinationZone$ Exile"), QStringList{});
+    EXPECT_EQ(check("DB$ Dig | DigNum$ 0 | ChangeNum$ All | DestinationZone$ Exile"), QStringList{});
+    // A look that offers a choice keeps the cap.
+    for (const char *line : {"DB$ Dig | DigNum$ 21 | ChangeNum$ 1 | DestinationZone$ Exile",
+                             "DB$ Dig | DigNum$ 21 | ChangeNum$ All | ChangeValid$ Creature | DestinationZone$ Exile",
+                             "DB$ Dig | DigNum$ 21 | ChangeNum$ All | DestinationZone$ Exile | Optional$ True",
+                             "DB$ Dig | DigNum$ 21 | ChangeNum$ All | DestinationZone$ Hand"}) {
+        EXPECT_EQ(check(line), QStringList{QStringLiteral("cap:Dig.DigNum")}) << line;
+    }
+}

@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -115,6 +116,10 @@ const char *kScripts[][2] = {
                    "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
                    "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
                    "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ BogusEffect | Defined$ You\n"},
+    {"yougremlin", "Name:Test YouGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"subenh", "Name:Test SubEnh\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                "SVar:M:DB$ Mana | Produced$ Any | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1\n"},
@@ -137,7 +142,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain",
-                             "Barbflare Gremlin", "Test CmdGremlin", "Test BadGremlin"}) {
+                             "Barbflare Gremlin", "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -412,6 +417,46 @@ TEST_F(TapsManaBonusTest, RiderOfCommandZoneBonusIsNotSilentlySkipped)
     EXPECT_EQ(pool(players[0], "r"), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
     EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, RiderReadingTheHoldersYouIsNotRunForAnotherPlayersTap)
+{
+    // `Defined$ You` in a rider of a trigger any player's tap can fire means the trigger's controller, which the
+    // rider runner does not resolve as: the tap is refused rather than gaining the tapper the life.
+    startGame();
+    put(players[1], "Test YouGremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    EXPECT_NE(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, AutoPayerLeavesALandWithABonusRiderAlone)
+{
+    // The payment path taps through apply(), where no rider runs, so a land that would owe a bonus rider's damage is
+    // never a source the auto-payer picks, and a picked tap of it is refused as costing more than {T}.
+    startGame();
+    Server_Card *gremlin = put(players[1], "Barbflare Gremlin");
+    ASSERT_NE(gremlin, nullptr);
+    gremlin->setTapped(true);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const QList<ManaSource> withGremlin = ManaTapper(game, players[0], server.library).sources();
+    for (const ManaSource &source : withGremlin) {
+        EXPECT_NE(source.cardId, land->getId());
+    }
+    gremlin->setTapped(false);
+    bool found = false;
+    for (const ManaSource &source : ManaTapper(game, players[0], server.library).sources()) {
+        found = found || source.cardId == land->getId();
+    }
+    EXPECT_TRUE(found);
+    gremlin->setTapped(true);
+    const ManaTapResult checked = ManaTapper(game, players[0], server.library).check(land, 0, {}, QString());
+    EXPECT_EQ(checked.status, ManaTapResult::Done);
+    EXPECT_TRUE(checked.extraCost);
 }
 
 TEST_F(TapsManaBonusTest, RiderThatCannotRunIsReportedToThePlayers)

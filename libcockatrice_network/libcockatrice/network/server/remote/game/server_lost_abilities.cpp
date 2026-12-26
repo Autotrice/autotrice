@@ -94,7 +94,8 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
     }
     for (const Server_Player *player : players) {
         for (const Server_Card *perm : serverrules::permanentsOf(player)) {
-            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0 ||
+                perm->hasEnterHaste()) {
                 return true;
             }
             for (const QString &type : perm->getCounterTypes()) {
@@ -273,7 +274,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     if (source->getFaceDown()) {
                         continue;
                     }
-                    const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                    const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
                     if (face) {
                         collectRemovers(player, source, face);
                     }
@@ -291,7 +292,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                         if (source->getFaceDown()) {
                             continue;
                         }
-                        const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                        const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
                         if (face) {
                             collectOffBoardRemovers(player, source, face, zoneWord);
                         }

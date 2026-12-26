@@ -15,6 +15,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -40,9 +41,10 @@ public:
                           int _amount,
                           const QString &_sourceName,
                           const rules::ReplacementSpec::ShieldFollowUp &_followUp,
-                          int _followUpPlayerId)
+                          int _followUpPlayerId,
+                          bool _combatOnly = false)
         : game(_game), card(_card), controller(_controller), amount(_amount), sourceName(_sourceName),
-          followUp(_followUp), followUpPlayerId(_followUpPlayerId)
+          followUp(_followUp), followUpPlayerId(_followUpPlayerId), combatOnly(_combatOnly)
     {
     }
 
@@ -53,6 +55,7 @@ public:
         shield.targetCardId = card ? card->getId() : -1;
         shield.sourceName = sourceName;
         shield.preventAmount = amount;
+        shield.preventCombatOnly = combatOnly;
         // S5a: the shield's follow-up, run when it actually prevents damage (the amount is known then).
         if (followUp.present) {
             shield.preventFollowUpPlayerId = followUpPlayerId;
@@ -81,6 +84,7 @@ private:
     QString sourceName;
     rules::ReplacementSpec::ShieldFollowUp followUp;
     int followUpPlayerId = -1;
+    bool combatOnly = false;
 };
 
 class PreventDamageHandler : public EffectHandler
@@ -160,7 +164,7 @@ public:
                 PromptOption o;
                 o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
                 if (hit[i].card) {
-                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.key = effectsupport::cardOptionKey(hit[i].card);
                     o.label = hit[i].card->getName();
                     o.playerId = hit[i].controller->getPlayerId();
                     o.zoneName = ZoneNames::TABLE;
@@ -203,17 +207,41 @@ public:
         if (link.has(QStringLiteral("DividedAsYouChoose"))) {
             return planDivided(link, ctx, out);
         }
-        if (ctx.targets.size() > 1) {
-            // Several arrows without a divided total: the shield would land on the first target only.
-            const QString reason = QStringLiteral("this effect takes one target; prevent the damage by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
-            return reason;
-        }
         // One shield per subject: a permanent (with the player whose zone it is in) or a player (card id -1).
         QList<EffectTarget> shields;
-        if (link.has(QStringLiteral("ValidTgts"))) {
-            if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
+        if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True") &&
+            link.has(QStringLiteral("CardChoices")) && link.has(QStringLiteral("PlayerChoices"))) {
+            // Random$ True: one recipient at random among the battlefield permanents CardChoices$ names and every
+            // player (PlayerChoices$ Player).
+            if (!rng) {
+                return QStringLiteral("the random recipient can't be picked; prevent the damage by hand");
+            }
+            QList<EffectTarget> candidates;
+            const rules::DefinedSpec cards = rules::DefinedSpec::parse(
+                QStringLiteral("Valid ") + link.param(QStringLiteral("CardChoices")).trimmed());
+            if (const QString why =
+                    definedresolver::resolveCards(cards, ctx, QString::fromLatin1(ZoneNames::TABLE), candidates);
+                !why.isEmpty()) {
+                return why;
+            }
+            for (Server_Player *p : ctx.players) {
+                candidates.append({p, nullptr, p});
+            }
+            if (candidates.isEmpty()) {
+                return {};
+            }
+            shields.append(candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1))));
+        } else if (link.has(QStringLiteral("ValidTgts"))) {
+            if (ctx.targeted && ctx.targets.size() > 1) {
+                // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.
+                for (const EffectTarget &each : ctx.targets) {
+                    if (each.card && ctx.targetZone != ZoneNames::TABLE) {
+                        return QStringLiteral(
+                            "this effect needs a permanent as its target; prevent the damage by hand");
+                    }
+                    shields.append(each.card ? each : EffectTarget{each.player, nullptr, each.player});
+                }
+            } else if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
                 // A player target: the shield is keyed to the player with card id -1.
                 shields.append({ctx.targetPlayer, nullptr, ctx.targetPlayer});
             } else if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
@@ -335,11 +363,12 @@ public:
                     "the shield's follow-up has no target the server can find; prevent the damage by hand");
             }
         }
+        const bool combatOnly = link.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True");
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         for (const EffectTarget &each : shields) {
             out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,
                                                                        qMin(amount, EndOfTurnBuff::kPreventAll), source,
-                                                                       followUp, followUpPlayerId));
+                                                                       followUp, followUpPlayerId, combatOnly));
         }
         return {};
     }
@@ -371,6 +400,7 @@ public:
         if (step.delta > 0) {
             EndOfTurnBuff rest = step.addedBuffs.first();
             rest.preventAmount = step.delta;
+            rest.preventSpent = rest.preventOnce && rest.preventAnyVictim;
             game->removeEotBuffs({rest});
         }
         game->addEotBuffs(step.addedBuffs);
