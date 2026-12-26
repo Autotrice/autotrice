@@ -120,12 +120,27 @@ const char *kScripts[][2] = {
             "SVar:WarDamage:DB$ DealDamage | Defined$ Remembered | DamageSource$ Imprinted | NumDmg$ 2 | "
             "SubAbility$ ExileEffect\n"
             "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // The same, but it may target any permanent.
+    {"waranything", "Name:Test War Any\nManaCost:R\nTypes:Enchantment\n"
+                    "A:AB$ Effect | Cost$ 0 | ValidTgts$ Any | RememberObjects$ Targeted | ImprintCards$ Self | "
+                    "ReplacementEffects$ DrawReplace\n"
+                    "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WarDamage | Description$ x\n"
+                    "SVar:WarDamage:DB$ DealDamage | Defined$ Remembered | DamageSource$ Imprinted | NumDmg$ 2 | "
+                    "SubAbility$ ExileEffect\n"
+                    "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:3/3\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Planeswalker Test\nLoyalty:4\n"},
+    // A creature only while its controller has no artifact.
+    {"waning", "Name:Test Waning\nManaCost:2\nTypes:Creature Spirit\nPT:2/2\n"
+               "S:Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | IsPresent$ Artifact.YouCtrl\n"},
+    {"idol", "Name:Test Idol\nManaCost:1\nTypes:Artifact\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test War", "Test Cantrip"}) {
+    for (const char *name :
+         {"Test War", "Test War Any", "Test Cantrip", "Test Ogre", "Test Walker", "Test Waning", "Test Idol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -315,6 +330,45 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    static Response::ResponseCode targetCard(Server_Player *player, const Server_Card *spell, const Server_Card *victim)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(players1Id);
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(victim->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Activates "Test War Any" at a card of player 1's.
+    void castWarAtCard(const QString &victimName)
+    {
+        Server_Card *victim = put(players[1], victimName, ZoneNames::TABLE);
+        ASSERT_NE(victim, nullptr);
+        Server_Card *war = put(players[0], "Test War Any", ZoneNames::TABLE);
+        ASSERT_NE(war, nullptr);
+        Command_ActivateAbility activate;
+        activate.set_card_id(war->getId());
+        activate.set_zone(ZoneNames::TABLE);
+        activate.set_ability_index(0);
+        activate.set_pay_cost(false);
+        ResponseContainer rc(0);
+        GameEventStorage activated;
+        ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+        Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+        ASSERT_EQ(targetCard(players[0], ability, victim), Response::RespOk);
+        GameEventStorage cast;
+        ASSERT_EQ(resolve(players[0], ability, cast), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+        victimCard = victim;
+    }
+
+    Server_Card *victimCard = nullptr;
+    static constexpr int players1Id = 1;
+
     /// Activates the war enchantment at @p victim; the Effect holding the draw replacement is left.
     void castWar(Server_Player *victim)
     {
@@ -360,6 +414,53 @@ TEST_F(WarDrawTest, TheNextDrawDealsDamageToTheTargetInsteadAndRetiresTheEffect)
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
     EXPECT_EQ(heldDrawReplacements(players[0]), 1) << "undo puts the Effect back";
+}
+
+TEST_F(WarDrawTest, ACreatureTargetTakesTheDamageAndUndoClearsIt)
+{
+    startGame();
+    castWarAtCard("Test Ogre");
+    ASSERT_NE(victimCard, nullptr);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], cantrip, draw), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(victimCard->getDamage(), 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(victimCard->getDamage(), 0);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 1);
+}
+
+TEST_F(WarDrawTest, APlaneswalkerTargetIsLeftToTheTable)
+{
+    startGame();
+    castWarAtCard("Test Walker");
+    ASSERT_NE(victimCard, nullptr);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    GameEventStorage draw;
+    resolve(players[0], cantrip, draw);
+    EXPECT_EQ(victimCard->getDamage(), 0) << "a planeswalker takes no creature damage";
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(victimCard));
+    bool refused = false;
+    for (const QString &gap : gaps()) {
+        refused = refused || gap.contains(QStringLiteral("by hand"));
+    }
+    EXPECT_TRUE(refused) << "the planeswalker form is refused, not run wrongly";
+}
+
+TEST_F(WarDrawTest, ATargetThatIsNoLongerACreatureTakesNoDamage)
+{
+    startGame();
+    castWarAtCard("Test Waning");
+    ASSERT_NE(victimCard, nullptr);
+    ASSERT_NE(put(players[1], "Test Idol", ZoneNames::TABLE), nullptr);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], cantrip, draw), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(victimCard->getDamage(), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore) << "the draw was still replaced";
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0);
 }
 
 TEST_F(WarDrawTest, PlanDrawOutcomesPlansTheEffectHeldBodyAndRetiresIt)

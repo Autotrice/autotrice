@@ -1046,6 +1046,25 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 if (!victimCard || !zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     return {}; // the permanent left the battlefield: nothing to damage
                 }
+                // CR 120.1a, 120.3c: only a creature takes marked damage; a planeswalker or battle loses counters.
+                if (!request.outer.library) {
+                    return QStringLiteral("this damage needs the card's types, which the server can't read; deal it "
+                                          "by hand");
+                }
+                const rules::CardFacts victimFacts = serverrules::factsOf(
+                    *request.outer.library, victimCard, victimCard->getZone()->getPlayer() == request.controller);
+                if (!victimFacts.typesKnown) {
+                    return QStringLiteral("%1's types are unknown to the server; deal the damage by hand")
+                        .arg(nameOf(victimCard));
+                }
+                if (victimFacts.types.contains(QStringLiteral("Planeswalker")) ||
+                    victimFacts.types.contains(QStringLiteral("Battle"))) {
+                    return QStringLiteral("%1 takes this damage as removed counters; deal it by hand")
+                        .arg(nameOf(victimCard));
+                }
+                if (!victimFacts.types.contains(QStringLiteral("Creature"))) {
+                    return {}; // no longer a creature: the damage is dealt to nothing
+                }
                 if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard);
                     !reason.isEmpty()) {
                     return reason;
