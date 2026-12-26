@@ -190,8 +190,10 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    if (spec.evenOddChoice) {
-        if (keys.isEmpty() || (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even"))) {
+    if (spec.evenOddChoice || spec.directionChoice) {
+        const QString first = spec.directionChoice ? QStringLiteral("Left") : QStringLiteral("Odd");
+        const QString second = spec.directionChoice ? QStringLiteral("Right") : QStringLiteral("Even");
+        if (keys.isEmpty() || (keys.first() != first && keys.first() != second)) {
             return Response::RespContextError;
         }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -1493,10 +1495,12 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         }
         return pending;
     }
-    if (spec.evenOddChoice) {
+    if (spec.evenOddChoice || spec.directionChoice) {
         PendingResolve pending = questionFor(controller, card);
         pending.enterChoice = true;
-        pending.spec = effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
+        pending.spec = spec.directionChoice
+                           ? effecthandlers::enterDirectionPrompt(controller->getPlayerId(), card->getName())
+                           : effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
         return pending;
     }
     if (spec.numberChoice) {

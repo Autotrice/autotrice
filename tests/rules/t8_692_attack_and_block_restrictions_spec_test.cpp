@@ -83,7 +83,7 @@ TEST(T8_692, CardsWithReadableRestrictionsAreNotVetoed)
     EXPECT_FALSE(vetoed(k_sirens_call));
 }
 
-TEST(T8_692, ChosenDirectionStaysManual)
+TEST(T8_692, ChosenDirectionIsReadWhenThePermanentChoosesAsItEnters)
 {
-    EXPECT_TRUE(vetoed(k_pramikon_sky_rampart));
+    EXPECT_FALSE(vetoed(k_pramikon_sky_rampart));
 }
