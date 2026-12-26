@@ -2221,6 +2221,19 @@ PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &ca
     return prompt;
 }
 
+PromptSpec effecthandlers::enterDirectionPrompt(int responderId, const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose left or right for %1").arg(cardName);
+    prompt.options.append({QStringLiteral("Left"), QStringLiteral("Left")});
+    prompt.options.append({QStringLiteral("Right"), QStringLiteral("Right")});
+    return prompt;
+}
+
 PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)
 {
     PromptSpec prompt;

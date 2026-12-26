@@ -3,6 +3,7 @@
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cast_restriction.h"
+#include "../choose_spec.h"
 #include "../combat_restriction.h"
 #include "../pt_static.h"
 #include "static_checks.h"
@@ -218,6 +219,11 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
+    if (combat.isSupported() && combat.defenderNotNearestChosen && !EtbChooseSpec::parse(face).directionChoice) {
+        // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`).
+        reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));
+        return true;
+    }
     if (combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
         combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
