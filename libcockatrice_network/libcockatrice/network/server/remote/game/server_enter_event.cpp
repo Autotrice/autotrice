@@ -4734,7 +4734,7 @@ bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
     for (const rules::ScriptAbility &line : face->replacements) {
         if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
             emitPreMoveRefusal(game, mover, card,
-                               {QStringLiteral("it stays where it is: a hand move can't put it under the chosen "
+                               {QStringLiteral("it stays where it is: this move can't put it under the chosen "
                                                "opponent's control, so resolve it as a spell"),
                                 QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
                                ges);

@@ -6,6 +6,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -116,11 +117,33 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
+const char *kRealCaptive =
+    "Name:Captive Audience\n"
+    "ManaCost:5 B R\n"
+    "Types:Enchantment\n"
+    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control | "
+    "Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+    "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an opponent to "
+    "give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+    "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+    "GainControl$ ChosenPlayer\n"
+    "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigCharm | TriggerZones$ Battlefield | "
+    "TriggerDescription$ At the beginning of your upkeep, ABILITY\n"
+    "SVar:TrigCharm:DB$ Charm | Choices$ LifePact,DiscardPact,MakeZombies | ChoiceRestriction$ ThisGame\n"
+    "SVar:LifePact:DB$ SetLife | Defined$ You | LifeAmount$ 4 | SpellDescription$ Your life total becomes 4.\n"
+    "SVar:DiscardPact:DB$ Discard | Defined$ You | Mode$ Hand | SpellDescription$ Discard your hand.\n"
+    "SVar:MakeZombies:DB$ Token | TokenAmount$ 5 | TokenScript$ b_2_2_zombie | TokenOwner$ Opponent | "
+    "SpellDescription$ Each opponent creates five 2/2 black Zombie creature tokens.\n"
+    "SVar:SacMe:6\n"
+    "AI:RemoveDeck:Random\n"
+    "DeckHas:Ability$Token\n";
+
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Abby", "main");
     deck.addCard("Test Captive", "main");
+    deck.addCard("Captive Audience", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -144,6 +167,7 @@ protected:
         rng = &testRng;
         server.library.addScript("abby", QString::fromLatin1(kScripts[0][1]) + QString::fromLatin1(kLine));
         server.library.addScript("captive", QString::fromLatin1(kScripts[1][1]) + QString::fromLatin1(kLine));
+        server.library.addScript("realcaptive", QString::fromLatin1(kRealCaptive));
         server.library.addScript("bear", kScripts[2][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -404,6 +428,44 @@ TEST_F(EnterUnderChosenTest, TheChosenPlayerControlsTheUpkeepTrigger)
         offered = offered || card->isOfferedTrigger();
     }
     EXPECT_TRUE(offered) << "the chosen player's upkeep triggers it";
+}
+
+TEST_F(EnterUnderChosenTest, TheRealCaptiveAudienceUpkeepTriggerBelongsToTheChosenPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Captive Audience", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(1);
+    ASSERT_NE(onTable(players[2], "Captive Audience"), nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(1);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
+    }
+    game->setActivePlayer(players[2]->getPlayerId());
+    game->setActivePhase(1);
+    bool offered = false;
+    for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offered = offered || card->isOfferedTrigger();
+    }
+    EXPECT_TRUE(offered) << "the chosen player's upkeep triggers the real Charm";
+}
+
+TEST_F(EnterUnderChosenTest, AnEffectMoveFromTheGraveyardIsRefusedBeforeTheCardMoves)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Abby", ZoneNames::GRAVE);
+    ASSERT_NE(dead, nullptr);
+    GameEventStorage ges;
+    effectsupport::moveCards(ges, players[0], players[0]->getZones().value(ZoneNames::GRAVE), {dead},
+                             players[0]->getZones().value(ZoneNames::TABLE), 0);
+    ges.sendToGame(game);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+    EXPECT_EQ(dead->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 TEST_F(EnterUnderChosenTest, ALineWithAnOwnerDefinedChangeZoneIsNotRead)

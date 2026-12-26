@@ -3750,9 +3750,12 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     Server_Player *taker = caster;
     for (const EnterPlan &plan : plans) {
         if (plan.enterControllerId >= 0) {
-            if (Server_Player *chosen = findLivePlayer(game, plan.enterControllerId)) {
-                taker = chosen;
+            Server_Player *chosen = findLivePlayer(game, plan.enterControllerId);
+            if (!chosen) {
+                // The chosen player is gone: never enter under the wrong player.
+                return QStringLiteral("the chosen opponent is no longer in the game; use Play on it");
             }
+            taker = chosen;
         }
     }
     if (taker != caster) {
