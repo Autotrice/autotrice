@@ -13,6 +13,7 @@
 #include "keyword_grant.h"
 #include "land_play_static.h"
 #include "mana_ability.h"
+#include "play_permission_static.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -363,6 +364,36 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                         }
                     }
                 }
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
+        // MAYPLAY-GRANT: `Mode$ Continuous | Affected$ <selector> | MayPlay$ True | AffectedZone$ <zone>` is the
+        // animated permanent's own play permission for the animation's duration. The server lists it from the buff
+        // (playPermissionsOf reads StaticGrants::of with the receiver as host), so it ends with the buff, the
+        // receiver leaving or the resolve being undone. Only the plain permission for the host's controller is read:
+        // a gate, a limit, another player, a price word or any other key stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("MayPlay"))) {
+            static const QSet<QString> plainKeys = {"Mode", "Affected", "MayPlay", "AffectedZone", "EffectZone"};
+            bool plain = true;
+            for (const auto &param : line.params) {
+                plain = plain && (isIgnoredParam(param.first) || plainKeys.contains(param.first));
+            }
+            const PlayPermissionStatic permission = PlayPermissionStatic::parse(line);
+            const QString effectZone = permission.effectZone.trimmed();
+            plain = plain && permission.isSupported() && permission.who == PlayPermissionStatic::Who::You &&
+                    !permission.condition.conditional && permission.limit == 0 && !permission.laterTurn &&
+                    !permission.topOnly && !permission.zone.isEmpty() &&
+                    (effectZone.isEmpty() || effectZone == QLatin1String("Battlefield"));
+            if (!plain) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.MayPlay"));
+                for (const QString &reason : permission.reasons) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
             }
             if (!spec.statics.contains(name)) {
                 spec.statics.append(name);
