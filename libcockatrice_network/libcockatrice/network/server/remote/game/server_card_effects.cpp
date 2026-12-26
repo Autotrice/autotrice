@@ -6595,6 +6595,27 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
                 bool amountsKnown = true;
+                // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
+                // PayEnergy is judged, though the counters are only put on once the chain has been planned.
+                int plannedEnergy = 0;
+                if (payer == caster) {
+                    for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
+                        if (earlier.api != QLatin1String("PutCounter") ||
+                            rules::playerCounterName(earlier.param(QStringLiteral("CounterType"))) !=
+                                QLatin1String("energy") ||
+                            earlier.has(QStringLiteral("ValidTgts")) ||
+                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+                            continue;
+                        }
+                        int amount = 0;
+                        if (effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
+                                                    QStringLiteral("1"))) {
+                            plannedEnergy += earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")
+                                                 ? -amount
+                                                 : amount;
+                        }
+                    }
+                }
                 const auto isFreeX = [&](const rules::CostPart &each) {
                     return rules::UnlessSpec::isVariableAmount(each) && each.amountText == unless.xText;
                 };
@@ -6650,7 +6671,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     for (const rules::CostPart &each : unless.allParts()) {
                         if (isFreeX(each)) {
                             capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent,
-                                                                         offerEvent));
+                                                                         offerEvent, plannedEnergy));
                         }
                     }
                     if (unless.manaX) {
@@ -6689,7 +6710,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         capacity = qMin(capacity, low);
                     }
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
+                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
                     if (unless.hasMana) {
                         othersPayable =
                             othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -6774,7 +6795,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     owedFree = true;
-                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent) ||
+                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy) ||
                            (unless.hasPart && unless.hasMana &&
                             unlessManaShort(owedCost,
                                             unlessPoolLeft.contains(payer->getPlayerId())
@@ -9939,6 +9960,20 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         return planned;
+    };
+    handlerContext.plannedPlayerCounters = [&steps, &hiddenFrom, &hiddenTo](const Server_Player *player,
+                                                                            const QString &kind) {
+        int total = 0;
+        for (int i = 0; i < int(steps.size()); ++i) {
+            const Step &s = steps.at(i);
+            if (i >= hiddenFrom && i < hiddenTo) {
+                continue;
+            }
+            if (s.kind == Step::Handler && s.effect) {
+                total += s.effect->plannedPlayerCounter(player, kind);
+            }
+        }
+        return total;
     };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
