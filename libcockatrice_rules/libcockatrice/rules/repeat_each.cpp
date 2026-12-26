@@ -1527,6 +1527,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     // own check judges the selector.
                 } else if (plan.useImprinted && value.contains(QLatin1String("Imprinted"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
+                } else if (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("ImprintCards") &&
+                           !plan.useImprinted && trimmed.startsWith(QLatin1String("Valid ")) &&
+                           ValidSelector::parse(trimmed.mid(6), false, false, true).isSupported()) {
+                    // T8-820: a pass imprints the cards a selector reading the framed iteration card (`sharesNameWith
+                    // Remembered`, `!IsRemembered`) names. The planned imprint set grows pass by pass and the
+                    // links after the loop read all of it; the pass frame is only the selector's reference.
                 } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
                     // REPEAT-MEMORY-FRAME: as over players, the write is planned; the iteration card is the only
                     // remembered card this chain reads (RememberedController), so nothing here reads the set back.
