@@ -127,7 +127,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper",
-                             "Test Banner", "Test Humility"}) {
+                             "Test Banner", "Test Humility", "Test Martyr"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -159,6 +159,11 @@ protected:
                      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ Ouch | "
                      "TriggerDescription$ At the beginning of your upkeep, you lose 1 life.\n"
                      "SVar:Ouch:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+        server.library.addScript(
+            "martyr", "Name:Test Martyr\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+                      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                      "Execute$ Pain | TriggerDescription$ When CARDNAME dies, you lose 1 life.\n"
+                      "SVar:Pain:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
         server.library.addScript("goyf",
                                  "Name:Test Goyf\nManaCost:1 G\nTypes:Creature Lhurgoyf\nPT:*/1+*\n"
                                  "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 3 | SetToughness$ 4 | "
@@ -298,6 +303,23 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// Moves a battlefield card to its graveyard through the gated command, so its dies triggers are offered.
+    static void dies(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
     static void leave(Server_Player *player, Server_Card *card)
@@ -510,6 +532,32 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_swapped_trigger_fires_for_new_hold
     game->setActivePhase(1);
     EXPECT_NE(offerOn(players[1]), nullptr) << "the Flier's controller gets the Brute's upkeep trigger";
     EXPECT_EQ(offerOn(players[0]), nullptr);
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_swapped_dies_trigger_fires_for_new_holder_only)
+{
+    startGame();
+    Server_Card *martyr = put(players[0], "Test Martyr", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    ASSERT_NE(martyr, nullptr);
+    ASSERT_NE(flier, nullptr);
+    exchange("Test Exchange", {martyr, flier});
+
+    dies(players[1], flier);
+    EXPECT_NE(offerOn(players[1]), nullptr) << "the Flier now has the Martyr's dies trigger";
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_creature_that_lost_dies_trigger_does_not_fire)
+{
+    startGame();
+    Server_Card *martyr = put(players[0], "Test Martyr", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    ASSERT_NE(martyr, nullptr);
+    ASSERT_NE(flier, nullptr);
+    exchange("Test Exchange", {martyr, flier});
+
+    dies(players[0], martyr);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "the Martyr gave its dies trigger away";
 }
 
 TEST_F(ExchangeTextBoxTest, exchange_of_words_undo_restores_text)

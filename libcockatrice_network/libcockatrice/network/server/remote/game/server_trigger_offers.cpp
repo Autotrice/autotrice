@@ -1090,6 +1090,15 @@ void offerTriggers(Server_Game *game,
                     Watcher leaver{nullptr, e, entry.name, entry.providerId, entry.activeFace, player, b};
                     leaver.printedLost = entry.abilitiesLost;
                     leaver.lossUnknown = entry.abilitiesLossUnknown;
+                    // EXCHANGE-TEXT-BOX: a leaver that read another card's text box is watched as that card.
+                    if (const auto *gone = qobject_cast<const Server_Card *>(entry.card.data())) {
+                        if (const rules::CardFace *swapped =
+                                serverrules::departedSwappedTextBoxFaceOf(game, gone, gone->departedZoneChangesOf())) {
+                            leaver.name = swapped->name;
+                            leaver.providerId.clear();
+                            leaver.activeFace.clear();
+                        }
+                    }
                     if (!leaver.printedLost) {
                         watchers.append(leaver);
                     }
@@ -1131,6 +1140,12 @@ void offerTriggers(Server_Game *game,
                 const QString copied = left->departedCopyOf(event.subjectZoneChanges);
                 if (!copied.isEmpty()) {
                     leaver.name = copied;
+                    leaver.providerId.clear();
+                    leaver.activeFace.clear();
+                }
+                if (const rules::CardFace *swapped =
+                        serverrules::departedSwappedTextBoxFaceOf(game, left, event.subjectZoneChanges)) {
+                    leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
                 }

@@ -927,6 +927,32 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
     return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
 }
 
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, const Server_Card *card, int zoneChangesThen)
+{
+    if (!game || !card || zoneChangesThen < 0) {
+        return nullptr;
+    }
+    const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
+    for (int i = swaps.size() - 1; i >= 0; --i) {
+        const TextBoxSwap &swap = swaps[i];
+        const bool isA = swap.objectA == card && swap.zoneChangesA == zoneChangesThen;
+        const bool isB = swap.objectB == card && swap.zoneChangesB == zoneChangesThen;
+        if (!isA && !isB) {
+            continue;
+        }
+        if (swap.sourceObject && swap.sourceObject != card &&
+            !tableObjectLive(game, swap.sourceObject, swap.sourceZoneChanges)) {
+            continue;
+        }
+        if (swap.endsWithEither &&
+            !tableObjectLive(game, isA ? swap.objectB : swap.objectA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
+            continue;
+        }
+        return isA ? swap.facesForA : swap.facesForB;
+    }
+    return nullptr;
+}
+
 const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const rules::CardFace *printed = printedFaceOf(library, card);

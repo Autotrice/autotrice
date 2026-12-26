@@ -2201,6 +2201,11 @@ public:
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
     }
+    /// The zone-change count of the card's last leaving of a battlefield (-1 before it left one).
+    int departedZoneChangesOf() const
+    {
+        return rules.departedZoneChanges;
+    }
     /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
     /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either
     /// object has moved since (rule 400.7).

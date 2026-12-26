@@ -120,8 +120,12 @@ public:
         if (lastsWithSource && (!onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over
         }
-        const rules::CardFace *faceA = serverrules::faceOf(*ctx.library, legal[0]);
-        const rules::CardFace *faceB = serverrules::faceOf(*ctx.library, legal[1]);
+        if (legal[0]->getFaceDown() || legal[1]->getFaceDown()) {
+            return refuse(QStringLiteral("a chosen creature is face down; exchange the text boxes by hand"));
+        }
+        // Layer 3: each creature gives the text box it has now (an earlier exchange applied), not the Layer 6 result.
+        const rules::CardFace *faceA = serverrules::textBoxFaceOf(*ctx.library, legal[0]);
+        const rules::CardFace *faceB = serverrules::textBoxFaceOf(*ctx.library, legal[1]);
         if (!faceA || !faceB) {
             return refuse(QStringLiteral("a chosen creature has no script; exchange the text boxes by hand"));
         }
