@@ -327,7 +327,16 @@ public:
                     for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         changesPt = changesPt || line.has(QString::fromLatin1(key));
                     }
-                    changesKeywords = changesKeywords || line.has(QStringLiteral("AddKeyword"));
+                    if (line.has(QStringLiteral("AddKeyword"))) {
+                        // Evasion and similar keywords do not change what a fight does; anything else may.
+                        static const QStringList harmless{"Flying",   "Reach",        "Vigilance",
+                                                          "Haste",    "Menace",       "Trample",
+                                                          "Defender", "First Strike", "Double Strike"};
+                        for (const QString &word :
+                             line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
+                            changesKeywords = changesKeywords || !harmless.contains(word.trimmed());
+                        }
+                    }
                 }
             }
         }
@@ -381,6 +390,13 @@ public:
                                                 target.controller, target.card, tokenPower, false, &preventedBy)) {
             return refuse(
                 QStringLiteral("%1 stops the token's damage to the fighter; resolve it by hand").arg(preventedBy));
+        }
+        QString fighterPrevention;
+        if (cardPower > 0 &&
+            effectsupport::effectPreventsDamage(ctx.game, *ctx.library, target.card, target.controller->getPlayerId(),
+                                                ctx.caster, nullptr, cardPower, false, &fighterPrevention)) {
+            return refuse(QStringLiteral("%1 stops the fighter's damage to the token; resolve it by hand")
+                              .arg(fighterPrevention));
         }
         if (ctx.game->preventShieldOf(target.controller->getPlayerId(), target.card->getId()) > 0 ||
             damagecounters::lineActive(*ctx.library, target.card)) {
