@@ -373,6 +373,49 @@ TEST_F(ParadigmTest, DecliningKeepsTheMarkerForTheNextTurn)
     EXPECT_NE(offerOf(players[0], exiled), nullptr) << "offered again on the next turn";
 }
 
+TEST_F(ParadigmTest, ASecondSpellOfTheSameNameIsExiledWithoutAnotherMarker)
+{
+    startGame();
+    Server_Card *first = castFromHand();
+    ASSERT_NE(first, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
+    Server_Card *second = castFromHand();
+    ASSERT_NE(second, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
+    int exiledCount = 0;
+    int marked = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::EXILE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Paradigm")) {
+            ++exiledCount;
+            marked += paradigmOf(card);
+        }
+    }
+    EXPECT_EQ(exiledCount, 2);
+    EXPECT_EQ(marked, 1) << "only the first spell of that name offers a copy";
+}
+
+TEST_F(ParadigmTest, AnotherPlayersSpellIsNotExiledWithAMarker)
+{
+    startGame();
+    GameCommand main;
+    main.MutableExtension(Command_SetActivePhase::ext)->set_phase(3);
+    ASSERT_EQ(send(players[0], main), Response::RespOk);
+    put(players[0], "Test Paradigm", ZoneNames::HAND);
+    Server_Card *onStack = put(players[0], "Test Paradigm", ZoneNames::STACK);
+    ASSERT_NE(onStack, nullptr);
+    // cast from the opponent's card: the annotation names its owner, players[0] only controls the spell
+    onStack->setAnnotation(QStringLiteral("Owner: %1").arg(QString::fromStdString(players[1]->getUserInfo()->name())));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], onStack, ges), Response::RespOk);
+    for (Server_Player *player : players) {
+        for (const Server_Card *card : zone(player, ZoneNames::EXILE)->getCards()) {
+            EXPECT_EQ(paradigmOf(card), 0) << "the owner is not offered a copy the caster resolved";
+        }
+    }
+}
+
 TEST_F(ParadigmTest, AutomationOffMovesNothingByRule)
 {
     startGame(false, false);

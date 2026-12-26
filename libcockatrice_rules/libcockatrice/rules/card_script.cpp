@@ -3189,7 +3189,7 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("ReboundPlay"),
                           QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True"));
     }
-    // KW-PARADIGM (CR 702.170): a bare `K:Paradigm`. The server exiles the resolving spell with a PARADIGM marker (same
+    // KW-PARADIGM: a bare `K:Paradigm`. The server exiles the resolving spell with a PARADIGM marker (same
     // path as Rebound, from any zone; a copy is a token and stays out). The card then has a trigger in exile at the
     // beginning of each of its controller's first main phases offering a free cast of a copy. The marker stays.
     for (CardFace &face : script.faces) {

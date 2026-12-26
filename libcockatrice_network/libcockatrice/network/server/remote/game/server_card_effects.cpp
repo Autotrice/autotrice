@@ -125,6 +125,23 @@ using serverrules::livePlayers;
 namespace
 {
 
+/// KW-PARADIGM: whether @p player already has a card named like @p spell in exile with a PARADIGM marker. Only the
+/// first spell of a name that a player resolves gets the marker; a later one adds no further free copy.
+bool paradigmMarkerExists(const Server_Player *player, const Server_Card *spell)
+{
+    const Server_CardZone *exile = player ? player->getZones().value(ZoneNames::EXILE) : nullptr;
+    if (!exile) {
+        return false;
+    }
+    for (const Server_Card *other : exile->getCards()) {
+        if (other != spell && other->getName() == spell->getName() &&
+            other->counterIdForType(QStringLiteral("PARADIGM")) >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
 /// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
 QString selectorWithoutControllers(const QString &selector)
@@ -10132,7 +10149,7 @@ QString runResolveSegment(SegmentContext &seg,
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; // the most one damage hit (one source) puts on a creature in this plan
-    QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
+    QMap<Server_Card *, int> plannedPrevented; // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
     QList<Server_Card *> damageOrder;
@@ -16699,26 +16716,31 @@ QString runResolveSegment(SegmentContext &seg,
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
         ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
           face.keywords.contains(QStringLiteral("Rebound"))) ||
-         face.keywords.contains(QStringLiteral("Paradigm")))) {
-        // KW-PARADIGM: the same exile, from any zone, with a PARADIGM marker the first-main-phase trigger reads.
+         (face.keywords.contains(QStringLiteral("Paradigm")) && spellOwner == caster))) {
+        // KW-PARADIGM: the same exile, from any zone, with a PARADIGM marker the first-main-phase trigger reads. The
+        // marker goes only on the first spell of that name the player resolves, and only on a spell they own (the
+        // trigger offers the copy to the card's owner); another owner's spell takes the usual route.
         const bool paradigmExile = face.keywords.contains(QStringLiteral("Paradigm"));
+        const char *keywordName = paradigmExile ? "Paradigm" : "Rebound";
         if (buybackToHand || spellToExile) {
             return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
-                .arg(nameOf(card), paradigmExile ? QStringLiteral("Paradigm") : QStringLiteral("Rebound"));
+                .arg(nameOf(card), QString::fromLatin1(keywordName));
         }
         const effectsupport::MoveVerdict reboundVerdict =
             moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
         if (reboundVerdict.blocker || reboundVerdict.redirector) {
             const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
-            return QStringLiteral("%1 changes where the spell goes and it has Rebound; resolve it by hand")
-                .arg(nameOf(replacer));
+            return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
+                .arg(nameOf(replacer), QString::fromLatin1(keywordName));
         }
         spellVerdict = reboundVerdict;
         spellVerdict.zone = ZoneNames::EXILE;
         spellToExile = true;
         exileCounters = rules::ZoneMoveSpec();
-        exileCounters.withCountersType = paradigmExile ? QStringLiteral("PARADIGM") : QStringLiteral("REBOUND");
-        exileCounters.withCountersAmount = 1;
+        if (!paradigmExile || !paradigmMarkerExists(spellOwner, card)) {
+            exileCounters.withCountersType = paradigmExile ? QStringLiteral("PARADIGM") : QStringLiteral("REBOUND");
+            exileCounters.withCountersAmount = 1;
+        }
     }
 
     evalScope.reset();
@@ -18257,17 +18279,18 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
             ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
               st->face.keywords.contains(QStringLiteral("Rebound"))) ||
-             st->face.keywords.contains(QStringLiteral("Paradigm")))) {
+             (st->face.keywords.contains(QStringLiteral("Paradigm")) && spellOwner == caster))) {
             const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
             if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
                 spellToExile = true;
                 spellVerdict = reboundVerdict;
                 spellVerdict.zone = ZoneNames::EXILE;
-                exileCounters.withCountersType = st->face.keywords.contains(QStringLiteral("Paradigm"))
-                                                     ? QStringLiteral("PARADIGM")
-                                                     : QStringLiteral("REBOUND");
-                exileCounters.withCountersAmount = 1;
+                const bool paradigm = st->face.keywords.contains(QStringLiteral("Paradigm"));
+                if (!paradigm || !paradigmMarkerExists(spellOwner, spell)) {
+                    exileCounters.withCountersType = paradigm ? QStringLiteral("PARADIGM") : QStringLiteral("REBOUND");
+                    exileCounters.withCountersAmount = 1;
+                }
             }
         }
         if (spellVerdict.blocker ||
