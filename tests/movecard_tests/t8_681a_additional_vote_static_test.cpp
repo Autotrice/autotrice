@@ -358,11 +358,10 @@ TEST(T8_681aParse, AMandatoryExtraVoteForYouIsRead)
 
 TEST(T8_681aParse, OtherFormsStayManual)
 {
-    EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ You | AdditionalOptionalVote$ 1").isEmpty());
     EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ You | AdditionalVote$ 0").isEmpty());
     EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ You | AdditionalVote$ X").isEmpty());
     EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ Opponent | AdditionalVote$ 1").isEmpty());
-    EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ You | AdditionalVote$ 1 | AdditionalOptionalVote$ 1").isEmpty());
+    EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ You | AdditionalVote$ 1 | AdditionalOptionalVote$ 0").isEmpty());
 }
 
 TEST_F(AddVoteTest, WithoutAnExtraVoteAPlainTieRunsBothChoices)

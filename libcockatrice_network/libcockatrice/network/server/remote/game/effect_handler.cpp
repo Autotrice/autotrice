@@ -20,6 +20,8 @@ std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 // API-ADD-PHASE: defined in effects/add_phase_handler.cpp
 std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
+// STICKERSHEET: defined in effects/put_sticker_handler.cpp
+std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -136,7 +138,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProtectionAllHandler()); // API-SMALL-3
     add(effecthandlers::makeEachDamageHandler());
     add(effecthandlers::makeRemoveFromCombatHandler());
-    add(effecthandlers::makeAddPhaseHandler()); // API-ADD-PHASE
+    add(effecthandlers::makeAddPhaseHandler());   // API-ADD-PHASE
+    add(effecthandlers::makePutStickerHandler()); // STICKERSHEET
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
