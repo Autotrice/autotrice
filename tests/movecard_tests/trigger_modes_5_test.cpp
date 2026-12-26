@@ -182,6 +182,12 @@ const char *kScripts[][2] = {
                "T:Mode$ DamagePreventedOnce | ValidTarget$ You | TriggerZones$ Battlefield | Execute$ TrigPut\n"
                "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
                "SVar:X:TriggerCount$DamageAmount\n"},
+    // The same trigger with nothing preventing: it must only ever fire on damage that was actually prevented.
+    {"watchsquire", "Name:Test Squire Watch\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                    "T:Mode$ DamagePreventedOnce | ValidTarget$ You | TriggerZones$ Battlefield | Execute$ TrigPut\n"
+                    "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                    "SVar:X:TriggerCount$DamageAmount\n"},
+    {"warding", "Name:Test Warding\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | Defined$ You | Amount$ 2\n"},
     {"selfburn", "Name:Test Self Burn\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ You | NumDmg$ 3\n"},
     {"reshuffle", "Name:Test Reshuffle\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You\n"},
     {"daywatch", "Name:Test Daywatch\nManaCost:2\nTypes:Artifact\n"
@@ -234,7 +240,7 @@ std::string makeDeck()
                              "Test Dawn You",      "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
                              "Test Watched",       "Test Stealer",      "Test Loser",           "Test Dilemma",
                              "Test Dilemma Watch", "Test Reshuffle",    "Test Squire",          "Test Self Burn",
-                             "Test Self Burn"}) {
+                             "Test Self Burn",      "Test Squire Watch", "Test Warding"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Daybreak", "main"); // a second copy proves an unchanged day offers nothing again
@@ -865,16 +871,38 @@ TEST_F(TriggerModes5Test, PreventedDamageToYouPutsThatManyCountersAndAgainOnTheN
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "the damage was prevented";
 }
 
-// t8-949: with nothing preventing the damage, or no Squire on the battlefield, nothing triggers.
+// t8-949: with nothing preventing the damage, a Squire-shaped trigger on the battlefield offers nothing.
 TEST_F(TriggerModes5Test, DamageThatIsNotPreventedOffersNoDamagePreventedTrigger)
 {
     startGame();
-    Server_Card *squire = place(players[0], "Test Squire", ZoneNames::HAND);
-    ASSERT_NE(squire, nullptr);
+    Server_Card *watcher = place(players[0], "Test Squire Watch", ZoneNames::TABLE);
+    ASSERT_NE(watcher, nullptr);
+    const int life = players[0]->getCounters().value(0)->getCount();
     Server_Card *burn = place(players[0], "Test Self Burn", ZoneNames::STACK);
     ASSERT_NE(burn, nullptr);
     ASSERT_EQ(resolveCmd(players[0], burn), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life - 3) << "the damage was dealt";
+}
+
+// t8-949: damage stopped by a prevention shield on the player is prevented damage too: it triggers, once.
+TEST_F(TriggerModes5Test, DamageStoppedByAPreventionShieldOffersTheTriggerOnce)
+{
+    startGame();
+    Server_Card *watcher = place(players[0], "Test Squire Watch", ZoneNames::TABLE);
+    ASSERT_NE(watcher, nullptr);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    Server_Card *ward = place(players[0], "Test Warding", ZoneNames::STACK);
+    ASSERT_NE(ward, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "casting the shield prevents nothing";
+    Server_Card *burn = place(players[0], "Test Self Burn", ZoneNames::STACK);
+    ASSERT_NE(burn, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], burn), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(watcher->getCounter(Server_Card::canonicalCounterId("+1/+1")), 2) << "the shield stopped 2";
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life - 1);
 }
 
 } // namespace

@@ -4202,6 +4202,9 @@ int usePreventShields(Server_Game *game,
         notice.set_value(prevented);
         notice.set_reason(sources.join(QStringLiteral(", ")).toStdString());
         ges.enqueueGameEvent(notice, noticePlayerId);
+        if (!card) {
+            game->notePlayerDamagePrevented(playerId, prevented); // Mode$ DamagePreventedOnce
+        }
     }
     return prevented;
 }
