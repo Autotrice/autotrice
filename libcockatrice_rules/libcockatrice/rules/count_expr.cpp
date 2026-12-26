@@ -207,7 +207,7 @@ struct CountExpr::Node
         TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
         TriggeredPlayerAttackedYou,  ///< PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1
-                                    ///< when that player attacked you (not a permanent of yours) this turn, else 0
+                                     ///< when that player attacked you (not a permanent of yours) this turn, else 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
