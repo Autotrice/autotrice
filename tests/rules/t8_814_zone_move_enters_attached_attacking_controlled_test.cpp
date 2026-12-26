@@ -32,3 +32,37 @@ TEST(T8ZoneMoveEntersAttachedTest, AttachedTokenStillRefusesTappedAndImprint)
     EXPECT_FALSE(supported("Token | TokenScript$ role_monster | AttachedTo$ Targeted | ValidTgts$ Creature | "
                            "ImprintTokens$ True"));
 }
+
+// Forum Filibuster shape: a targeted graveyard return attached to the token a delayed trigger remembers.
+TEST(T8ZoneMoveEntersAttachedTest, TargetedReturnAttachesToTheRememberedToken)
+{
+    EXPECT_TRUE(supported("ChangeZone | ValidTgts$ Aura.YouOwn,Equipment.YouOwn | TargetMin$ 0 | TargetMax$ 1 | "
+                          "Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ DelayTriggerRememberedLKI"));
+}
+
+TEST(T8ZoneMoveEntersAttachedTest, TargetedReturnStillRefusesUnknownHost)
+{
+    EXPECT_FALSE(supported("ChangeZone | ValidTgts$ Aura.YouOwn | Origin$ Graveyard | Destination$ Battlefield | "
+                           "AttachedTo$ Bogus Host"));
+}
+
+// The whole upkeep trigger: a token, then a reflexive trigger whose targeted return attaches to that token.
+TEST(T8ZoneMoveEntersAttachedTest, UpkeepTriggerWithAReflexiveAttachedReturnIsSupported)
+{
+    const QString text = QStringLiteral(
+        "Name:Test Filibuster\nManaCost:3 W W\nTypes:Enchantment\n"
+        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+        "SVar:TrigToken:DB$ Token | TokenScript$ wb_2_1_inkling_flying | RememberOriginalTokens$ True | "
+        "TokenOwner$ You | SubAbility$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | TriggerAmount$ Remembered$Amount | RememberObjects$ Remembered | "
+        "RememberEach$ True | Execute$ TrigReturn | SubAbility$ DBCleanup\n"
+        "SVar:TrigReturn:DB$ ChangeZone | ValidTgts$ Aura.YouOwn,Equipment.YouOwn | TargetMin$ 0 | TargetMax$ 1 | "
+        "Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ DelayTriggerRememberedLKI\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+    const CardScript script = CardScript::parse(text);
+    const FaceSupport s = checkSupport(script.faces[0]);
+    EXPECT_TRUE(s.abilities.size() >= 1);
+    for (const AbilitySupport &a : s.abilities) {
+        EXPECT_TRUE(a.supported) << a.reasons.join(QLatin1Char(',')).toStdString();
+    }
+}

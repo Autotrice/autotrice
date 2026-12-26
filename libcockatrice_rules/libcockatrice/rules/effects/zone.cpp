@@ -428,6 +428,7 @@ QStringList targetedAttachedToReasons(const ScriptAbility &ability)
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
     bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
+               host == QLatin1String("DelayTriggerRememberedLKI") ||
                (isChosenHostSelector(host) &&
                 ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1"))) &&
               ability.has(QStringLiteral("ValidTgts")) &&
