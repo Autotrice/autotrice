@@ -408,15 +408,17 @@ const char *kNineLivesScript =
     "Execute$ TrigDelay | TriggerDescription$ When CARDNAME dies, return it at the beginning of the next end step.\n"
     "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ TriggeredNewCardLKICopy | "
     "Execute$ TrigReturn\n"
-    "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ Battlefield "
+    "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
+    "Battlefield "
     "| GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
     "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n";
 } // namespace
 
 TEST(ZoneMovesWithCounters, HeartShapedHerbReturnsFromGraveyardOrExileWithCounters)
 {
-    EXPECT_TRUE(supported("Defined$ Remembered | Origin$ Graveyard,Exile | Destination$ Battlefield | GainControl$ True | "
-                          "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    EXPECT_TRUE(
+        supported("Defined$ Remembered | Origin$ Graveyard,Exile | Destination$ Battlefield | GainControl$ True | "
+                  "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
     EXPECT_TRUE(supported("Defined$ Remembered | Origin$ Exile,Graveyard | Destination$ Battlefield | "
                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
 }

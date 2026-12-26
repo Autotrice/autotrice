@@ -170,17 +170,18 @@ const char *kScripts[][2] = {
      "SVar:DBLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBChange\n"
      "SVar:DBChange:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destina"
      "tion$ Hand\n"},
-    {"nine_lives", "Name:Test Creature Golf\n"
-                   "ManaCost:2 R\n"
-                   "Types:Creature Cat\n"
-                   "PT:2/2\n"
-                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self+counters_"
-                   "GE1_REVIVAL | Execute$ TrigDelay\n"
-                   "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ TriggeredNew"
-                   "CardLKICopy | Execute$ TrigReturn\n"
-                   "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destinati"
-                   "on$ Battlefield | GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
-                   "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n"},
+    {"nine_lives",
+     "Name:Test Creature Golf\n"
+     "ManaCost:2 R\n"
+     "Types:Creature Cat\n"
+     "PT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self+counters_"
+     "GE1_REVIVAL | Execute$ TrigDelay\n"
+     "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ TriggeredNew"
+     "CardLKICopy | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destinati"
+     "on$ Battlefield | GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
+     "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Reach\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:2/9\nK:Reach\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -189,9 +190,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie",
-                             "Test Creature Delta", "Test Artifact Echo", "Test Creature Foxtrot",
-                             "Test Creature Golf", "Test Ogre"}) {
+    for (const char *name :
+         {"Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie", "Test Creature Delta",
+          "Test Artifact Echo", "Test Creature Foxtrot", "Test Creature Golf", "Test Ogre"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }

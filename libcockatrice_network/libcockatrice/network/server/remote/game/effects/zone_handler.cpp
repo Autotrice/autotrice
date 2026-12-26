@@ -140,8 +140,7 @@ bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &c
     // Familiar). The delayed trigger's own event has no card, so evalAmount can't read it.
     if (ctx.spell && ctx.spell->hasSpawnerEvent() && ctx.spell->getSpawnerEvent().cardLki) {
         const QString text = spec.withCountersAmountExpr.trimmed();
-        const rules::CardFace *spellFace =
-            ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace = ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
         static const QRegularExpression shape(
