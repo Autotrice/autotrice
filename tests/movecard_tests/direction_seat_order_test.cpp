@@ -1,9 +1,12 @@
 /** @file direction_seat_order_test.cpp
  *  @brief "The next player in the chosen direction" follows the seats, not the player ids, and skips a player who has
- *         left: the nearest opponent to attack (Pramikon) and the mass change of control (Aminatou). Made-up scripts.
+ *         left: the nearest opponent to attack (Pramikon), the mass change of control (Aminatou) and the player forms
+ *         that name a neighbour. Left is the next player in turn order. Made-up scripts.
  *  @ingroup Tests
  */
 
+#include "game/defined_resolver.h"
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -30,6 +33,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -278,6 +282,28 @@ protected:
         return allowed;
     }
 
+    int indexOf(int playerId) const
+    {
+        for (int i = 0; i < 4; ++i) {
+            if (players[i]->getPlayerId() == playerId) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The player (by index) @p form names for player @p caster; -1: nobody.
+    int resolved(const char *form, int caster)
+    {
+        EffectPlanContext ctx;
+        ctx.game = game;
+        ctx.caster = players[caster];
+        ctx.players = {players[0], players[1], players[2], players[3]};
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        return out.size() == 1 ? indexOf(out.first()->getPlayerId()) : -1;
+    }
+
     /// The player (by index) who controls the bear that player @p i put onto the battlefield; -1: nobody.
     int controllerOfBear(int i) const
     {
@@ -290,22 +316,22 @@ protected:
     }
 };
 
-TEST_F(DirectionSeatOrderTest, RightAttacksTheNextSeat)
+TEST_F(DirectionSeatOrderTest, LeftAttacksTheNextSeat)
 {
     startGame();
     giveEachABear();
-    resolveChoosing("Test Wall", "Right");
+    resolveChoosing("Test Wall", "Left");
     EXPECT_EQ(mayAttack(0), QList<int>{2});
     EXPECT_EQ(mayAttack(2), QList<int>{1});
     EXPECT_EQ(mayAttack(1), QList<int>{3});
     EXPECT_EQ(mayAttack(3), QList<int>{0});
 }
 
-TEST_F(DirectionSeatOrderTest, LeftAttacksThePreviousSeat)
+TEST_F(DirectionSeatOrderTest, RightAttacksThePreviousSeat)
 {
     startGame();
     giveEachABear();
-    resolveChoosing("Test Wall", "Left");
+    resolveChoosing("Test Wall", "Right");
     EXPECT_EQ(mayAttack(0), QList<int>{3});
     EXPECT_EQ(mayAttack(2), QList<int>{0});
     EXPECT_EQ(mayAttack(1), QList<int>{2});
@@ -316,11 +342,26 @@ TEST_F(DirectionSeatOrderTest, AttacksSkipAPlayerWhoHasLeft)
 {
     startGame();
     giveEachABear();
-    resolveChoosing("Test Wall", "Right");
+    resolveChoosing("Test Wall", "Left");
     players[3]->setConceded(true); // seats 0, 2, 1
     EXPECT_EQ(mayAttack(0), QList<int>{2});
     EXPECT_EQ(mayAttack(2), QList<int>{1});
     EXPECT_EQ(mayAttack(1), QList<int>{0});
+}
+
+// The turn order passes to the left: the nearest opponent on the left is the player whose turn comes next.
+TEST_F(DirectionSeatOrderTest, LeftIsTheNextPlayerInTurnOrder)
+{
+    startGame();
+    giveEachABear();
+    resolveChoosing("Test Wall", "Left");
+    for (int turn = 0; turn < 4; ++turn) {
+        const int from = indexOf(game->getActivePlayer());
+        ASSERT_GE(from, 0);
+        const QList<int> allowed = mayAttack(from);
+        game->nextTurn(true);
+        EXPECT_EQ(allowed, QList<int>{indexOf(game->getActivePlayer())}) << "from player " << from;
+    }
 }
 
 TEST_F(DirectionSeatOrderTest, LeftTakesFromTheNextSeat)
@@ -354,6 +395,28 @@ TEST_F(DirectionSeatOrderTest, TheChangeOfControlSkipsAPlayerWhoHasLeft)
     EXPECT_EQ(controllerOfBear(2), 0);
     EXPECT_EQ(controllerOfBear(1), 2);
     EXPECT_EQ(controllerOfBear(0), 1);
+}
+
+TEST_F(DirectionSeatOrderTest, NextOpponentToYourLeftIsTheNextSeat)
+{
+    startGame();
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 0), 2);
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 2), 1);
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 1), 3);
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 3), 0);
+    players[3]->setConceded(true); // seats 0, 2, 1
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 1), 0);
+}
+
+TEST_F(DirectionSeatOrderTest, NextPlayerToYourRightIsThePreviousSeat)
+{
+    startGame();
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 0), 3);
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 2), 0);
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 1), 2);
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 3), 1);
+    players[3]->setConceded(true); // seats 0, 2, 1
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 0), 1);
 }
 
 } // namespace

@@ -1791,17 +1791,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         case Kind::NextPlayerToYourRight: {
-            // Seats are player id order (the turn order walks them), so the player to the caster's right is the seat
-            // before it. One player only: the caster must be seated.
-            QList<Server_Player *> seats;
-            for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded()) {
-                    seats.append(p);
-                }
-            }
-            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
-                return a->getPlayerId() < b->getPlayerId();
-            });
+            // The turn order passes to the left, so the player to the caster's right is the seat before it. One player
+            // only: the caster must be seated.
+            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
             const int at = seats.indexOf(ctx.caster);
             if (at >= 0 && seats.size() > 1) {
                 one(seats[(at + int(seats.size()) - 1) % seats.size()]);
@@ -1809,17 +1801,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         }
         case Kind::NextOpponentToYourLeft: {
-            // The turn order passes to the left: the seat after the caster's, in player id order like the right-hand
-            // form above. The caster is not an opponent of itself, so a table of one names nobody.
-            QList<Server_Player *> seats;
-            for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded()) {
-                    seats.append(p);
-                }
-            }
-            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
-                return a->getPlayerId() < b->getPlayerId();
-            });
+            // The turn order passes to the left: the seat after the caster's. The caster is not an opponent of itself,
+            // so a table of one names nobody.
+            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
             const int at = seats.indexOf(ctx.caster);
             if (at >= 0 && seats.size() > 1) {
                 one(seats[(at + 1) % seats.size()]);
