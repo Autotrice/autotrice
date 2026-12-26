@@ -5289,6 +5289,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 choiceResolvedToNoOp = true;
             }
             charmModeChosen = charmModeChosen || !chosen.isEmpty();
+            if (!chosen.isEmpty()) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), 0);
+            }
             for (const QString &key : chosen) {
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
                 expandLink(state, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
@@ -5508,6 +5511,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             choiceResolvedToNoOp = true;
         }
         charmModeChosen = charmModeChosen || !keys.isEmpty();
+        if (!keys.isEmpty()) {
+            // Choosing modes is facing a dilemma (Mode$ FacesDilemma); Random$ True only for a random pick.
+            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), pickRandom ? 1 : 0);
+        }
         expandLink(state, effecthandlers::charmMemoryLink(link, keys), depth + 1);
         if (spec.repeatable) {
             for (const QString &picked : keys) { // each pick runs, in the order made
