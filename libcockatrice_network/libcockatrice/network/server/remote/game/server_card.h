@@ -850,6 +850,9 @@ private:
     QString foil; ///< DECK-FOIL: see getFoil()
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
+    /// STICKERSHEET: the stickers put on this card, as rules::StickerSpec::label() writes them. Cleared with the counters
+    /// when the card changes zone (resetState).
+    QStringList stickers;
     void nameCanonicalCounter(int id);
     bool tapped;
     bool attacking;
@@ -1025,6 +1028,14 @@ public:
     int getCounter(int counter_id) const
     {
         return counters.value(counter_id, 0);
+    }
+    const QStringList &getStickers() const
+    {
+        return stickers;
+    }
+    void addSticker(const QString &label)
+    {
+        stickers.append(label);
     }
     bool getTapped() const
     {
@@ -2191,6 +2202,10 @@ public:
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
+    /// Every remembered object that still exists, including those that have since moved (a new object by CR 400.7).
+    /// A reader that asks about the old object's history (it was cast this turn) needs them; the rest use
+    /// getRememberedCards.
+    QList<Server_Card *> getRememberedCardsEvenMoved() const;
     /// How many objects were remembered, counting those that have since moved or been deleted.
     int getRememberedRecordCount() const
     {

@@ -432,4 +432,30 @@ TEST_F(CloneGainAbilityTest, GrantedTriggerThatRunsAnUngrantedSVarIsRefused)
     EXPECT_TRUE(broken->getCopyMods().isEmpty());
 }
 
+/// The copied face with its granted ability is cached by address. A new face at an old address must be read again, also
+/// when it has the same name and as many abilities.
+TEST_F(CloneGainAbilityTest, ANewFaceAtAnOldAddressIsRead)
+{
+    Server_Card copy({"Test Stage", ""}, 1, 0, 0);
+    copy.setCopyOf(QStringLiteral("Test Forest"));
+    CardRulesState::CopyMods mods;
+    mods.grantedAbility = kStageLine;
+    copy.setCopyMods(mods);
+    const rules::CardFace *face = serverrules::printedFaceOf(server.library, &copy);
+    ASSERT_NE(face, nullptr);
+    ASSERT_EQ(face->abilities.size(), 2);
+    ASSERT_EQ(face->abilities.first().param("Produced"), QStringLiteral("G"));
+
+    const auto forest = server.library.find(QStringLiteral("Test Forest"));
+    auto &printed = const_cast<rules::CardFace &>(forest.script->faces[forest.face]);
+    printed.abilities = {rules::ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ R")};
+    face = serverrules::printedFaceOf(server.library, &copy);
+    ASSERT_NE(face, nullptr);
+    ASSERT_EQ(face->abilities.size(), 2);
+    EXPECT_EQ(face->abilities.first().param("Produced"), QStringLiteral("R"));
+
+    printed.types = QStringLiteral("Land Mountain");
+    EXPECT_EQ(serverrules::printedFaceOf(server.library, &copy)->types, QStringLiteral("Land Mountain"));
+}
+
 } // namespace

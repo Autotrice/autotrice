@@ -145,6 +145,26 @@ QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap
 
 QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 
+/// STICKERSHEET: one sticker printed on a sticker sheet (`K:StickerSheet:STK1,STK2,...`, each name an SVar such as
+/// `Kind$ Ability | Tickets$ 2 | Text$ Flying | Keywords$ Flying`).
+struct StickerSpec
+{
+    QString svar;    ///< the SVar the sheet names it by
+    QString kind;    ///< `Name`, `Art`, `Ability` or `PT`
+    QString word;    ///< Name stickers: the word
+    int tickets = 0; ///< the ticket cost; 0 for name and art stickers (free)
+    int power = 0;   ///< PT stickers
+    int toughness = 0;
+    QString text;     ///< Ability stickers: the rules text
+    QString keywords; ///< Ability stickers: `Keywords$` verbatim
+    /// What a card records once the sticker is on it: `Name:<word>`, `Art`, `Ability:<text>` or `PT:<p>/<t>`.
+    QString label() const;
+};
+
+/// The stickers a `K:StickerSheet:` line lists, in order, read from @p svars. Empty when @p line is not a sheet line
+/// or any listed sticker is missing or not one of the four kinds (the sheet is then not read at all).
+QList<StickerSpec> parseStickerSheet(const QString &line, const QMap<QString, QString> &svars);
+
 struct CardScript
 {
     QList<CardFace> faces;

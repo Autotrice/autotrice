@@ -7006,6 +7006,15 @@ bool readsCorruptedOutsideChain(const CardFace &face, const ScriptAbility &trigg
     return false;
 }
 
+/// A Cleanup link of a `Static$ True` TurnBegin line that forgets what the permanent keeps between resolves (the
+/// stored Remembered set another of its abilities writes and reads). The server runs it, so it is not bookkeeping
+/// with nothing to run.
+bool clearsStoredMemory(const CardFace &face, const ScriptAbility &trigger, const ScriptAbility &link)
+{
+    return trigger.api == QLatin1String("TurnBegin") && link.api == QLatin1String("Cleanup") &&
+           link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True") && readsStoredMemory(face);
+}
+
 /// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
 /// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
 /// (or manual) trigger. @p remembers lets a chain an Effect hosts read the cards the Effect keeps as `Remembered`;
@@ -7042,8 +7051,9 @@ bool staticChainAsksNothing(const CardFace &face,
         if (!apis.contains(link.api)) {
             return false;
         }
-        doesSomething =
-            doesSomething || (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link)));
+        doesSomething = doesSomething ||
+                        (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link))) ||
+                        clearsStoredMemory(face, trigger, link);
         for (const auto &param : link.params) {
             // Defined$ names who or what is acted on; only the printed player words are decided without asking.
             if (param.first == QLatin1String("Defined")) {
@@ -7385,6 +7395,9 @@ void checkTrigger(const CardFace &face,
             const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
             if (link.api != QLatin1String("Cleanup")) {
                 break;
+            }
+            if (clearsStoredMemory(face, trigger, link)) {
+                break; // the server runs it (the permanent's stored memory), judged below like any static run
             }
             if (next.isEmpty()) {
                 return;
@@ -9505,6 +9518,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
+        } else if (entry.family == QLatin1String("StickerSheet")) {
+            // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API.
+            entry.recognised = true;
+            if (parseStickerSheet(line, face.svars).isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
+            }
+            // Reading the sheet is all that runs: PutSticker and the sticker effects are still manual, so the card
+            // is never reported as fully automated.
+            entry.reasons.append(QStringLiteral("keyword:StickerSheet.PutSticker"));
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't

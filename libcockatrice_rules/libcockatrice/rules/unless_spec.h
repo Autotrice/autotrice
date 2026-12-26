@@ -127,7 +127,16 @@ struct UnlessSpec
     /// G9c: one link per part, in cost order (see paymentLink()). A part whose amount is below one pays nothing.
     /// With @p payerId >= 0 (a Defined payer), every link names that one player (`RepeatEachPlayer:<id>`) instead of
     /// payerText, so a payer who is one of several only pays and picks their own cards.
-    [[nodiscard]] QList<ScriptAbility> paymentLinks(int payerId = -1) const;
+    /// t8-838: which of a Forage part's two payments the links make (the payer's pick; the default is the Food).
+    enum class ForageChoice
+    {
+        SacrificeFood,
+        ExileThree,
+    };
+    [[nodiscard]] QList<ScriptAbility> paymentLinks(int payerId = -1,
+                                                    ForageChoice forage = ForageChoice::SacrificeFood) const;
+    /// t8-838: the cost has a Forage part (the payer picks one of two payments).
+    [[nodiscard]] bool hasForage() const;
 
     /// UNLESS-COSTS: how a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`). G9c: every
     /// part, joined with `, `.
