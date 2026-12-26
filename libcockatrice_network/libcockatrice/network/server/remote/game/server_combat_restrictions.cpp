@@ -889,6 +889,44 @@ bool unlessDefenderAllows(Context &ctx,
     return false;
 }
 
+/// `DefenderNotNearestToYouInChosenDirection$`: whether @p attack goes at a player other than the nearest opponent of
+/// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Seats run in player-id order and
+/// a player who has left the game is skipped; right is the next seat, as ChooseDirection's other readers take it. A
+/// source with no direction chosen bars nothing. Only a player or a planeswalker is judged: the restriction names no
+/// battle, so an attack on a battle is never barred, whoever controls or protects it.
+bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Server_Card *source)
+{
+    const QString chosen = source ? source->getChosenParity() : QString();
+    if (chosen != QLatin1String("Left") && chosen != QLatin1String("Right")) {
+        return false;
+    }
+    if (attack.defenderCardId >= 0) {
+        const Server_Card *target = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+        if (!target ||
+            !serverrules::factsOf(ctx.library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
+            return false;
+        }
+    }
+    QList<const Server_Player *> seats;
+    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
+        seats.append(player);
+    }
+    std::sort(seats.begin(), seats.end(),
+              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+    int from = -1;
+    for (int i = 0; i < seats.size(); ++i) {
+        if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
+            from = i;
+        }
+    }
+    if (from < 0 || seats.size() < 2) {
+        return false;
+    }
+    const int step = chosen == QLatin1String("Right") ? 1 : -1;
+    const int nearest = (from + step + int(seats.size())) % int(seats.size());
+    return seats[nearest]->getPlayerId() != attack.defenderPlayerId;
+}
+
 } // namespace
 
 static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared);
@@ -1541,6 +1579,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::CantAttack:
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect) &&
+                                (!restriction.defenderNotNearestChosen ||
+                                 defenderNotNearestChosen(ctx, attack, source)) &&
                                 !unlessDefenderAllows(ctx, restriction, attack, controller, source)) {
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,

@@ -197,9 +197,6 @@ bool restoreKeyframeBefore(Server_Game *game, int entryId);
 /// still take such a payment back; empty when nothing is in the way.
 QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
 
-/// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
-QString undoEntry(Server_Game *game, const ResolveRecord &entry);
-
 /// The whole game as it is now, to put back when something that has begun is refused after all, with the undo history.
 class KeptGame
 {
@@ -226,15 +223,19 @@ struct PaymentUndo
 {
     /// Goes back to a point: mana made or spent after a payment came after that point too, so it goes as well.
     bool rewind = false;
-    /// playersWithStuckMana before the first step; without it, looked up when it matters.
+    /// playersWithStuckMana before the first step, which can already change the answer; filled in when missing.
     std::optional<QSet<int>> stuckPlayers;
     /// Set when an entry had a payment to take back.
     bool seen = false;
 };
 
-/// #3746: undoEntry, and with it the payments for the spells and abilities it takes off the stack: a payment makes no
-/// entry, so it would be left behind and block Undo mana. When either is refused, nothing has changed. A payment that
-/// can't be taken back while its player's Undo mana is stuck too is left behind, and the players are told.
+/// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
+QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUndo &payments = {});
+
+/// #3746: undoEntry, and with it takes back the payments for the spells and abilities it takes
+/// off the stack: a payment makes no entry, so it would be left behind and block Undo mana. Empty on success, else why
+/// it was refused, and then nothing has changed. A payment that can't be taken back while its player's Undo mana is
+/// stuck too is left behind, and the players are told.
 QString
 undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo &payments, GameEventStorage &ges);
 

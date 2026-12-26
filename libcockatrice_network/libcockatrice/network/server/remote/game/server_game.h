@@ -88,6 +88,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct RestartRequest;
 struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
@@ -445,6 +446,15 @@ private slots:
     void doStartGameIfReady(bool forceStartGame = false);
 
 public:
+    /// Starts a game on the seated players: fresh zones, rules state reset, replay rollover, first turn. The readiness
+    /// gates stay in doStartGameIfReady. @p keep is for a restart (a later slice); it is ignored and always nullptr.
+    void beginNewGame(const RestartRequest *keep);
+
+private:
+    /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
+    void resetRulesForNewGame();
+
+public:
     mutable QRecursiveMutex gameMutex;
     Server_Game(const GameConfig &config, Server_Room *parent);
     ~Server_Game() override;
@@ -643,7 +653,8 @@ public:
     /// The number of the record the command being processed made, 0 when it made none.
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
-    void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// Whether that record was there: a concession clears the history.
+    bool addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
     /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
     /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;
@@ -722,6 +733,8 @@ public:
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
     /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
     std::shared_ptr<const rules::TurnHistory> getTurnHistory() const;
+    /// An activated ability taken back off the stack was not activated: drop its record from this turn's history.
+    void forgetActivation(const QObject *token);
     /// Tells the turn's history how often a cast spell was kicked, known once it is paid (-1: not known any more).
     void noteCastKicks(int casterId, const Server_Card *spell, int timesKicked);
     /// PLAY-PERMISSION: stored play grants, and the count of lands @p playerId has played this turn (in TurnHistory, so

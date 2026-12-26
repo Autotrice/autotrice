@@ -1231,9 +1231,6 @@ void Server_Game::flushRewindResync(GameEventStorage &ges)
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
-    rules->enterPrompts.clear(); // none carries over into a new game
-    rules->manualTappedOnMove.clear();
-    Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
     // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
@@ -1258,14 +1255,24 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         }
     }
 
-    // Only actual starts are timed. The early returns above are no-ops.
-    QElapsedTimer startupTimer;
-    startupTimer.start();
-    players = getPlayers(); // players could have been kicked, get new list of players
+    // Only actual starts are timed (in beginNewGame). The early returns above are no-ops.
     if (lifecycleStrategy->onGameStarting(this) == Server_GameLifecycleStrategy::StartAction::Handled) {
         locker.unlock();
         return;
     }
+
+    locker.unlock();
+    beginNewGame(nullptr);
+}
+
+void Server_Game::beginNewGame(const RestartRequest *keep)
+{
+    Q_UNUSED(keep); // slice A: a restart's keep list is not read yet; every caller passes nullptr
+    QElapsedTimer startupTimer;
+    startupTimer.start();
+    Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
+    QMutexLocker locker(&gameMutex);
+    auto players = getPlayers();
 
     if (shufflePlayers && players.size() > 1) {
         shufflePlayerSeats();
@@ -1289,6 +1296,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         player->setConceded(false);
         player->setReadyStart(false);
     }
+
+    // Before the replay snapshot and the state broadcast below, so neither carries the last game's turn or stack.
+    resetRulesForNewGame();
 
     if (firstGameStarted) {
         currentReplay->set_duration_seconds(secondsElapsed - startTimeOfThisGame);
@@ -1314,19 +1324,6 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     sendGameStateToPlayers();
 
-    activePlayer = -1;
-    turnNumber = 0;
-    dayTime = DayTime::Neither;
-    startingPlayerId = -1;
-    turnsTaken.clear();
-    rolledFirstPlayer = -1;
-    rules->extraTurnQueue.clear();
-    rules->turnsToSkip.clear();
-    rules->pendingTurnControls.clear();
-    rules->turnControlledId = -1;
-    rules->turnControllerId = -1;
-    rules->phaseSkips.clear();
-    rules->lastRegularTurnPlayer = -1;
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
     if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
@@ -1344,16 +1341,6 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         rolledFirstPlayer = rollForFirstPlayer(seated, ges);
         ges.sendToGame(this);
     }
-    rules->monarchId = -1;
-    rules->initiativeId = -1;
-    rules->pendingDesignations.clear();
-    rules->citysBlessingHolders.clear();
-    rules->notedPlayers.clear();
-    rules->ignoredEffects.clear();
-    clearResolveHistory();
-    rules->spellsCastThisGame.clear();
-    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
-    combat::discard(this);
     nextTurn();
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
@@ -1366,6 +1353,112 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     gameInfo.set_game_id(gameId);
     gameInfo.set_started(true);
     emit gameInfoChanged(gameInfo);
+}
+
+void Server_Game::resetRulesForNewGame()
+{
+    // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
+    // and turn-control state, the designations, noted players, ignored effects, the resolve history, spell counts, the
+    // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
+    // order, the cast choices, the per-turn spell lists and cast offers, the effect statics and their kept spell
+    // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
+    // Also reset: the enter prompts and manual-tap marks, the play permission book (grants, cast keywords, allowances
+    // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
+    // untap and held-hop holds, combat advance, stack bookkeeping, resolve depths, effect offers, saga bookkeeping,
+    // the token batch and the command journal.
+    // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
+    // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
+    // record and the published resolve ids.
+    // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
+    // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    rules->enterPrompts.clear();
+    rules->manualTappedOnMove.clear();
+    rules->playBook = serverrules::PlayPermissionBook();
+    turnOrderReversed = false;
+    staticOfferQueue.clear();
+    rules->sentEffectLines.clear();
+    rules->sbaState = SbaState();
+    rules->stateTriggerLatches.clear();
+    rules->stateTriggerResolvesSeen = 0;
+    rules->untapHolds.clear();
+    rules->heldHopPhase = -1;
+    rules->heldHopEpoch = -1;
+    rules->combatAdvance.reset();
+    rules->stackDirty = false;
+    rules->hasLastRemovedStack = false;
+    rules->resolveDepth = 0;
+    rules->commandResolveDepth = 0;
+    rules->resolvesRecorded = 0;
+    rules->resolveEntered = false;
+    rules->effectOffers.clear();
+    rules->sagaReadAhead.clear();
+    rules->sagaLoreWatchOpen = false;
+    rules->tokenBatch = 1;
+    journal.clear();
+    activePlayer = -1;
+    activePhase = -1;
+    turnNumber = 0;
+    rules->handSizeHold = -1;
+    rules->handSizeHoldLimit = -1;
+    rules->cleanupTriggerHold = -1;
+    rules->autoDrawTurn = -1;
+    rules->passedMoments.clear();
+    rules->effectsNextMoment = 0;
+    rules->controlNextMoment = 0;
+    rules->upkeepMarks.clear();
+    rules->sentSpliceOffers.clear();
+    rules->spliceOfferSent = false;
+    rules->spliceOfferHidden = false;
+    rules->currentTurnIsExtra = false;
+    rules->startingExtraTurn = false;
+    rules->startingExtraTurnSkipUntap = false;
+    rules->startingExtraTurnDelayed.reset();
+    rules->endStepHandled = false;
+    rules->offeredPhasesThisTurn = 0;
+    rules->stopsNotifiedThisTurn = 0;
+    rules->mainTwoEndedThisTurn = false;
+    rules->beginChainHeld = false;
+    rules->turnStartPending = false;
+    serverUntapTurn = -1;
+    serverUntapKeptTapped.clear();
+    rules->publishedResolveIds.clear();
+    dayTime = DayTime::Neither;
+    startingPlayerId = -1;
+    turnsTaken.clear();
+    rolledFirstPlayer = -1;
+    rules->extraTurnQueue.clear();
+    rules->turnsToSkip.clear();
+    rules->pendingTurnControls.clear();
+    rules->turnControlledId = -1;
+    rules->turnControllerId = -1;
+    rules->phaseSkips.clear();
+    rules->lastRegularTurnPlayer = -1;
+    rules->monarchId = -1;
+    rules->initiativeId = -1;
+    rules->pendingDesignations.clear();
+    rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
+    rules->ignoredEffects.clear();
+    clearResolveHistory();
+    rules->spellsCastThisGame.clear();
+    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
+    combat::discard(this);
+    pendingTriggerEvents.clear();
+    rules->pendingResolve.reset();
+    rules->spliceOffers.clear();
+    rules->stackOrder.clear();
+    rules->pendingCastChoices.clear();
+    rules->spellsCastThisTurn.clear();
+    rules->castOffers.clear();
+    rules->effectStatics.clear();
+    rules->keptSpellCopies.clear();
+    rules->controlEffects.clear();
+    rules->eotBuffs.clear();
+    rules->departedTriggerBuffs.clear();
+    rules->endStepDuties.clear();
+    rules->departedUnearths.clear();
+    rules->extraPhaseQueue.clear();
+    rules->pendingSkippedSeats.clear();
 }
 
 void Server_Game::startGameIfReady(bool forceStartGame)
@@ -2391,6 +2484,24 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     noteTriggerEvent(event);
 }
 
+void Server_Game::forgetActivation(const QObject *token)
+{
+    if (!token) {
+        return;
+    }
+    const quintptr id = reinterpret_cast<quintptr>(token);
+    const auto history = getTurnHistory();
+    if (!history) {
+        return;
+    }
+    for (int i = history->activations.size() - 1; i >= 0; --i) {
+        if (history->activations.at(i).token == id) {
+            editTurnHistory().activations.removeAt(i);
+            return;
+        }
+    }
+}
+
 rules::TurnHistory &Server_Game::editTurnHistory()
 {
     if (rules->turnHistory.use_count() > 1) {
@@ -2597,6 +2708,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             activation.fromZone = event.originZone;
             activation.kinds = event.activationKinds;
             activation.facts = event.facts;
+            activation.token = reinterpret_cast<quintptr>(event.abilityToken.data());
             editTurnHistory().addActivation(activation);
             break;
         }
@@ -5320,11 +5432,31 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
     const bool wasControlled = rules->turnControlledId >= 0;
+    const int endingControlled = rules->turnControlledId;
+    const int endingController = rules->turnControllerId;
     const RulesState::TurnControl control = rules->pendingTurnControls.take(_activePlayer);
     rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
     rules->turnControllerId = rules->turnControlledId >= 0 ? control.controllerId : -1;
     if (wasControlled || rules->turnControlledId >= 0) {
         rewindResyncPending = true; // what each seat may see changed: send everyone their state again
+    }
+    if (wasControlled || rules->turnControlledId >= 0) {
+        // The table is told when control of a turn ends and when the next one starts; the player is the controlled one,
+        // value the controller's seat.
+        GameEventStorage controlGes;
+        if (wasControlled) {
+            Event_GameLogNotice ended;
+            ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
+            ended.set_value(endingController);
+            controlGes.enqueueGameEvent(ended, endingControlled);
+        }
+        if (rules->turnControlledId >= 0) {
+            Event_GameLogNotice started;
+            started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
+            started.set_value(rules->turnControllerId);
+            controlGes.enqueueGameEvent(started, rules->turnControlledId);
+        }
+        controlGes.sendToGame(this);
     }
     rules->currentTurnIsExtra = rules->startingExtraTurn;
     if (!rules->startingExtraTurn) {
@@ -5534,7 +5666,11 @@ void Server_Game::phaseInActivePlayer()
         return;
     }
     GameEventStorage ges;
+    // The Phasing keyword: the permanents that have it phase out in the same step, simultaneously with the others
+    // phasing in (so what phases in now stays in); the set is read before anything phases in.
+    const QList<Server_Card *> keywordOut = phasing::keywordPhasingOut(this, player);
     phasing::phaseInForPlayer(this, player, ges);
+    phasing::phaseOutKeywordForPlayer(this, player, keywordOut, ges);
     ges.sendToGame(this);
 }
 
@@ -8990,7 +9126,7 @@ int Server_Game::getCommandResolveDepth() const
     return rules->resolveDepth > rules->commandResolveDepth ? rules->resolveDepth : 0;
 }
 
-void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
+bool Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
 {
     // Record number N is the (resolveDepth - N)th record back from the newest; Snapshot entries between don't count.
     int index = int(rules->resolveHistory.size()) - 1;
@@ -9006,7 +9142,9 @@ void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers,
     if (number > 0 && index >= 0 && index < rules->resolveHistory.size()) {
         rules->resolveHistory[index].offeredTokens.append(offers);
         rules->resolveHistory[index].steps.append(steps);
+        return true;
     }
+    return false;
 }
 
 bool Server_Game::hasResolveHistory() const

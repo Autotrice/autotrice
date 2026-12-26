@@ -1397,6 +1397,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredActivator = true;
             scope.hasTriggeredCardFacts = true;
             break;
+        case TriggerSpec::Event::AbilityTriggered:
+            scope.hasTriggeredSpell = true; // Defined$ TriggeredSpellAbility: the trigger token on the stack
+            scope.hasTriggeredSourceSA = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::AbilityActivated:
             scope.hasTriggeredSourceSA = true; // the activated ability on the stack
             // The activator is the event's controller, and only a permanent's controller may activate
@@ -4420,6 +4425,9 @@ struct ChainFlow
     bool tempChooserBare = false;
     QString hand;
     QString board;
+    /// T8-816: earlier ChangeZoneAll links that return only basic lands (link_facts.h basicLandsMoved). They leave
+    /// `board` alone: a later Sacrifice is stale after one only when its SacValid$ can name those lands.
+    QList<ScriptAbility> landMoves;
     /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
     /// Discard or Sacrifice, whose players it knows, and not a link with a condition, which may do nothing. A later
     /// player loop never pauses, so its own pick can't be asked after one. Kept within one chain: what a branch (a
@@ -5521,9 +5529,18 @@ void checkChain(const CardFace &face,
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() &&
-            !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
-            reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        if (api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
+            if (!flow.board.isEmpty()) {
+                reasons.append(QStringLiteral("prompt:after-") + flow.board);
+            } else {
+                for (const ScriptAbility &moved : std::as_const(flow.landMoves)) {
+                    if (!linkfacts::selectorSkipsBasicLands(pickAbility.param(QStringLiteral("SacValid")),
+                                                            linkfacts::basicLandsMoved(moved))) {
+                        reasons.append(QStringLiteral("prompt:after-") + moved.api.toLower());
+                        break;
+                    }
+                }
+            }
         }
         if (api == QLatin1String("ChooseCard") && !flow.exchanged.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.exchanged);
@@ -5537,6 +5554,21 @@ void checkChain(const CardFace &face,
                                                                                                : flow.votedObjects)) {
             // VOTE-COUNTS: no earlier card vote kept the counts this loop reads.
             reasons.append(QStringLiteral("param:RepeatEach.AmountFromVotes"));
+        }
+        if (api == QLatin1String("RepeatEach") && !gated && !flow.landMoves.isEmpty() && flow.loopBoard.isEmpty()) {
+            // T8-816: a loop's pick of a card the returned basic lands can't be is not stale after the return.
+            const RepeatEachPlan loop = RepeatEachPlan::parse(ability, face.svars);
+            for (const ScriptAbility &moved : std::as_const(flow.landMoves)) {
+                const QStringList lands = linkfacts::basicLandsMoved(moved);
+                const bool stale = std::any_of(loop.chain.cbegin(), loop.chain.cend(), [&](const ScriptAbility &link) {
+                    return link.api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(link)) &&
+                           !linkfacts::selectorSkipsBasicLands(link.param(QStringLiteral("SacValid")), lands);
+                });
+                if (stale) {
+                    reasons.append(QStringLiteral("prompt:after-") + moved.api.toLower());
+                    break;
+                }
+            }
         }
         if (api == QLatin1String("RepeatEach") && !gated && !(flow.loopHand.isEmpty() && flow.loopBoard.isEmpty())) {
             const RepeatEachPlan loop = RepeatEachPlan::parse(ability, face.svars);
@@ -5552,10 +5584,14 @@ void checkChain(const CardFace &face,
                 (api == QLatin1String("ChangeZone") || (registered && registered->changesHand))) {
                 flow.loopHand = name;
             }
-            if (flow.loopBoard.isEmpty() && (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-                                             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
-                                             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-                                             (registered && registered->changesBoard))) {
+            if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
+                !ability.has(QStringLiteral("Condition"))) {
+                // T8-816: kept apart from loopBoard (see ChainFlow::landMoves); the loop check above reads it.
+            } else if (flow.loopBoard.isEmpty() &&
+                       (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                        api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                        api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                        (registered && registered->changesBoard))) {
                 flow.loopBoard = name;
             }
         }
@@ -5579,7 +5615,12 @@ void checkChain(const CardFace &face,
              api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
              api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
             flow.board.isEmpty()) {
-            flow.board = name;
+            if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
+                !ability.has(QStringLiteral("Condition")) && !ability.has(QStringLiteral("ConditionCheckSVar"))) {
+                flow.landMoves.append(ability);
+            } else {
+                flow.board = name;
+            }
         }
     }
     if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {

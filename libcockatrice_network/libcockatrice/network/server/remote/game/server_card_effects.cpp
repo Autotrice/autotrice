@@ -124,6 +124,59 @@ using serverrules::livePlayers;
 namespace
 {
 
+/// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
+/// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
+QString selectorWithoutControllers(const QString &selector)
+{
+    QStringList alts;
+    for (const QString &alt : selector.split(QLatin1Char(','))) {
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot < 0) {
+            alts.append(alt.trimmed());
+            continue;
+        }
+        QStringList props;
+        for (const QString &prop : alt.mid(dot + 1).split(QLatin1Char('+'))) {
+            if (!prop.endsWith(QLatin1String("Ctrl")) && !prop.endsWith(QLatin1String("Own"))) {
+                props.append(prop);
+            }
+        }
+        alts.append(alt.left(dot).trimmed() + (props.isEmpty() ? QString() : QLatin1Char('.') + props.join('+')));
+    }
+    return alts.join(QLatin1Char(','));
+}
+
+/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield
+/// (rules::linkfacts::basicLandsMoved) include a card @p selector (a Sacrifice's SacValid$ or a count's selector)
+/// matches or might match. The parser let the link by because the selector asks for a colour or another land type; a
+/// land that is that colour, or has both types, is read here from the board as it stands, and a selector the server
+/// can't judge counts as matching.
+bool basicLandMoveTouches(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Player *caster,
+                          const rules::ScriptAbility &move,
+                          const QString &selector)
+{
+    const rules::ValidSelector moved = rules::ValidSelector::parse(move.param(QStringLiteral("ChangeType")));
+    const rules::ValidSelector read = rules::ValidSelector::parse(selectorWithoutControllers(selector));
+    if (!moved.isSupported() || !read.isSupported()) {
+        return true;
+    }
+    for (Server_Player *player : livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
+            if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
 bool linkTouchesLibrary(const rules::ScriptAbility &other)
 {
@@ -4197,6 +4250,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &retireOfferedEffect = state.retireOfferedEffect;
     bool &expandedHasTarget = state.expandedHasTarget;
     bool &choiceResolvedToNoOp = state.choiceResolvedToNoOp;
+    int &noOpPlayerTargets = state.noOpPlayerTargets;
     bool &optionalRememberCards = state.optionalRememberCards;
     bool &optionalRememberAmount = state.optionalRememberAmount;
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
@@ -4929,7 +4983,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 disturbing.append(each);
             }
-            if (plan.countsDisturbedBy(disturbing)) {
+            // T8-816: countsDisturbedBy() lets a return of basic lands by when the count asks for another colour
+            // or land type; one of the lands actually on the board may still be what it counts.
+            bool landReturnTouchesCount = false;
+            for (const rules::ScriptAbility &earlier : std::as_const(disturbing)) {
+                if (rules::linkfacts::basicLandsMoved(earlier).isEmpty()) {
+                    continue;
+                }
+                for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
+                    landReturnTouchesCount =
+                        landReturnTouchesCount ||
+                        (amount.count && basicLandMoveTouches(
+                                             game, library, caster, earlier,
+                                             amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0)));
+                }
+            }
+            if (landReturnTouchesCount || plan.countsDisturbedBy(disturbing)) {
                 halted = true;
                 prompts.refusal =
                     QStringLiteral("this counts cards an earlier part of the effect may change; resolve it by hand");
@@ -6402,6 +6471,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // drop the rest.
             !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
               link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
+            // A copy of the triggering ability gated by ConditionPresent$ that an earlier link of the chain can change
+            // (Firebender Ascension: its own counter) is judged after that link, so asking "you may copy" up front
+            // would ask when the gate is closed. Left to the players until the question can wait for the gate.
+            if (link.api == QLatin1String("CopySpellAbility") &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
+                link.has(QStringLiteral("ConditionPresent")) && !chain.isEmpty()) {
+                const QString gateWhy = QStringLiteral(
+                    "the copy's condition depends on an earlier step, so whether to ask can't be told up front; "
+                    "do it by hand");
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api, gateWhy,
+                                  QStringLiteral("resolve"));
+                halted = true;
+                prompts.refusal = gateWhy;
+                return;
+            }
             PromptSpec spec;
             const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
             spec.kind = PromptSpec::Confirm;
@@ -6413,8 +6497,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 link.api == QLatin1String("CopySpellAbility") &&
                 (controllerParam == QLatin1String("TargetedController") ||
                  controllerParam == QLatin1String("TargetedPlayer") || controllerParam == QLatin1String("Targeted"));
+            // t8-800: "target player searches their library ...: you may" (Auditore Ambush): the targeted player
+            // is the searcher, so the "may" is theirs too.
+            const QString searchChooser = link.param(QStringLiteral("Chooser")).trimmed();
+            const bool targetSearchDecides =
+                link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                (searchChooser == QLatin1String("Targeted") || searchChooser == QLatin1String("TargetedPlayer"));
             const bool forTargetCtrl =
-                targetControllerDecides || copyTargetCtrl ||
+                targetControllerDecides || copyTargetCtrl || targetSearchDecides ||
                 link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
             if (link.api == QLatin1String("CopySpellAbility") && !controllerParam.isEmpty() &&
@@ -6445,7 +6536,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (forTargetCtrl) {
                 Server_Player *responder = nullptr;
                 bool nobodyTargeted = false; // an "up to one target" with no target
-                for (const rules::ScriptAbility &prev : chain) {
+                // The searching link names its own player target (it is not in the chain yet).
+                const QList<rules::ScriptAbility> targetLinks =
+                    targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                for (const rules::ScriptAbility &prev : targetLinks) {
                     if (!prev.has(QStringLiteral("ValidTgts"))) {
                         continue;
                     }
@@ -6453,7 +6547,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     int earlyMin = 1;
                     int earlyMax = 1;
                     targetRange(prev, earlyMin, earlyMax);
-                    const QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    if (targetSearchDecides) {
+                        // A Charm with both modes also has the other mode's arrow: only the player one is this link's.
+                        earlyArrows.erase(std::remove_if(earlyArrows.begin(), earlyArrows.end(),
+                                                         [](const Server_Arrow *arrow) {
+                                                             return !dynamic_cast<const Server_Player *>(
+                                                                 arrow->getTargetItem());
+                                                         }),
+                                          earlyArrows.end());
+                    }
                     if (earlyArrows.isEmpty() && (card->isOfferedTrigger() || charmModeChosen)) {
                         // An offered trigger or chosen Charm mode has its targets picked at resolve, after this
                         // prompt is built, so nobody can be named to decide yet (and "up to one" must not be read
@@ -6481,7 +6584,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     if (earlyTargets.size() == 1) {
                         responder = earlyTargets.first().controller;
-                        if (!responder && copyTargetCtrl) {
+                        if (!responder && (copyTargetCtrl || targetSearchDecides)) {
                             responder = earlyTargets.first().player;
                         }
                     }
@@ -6501,6 +6604,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (responder->getConceded()) {
                     run = false;
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 } else {
                     spec.responderId = responder->getPlayerId();
                 }
@@ -6588,6 +6692,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 run = keys.first() == QLatin1String("yes");
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 }
             }
         }
@@ -8224,6 +8329,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+            // A targeted search the player declined (or who conceded) is out of the chain, but its drawn player
+            // arrow was part of the cast: it goes with it, so the other mode's arrow count still matches.
+            for (int spent = 0; spent < expansion.noOpPlayerTargets; ++spent) {
+                const auto playerArrow = std::find_if(arrows.begin(), arrows.end(), [](const Server_Arrow *arrow) {
+                    return dynamic_cast<const Server_Player *>(arrow->getTargetItem()) != nullptr;
+                });
+                if (playerArrow == arrows.end()) {
+                    break;
+                }
+                arrows.erase(playerArrow);
+            }
             bool hasStackTargetLink = false; // a Counter link's targets are spells, which a pick doesn't list
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
@@ -10202,6 +10318,9 @@ QString runResolveSegment(SegmentContext &seg,
     // have already committed).
     QString handChangedBy;
     QString boardChangedBy;
+    // T8-816: earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
+    // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
+    QList<rules::ScriptAbility> landMoves;
     EffectPlanContext handlerContext;
     handlerContext.game = game;
     handlerContext.caster = caster;
@@ -12252,12 +12371,27 @@ QString runResolveSegment(SegmentContext &seg,
                                         : seg.repeatPassPlayers.value(passHere->first).value(passHere->second, nullptr);
         const bool handBlocked = api == QLatin1String("Discard") && handChangedByOther &&
                                  (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
-        const bool boardBlocked = api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty() &&
-                                  (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()));
+        QString landMoveBlockedBy;
+        if (api == QLatin1String("Sacrifice") && boardChangedBy.isEmpty()) {
+            const QString sacValid = link.param(QStringLiteral("SacValid"));
+            for (const rules::ScriptAbility &moved : std::as_const(landMoves)) {
+                if (!rules::linkfacts::selectorSkipsBasicLands(sacValid, rules::linkfacts::basicLandsMoved(moved)) ||
+                    basicLandMoveTouches(game, library, caster, moved, sacValid)) {
+                    landMoveBlockedBy = moved.api.toLower();
+                    break;
+                }
+            }
+        }
+        const bool boardBlocked =
+            api == QLatin1String("Sacrifice") &&
+            ((!boardChangedBy.isEmpty() && (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
+             !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
-                    .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+                    .arg(api, api == QLatin1String("Discard")
+                                  ? handChangedBy
+                                  : (boardChangedBy.isEmpty() ? landMoveBlockedBy : boardChangedBy));
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
             const bool randomLink =
@@ -12429,15 +12563,19 @@ QString runResolveSegment(SegmentContext &seg,
             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
             (registeredCheck && registeredCheck->changesBoard)) {
-            if (api == QLatin1String("Sacrifice")) {
-                // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
-                // by another changes its controller's board.
-                boardChangedPlayers.add(changedPlayerIds());
+            if (!rules::linkfacts::basicLandsMoved(link).isEmpty() && !guardCheckSvar && !guardGate) {
+                landMoves.append(link); // T8-816: judged against the Sacrifice that follows, not a board change
             } else {
-                boardChangedPlayers.addEveryone();
-            }
-            if (boardChangedBy.isEmpty()) {
-                boardChangedBy = api.toLower();
+                if (api == QLatin1String("Sacrifice")) {
+                    // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
+                    // by another changes its controller's board.
+                    boardChangedPlayers.add(changedPlayerIds());
+                } else {
+                    boardChangedPlayers.addEveryone();
+                }
+                if (boardChangedBy.isEmpty()) {
+                    boardChangedBy = api.toLower();
+                }
             }
         }
         const auto restoreChangedIfNoStep = [&]() {
@@ -14352,6 +14490,16 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            // PER-DEFINED-KIND: only the tokens an earlier link of this resolve makes are read (below).
+            const bool perDefinedKind =
+                api == QLatin1String("PutCounter") &&
+                link.param(QStringLiteral("CounterTypePerDefined")).trimmed() == QLatin1String("True");
+            if (perDefinedKind && !(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                                        rules::DefinedSpec::Remembered &&
+                                    !remembered.pendingTokenGroups.isEmpty() && remembered.cards.isEmpty())) {
+                return QStringLiteral("a counter kind picked for each permanent is only read for new tokens; resolve "
+                                      "it by hand");
+            }
             // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
             // subject: Defined$ names the permanents the counters go on.
             const bool auxiliaryPlayerTarget =
@@ -14659,6 +14807,60 @@ QString runResolveSegment(SegmentContext &seg,
                         // The counters land on tokens made later in this resolve; the amount can't be counted now.
                         return QStringLiteral("this remembers counters put on tokens made earlier in this resolve; "
                                               "resolve it by hand");
+                    }
+                    if (perDefinedKind) {
+                        // PER-DEFINED-KIND (Invoke the Ancients): the caster picks a kind of the list for each token
+                        // of the group, in the order the tokens are made. One step per token; its x is -1 - the
+                        // token's index in the group (0: every token of it, as the other NamedCounter steps).
+                        QStringList kinds;
+                        for (const QString &kind : type.split(QLatin1Char(','))) {
+                            kinds.append(kind.trimmed());
+                            if (Server_Card::normalizeCounterType(kind.trimmed()).isEmpty()) {
+                                return QStringLiteral("the new tokens can't hold %1 counters; resolve it by hand")
+                                    .arg(kind.trimmed());
+                            }
+                        }
+                        for (int group : remembered.pendingTokenGroups) {
+                            int made = -1;
+                            for (const Step &earlier : steps) {
+                                if (earlier.kind == Step::CreateTokens && earlier.tokenGroup == group) {
+                                    made = 0;
+                                    for (const auto &each : earlier.tokens) {
+                                        made += each.second;
+                                    }
+                                }
+                            }
+                            if (made < 0) {
+                                return QStringLiteral("the new tokens are not planned yet; resolve it by hand");
+                            }
+                            for (int n = 0; n < made; ++n) {
+                                PromptSpec pick;
+                                pick.kind = PromptSpec::PickMode;
+                                pick.min = 1;
+                                pick.max = 1;
+                                pick.text = QStringLiteral("Choose a kind of counter for new token %1 of %2")
+                                                .arg(n + 1)
+                                                .arg(made);
+                                for (const QString &kind : kinds) {
+                                    PromptOption o;
+                                    o.key = kind;
+                                    o.label = kind;
+                                    pick.options.append(o);
+                                }
+                                QStringList keys;
+                                if (!ask(pick, keys)) {
+                                    return prompts.refusal; // empty when cursor->needed holds the question to ask
+                                }
+                                Step step{Step::NamedCounter, {}, signedCount};
+                                step.tokenGroup = group;
+                                step.x = -1 - n;
+                                step.placerId = placerId;
+                                step.counterType = keys.value(0);
+                                steps.append(step);
+                            }
+                        }
+                        ++supportedEffects;
+                        continue;
                     }
                     for (int group : remembered.pendingTokenGroups) {
                         Step step{Step::NamedCounter, {}, signedCount};
@@ -15829,7 +16031,12 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::NamedCounter: {
                 if (step.tokenGroup >= 0) {
                     // TOKEN-ATEOT: counters on the tokens a RememberTokens link of this resolve made.
-                    for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
+                    const QList<Server_Card *> groupTokens = tokenGroupCards.value(step.tokenGroup);
+                    for (int tokenIndex = 0; tokenIndex < groupTokens.size(); ++tokenIndex) {
+                        if (step.x < 0 && tokenIndex != -1 - step.x) {
+                            continue; // PER-DEFINED-KIND: this step is for one token of the group
+                        }
+                        Server_Card *token = groupTokens.at(tokenIndex);
                         Server_CardZone *tokenZone = token->getZone();
                         auto *holder = tokenZone ? qobject_cast<Server_Player *>(tokenZone->getPlayer()) : nullptr;
                         if (!holder || tokenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
@@ -16590,7 +16797,9 @@ QString runResolveSegment(SegmentContext &seg,
         resume->supportedEffects = supportedEffects;
         resume->handChangedByOther = handChangedByOther;
         resume->handChangedBy = handChangedBy;
-        resume->boardChangedBy = boardChangedBy;
+        // T8-816: the lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
+        resume->boardChangedBy =
+            boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall") : boardChangedBy;
         resume->nonDrawStepPlanned = nonDrawStepPlanned;
         resume->nextTokenGroup = nextTokenGroup;
         resume->spellSelfExile = spellSelfExile;

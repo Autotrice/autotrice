@@ -4699,6 +4699,21 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.directionChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterDirectionPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Left") && keys.value(0) != QLatin1String("Right")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         if (spec.numberChoice) {
                             rules::EtbChooseSpec asked = spec;
                             if (spec.payLife) {

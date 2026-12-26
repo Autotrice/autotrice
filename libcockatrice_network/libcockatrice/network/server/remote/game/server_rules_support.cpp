@@ -988,7 +988,9 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
     return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
 }
 
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
                                                     const QList<std::pair<quintptr, int>> &sameEvent)
 {
     if (!game || !cardKey || zoneChangesThen < 0) {
@@ -1285,9 +1287,26 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
+    // CDA-EXCLUDE-ZONE: a card off the battlefield is not in the static index; its own characteristic-defining
+    // type grant that excludes a zone (Grist, the Hunger Tide) is read from the card itself.
+    QList<const rules::ScriptAbility *> selfCdaLines;
+    const rules::CardFace *selfFace = nullptr;
+    if (!onTable) {
+        selfFace = textBoxFaceOf(library, card);
+    }
+    if (selfFace) {
+        for (const rules::ScriptAbility &ability : selfFace->statics) {
+            if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability) &&
+                ability.has(QStringLiteral("ExcludeZone")) &&
+                ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True")) {
+                selfCdaLines.append(&ability);
+            }
+        }
+    }
     if (cache) {
         ensureStaticIndex(*cache);
-        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty() && commandSources.isEmpty()) {
+        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty() && commandSources.isEmpty() &&
+            selfCdaLines.isEmpty()) {
             return withRing(granted);
         }
         if (typeCache) {
@@ -1392,6 +1411,10 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             visitAbility(player, source, face, ability, nullptr);
         }
     };
+    // Layer 4a: characteristic-defining lines apply before every other type change (CR 613.3).
+    for (const rules::ScriptAbility *line : selfCdaLines) {
+        visitAbility(qobject_cast<const Server_Player *>(zone->getPlayer()), card, selfFace, *line, nullptr);
+    }
     if (cache) {
         for (const BoardEvalCache::StaticCardRef &ref : cache->typeGrantCards) {
             visitSource(ref.player, ref.card, ref.printedFace);
@@ -3202,6 +3225,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
                 facts.combat.attackingPlayerKnown = true;
                 facts.combat.attackingPlayer = attack->defenderCardId < 0;
+                // `attackingBattle`: the attacked permanent's own types say whether it is a battle.
+                if (attack->defenderCardId < 0) {
+                    facts.combat.attackingBattleKnown = true;
+                } else if (Server_AbstractPlayer *defenderPlayer =
+                               card->getZone()->getPlayer()->getGame()->getPlayer(attack->defenderPlayerId)) {
+                    Server_CardZone *defenderTable = defenderPlayer->getZones().value(ZoneNames::TABLE);
+                    if (const Server_Card *defenderCard =
+                            defenderTable ? defenderTable->getCard(attack->defenderCardId) : nullptr) {
+                        const rules::CardFacts defenderFacts = factsOf(library, defenderCard, false);
+                        if (defenderFacts.typesKnown) {
+                            facts.combat.attackingBattleKnown = true;
+                            facts.combat.attackingBattle = defenderFacts.types.contains(QStringLiteral("Battle"));
+                        }
+                    }
+                }
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
@@ -3769,6 +3807,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.powerKnown = true;
                     facts.power = p;
                     facts.toughness = t;
+                }
+            }
+            // CDA-EXCLUDE-ZONE: `SetPower$ N | SetToughness$ N` of a characteristic-defining static that excludes the
+            // battlefield (Grist) is the card's P/T in every other zone.
+            if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
+                const Server_CardZone *ownZone = card->getZone();
+                const QString ownWord = ownZone ? affectedZoneWordOf(ownZone->getName()) : QString();
+                if (ownZone && ownZone->getName() != ZoneNames::TABLE && !ownWord.isEmpty()) {
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        bool okP = false;
+                        bool okT = false;
+                        const int p = ability.param(QStringLiteral("SetPower")).trimmed().toInt(&okP);
+                        const int t = ability.param(QStringLiteral("SetToughness")).trimmed().toInt(&okT);
+                        if (ability.api == QLatin1String("Continuous") && okP && okT &&
+                            ability.has(QStringLiteral("ExcludeZone")) &&
+                            ability.param(QStringLiteral("CharacteristicDefining")).trimmed() ==
+                                QLatin1String("True") &&
+                            ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
+                            rules::AffectedZones::parse(ability).names(ownWord)) {
+                            facts.powerKnown = true;
+                            facts.power = p;
+                            facts.toughness = t;
+                            break;
+                        }
+                    }
                 }
             }
             if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {

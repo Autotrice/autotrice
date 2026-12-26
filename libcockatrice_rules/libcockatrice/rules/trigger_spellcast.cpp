@@ -761,7 +761,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     } else {
         int active = 0;
         bool notRemembered = false;
-        if (!eventparams::playerFilter(who, spec.activator, &active, nullptr, eventparams::PlayerWords::Event,
+        if (!eventparams::playerFilter(who, spec.activator, &active, nullptr, eventparams::PlayerWords::Cast,
                                        &notRemembered)) {
             spec.activator = TriggerSpec::PlayerFilter::Any;
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));

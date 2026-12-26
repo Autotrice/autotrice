@@ -1164,7 +1164,9 @@ bool parseNamedProp(const QString &prop, QString &name)
     if (!first.isUpper() && !first.isDigit() && first != QLatin1Char('"') && first != QLatin1Char('\'')) {
         return false;
     }
+    // Forge writes `;` for the comma in a name (`namedEzio; Blade of Vengeance`) where it is not a `\,` escape.
     name = prop.mid(prefix.size()).trimmed().replace(kEscapedComma, QLatin1Char(','));
+    name.replace(QLatin1Char(';'), QLatin1Char(','));
     return true;
 }
 
@@ -2912,18 +2914,19 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Self", "EffectSource", "tapped", "untapped", "EquippedBy", "EnchantedBy", "AttachedBy", "FortifiedBy",
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "EquippedByTargeted",
         "!EquippedBy", "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf",
-        "attacking", "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl",
-        "nonToken", "copiedSpell", "nonCopiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token",
-        "kicked", "Kicked", "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand",
-        "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile",
-        "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou",
-        "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost",
-        "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered",
-        "IsRemembered", "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict",
-        "!ChosenCard", "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
-        "NotDefinedTriggeredAttacker", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended", "AdventureCard",
-        "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile", "inZoneLibrary",
-        "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
+        "attacking", "attackingBattle", "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked",
+        "DefenderCtrl", "nonToken", "copiedSpell", "nonCopiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep",
+        "!token", "token", "kicked", "Kicked", "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped",
+        "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
+        "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
+        "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
+        "wasCastFromCommand", "hasXCost", "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType",
+        "ChosenColor", "NamedCard", "Remembered", "IsRemembered", "IsTriggerRemembered", "TriggeredCards",
+        "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard", "nonChosenCard", "ChosenCtrl",
+        "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "NotDefinedTriggeredAttacker", "DrawnThisTurn",
+        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
+        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
+        "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         // KW-HAUNT: the card is haunted by the selector's source.
@@ -4396,9 +4399,15 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                              : (!card.blockedKnown ? Match::Unknown
                                 : !card.blocked    ? Match::No
                                                    : Match::Unknown);
-        } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn")) {
-            // Accepted where the caller reads combat, but the facts carry no record this form can be judged from.
-            m = Match::Unknown;
+        } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn") ||
+                   prop == QLatin1String("attackingBattle")) {
+            // attackingBattle: the attack's defender is a Battle permanent, unknown unless the facts read the combat.
+            // The others are accepted where the caller reads combat, but the facts carry no record to judge them from.
+            m = prop != QLatin1String("attackingBattle") ? Match::Unknown
+                : !card.attacking                        ? Match::No
+                : !card.combat.attackingBattleKnown      ? Match::Unknown
+                : card.combat.attackingBattle            ? Match::Yes
+                                                         : Match::No;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {

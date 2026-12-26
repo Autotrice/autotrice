@@ -1409,7 +1409,9 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         // Goad$ is GoadStatic's; it judges the line's gate and affected set, so the type change still applies.
         "Goad",
         // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
-        "CharacteristicDefining"};
+        "CharacteristicDefining",
+        // CDA-EXCLUDE-ZONE: AffectedZones reads it into the zones the type grant works in.
+        "ExcludeZone"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =

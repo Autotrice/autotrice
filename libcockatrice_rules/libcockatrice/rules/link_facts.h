@@ -840,6 +840,59 @@ bool anyAmount(const ScriptAbility &link, const QMap<QString, QString> &svars, c
     return false;
 }
 
+/// T8-816: the basic land types a ChangeZoneAll takes off the battlefield, when that is all it does: a literal
+/// `ChangeType$` of basic land types (`Island`, `Plains,Swamp`), `Origin$ Battlefield`, no target and a destination
+/// that is not the battlefield. Empty for any other link. Omen of Fire returns "all Islands" before its sacrifice loop.
+inline QStringList basicLandsMoved(const ScriptAbility &link)
+{
+    static const QSet<QString> basic = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+    if (link.api != QLatin1String("ChangeZoneAll") ||
+        link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+        link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") ||
+        link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Defined")) ||
+        link.has(QStringLiteral("UseAllOriginZones")) || link.has(QStringLiteral("Optional"))) {
+        return {};
+    }
+    QStringList out;
+    for (const QString &part : link.param(QStringLiteral("ChangeType")).split(QLatin1Char(','))) {
+        if (!basic.contains(part.trimmed())) {
+            return {};
+        }
+        out.append(part.trimmed());
+    }
+    return out;
+}
+
+/// T8-816: true when every alternative of the `Valid` selector @p selector asks for a colour or for a basic land type
+/// other than @p moved, so the lands a basicLandsMoved() link returns are not what it reads. A land that is a colour
+/// or has two types can still match; the server checks the cards actually moved before it runs the chain.
+inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &moved)
+{
+    static const QSet<QString> basic = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
+    if (selector.trimmed().isEmpty() || moved.isEmpty()) {
+        return false;
+    }
+    for (const QString &alt : selector.split(QLatin1Char(','))) {
+        const QString text = alt.trimmed();
+        const int dot = text.indexOf(QLatin1Char('.'));
+        if (dot < 0) {
+            if (!basic.contains(text) || moved.contains(text)) {
+                return false;
+            }
+            continue;
+        }
+        bool colored = false;
+        for (const QString &prop : text.mid(dot + 1).split(QLatin1Char('+'))) {
+            colored = colored || colors.contains(prop);
+        }
+        if (!colored) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// True when @p link counts remembered cards by the zone they are in, so it must be read after an earlier link moved
 /// them.
 inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString, QString> &svars)
