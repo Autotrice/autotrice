@@ -50,7 +50,8 @@ const char *const kTaintedPact =
     "Name:Tainted Pact\nManaCost:1 B\nTypes:Instant\n"
     "A:SP$ Repeat | RepeatSubAbility$ DBRepeat | RepeatCheckSVar$ TaintedCheck | RepeatSVarCompare$ EQ0 | "
     "RepeatDefined$ Imprinted | RepeatPresent$ Card.sharesNameWith Remembered | RepeatCompare$ EQ0 | "
-    "SubAbility$ DBCleanup | StackDescription$ SpellDescription | SpellDescription$ Exile the top card of your library. "
+    "SubAbility$ DBCleanup | StackDescription$ SpellDescription | SpellDescription$ Exile the top card of your "
+    "library. "
     "You may put that card into your hand unless it has the same name as another card exiled this way. Repeat this "
     "process until you put a card into your hand or you exile two cards with the same name, whichever comes first.\n"
     "SVar:DBRepeat:DB$ Bookkeeping | RememberObjects$ Imprinted | SubAbility$ DBForget\n"
@@ -73,7 +74,6 @@ QStringList reasonsOf(const QString &text)
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
     return s.abilities.isEmpty() ? QStringList{QStringLiteral("no-ability")} : s.abilities[0].reasons;
 }
-
 
 class QuietRng : public RNG_Abstract
 {
@@ -335,9 +335,9 @@ protected:
 TEST(T81039TaintedPactSupport, RealScriptStaysManual)
 {
     const QStringList reasons = reasonsOf(QString::fromLatin1(kTaintedPact));
-    EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(),
-                            [](const QString &r) { return r.startsWith(QLatin1String("condition:")); }))
-        << reasons.join(',').toStdString();
+    EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &r) {
+        return r.startsWith(QLatin1String("condition:"));
+    })) << reasons.join(',').toStdString();
 }
 
 /// The same pass with its Bookkeeping link gone: the CheckName gate reads a remembered set that no link of the pass
@@ -350,7 +350,7 @@ TEST(T81039TaintedPactSupport, GateOnOutsideMemoryStaysManual)
     ASSERT_NE(text, QString::fromLatin1(kTaintedPact));
     const QStringList reasons = reasonsOf(text);
     EXPECT_FALSE(reasons.isEmpty());
-    EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(),
-                            [](const QString &r) { return r.startsWith(QLatin1String("condition:")); }))
-        << reasons.join(',').toStdString();
+    EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &r) {
+        return r.startsWith(QLatin1String("condition:"));
+    })) << reasons.join(',').toStdString();
 }

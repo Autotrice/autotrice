@@ -332,8 +332,8 @@ bool checkStop(const ScriptAbility &repeat,
     }
     const linkfacts::Writes writes = passWrites(pass);
     const QPair<QString, QString> setZones = plannedSetZones(pass, svars);
-    const bool liveBoard = std::any_of(pass.cbegin(), pass.cend(),
-                                       [](const ScriptAbility &link) { return asksExiledCardMove(link); });
+    const bool liveBoard =
+        std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) { return asksExiledCardMove(link); });
     const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second, liveBoard};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {

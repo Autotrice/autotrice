@@ -49,7 +49,8 @@ const char *const kTaintedPact =
     "Name:Tainted Pact\nManaCost:1 B\nTypes:Instant\n"
     "A:SP$ Repeat | RepeatSubAbility$ DBRepeat | RepeatCheckSVar$ TaintedCheck | RepeatSVarCompare$ EQ0 | "
     "RepeatDefined$ Imprinted | RepeatPresent$ Card.sharesNameWith Remembered | RepeatCompare$ EQ0 | "
-    "SubAbility$ DBCleanup | StackDescription$ SpellDescription | SpellDescription$ Exile the top card of your library. "
+    "SubAbility$ DBCleanup | StackDescription$ SpellDescription | SpellDescription$ Exile the top card of your "
+    "library. "
     "You may put that card into your hand unless it has the same name as another card exiled this way. Repeat this "
     "process until you put a card into your hand or you exile two cards with the same name, whichever comes first.\n"
     "SVar:DBRepeat:DB$ Bookkeeping | RememberObjects$ Imprinted | SubAbility$ DBForget\n"
@@ -72,7 +73,6 @@ QStringList reasonsOf(const QString &text)
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
     return s.abilities.isEmpty() ? QStringList{QStringLiteral("no-ability")} : s.abilities[0].reasons;
 }
-
 
 class QuietRng : public RNG_Abstract
 {
