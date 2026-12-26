@@ -21,8 +21,14 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -64,9 +70,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            events.append(event);
+        }
     }
+    QList<GameEvent> events; ///< everything this client was sent, in order
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -118,6 +128,21 @@ protected:
                                           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                           "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ Draw.\n"
                                           "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("walker", "Name:Walker\nManaCost:4\nTypes:Legendary Planeswalker Tester\nLoyalty:4\n");
+        server.library.addScript("hydra", "Name:Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:1/1\n"
+                                          "K:etbCounter:P1P1:3\n");
+        server.library.addScript("spirit", "Name:Spirit\nManaCost:2 W\nTypes:Creature Spirit\nPT:2/2\n"
+                                           "K:ETBReplacement:Other:ChooseColor\n"
+                                           "SVar:ChooseColor:DB$ ChooseColor | Defined$ You\n");
+        for (const char *from : {"Exile", "Hand"}) {
+            server.library.addScript(QStringLiteral("from%1").arg(from),
+                                     QStringLiteral("Name:From %1\nManaCost:2\nTypes:Artifact\n"
+                                                    "T:Mode$ ChangesZone | Origin$ %1 | Destination$ Battlefield | "
+                                                    "ValidCard$ Card.Self | Execute$ TrigGain | "
+                                                    "TriggerDescription$ Gain.\n"
+                                                    "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n")
+                                         .arg(QLatin1String(from)));
+        }
         for (int i = 0; i < kPlayers; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -184,6 +209,32 @@ protected:
         request.activatorId = activator;
         request.keep.append(RestartKeep{owner, CardRef{QStringLiteral("Relic"), QString()}});
         return request;
+    }
+
+    /// A restart by player 0 that keeps @p names, all owned by player 1 (in no deck list, so each is made for it).
+    static RestartRequest keeping(const QStringList &names)
+    {
+        RestartRequest request;
+        request.activatorId = 0;
+        for (const QString &name : names) {
+            request.keep.append(RestartKeep{1, CardRef{name, QString()}});
+        }
+        return request;
+    }
+
+    Server_Card *onTable(Server_Player *player, const QString &name) const
+    {
+        for (Server_Card *card : player->getZones().value("table")->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int counterOn(const Server_Card *card, const QString &type)
+    {
+        return card->getCounter(card->counterIdForType(type));
     }
 
     int cardsIn(Server_Player *player, const char *zoneName) const
@@ -312,4 +363,178 @@ TEST_F(RestartKeepTest, OwnerActivatorNotesTheEnterOnce)
         offers += cardsIn(p, "stack");
     }
     EXPECT_LE(offers, 1);
+}
+
+// #3932: a restart is for the players still in the game (CR 727.1).
+TEST_F(RestartKeepTest, APlayerWhoConcededStaysOutOfTheNewGame)
+{
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[3]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    const RestartRequest request = relicRestart(0, 1);
+
+    game->beginNewGame(&request);
+
+    EXPECT_TRUE(players[3]->getConceded());
+    EXPECT_TRUE(players[3]->getZones().isEmpty());
+    EXPECT_TRUE(players[3]->getCounters().isEmpty());
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_FALSE(players[i]->getConceded());
+        EXPECT_FALSE(players[i]->getZones().isEmpty());
+        for (const Server_Counter *counter : players[i]->getCounters()) {
+            EXPECT_FALSE(counter->getName().startsWith("Cmdr dmg")) << "only player 3 had a commander";
+        }
+    }
+    QList<int> turns;
+    for (int turn = 0; turn < 4; ++turn) {
+        turns.append(game->getActivePlayer());
+        game->nextTurn(true);
+    }
+    EXPECT_EQ(turns.first(), 0);
+    EXPECT_FALSE(turns.contains(3));
+    EXPECT_TRUE(turns.contains(1));
+    EXPECT_TRUE(turns.contains(2));
+}
+
+TEST_F(RestartKeepTest, AnOrdinaryNewGameBringsAPlayerWhoConcededBack)
+{
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+
+    game->beginNewGame(nullptr);
+
+    EXPECT_FALSE(players[2]->getConceded());
+    EXPECT_EQ(cardsIn(players[2], "deck") + cardsIn(players[2], "hand"), 30);
+    int damageCounters = 0;
+    for (const Server_Counter *counter : players[2]->getCounters()) {
+        damageCounters += counter->getName().startsWith("Cmdr dmg") ? 1 : 0;
+    }
+    EXPECT_EQ(damageCounters, 1);
+    EXPECT_EQ(players[2]->getLifeTotal(), 20);
+}
+
+// #3932: no command follows a restart, so the kept cards came in without loyalty and counters.
+TEST_F(RestartKeepTest, KeptCardsEnterWithTheirLoyaltyAndCounters)
+{
+    const RestartRequest request = keeping({"Walker", "Hydra"});
+
+    game->beginNewGame(&request);
+
+    const Server_Card *walker = onTable(players[0], "Walker");
+    const Server_Card *hydra = onTable(players[0], "Hydra");
+    ASSERT_NE(walker, nullptr);
+    ASSERT_NE(hydra, nullptr);
+    EXPECT_EQ(counterOn(walker, QStringLiteral("loyalty")), 4);
+    EXPECT_EQ(counterOn(hydra, QStringLiteral("P1P1")), 3);
+    EXPECT_EQ(cardsIn(players[1], "exile"), 0);
+    EXPECT_EQ(cardsIn(players[1], "hand") + cardsIn(players[1], "deck"), 30);
+    EXPECT_FALSE(game->hasResolveHistory()) << "a restart can't be undone";
+}
+
+TEST_F(RestartKeepTest, TheActivatorMakesTheChoiceOfAKeptCard)
+{
+    const RestartRequest request = keeping({"Spirit"});
+
+    game->beginNewGame(&request);
+
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, 0);
+    EXPECT_EQ(game->getActivePlayer(), 0);
+    Command_PromptResponse response;
+    response.set_prompt_id(pending->promptId);
+    response.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(response, rc, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const Server_Card *spirit = onTable(players[0], "Spirit");
+    ASSERT_NE(spirit, nullptr);
+    EXPECT_FALSE(spirit->getChosenColor().isEmpty());
+}
+
+TEST_F(RestartKeepTest, KeptCardsEnterFromExile)
+{
+    const RestartRequest request = keeping({"From Exile", "From Hand"});
+
+    game->beginNewGame(&request);
+
+    EXPECT_EQ(count(players[0], "table", "From Exile"), 1);
+    EXPECT_EQ(count(players[0], "table", "From Hand"), 1);
+    QStringList offered;
+    for (const Server_Card *card : players[0]->getZones().value("stack")->getCards()) {
+        ASSERT_NE(card->getOfferedTriggerSource(), nullptr);
+        offered.append(card->getOfferedTriggerSource()->getName());
+    }
+    EXPECT_EQ(offered, QStringList{"From Exile"});
+}
+
+TEST_F(RestartKeepTest, ARestartTakesTaxDamageAndPoisonAway)
+{
+    const auto tracked = [](const Server_Counter *counter) {
+        return counter->getName().startsWith("Tax:") || counter->getName().startsWith("Cmdr dmg") ||
+               counter->getName() == "poison";
+    };
+    int before = 0;
+    for (Server_Player *player : players) {
+        for (Server_Counter *counter : player->getCounters()) {
+            if (tracked(counter)) {
+                (void)counter->setCount(5);
+                ++before;
+            }
+        }
+    }
+    ASSERT_EQ(before, 4 + 1 + 3); // everyone's poison, one commander's tax, and its damage to the three others
+
+    const RestartRequest request = relicRestart(0, 1);
+    game->beginNewGame(&request);
+
+    int after = 0;
+    for (Server_Player *player : players) {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (tracked(counter)) {
+                EXPECT_EQ(counter->getCount(), 0) << counter->getName().toStdString();
+                ++after;
+            }
+        }
+        EXPECT_EQ(player->getLifeTotal(), 20);
+    }
+    EXPECT_EQ(after, before);
+}
+
+TEST_F(RestartKeepTest, ClientsSeeAKeptCardInExileBeforeItMoves)
+{
+    for (auto *ui : uis) {
+        ui->events.clear();
+    }
+    const RestartRequest request = relicRestart(0, 1);
+
+    game->beginNewGame(&request);
+
+    for (auto *ui : uis) {
+        int exiled = -1;
+        bool moved = false;
+        for (const GameEvent &event : ui->events) {
+            if (event.HasExtension(Event_GameStateChanged::ext) && !moved) {
+                for (const auto &player : event.GetExtension(Event_GameStateChanged::ext).player_list()) {
+                    for (const auto &zone : player.zone_list()) {
+                        if (player.properties().player_id() == 1 && zone.name() == "rfg" &&
+                            zone.card_list_size() == 1) {
+                            exiled = zone.card_list(0).id();
+                        }
+                    }
+                }
+            } else if (event.HasExtension(Event_MoveCard::ext)) {
+                const auto &move = event.GetExtension(Event_MoveCard::ext);
+                if (move.start_zone() == "rfg" && move.target_zone() == "table") {
+                    moved = true;
+                    EXPECT_EQ(move.card_id(), exiled);
+                    EXPECT_EQ(move.target_player_id(), 0);
+                }
+            }
+        }
+        EXPECT_NE(exiled, -1);
+        EXPECT_TRUE(moved);
+    }
 }
