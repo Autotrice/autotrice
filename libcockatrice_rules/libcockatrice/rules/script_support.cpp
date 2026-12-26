@@ -4809,10 +4809,26 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
 {
     ScriptAbility link = ability;
     for (int depth = 0; depth < 16; ++depth) {
-        if (!link.isValid() || !plainBeforePause(link.api)) {
+        if (!link.isValid()) {
             return false;
         }
         const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        // T8-817: the resolver's pausableChain lets a link that isn't plain stand when only Cleanup links follow it (a
+        // Dig's Effect that stamps the count of the cards it exiled, then the Cleanup).
+        if (!plainBeforePause(link.api)) {
+            int cleanups = 0;
+            for (QString key = sub; !key.isEmpty();) {
+                if (++cleanups > 16) {
+                    return false; // a Cleanup chain that loops back on itself
+                }
+                const ScriptAbility after = ScriptAbility::parse(face.svars.value(key));
+                if (!after.isValid() || after.api != QLatin1String("Cleanup")) {
+                    return false;
+                }
+                key = after.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            return true;
+        }
         if (sub.isEmpty()) {
             return true;
         }
