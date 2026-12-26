@@ -200,6 +200,9 @@ struct ManaRecord
     /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
     /// returns the card to hand, while it is still there plotted.
     bool plotRecorded = false;
+    /// PayCost (COMPANION): the payment was the {3} for putting companion `cardId` into the payer's hand from the
+    /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
+    bool companionRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them

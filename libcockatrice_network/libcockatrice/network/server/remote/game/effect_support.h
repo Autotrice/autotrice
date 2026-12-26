@@ -613,7 +613,9 @@ int usePreventShields(Server_Game *game,
                       GameEventStorage &ges,
                       int noticePlayerId,
                       const Server_Card *damageSource = nullptr,
-                      const rules::CardScriptLibrary *library = nullptr);
+                      const rules::CardScriptLibrary *library = nullptr,
+                      bool combat = false,
+                      bool forceUnpreventable = false);
 
 /// A once-only shield with no victim filter that stopped damage stays on (spent) for the rest of that damage event.
 /// Called when the event is over: removes every spent shield and records one undo step each in @p record.

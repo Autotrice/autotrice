@@ -9824,6 +9824,12 @@ QString runResolveSegment(SegmentContext &seg,
         if (damageUnpreventable) {
             return false;
         }
+        // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
+        // first, so the shield's reflect is not swallowed by an Effect's prevention.
+        if (game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource,
+                                  true) > 0) {
+            return false;
+        }
         QString by;
         effectsupport::PreventingEffect once;
         once.spent = linkRetired();
@@ -9909,6 +9915,7 @@ QString runResolveSegment(SegmentContext &seg,
             prevent.card = victimCard;
             prevent.controller = victim;
             prevent.source = effectDamageSource;
+            prevent.unpreventable = damageUnpreventable;
             steps.append(prevent);
         }
         if (stopped > 0) {
@@ -16392,7 +16399,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
-                                                 caster->getPlayerId(), step.source, &library);
+                                                 caster->getPlayerId(), step.source, &library, false,
+                                                 step.unpreventable);
                 break;
             case Step::Regenerate:
                 regenerateCard(game, library, step.controller, step.card, record, ges, caster->getPlayerId());

@@ -3776,11 +3776,12 @@ bool Server_Game::preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card
            source->getZoneChanges() == buff.preventSourceZoneChanges;
 }
 
-int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *source) const
+int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *source, bool reflectOnly) const
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && (combatDamageStep || !buff.preventCombatOnly) &&
+        if (buff.preventAmount > 0 && (!reflectOnly || buff.preventReflect) &&
+            (combatDamageStep || !buff.preventCombatOnly) &&
             (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
             (source ? preventShieldFrom(buff, source) : !(buff.preventAnyVictim && buff.preventsOnlyFromSource()))) {
             total += buff.preventAmount;

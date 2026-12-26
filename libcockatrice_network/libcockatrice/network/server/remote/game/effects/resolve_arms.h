@@ -64,6 +64,8 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Prevent: the damage can't be prevented, so only a redirecting shield (Reflect Damage) takes any of it
+    bool unpreventable = false;
     /// Damage, Life: who the DamageDone event names when a link's DamageSource$ isn't the resolve's own (null: it is)
     Server_Card *dealtBy = nullptr;
     int dealtByController = -1;
