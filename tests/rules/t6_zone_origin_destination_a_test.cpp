@@ -124,7 +124,8 @@ TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
 TEST(T6ZoneOriginDestinationA, ChangeZoneAllMultiOriginNeedsUseAllOriginZones)
 {
     // Archival Whorl / Midnight Clock: shuffle your hand and graveyard into your library. The server moves every
-    // listed origin: a plain distinct hand/graveyard list shuffled into the library is the same move as the explicit form.
+    // listed origin: a plain distinct hand/graveyard list shuffled into the library is the same move as the explicit
+    // form.
     EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True"));
