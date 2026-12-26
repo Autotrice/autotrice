@@ -708,10 +708,9 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     const bool casterExiles = chooser == QLatin1String("You") &&
                               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
                               !ability.has(QStringLiteral("RememberChanged"));
-    const bool chooserKeeps = who.isEmpty() &&
-                              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
-                              (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer") ||
-                               casterExiles);
+    const bool chooserKeeps =
+        who.isEmpty() && ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+        (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer") || casterExiles);
     const bool keepsPick = chooserKeeps || who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
