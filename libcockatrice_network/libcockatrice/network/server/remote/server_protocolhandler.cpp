@@ -46,8 +46,11 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/debug_pb_message.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support_batch.pb.h>
+#include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_list_rooms.pb.h>
 #include <libcockatrice/protocol/pb/event_notify_user.pb.h>
@@ -68,6 +71,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
 #include <string>
 #include <utility>
@@ -398,13 +402,13 @@ bool isTurnControllerCommand(GameCommand::GameCommandType type)
         case GameCommand::DEL_COUNTER:
         case GameCommand::NEXT_TURN:
         case GameCommand::SET_ACTIVE_PHASE:
-        case GameCommand::DUMP_ZONE:
         case GameCommand::REVEAL_CARDS:
         case GameCommand::REVEAL_RANDOM_CARDS:
         case GameCommand::MOVE_CARD:
         case GameCommand::CHANGE_ZONE_PROPERTIES:
         case GameCommand::REVERSE_TURN:
         case GameCommand::SET_DESIGNATION:
+        case GameCommand::COMMANDER_PARTY:
         case GameCommand::RESOLVE_CARD:
         case GameCommand::UNDO_RESOLVE:
         case GameCommand::PROMPT_RESPONSE:
@@ -419,6 +423,26 @@ bool isTurnControllerCommand(GameCommand::GameCommandType type)
         case GameCommand::PAY_COST:
         case GameCommand::DEAL_COMBAT_DAMAGE:
             return true;
+        default:
+            return false;
+    }
+}
+
+/// CR 722.4a: the controller makes no choice outside the game, so a command naming the sideboard stays refused.
+bool namesSideboard(const GameCommand &command)
+{
+    const std::string sideboard = ZoneNames::SIDEBOARD;
+    switch (static_cast<GameCommand::GameCommandType>(getPbExtension(command))) {
+        case GameCommand::REVEAL_CARDS:
+            return command.GetExtension(Command_RevealCards::ext).zone_name() == sideboard;
+        case GameCommand::REVEAL_RANDOM_CARDS:
+            return command.GetExtension(Command_RevealRandomCards::ext).zone_name() == sideboard;
+        case GameCommand::MOVE_CARD: {
+            const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
+            return move.start_zone() == sideboard || move.target_zone() == sideboard;
+        }
+        case GameCommand::CHANGE_ZONE_PROPERTIES:
+            return command.GetExtension(Command_ChangeZoneProperties::ext).zone_name() == sideboard;
         default:
             return false;
     }
@@ -528,7 +552,8 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         // or manage their seat.
         for (int i = 0; i < cont.game_command_size(); ++i) {
             if (!isTurnControllerCommand(
-                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i))))) {
+                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)))) ||
+                namesSideboard(cont.game_command(i))) {
                 return Response::RespFunctionNotAllowed;
             }
         }

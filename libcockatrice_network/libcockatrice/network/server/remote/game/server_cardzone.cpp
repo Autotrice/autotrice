@@ -424,11 +424,10 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {
             Server_Card *card = cardIterator.next();
-            // CR 722.2: a turn controller also sees what the controlled player may look at.
+            // CR 722.2: a turn controller also sees what the controlled player may look at, in whichever zone it is.
             const bool mayLook =
                 card->mayLookFaceDown(recipientId) ||
-                (recipient && player && player->getGame()->controlsTurnOf(recipient, player->getPlayerId()) &&
-                 card->mayLookFaceDown(player->getPlayerId()));
+                (recipient && player && card->mayLookFaceDown(player->getGame()->turnControlledBy(recipient)));
             card->getInfo(info->add_card_list(), mayLook);
         }
     }

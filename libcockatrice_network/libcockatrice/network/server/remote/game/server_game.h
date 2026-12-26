@@ -1108,6 +1108,8 @@ public:
     /// CR 722: the player controlling @p playerId's turn right now, or -1.
     int turnControllerOf(int playerId) const;
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
+    int turnControlledBy(const Server_AbstractParticipant *viewer) const;
     /// The seat @p controller may act for because it controls that player's turn, else null.
     Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
     /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.

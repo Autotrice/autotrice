@@ -1865,6 +1865,11 @@ bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int p
            turnControllerOf(playerId) == viewer->getPlayerId();
 }
 
+int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
+{
+    return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
+}
+
 Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
                                                             int playerId) const
 {
@@ -4506,7 +4511,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     rules->extraTurnQueue.removeIf(
         [id = participant->getPlayerId()](const RulesState::PendingExtraTurn &entry) { return entry.playerId == id; });
     rules->turnsToSkip.remove(participant->getPlayerId());
-    dropTurnControlOf(participant->getPlayerId());
+    if (dropTurnControlOf(participant->getPlayerId())) {
+        rewindResyncPending = true; // what each seat may see changed: the flush after the leave event resends it
+    }
     rules->phaseSkips.removeIf(
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 

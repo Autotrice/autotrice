@@ -30,7 +30,9 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_match_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -38,10 +40,12 @@
 #include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_stop_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
@@ -72,6 +76,7 @@ QString deckText()
     DeckList deck;
     deck.addCard("Worst Fears", "main");
     deck.addCard("Mindslaver", "main");
+    deck.addCard("Sorin Markov", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -158,6 +163,7 @@ protected:
         rng = &testRng;
         server.library.addScript("w/worst_fears.txt", realScript("w/worst_fears.txt"));
         server.library.addScript("m/mindslaver.txt", realScript("m/mindslaver.txt"));
+        server.library.addScript("s/sorin_markov.txt", realScript("s/sorin_markov.txt"));
         server.library.addScript("f/forest.txt", "Name:Forest\nTypes:Basic Land Forest\n");
         addUser("alice", 1);
         addUser("bob", 2);
@@ -630,6 +636,184 @@ TEST_F(ControlPlayerTest, MindslaverActivatedThroughItsScriptControlsTheNextTurn
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
     EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+}
+
+TEST_F(ControlPlayerTest, ControllerSeesWhatTheControlledPlayerMayLookAtInAnotherZone)
+{
+    startGame(3);
+    const int bobSeat = players[1]->getPlayerId();
+    castWorstFears();
+    // A face-down exiled card in carol's zone that only bob may look at: CR 722.2 gives alice what bob could see, and
+    // bob (not carol, the zone's owner) is the player whose permission counts.
+    Server_CardZone *deck = zone(players[2], ZoneNames::DECK);
+    ASSERT_FALSE(deck->getCards().isEmpty());
+    CardToMove move;
+    move.set_card_id(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->moveCard(ges, deck, {&move}, zone(players[2], ZoneNames::EXILE), 0, 0), Response::RespOk);
+    Server_Card *exiled = zone(players[2], ZoneNames::EXILE)->getCards().first();
+    exiled->setFaceDown(true);
+    exiled->addMayLookFaceDown(bobSeat);
+    EXPECT_FALSE(sees(players[0], players[2], ZoneNames::EXILE));
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    EXPECT_TRUE(sees(players[0], players[2], ZoneNames::EXILE));
+    EXPECT_FALSE(sees(players[1], players[2], ZoneNames::HAND)); // bob's own view of a hand is unchanged
+    ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
+    EXPECT_FALSE(sees(players[0], players[2], ZoneNames::EXILE));
+}
+
+TEST_F(ControlPlayerTest, ControllerDoesNotSeeWhatOnlyAnotherPlayerMayLookAt)
+{
+    startGame(3);
+    const int carolSeat = players[2]->getPlayerId();
+    castWorstFears();
+    Server_CardZone *deck = zone(players[2], ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->moveCard(ges, deck, {&move}, zone(players[2], ZoneNames::EXILE), 0, 0), Response::RespOk);
+    Server_Card *exiled = zone(players[2], ZoneNames::EXILE)->getCards().first();
+    exiled->setFaceDown(true);
+    exiled->addMayLookFaceDown(carolSeat);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->turnControllerOf(players[1]->getPlayerId()), players[0]->getPlayerId());
+    EXPECT_FALSE(sees(players[0], players[2], ZoneNames::EXILE)); // carol's permission is not bob's
+}
+
+TEST_F(ControlPlayerTest, ControllerCannotReachTheControlledPlayersSideboard)
+{
+    startGame();
+    const int bobSeat = players[1]->getPlayerId();
+    castWorstFears();
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    const int sideboardBefore = zone(players[1], ZoneNames::SIDEBOARD)->getCards().size();
+    ASSERT_GT(sideboardBefore, 0);
+
+    // CR 722.4a: nothing from outside the game, so no look at, reveal of or move from the sideboard.
+    GameCommand dump;
+    auto *dumpCmd = dump.MutableExtension(Command_DumpZone::ext);
+    dumpCmd->set_player_id(bobSeat);
+    dumpCmd->set_zone_name(ZoneNames::SIDEBOARD);
+    dumpCmd->set_number_cards(-1);
+    EXPECT_EQ(command(alice, dump, bobSeat), Response::RespFunctionNotAllowed);
+    dumpCmd->set_zone_name(ZoneNames::DECK); // a look at the library is not a game action either
+    EXPECT_EQ(command(alice, dump, bobSeat), Response::RespFunctionNotAllowed);
+
+    GameCommand reveal;
+    auto *revealCmd = reveal.MutableExtension(Command_RevealCards::ext);
+    revealCmd->set_zone_name(ZoneNames::SIDEBOARD);
+    revealCmd->add_card_id(0);
+    revealCmd->set_player_id(players[0]->getPlayerId());
+    EXPECT_EQ(command(alice, reveal, bobSeat), Response::RespFunctionNotAllowed);
+
+    GameCommand revealRandom;
+    auto *randomCmd = revealRandom.MutableExtension(Command_RevealRandomCards::ext);
+    randomCmd->set_zone_name(ZoneNames::SIDEBOARD);
+    randomCmd->set_number_of_cards(1);
+    randomCmd->set_player_id(players[0]->getPlayerId());
+    EXPECT_EQ(command(alice, revealRandom, bobSeat), Response::RespFunctionNotAllowed);
+
+    const auto moveFrom = [&](const char *startZone, const char *targetZone, int cardId) {
+        GameCommand move;
+        auto *moveCmd = move.MutableExtension(Command_MoveCard::ext);
+        moveCmd->set_start_player_id(bobSeat);
+        moveCmd->set_start_zone(startZone);
+        moveCmd->mutable_cards_to_move()->add_card()->set_card_id(cardId);
+        moveCmd->set_target_player_id(bobSeat);
+        moveCmd->set_target_zone(targetZone);
+        moveCmd->set_x(0);
+        moveCmd->set_y(0);
+        return command(alice, move, bobSeat);
+    };
+    const int sideboardCard = zone(players[1], ZoneNames::SIDEBOARD)->getCards().first()->getId();
+    EXPECT_EQ(moveFrom(ZoneNames::SIDEBOARD, ZoneNames::HAND, sideboardCard), Response::RespFunctionNotAllowed);
+    const int handCard = zone(players[1], ZoneNames::HAND)->getCards().first()->getId();
+    EXPECT_EQ(moveFrom(ZoneNames::HAND, ZoneNames::SIDEBOARD, handCard), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[1], ZoneNames::SIDEBOARD)->getCards().size(), sideboardBefore);
+
+    // What is in the game stays the controller's to move.
+    EXPECT_EQ(moveFrom(ZoneNames::HAND, ZoneNames::TABLE, handCard), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(ControlPlayerTest, ControllerLeavingResyncsTheOthers)
+{
+    startGame(3);
+    const int bobSeat = players[1]->getPlayerId();
+    castWorstFears();
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    const auto stateEvents = [](const TestHandler &h) {
+        int count = 0;
+        for (const GameEventContainer &container : h.gameEvents) {
+            for (int i = 0; i < container.event_list_size(); ++i) {
+                count += container.event_list(i).HasExtension(Event_GameStateChanged::ext) ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    bob.gameEvents.clear();
+    carol.gameEvents.clear();
+    GameCommand leave;
+    leave.MutableExtension(Command_LeaveGame::ext);
+    ASSERT_EQ(command(alice, leave), Response::RespOk);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    // The control ended with the controller: bob and carol each get their state again.
+    EXPECT_GE(stateEvents(bob), 1);
+    EXPECT_GE(stateEvents(carol), 1);
+    EXPECT_EQ(command(bob, draw()), Response::RespOk);
+}
+
+TEST_F(ControlPlayerTest, SorinMarkovUltimateControlsTheNextTurn)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    Server_Card *sorin = nullptr;
+    for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+        const QList<Server_Card *> cards = zone(players[0], from)->getCards();
+        for (int i = 0; i < cards.size() && !sorin; ++i) {
+            if (cards[i]->getName() == "Sorin Markov") {
+                CardToMove move;
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                GameEventStorage ges;
+                ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move}, zone(players[0], ZoneNames::TABLE),
+                                               0, 0),
+                          Response::RespOk);
+                sorin = zone(players[0], ZoneNames::TABLE)->getCards().last();
+            }
+        }
+    }
+    ASSERT_NE(sorin, nullptr);
+    ASSERT_TRUE(sorin->setCounterByType(QStringLiteral("loyalty"), 7));
+    const int sorinId = sorin->getId();
+    GameCommand activate;
+    auto *act = activate.MutableExtension(Command_ActivateAbility::ext);
+    act->set_card_id(sorinId);
+    act->set_ability_index(2); // the -7
+    act->set_pay_cost(true);
+    ASSERT_EQ(command(alice, activate), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    const int abilityId = zone(players[0], ZoneNames::STACK)->getCards().first()->getId();
+    GameCommand arrow;
+    auto *arrowCmd = arrow.MutableExtension(Command_CreateArrow::ext);
+    arrowCmd->set_start_player_id(aliceSeat);
+    arrowCmd->set_start_zone(ZoneNames::STACK);
+    arrowCmd->set_start_card_id(abilityId);
+    arrowCmd->set_target_player_id(bobSeat);
+    ASSERT_EQ(command(alice, arrow), Response::RespOk);
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(abilityId);
+    ASSERT_EQ(command(alice, resolve), Response::RespOk);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1); // not before bob's turn begins
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
 }
 
 } // namespace
