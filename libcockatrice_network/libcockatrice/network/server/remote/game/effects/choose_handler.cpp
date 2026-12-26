@@ -188,7 +188,8 @@ public:
         if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
             return;
         }
-        // The permanent's current controller (it may have changed since the trigger went on the stack), not the chooser.
+        // The permanent's current controller (it may have changed since the trigger went on the stack), not the
+        // chooser.
         auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
         if (!controller) {
             return;
