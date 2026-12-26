@@ -5264,9 +5264,14 @@ void checkChain(const CardFace &face,
                 flow.writes.targetLinks == 1 && !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
             // A gate on the chosen card reads the moves of it that an earlier link recorded as it was planned.
             const bool readsRecordedMoves = flow.chosenMoved && readsChosenMoves(ungifted);
+            // A gate on the cards an earlier link remembered is not disturbed by a look (PeekAndReveal, ChooseCard):
+            // the looked-at card stays in the library (CR 701.20), so it reads the same when the link is planned.
+            const bool readsLookedMemory = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Remembered &&
+                                           !gate.parentTarget && !flow.chosenMoved;
             const bool disturbed =
                 !destroyedTargetGate &&
-                linkfacts::conflicts(gate.reads, readsRecordedMoves ? flow.writesBesideChosenMove : flow.writes);
+                linkfacts::conflicts(gate.reads, (readsRecordedMoves || readsLookedMemory) ? flow.writesBesideChosenMove
+                                                                                           : flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
@@ -5427,11 +5432,15 @@ void checkChain(const CardFace &face,
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
         // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
+        // Nothing but looks (PeekAndReveal, ChooseCard) ran before this link: the remembered cards and the SVars read
+        // are the same when the link is planned as when its step runs, so no guard has to re-read them.
+        const bool onlyLooksEarlier = !flow.writesBesideChosenMove.any && !flow.chosenMoved;
         const bool rememberedReadable =
             (flow.remembers || storedMemory) &&
             (rememberedOnlyBySize
                  ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) && reread);
+                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
+                       (reread || onlyLooksEarlier));
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
@@ -5463,7 +5472,7 @@ void checkChain(const CardFace &face,
         }
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
-                return text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
+                return onlyLooksEarlier || text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
