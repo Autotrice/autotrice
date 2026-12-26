@@ -153,6 +153,8 @@ protected:
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\n"
                                             "A:SP$ Draw | Defined$ You | NumCards$ 1\n");
+        server.library.addScript("cantrip2", "Name:Test Double\nManaCost:U\nTypes:Sorcery\n"
+                                             "A:SP$ Draw | Defined$ You | NumCards$ 3\n");
         room = new Server_Room(0, 0, "Main", "", "", "", false, "", {}, &server);
         server.addRoom(room);
         for (int i = 0; i < 2; ++i) {
@@ -161,7 +163,7 @@ protected:
             uis[i] = new QuietUi(&server, users[i]);
         }
         DeckList deck;
-        for (const char *name : {"Test Tombs", "Test Bear", "Test Cantrip"}) {
+        for (const char *name : {"Test Tombs", "Test Bear", "Test Cantrip", "Test Double"}) {
             deck.addCard(name, "main");
         }
         for (int i = 0; i < 20; ++i) {
@@ -319,4 +321,42 @@ TEST_F(T8EmptyLibraryDrawTest, DrawWithNoCreatureInTheGraveyardOffersTheConcede)
     }
     EXPECT_TRUE(asked);
     EXPECT_FALSE(players[0]->getConceded());
+}
+
+// CR 121.2: each draw from an empty library is replaced on its own, so a multi-card draw that runs the library dry
+// is not planned against one unmodified graveyard; it stays manual and nothing is moved.
+TEST_F(T8EmptyLibraryDrawTest, MultiCardDrawFromAnEmptyLibraryIsLeftToThePlayer)
+{
+    put("Test Tombs", ZoneNames::TABLE);
+    Server_Card *bear = put("Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put("Test Double", ZoneNames::STACK);
+    emptyLibrary();
+    const int handBefore = size(ZoneNames::HAND);
+    const int tableBefore = size(ZoneNames::TABLE);
+
+    GameEventStorage ges;
+    resolve(spell, ges);
+    while (answerFirst(0)) {
+    }
+    EXPECT_EQ(size(ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(ZoneNames::TABLE), tableBefore);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(T8EmptyLibraryDrawTest, MultiCardDrawThatEmptiesTheLibraryMidDrawIsLeftToThePlayer)
+{
+    put("Test Tombs", ZoneNames::TABLE);
+    Server_Card *bear = put("Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put("Test Double", ZoneNames::STACK);
+    GameEventStorage drain;
+    ASSERT_EQ(players[0]->drawCards(drain, size(ZoneNames::DECK) - 1), Response::RespOk);
+    ASSERT_EQ(size(ZoneNames::DECK), 1);
+    const int tableBefore = size(ZoneNames::TABLE);
+
+    GameEventStorage ges;
+    resolve(spell, ges);
+    while (answerFirst(0)) {
+    }
+    EXPECT_EQ(size(ZoneNames::TABLE), tableBefore);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
