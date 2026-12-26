@@ -24,10 +24,14 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -289,6 +293,21 @@ protected:
         return {};
     }
 
+    /// The cost the spell would be paid at right now (preview, nothing is spent).
+    static QString previewCost(Server_Player *player, const Server_Card *spell)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        if (player->cmdPayCost(cmd, rc, ges) != Response::RespOk) {
+            return QStringLiteral("<refused>");
+        }
+        const auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        return re ? QString::fromStdString(re->cost()) : QStringLiteral("<none>");
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -478,4 +497,82 @@ TEST_F(DivideFormsTest, AuraBarbsWithALifelinkEnchantmentStaysManual)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(DivideFormsTest, FireballCostsOneMorePerTargetBeyondTheFirst)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
+    spell->setXPaid(4);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const QString one = previewCost(players[0], spell);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    const QString two = previewCost(players[0], spell);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const QString three = previewCost(players[0], spell);
+    EXPECT_EQ(one, "X R");   // X is announced at payment, so the preview keeps it symbolic
+    EXPECT_EQ(two, "1 X R"); // one extra generic for the second target
+    EXPECT_EQ(three, "2 X R");
+}
+
+TEST_F(DivideFormsTest, FireballXFourAmongTwoTargetsDealsTwoEachWithoutAPromptThenUndo)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
+    spell->setXPaid(4);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // `DivideEvenly$ RoundedDown` is not a divide-as-you-choose: the split is fixed, so there is nothing to ask.
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1); // 2 damage kills the 2/2
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DivideFormsTest, FireballMaxTargetsIsPlayersPlusPermanents)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
+    auto maxTargets = [&]() {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+        EXPECT_NE(re, nullptr);
+        return re ? re->max_targets() : -1;
+    };
+    EXPECT_EQ(maxTargets(), 3); // three players, no permanents
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(maxTargets(), 4); // plus one permanent
+}
+
+TEST_F(DivideFormsTest, FireballRefusesMoreArrowsThanMaxTargets)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *spell = put(players[0], "Fireball", ZoneNames::STACK);
+    Server_Card *inGrave = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    spell->setXPaid(3);
+    ASSERT_EQ(arrow(players[0], spell, players[0]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, inGrave), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
 }
