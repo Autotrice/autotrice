@@ -2248,6 +2248,16 @@ public:
             return planCraft(link, ctx, out);
         }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        // T8-910: `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
+        // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
+        if (!ctx.targeted && link.kind == QLatin1String("AB") && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
+            spec.chooser.isEmpty() && spec.origins.size() == 2 &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
+            !spec.atRandom && !spec.hasChangeNum) {
+            spec.defined = QStringLiteral("Self");
+        }
         // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
         // has nothing left to check.
         if (link.has(QStringLiteral("ValidTgts")) &&
@@ -3086,6 +3096,18 @@ public:
                        !reason.isEmpty()) {
                 return reason;
             }
+            // T8-910: the source card named by a two-zone origin has left both zones: nothing to move (CR 400.7).
+            // Only when the listed origins are exactly Graveyard and Exile: a list that also reads Hand (or Any) still
+            // moves a named card that sits there.
+            if (definedAnywhere && spec.origins.size() == 2 &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && named.size() == 1 && named.first().card &&
+                named.first().card->getZone() &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::EXILE)) {
+                forgetOthers(spec, ctx);
+                return {};
+            }
             // ZONE-SELF: the source card returns from exile like a remembered one.
             if (exileSelf) {
                 Server_Card *card = named.first().card;
@@ -3600,7 +3622,10 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
                                                            spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::GRAVE) ||
+            } else if ((origin == QLatin1String(ZoneNames::GRAVE) &&
+                        // T8-910: a listed Graveyard,Exile origin names the card's real zone: one in exile leaves it
+                        !(definedAnywhere && spec.origins.size() > 1 && each.card->getZone() &&
+                          each.card->getZone()->getName() == QLatin1String(ZoneNames::EXILE))) ||
                        (definedAnywhere && each.card->getZone() &&
                         each.card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE))) {
                 // DEFINED-ANYWHERE: the named card was found in a graveyard, planned like an explicit graveyard origin.

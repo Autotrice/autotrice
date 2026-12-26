@@ -268,10 +268,11 @@ TEST(T8_647Damage, DivineDeflectionNextNShieldStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("replacement:DamageDone.body:ReplaceDamage"))) << reasons.toStdString();
 }
 
-TEST(T8_647Damage, BeaconOfDestinyRedirectToSourceStaysManual)
+// t8-902: the chosen source is kept as the Effect's imprinted set, so the redirect body is read.
+TEST(T8_647Damage, BeaconOfDestinyRedirectToSourceIsRead)
 {
     const QString reasons = reasonsOf(kBeaconOfDestiny);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("replacement:DamageDone.body:ReplaceEffect"))) << reasons.toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("replacement:"))) << reasons.toStdString();
 }
 
 TEST(T8_647Damage, BitterFeudTwoChosenPlayersStaysManual)
