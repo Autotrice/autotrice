@@ -367,6 +367,8 @@ struct CardRulesState
     /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
+    /// Hidden agenda: the chosen name is kept from the card's summary sent to the players. Z: with chosenName.
+    bool chosenNameSecret = false;
     /// EXCLUDE-CHOSEN: every name this permanent has chosen, oldest first, so a later `ExcludeChosen$` NameCard drops
     /// them from its options. The last one is also in @ref chosenName. Z: any reset except onto the stack; R: no;
     /// U: yes (the Choose undo step restores the list).
@@ -850,8 +852,8 @@ private:
     QString foil; ///< DECK-FOIL: see getFoil()
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
-    /// STICKERSHEET: the stickers put on this card, as rules::StickerSpec::label() writes them. Cleared with the counters
-    /// when the card changes zone (resetState).
+    /// STICKERSHEET: the stickers put on this card, as rules::StickerSpec::label() writes them. Cleared with the
+    /// counters when the card changes zone (resetState).
     QStringList stickers;
     void nameCanonicalCounter(int id);
     bool tapped;
@@ -2188,6 +2190,14 @@ public:
     void setChosenName(const QString &value)
     {
         rules.chosenName = value;
+    }
+    void setChosenNameSecret(bool secret)
+    {
+        rules.chosenNameSecret = secret;
+    }
+    bool getChosenNameSecret() const
+    {
+        return rules.chosenNameSecret;
     }
     /// EXCLUDE-CHOSEN: the names this permanent has chosen, oldest first.
     const QStringList &getChosenNames() const
