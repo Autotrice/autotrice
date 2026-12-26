@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -101,7 +102,18 @@ const char *kCouncil =
     "SVar:DBLeft:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Left\n"
     "SVar:DBRight:DB$ GainLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Right\n";
 
+const char *kCardVote =
+    "Name:Test Card Vote\nManaCost:B\nTypes:Sorcery\n"
+    "A:SP$ Vote | Defined$ Player | VoteCard$ Creature | VoteSubAbility$ DBExile\n"
+    "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile\n";
+const char *kPlayerVote =
+    "Name:Test Player Vote\nManaCost:B\nTypes:Sorcery\n"
+    "A:SP$ Vote | Defined$ Player | Secretly$ True | VotePlayer$ Player | StoreVoteNum$ True | SubAbility$ DBGain\n"
+    "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n";
+
 const char *kScripts[][2] = {
+    {"cardvote", kCardVote},
+    {"playervote", kPlayerVote},
     {"illusion", kIllusion},
     {"council", kCouncil},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -112,7 +124,10 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Illusion of Choice", "main");
     deck.addCard("Test Council", "main");
-    for (int i = 0; i < 28; ++i) {
+    deck.addCard("Test Card Vote", "main");
+    deck.addCard("Test Player Vote", "main");
+    deck.addCard("Illusion of Choice", "main");
+    for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -358,6 +373,124 @@ TEST_F(T8_687cControlVoteTest, UndoOfIllusionRestoresOwnVoting)
     ASSERT_EQ(resolve(players[0], spell, ges2), Response::RespOk);
     vote(players[0], 0);
     vote(players[1], 0);
+}
+
+TEST_F(T8_687cControlVoteTest, NewestIllusionTakesTheVotes)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(first, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[0], first, g1), Response::RespOk);
+    Server_Card *second = put(players[1], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], second, g2), Response::RespOk);
+
+    Server_Card *spell = put(players[2], "Test Council", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g3;
+    ASSERT_EQ(resolve(players[2], spell, g3), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId())
+        << "the most recently resolved Illusion decides";
+}
+
+TEST_F(T8_687cControlVoteTest, PromptNamesTheVoterWhenSomeoneElseAnswers)
+{
+    startGame();
+    Server_Card *illusion = put(players[1], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(illusion, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], illusion, g1), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Council", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], spell, g2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.startsWith(QStringLiteral("A's vote: ")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    GameEventStorage a1;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
+    game->offerZoneBatches(a1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->getPendingResolve()->spec.text.contains(QStringLiteral("vote: ")))
+        << "B answers B's own vote, so no name is added";
+    GameEventStorage a2;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
+    game->offerZoneBatches(a2);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.startsWith(QStringLiteral("C's vote: ")))
+        << game->getPendingResolve()->spec.text.toStdString();
+}
+
+TEST_F(T8_687cControlVoteTest, OwnVotePromptIsNotPrefixed)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Council", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g;
+    ASSERT_EQ(resolve(players[0], spell, g), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->getPendingResolve()->spec.text.contains(QStringLiteral("vote: ")));
+}
+
+TEST_F(T8_687cControlVoteTest, CardVoteIsAnsweredByIllusionControllerAndNamesVoter)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *illusion = put(players[1], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(illusion, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], illusion, g1), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Card Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], spell, g2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.startsWith(QStringLiteral("A's vote: ")))
+        << game->getPendingResolve()->spec.text.toStdString();
+}
+
+TEST_F(T8_687cControlVoteTest, PlayerVoteIsAnsweredByIllusionControllerAndNamesVoter)
+{
+    startGame();
+    Server_Card *illusion = put(players[1], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(illusion, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], illusion, g1), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Player Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], spell, g2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.startsWith(QStringLiteral("A's vote: ")))
+        << game->getPendingResolve()->spec.text.toStdString();
+}
+
+TEST_F(T8_687cControlVoteTest, IllusionControllerConcedingClosesTheOpenPrompt)
+{
+    startGame();
+    Server_Card *illusion = put(players[1], "Illusion of Choice", ZoneNames::STACK);
+    ASSERT_NE(illusion, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], illusion, g1), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Council", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], spell, g2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage g3;
+    ASSERT_EQ(players[1]->cmdConcede(Command_Concede(), rc, g3), Response::RespOk);
+    if (game->getPendingResolve()) {
+        EXPECT_NE(game->getPendingResolve()->responderId, players[1]->getPlayerId())
+            << "a conceded controller must not be left holding the prompt";
+    }
 }
 
 } // namespace

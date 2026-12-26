@@ -90,15 +90,31 @@ inline int voteResponderId(const Server_Player *caster, const Server_Player *vot
     const Server_Room *room = game ? game->getRoom() : nullptr;
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     if (library) {
-        for (const serverrules::EffectStaticSource &source : serverrules::effectStaticSources(game, *library)) {
+        // The most recently resolved one (greatest timestamp) takes the votes; list order can't say (undo re-appends).
+        const serverrules::EffectStaticSource *best = nullptr;
+        const auto sources = serverrules::effectStaticSources(game, *library);
+        for (const serverrules::EffectStaticSource &source : sources) {
             if (source.controller &&
                 source.ability.param(QStringLiteral("ControlVote")).trimmed() == QLatin1String("True") &&
-                source.ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You")) {
-                return source.controller->getPlayerId();
+                source.ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                (!best || source.timestamp >= best->timestamp)) {
+                best = &source;
             }
+        }
+        if (best) {
+            return best->controller->getPlayerId();
         }
     }
     return voter->getPlayerId();
+}
+
+/// Names the voter in the prompt when someone else answers for them (ControlVote$), so the prompts can be told apart.
+inline QString voteVoterPrefix(int responderId, const Server_Player *voter)
+{
+    if (!voter || responderId == voter->getPlayerId()) {
+        return {};
+    }
+    return QStringLiteral("%1's vote: ").arg(QString::fromStdString(voter->getUserInfo()->name()));
 }
 
 /// The voters of a vote: every player from @p caster in turn order, narrowed by `Defined$` (Player: everyone,
@@ -303,14 +319,15 @@ bool splice(const rules::ScriptAbility &link,
     }
     QList<int> votes(options.size(), 0);
     QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
-    QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
+    QStringList cast;      // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
     QStringList castKeys;
     for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voteResponderId(caster, voter);
-        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
+        spec.text =
+            voteVoterPrefix(spec.responderId, voter) + (message.isEmpty() ? QStringLiteral("Vote for one") : message);
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
@@ -409,7 +426,7 @@ bool cardVote(const rules::ScriptAbility &link,
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QList<Server_Card *> voted; // the cards that got a vote, in the order they were first voted for
     QHash<Server_Card *, int> votes;
-    QStringList cast; // "<player>: <card>", in voting order, shown to the later voters (open voting)
+    QStringList cast;      // "<player>: <card>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order (VOTE-DONE)
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
@@ -440,7 +457,8 @@ bool cardVote(const rules::ScriptAbility &link,
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voteResponderId(caster, voter);
-        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
+        spec.text =
+            voteVoterPrefix(spec.responderId, voter) + (message.isEmpty() ? QStringLiteral("Vote for one") : message);
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
@@ -544,7 +562,8 @@ bool playerVote(const rules::ScriptAbility &link,
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voteResponderId(caster, voter);
-        spec.text = message.isEmpty() ? QStringLiteral("Vote for a player") : message;
+        spec.text = voteVoterPrefix(spec.responderId, voter) +
+                    (message.isEmpty() ? QStringLiteral("Vote for a player") : message);
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
