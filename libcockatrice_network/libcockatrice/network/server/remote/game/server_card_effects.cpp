@@ -7153,8 +7153,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 Server_Player *responder = nullptr;
                 bool nobodyTargeted = false; // an "up to one target" with no target
                 // The searching link names its own player target (it is not in the chain yet).
+                // T8-908: a ChangeZone that targets the card whose controller decides names that target itself too.
+                const bool ownTargetController =
+                    link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                    link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController");
                 const QList<rules::ScriptAbility> targetLinks =
-                    targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                    (targetSearchDecides || ownTargetController) ? QList<rules::ScriptAbility>{link} : chain;
                 for (const rules::ScriptAbility &prev : targetLinks) {
                     if (!prev.has(QStringLiteral("ValidTgts"))) {
                         continue;
@@ -16934,8 +16938,8 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
     // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
     // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
-                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !adventureExile &&
+                             !omenToLibrary && !fizzled && !card->getFaceDown() &&
                              face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
