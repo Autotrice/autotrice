@@ -18,6 +18,7 @@
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
+#include <map>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -31,6 +32,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <vector>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -102,6 +104,14 @@ const char *kScripts[][2] = {
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
      "2\n"},
     // Defined$ names the opponent; a form that names nobody is refused before the clash prompts.
+    // A Draw earlier in the plan: the clash reveals the card the draw leaves on top, not the one it takes.
+    {"drawclash",
+     "Name:Test Draw Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+    {"scryclash",
+     "Name:Test Scry Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin\nSVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"clashnobody",
      "Name:Test Clash Nobody\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | Defined$ Nobody | WinSubAbility$ DBWin\n"
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
@@ -142,7 +152,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Clash", "Test Clash Nobody", "Test Fof", "Test Fof Face", "Test Clash Watcher"}) {
+    for (const char *name : {"Test Clash", "Test Clash Nobody", "Test Fof", "Test Fof Face", "Test Clash Watcher",
+                             "Test Draw Clash", "Test Scry Clash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -375,6 +386,106 @@ TEST_F(MiniTest, ClashTieOrLossRunsOtherwiseSubAbility)
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
     ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38) << "equal mana values: the caster does not win";
+}
+
+TEST_F(MiniTest, ClashAfterPlannedDrawRevealsTheCardBelowTheDrawnOnes)
+{
+    startGame();
+    // Cards are taken from the graveyard so one call never re-picks the card an earlier call just stacked.
+    std::map<Server_Player *, std::vector<Server_Card *>> staged;
+    auto want = [&](Server_Player *p, const QString &name) { staged[p].push_back(put(p, name, ZoneNames::GRAVE)); };
+    auto topOf = [&](Server_Player *p, const QString &) {
+        Server_Card *c = staged[p].front();
+        staged[p].erase(staged[p].begin());
+        move(p, c, ZoneNames::GRAVE, ZoneNames::DECK);
+        return c;
+    };
+    want(players[0], "Test Bear");
+    want(players[0], "Forest");
+    want(players[0], "Forest");
+    want(players[1], "Forest");
+    // Library of player 0, top first: Forest, Forest, Bear. Reading the top would tie with the opponent's Forest.
+    Server_Card *third = topOf(players[0], "Test Bear");
+    topOf(players[0], "Forest");
+    topOf(players[0], "Forest");
+    topOf(players[1], "Forest");
+    CAST(spell, "Test Draw Clash", players[0]);
+    const int hand0 = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage a1, a2;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43) << "the third card (Bear) beat the opponent's Forest";
+    EXPECT_EQ(handSize(players[0]), hand0 + 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getId(), third->getId());
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[0]), hand0);
+}
+
+TEST_F(MiniTest, ClashAfterPlannedDrawLosesWhenTheThirdCardIsLow)
+{
+    startGame();
+    // Cards are taken from the graveyard so one call never re-picks the card an earlier call just stacked.
+    std::map<Server_Player *, std::vector<Server_Card *>> staged;
+    auto want = [&](Server_Player *p, const QString &name) { staged[p].push_back(put(p, name, ZoneNames::GRAVE)); };
+    auto topOf = [&](Server_Player *p, const QString &) {
+        Server_Card *c = staged[p].front();
+        staged[p].erase(staged[p].begin());
+        move(p, c, ZoneNames::GRAVE, ZoneNames::DECK);
+        return c;
+    };
+    want(players[0], "Forest");
+    want(players[0], "Test Bear");
+    want(players[0], "Test Bear");
+    want(players[1], "Forest");
+    want(players[1], "Test Bear");
+    // Top Bear would win against a Forest, but it is drawn; the third card is a Forest. The opponent's Bear is
+    // on their top (their library is not offset), so a Forest cannot beat it.
+    topOf(players[0], "Forest");
+    topOf(players[0], "Test Bear");
+    topOf(players[0], "Test Bear");
+    topOf(players[1], "Forest");
+    topOf(players[1], "Test Bear");
+    CAST(spell, "Test Draw Clash", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage a1, a2;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "Forest (third) vs the opponent's top Bear";
+}
+
+TEST_F(MiniTest, ClashAfterPlannedDrawWithAShortLibraryStaysManual)
+{
+    startGame();
+    CAST(spell, "Test Draw Clash", players[0]);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    while (deck->getCards().size() > 2) {
+        move(players[0], deck->getCards().first(), ZoneNames::DECK, ZoneNames::GRAVE);
+    }
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(MiniTest, ClashAfterScryStaysManual)
+{
+    startGame();
+    CAST(spell, "Test Scry Clash", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    for (int i = 0; i < 3 && game->getPendingResolve(); ++i) {
+        GameEventStorage a;
+        answer(players[game->getPendingResolve()->responderId == players[0]->getPlayerId() ? 0 : 1],
+               game->getPendingResolve()->promptId, {0}, a);
+    }
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "no clash ran";
 }
 
 TEST_F(MiniTest, UnsupportedClashAndTwoPilesShapesStayManual)
