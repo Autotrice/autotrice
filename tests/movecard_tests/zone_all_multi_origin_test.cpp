@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -111,6 +112,11 @@ const char *kScripts[][2] = {
               "A:SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
               "Shuffle$ True | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 7\n"},
+    {"hourglass", "Name:Test Hourglass\nManaCost:2 U\nTypes:Artifact\n"
+                  "A:AB$ ChangeZoneAll | Cost$ 0 | Origin$ Graveyard,Hand | Destination$ Library | "
+                  "ChangeType$ Card.YouOwn | Shuffle$ True | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 7 | SubAbility$ DBExile\n"
+                  "SVar:DBExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
@@ -120,7 +126,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Keepers", "Test Distort", "Test Legion", "Test Stone", "Test Clock"}) {
+    for (const char *name : {"Test Keepers", "Test Distort", "Test Legion", "Test Stone", "Test Clock", "Test Hourglass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -391,6 +397,14 @@ TEST_F(ZoneAllMultiOriginTest, HandAndGraveyardShuffleIntoLibraryWithoutUseAllOr
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Hand,Exile | Shuffle$ True")).isEmpty());
 }
 
+TEST_F(ZoneAllMultiOriginTest, SelfExileWithoutRememberChangedIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile")),
+              QStringList{});
+}
+
 TEST_F(ZoneAllMultiOriginTest, HandAndGraveyardGoToTheLibraryThenSevenAreDrawnAndOpponentsAreUntouched)
 {
     startGame();
@@ -424,6 +438,45 @@ TEST_F(ZoneAllMultiOriginTest, HandAndGraveyardGoToTheLibraryThenSevenAreDrawnAn
     EXPECT_EQ(count(players[0], ZoneNames::DECK), lib);
     EXPECT_EQ(count(players[1], ZoneNames::HAND), oppHand);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), oppGrave);
+}
+
+TEST_F(ZoneAllMultiOriginTest, PermanentShufflesHandAndGraveyardDrawsSevenThenExilesItself)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 4; ++i) {
+        put(players[0], "Test Rock", ZoneNames::GRAVE);
+    }
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *clock = put(players[0], "Test Hourglass", ZoneNames::TABLE);
+    const int oppHand = count(players[1], ZoneNames::HAND);
+    const int oppGrave = count(players[1], ZoneNames::GRAVE);
+    const int grave = count(players[0], ZoneNames::GRAVE);
+    Command_ActivateAbility activation;
+    activation.set_card_id(clock->getId());
+    activation.set_ability_index(0);
+    activation.set_pay_cost(false);
+    ResponseContainer activationRc(0);
+    GameEventStorage activationGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activation, activationRc, activationGes), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card;
+    }
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(clock->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), 7);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), oppHand);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), oppGrave);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(clock->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), grave);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), 3);
 }
 
 } // namespace

@@ -407,7 +407,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     if (!useAll && !ability.has(QStringLiteral("UseAllOriginZones")) && allDistinctShufflable && !playerTargeted &&
         !ability.has(QStringLiteral("ValidTgts")) && spec.hasDestination &&
         spec.destination == ZoneMoveSpec::Zone::Library &&
-        ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True")) {
+        ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("LibraryPosition")) && !ability.has(QStringLiteral("RandomOrder"))) {
         useAll = true;
     }
     // A targeted player acting on several origin zones at once (Identity Crisis: `Origin$ Hand,Graveyard` to exile):
