@@ -2967,6 +2967,7 @@ bool pausableChain(const rules::CardFace &face,
                 asksInPass = asksInPass || rules::asksRememberedExileMove(inPass);
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
             }
+            asksInPass = asksInPass || rules::passAsks(step, face.svars);
         }
         if (rules::isOptionalRepeat(step) || asksInPass) {
             // #2900: its own targets, one pass as written, then the marker that asks for the next pass
@@ -5087,7 +5088,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             rules::ScriptAbility marker = link;
-            if (rules::isOptionalRepeat(link) && link.has(QStringLiteral("MaxRepeat"))) {
+            if ((rules::isOptionalRepeat(link) || rules::passAsks(link, face.svars)) && link.has(QStringLiteral("MaxRepeat"))) {
                 // #2900: the count is worked out once, before any pass has changed what it counts
                 repeatContext.players = players;
                 int most = 0;
@@ -11158,7 +11159,10 @@ QString runResolveSegment(SegmentContext &seg,
             QString why;
             effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
             const bool optional = rules::isOptionalRepeat(markerLink);
-            optionalRepeatSeen = optionalRepeatSeen || optional;
+            // a fixed-count Repeat whose pass asks an optional discard: paused at the marker like an optional one,
+            // but nobody is asked whether to go on
+            const bool silent = !optional && rules::passAsks(markerLink, face.svars);
+            optionalRepeatSeen = optionalRepeatSeen || optional || silent;
             if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
                 verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
             } else if (passes > 0) {
@@ -11171,7 +11175,7 @@ QString runResolveSegment(SegmentContext &seg,
                 verdict = effectsupport::RepeatVerdict::Stop; // the passes made stay, and the players are told
                 repeatLimitHit = true;
             }
-            if (optional && verdict == effectsupport::RepeatVerdict::Again && !steps.isEmpty()) {
+            if ((optional || silent) && verdict == effectsupport::RepeatVerdict::Again && !steps.isEmpty()) {
                 // #2900: the pass is only planned here. "You may repeat this process" is decided on what it did, so
                 // it runs first and the question is asked when the resolve carries on at this marker.
                 if (!allowPause) {
@@ -11210,7 +11214,7 @@ QString runResolveSegment(SegmentContext &seg,
                     spliced.append(one);
                     key = one.param(QStringLiteral("SubAbility")).trimmed();
                 }
-                if (!optional && links + spliced.size() > 64) { // optional passes run one by one
+                if (!optional && !silent && links + spliced.size() > 64) { // optional passes run one by one
                     verdict = effectsupport::RepeatVerdict::Refuse;
                     why = QStringLiteral("repeat:Repeat.too-many");
                 } else {
