@@ -597,6 +597,9 @@ QString planPumpArm(PlanArmContext &arm,
             for (const QString &zoneName : pumpZones) {
                 Server_CardZone *zone = p->getZones().value(zoneName);
                 for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(each)) {
+                        continue;
+                    }
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);

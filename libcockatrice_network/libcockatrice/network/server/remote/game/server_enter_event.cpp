@@ -2937,7 +2937,7 @@ QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *zone = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-            if (grave ? (card == entering) : excludedFromBoard.contains(card)) {
+            if (grave ? (card == entering) : (excludedFromBoard.contains(card) || !serverrules::exists(card))) {
                 continue;
             }
             rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, false);

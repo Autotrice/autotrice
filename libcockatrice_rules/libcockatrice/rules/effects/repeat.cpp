@@ -77,7 +77,7 @@ bool plainInt(const QString &text)
 
 /// A pass link whose stop-condition read can't be modelled by planned splicing: the pass is spliced raw, so anything
 /// that needs an answer, a roll or its own loop is left to RP2.
-bool splicedPassBlocker(const ScriptAbility &link)
+bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
     if (asksRememberedExileMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
@@ -85,6 +85,9 @@ bool splicedPassBlocker(const ScriptAbility &link)
     static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
     if (rolls.contains(link.api)) {
         return true;
+    }
+    if (lateAnswers) {
+        return false; // t8-818c: an Optional / UnlessCost link is asked when its pass is expanded at the marker
     }
     if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
         link.has(QStringLiteral("UnlessPayer")) || link.has(QStringLiteral("UnlessSwitched"))) {
@@ -329,13 +332,15 @@ bool checkStop(const ScriptAbility &repeat,
     const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
-        if (splicedPassBlocker(link)) {
+        if (splicedPassBlocker(link, !isOptionalRepeat(repeat))) {
             reasons << QStringLiteral("repeat:until.spliced-pass");
             break;
         }
     }
-    const bool lateExpanded =
-        std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) { return lateExpandableApi(link); });
+    const bool lateExpanded = std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) {
+        return lateExpandableApi(link) || link.has(QStringLiteral("Optional")) ||
+               link.has(QStringLiteral("UnlessCost"));
+    });
     if (lateExpanded) {
         // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
         // not modelled by that expansion.
@@ -382,10 +387,10 @@ bool checkStop(const ScriptAbility &repeat,
             refuse(QStringLiteral("present-missing"));
         }
     }
-    // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent, RepeatSVarCompare$ otherwise; default GE1
-    const QString compareKey = (svarKey.isEmpty() && repeat.has(QStringLiteral("RepeatCompare")))
-                                   ? QStringLiteral("RepeatCompare")
-                                   : QStringLiteral("RepeatSVarCompare");
+    // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent (Forge reads no other key there), RepeatSVarCompare$
+    // for RepeatCheckSVar; default GE1
+    const QString compareKey =
+        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
     const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
     ConditionCompare parsed;
     if (!ConditionCompare::parse(compare, parsed)) {

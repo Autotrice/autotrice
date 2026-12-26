@@ -1567,11 +1567,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
             if (amount > 0) {
                 QList<Server_Card *> candidates;
-                if (const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
-                    for (Server_Card *card : table->getCards()) {
-                        if (serverrules::canSacrifice(card, false, controller)) {
-                            candidates.append(card);
-                        }
+                for (Server_Card *card : serverrules::permanentsOf(controller)) {
+                    if (serverrules::canSacrifice(card, false, controller)) {
+                        candidates.append(card);
                     }
                 }
                 QList<Server_Card *> picked = candidates;
@@ -1993,9 +1991,10 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
     bool found = false;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
             const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty() || permanent->getFaceDown()) {
                 continue;

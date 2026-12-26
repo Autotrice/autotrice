@@ -1226,6 +1226,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
+        // KW-OPENING-HAND: the first step change or turn pass is when the mulligans are over (once per game).
+        if (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN) {
+            g->offerOpeningHandEffects(ges);
+        }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
         const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;

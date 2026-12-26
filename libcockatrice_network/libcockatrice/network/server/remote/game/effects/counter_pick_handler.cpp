@@ -466,6 +466,9 @@ public:
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(poolZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!serverrules::exists(permanent)) {
+                    continue;
+                }
                 if (!inExile && ctx.isLeaving && ctx.isLeaving(permanent)) {
                     continue;
                 }

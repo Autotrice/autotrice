@@ -4,13 +4,18 @@
  *  between) newest first. Made-up cards.
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_unless_cost.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
@@ -30,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -39,6 +45,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -117,6 +124,71 @@ const char *kScripts[][2] = {
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"horn", "Name:Test Horn\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
+    // #3912: permanents that change the turn while they are there (like Stasis, Intruder Alarm and Upwelling).
+    {"stasis", "Name:Test Stasis\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True\n"},
+    {"alarm", "Name:Test Alarm\nManaCost:2 U\nTypes:Enchantment\n"
+              "R:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Land | ValidStepTurnToController$ You | "
+              "Layer$ CantHappen\n"},
+    {"well", "Name:Test Well\nManaCost:3 G\nTypes:Enchantment\nS:Mode$ UnspentMana\n"},
+    {"no_extra_turns", "Name:Test No Extra Turns\nManaCost:3\nTypes:Artifact\n"
+                       "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
+    {"odd_step", "Name:Test Odd Step\nManaCost:2 B\nTypes:Enchantment\n"
+                 "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ NoSuchPhaseAtAll | Skip$ True\n"},
+    // #3913: permanents that change an event while they are there (Rest in Peace, Furnace of Rath, Doubling Season,
+    // Spider-Punk and others), and Teferi's Protection.
+    {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
+             "ReplaceWith$ Exile\n"
+             "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card | ValidTarget$ Permanent,Player | "
+                "ReplaceWith$ DmgTwice\n"
+                "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"season", "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+               "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
+               "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
+               "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"helm", "Name:Test Helm\nManaCost:2 W\nTypes:Artifact\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"defiance", "Name:Test Defiance\nManaCost:1 R\nTypes:Enchantment\n"
+                 "R:Event$ Counter | ValidSA$ Spell,Activated,Triggered | Layer$ CantHappen | "
+                 "ActiveZones$ Battlefield\n"},
+    {"odd_draw", "Name:Test Odd Draw\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"flare", "Name:Test Flare\nManaCost:2 R\nTypes:Enchantment\n"
+              "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
+              "TriggerZones$ Battlefield | Static$ True\n"
+              "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
+    {"explorer", "Name:Test Explorer\nManaCost:1 G\nTypes:Creature Scout\nPT:1/1\n"
+                 "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1\n"},
+    {"returner", "Name:Test Returner\nManaCost:2 U\nTypes:Creature Spirit\nPT:2/2\n"
+                 "T:Mode$ PhaseIn | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                 "TriggerDescription$ When CARDNAME phases in, gain 1 life.\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"shelter", "Name:Test Shelter\nManaCost:2 W\nTypes:Instant\n"
+                "A:SP$ Effect | Duration$ UntilYourNextTurn | StaticAbilities$ STCantChange | SubAbility$ DBPump\n"
+                "SVar:DBPump:DB$ Pump | Defined$ You | Duration$ UntilYourNextTurn | KW$ Protection from everything | "
+                "SubAbility$ DBPhases\n"
+                "SVar:STCantChange:Mode$ CantChangeLife | ValidPlayer$ You\n"
+                "SVar:DBPhases:DB$ Phases | Defined$ Valid Permanent.YouCtrl | SubAbility$ DBChange\n"
+                "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"},
+    // #3916: spells that look over the battlefield by themselves (Innocent Blood, Overrun, bolster, Unsubstantiate).
+    {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ Player | SacValid$ Creature\n"},
+    {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
+              "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +1\n"},
+    {"train", "Name:Test Train\nManaCost:W\nTypes:Sorcery\nA:SP$ PutCounter | Bolster$ 1\n"},
+    {"census", "Name:Test Census\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ Draw | NumCards$ 1 | ConditionPresent$ Creature.YouCtrl\n"},
+    {"recall", "Name:Test Recall\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature,Card.inZoneStack | TgtZone$ Stack,Battlefield | "
+               "Origin$ Battlefield,Stack | Destination$ Hand\n"},
+    {"spread", "Name:Test Spread\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
+    {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\n"},
 };
 
 std::string makeDeck()
@@ -1215,4 +1287,553 @@ TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGrou
         ASSERT_EQ(undo(p), Response::RespOk);
         EXPECT_EQ(counters(), 2 - i);
     }
+}
+
+// ---- #3912: a phased-out permanent changes nothing about the turn (CR 702.26b) ----------------------------------
+
+class PhasedOutTurnTest : public UndoSnapshotEntriesTest
+{
+protected:
+    /// Puts a card that isn't in the deck on the battlefield of @p player (or in their zone @p to).
+    Server_Card *make(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *table = player->getZones().value(to);
+        auto *card = new Server_Card({name, QString()}, player->newCardId(), 0, 0);
+        hand->insertCard(card, -1, 0);
+        const QList<Server_Card *> before = table->getCards();
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&move}, table, 0, 0), Response::RespOk);
+        for (Server_Card *moved : table->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        ADD_FAILURE() << name.toStdString() << " did not arrive";
+        return nullptr;
+    }
+
+    static void setAttr(Server_Card *card, CardAttribute attribute, bool on)
+    {
+        auto *player = card->getZone()->getPlayer();
+        GameEventStorage ges;
+        ASSERT_EQ(player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), attribute,
+                                            on ? QStringLiteral("1") : QStringLiteral("0")),
+                  Response::RespOk);
+    }
+
+    Response::ResponseCode passTurn()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return run(active(), command);
+    }
+
+    QList<Server_Player *> everyone() const
+    {
+        return {players[0], players[1]};
+    }
+
+    /// The zone a card of @p player going from the battlefield to the graveyard is sent to instead; empty: none.
+    QString sentInsteadOfGraveyard(const Server_Card *card, const Server_Player *player) const
+    {
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(server.library, everyone(), card, player, player, QStringLiteral("Battlefield"),
+                                       QStringLiteral("Graveyard"));
+        EXPECT_EQ(verdict.blocker, nullptr);
+        return verdict.zone;
+    }
+
+    /// Resolves a new spell called @p name of @p player.
+    void cast(Server_Player *player, const char *name)
+    {
+        ASSERT_EQ(run(player, resolveCommand(make(player, QString::fromLatin1(name), ZoneNames::STACK))),
+                  Response::RespOk);
+    }
+
+    static bool isIn(const Server_Player *player, const char *zone, Server_Card *card)
+    {
+        return player->getZones().value(zone)->getCards().contains(card);
+    }
+
+    /// What 3 noncombat damage from @p source to its own controller comes to.
+    int threeDamageBecomes(const Server_Card *source) const
+    {
+        const Server_AbstractPlayer *controller = source->getZone()->getPlayer();
+        return effectsupport::replacedDamageAmount(game, server.library, source, controller->getPlayerId(),
+                                                   players[controller->getPlayerId()], nullptr, 3, false);
+    }
+
+    int lastEntryCalled(const QString &name) const
+    {
+        for (int i = entries() - 1; i >= 0; --i) {
+            if (game->resolveRecordAt(i).spellName == name) {
+                return game->resolveRecordAt(i).id;
+            }
+        }
+        return -1;
+    }
+};
+
+TEST_F(PhasedOutTurnTest, APhasedOutStasisLetsPlayersUntapAndComesBackAtItsControllersUntapStep)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *stasis = make(mine, QStringLiteral("Test Stasis"));
+    Server_Card *land = put(other, "Test Meadow", ZoneNames::TABLE);
+    setAttr(land, AttrTapped, true);
+    setAttr(stasis, AttrPhasedOut, true);
+    ASSERT_TRUE(stasis->getPhasedOut());
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    EXPECT_FALSE(land->getTapped()) << "Stasis isn't there, so the untap step happens";
+    EXPECT_TRUE(stasis->getPhasedOut()) << "not its controller's untap step";
+    setAttr(land, AttrTapped, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    EXPECT_FALSE(stasis->getPhasedOut());
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    EXPECT_TRUE(land->getTapped()) << "it is back and skips the untap step again";
+}
+
+TEST_F(PhasedOutTurnTest, NothingPhasesInWhileASecondStasisSkipsTheUntapStep)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *away = make(mine, QStringLiteral("Test Stasis"));
+    ASSERT_NE(make(other, QStringLiteral("Test Stasis")), nullptr);
+    Server_Card *land = put(mine, "Test Meadow", ZoneNames::TABLE);
+    setAttr(away, AttrPhasedOut, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    setAttr(land, AttrTapped, true);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    EXPECT_TRUE(away->getPhasedOut()) << "phasing in is part of the step that was skipped (CR 502.1)";
+    EXPECT_TRUE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, UndoOfTheTurnChangePhasesStasisOutAgain)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *stasis = make(mine, QStringLiteral("Test Stasis"));
+    Server_Card *land = put(mine, "Test Meadow", ZoneNames::TABLE);
+    setAttr(stasis, AttrPhasedOut, true);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    setAttr(land, AttrTapped, true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    ASSERT_FALSE(stasis->getPhasedOut());
+    ASSERT_FALSE(land->getTapped());
+
+    const int turn = lastEntryCalled(QStringLiteral("Next turn"));
+    ASSERT_GE(turn, 0);
+    ASSERT_EQ(undo(other, turn), Response::RespOk);
+    EXPECT_EQ(active(), other);
+    EXPECT_TRUE(stasis->getPhasedOut());
+    EXPECT_TRUE(land->getTapped());
+
+    ASSERT_EQ(passTurn(), Response::RespOk); // the same turn change again does the same
+    EXPECT_EQ(active(), mine);
+    EXPECT_FALSE(stasis->getPhasedOut());
+    EXPECT_FALSE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutUntapRestrictionHoldsNothing)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *alarm = make(mine, QStringLiteral("Test Alarm"));
+    Server_Card *land = put(other, "Test Meadow", ZoneNames::TABLE);
+    setAttr(land, AttrTapped, true);
+    const auto held = [&] {
+        return effectsupport::untapRestrictedCards(game, server.library, other->getPlayerId())
+            .contains({other->getPlayerId(), land->getId()});
+    };
+    EXPECT_TRUE(held());
+    setAttr(alarm, AttrPhasedOut, true);
+    EXPECT_FALSE(held());
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentLeavesExtraTurnsAndUnspentManaAlone)
+{
+    Server_Player *mine = active();
+    Server_Card *well = make(mine, QStringLiteral("Test Well"));
+    Server_Counter *pool = mine->getCounters().value(ManaTapper::counterIdFor(mine, QLatin1Char('G')), nullptr);
+    ASSERT_NE(pool, nullptr);
+    const auto leftAfterAStep = [&] {
+        game->setActivePhase(3);
+        EXPECT_TRUE(pool->setCount(2) || pool->getCount() == 2);
+        game->setActivePhase(4);
+        return pool->getCount();
+    };
+    EXPECT_EQ(leftAfterAStep(), 2);
+    setAttr(well, AttrPhasedOut, true);
+    EXPECT_EQ(leftAfterAStep(), 0);
+
+    Server_Card *noExtra = make(players[1 - mine->getPlayerId()], QStringLiteral("Test No Extra Turns"));
+    setAttr(noExtra, AttrPhasedOut, true);
+    game->addExtraTurns(mine->getPlayerId(), 1);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    EXPECT_EQ(active(), mine) << "the extra turn is taken";
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantReadDoesNotHoldASkipBack)
+{
+    Server_Player *mine = active();
+    Server_Card *odd = make(mine, QStringLiteral("Test Odd Step"));
+    game->addPhaseSkip(mine->getPlayerId(), 1 << 2, Server_Game::PhaseSkipSpan::NextOne);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getActivePhase(), 2) << "a line it can't read leaves the steps to the players";
+    setAttr(odd, AttrPhasedOut, true);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getActivePhase(), 3);
+}
+
+// #3913: each of these read the phased-out permanent's line as if it were there.
+TEST_F(PhasedOutTurnTest, APhasedOutGraveyardReplacementExilesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *rest = make(mine, QStringLiteral("Test Rest"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString(ZoneNames::EXILE));
+    setAttr(rest, AttrPhasedOut, true);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString());
+    setAttr(rest, AttrPhasedOut, false);
+    EXPECT_EQ(sentInsteadOfGraveyard(bear, mine), QString(ZoneNames::EXILE));
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutDamageDoublerDoublesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *furnace = make(mine, QStringLiteral("Test Furnace"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(threeDamageBecomes(bear), 6);
+    setAttr(furnace, AttrPhasedOut, true);
+    EXPECT_EQ(threeDamageBecomes(bear), 3);
+    setAttr(furnace, AttrPhasedOut, false);
+    EXPECT_EQ(threeDamageBecomes(bear), 6);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCounterDoublerDoublesNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *season = make(mine, QStringLiteral("Test Season"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto twoCountersBecome = [&] {
+        return effectsupport::replacedCounterCount(server.library, everyone(), bear, mine, QStringLiteral("P1P1"), 2,
+                                                   mine);
+    };
+    EXPECT_EQ(twoCountersBecome(), 4);
+    setAttr(season, AttrPhasedOut, true);
+    EXPECT_EQ(twoCountersBecome(), 2);
+    setAttr(season, AttrPhasedOut, false);
+    EXPECT_EQ(twoCountersBecome(), 4);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPreventionLinePreventsNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *helm = make(mine, QStringLiteral("Test Helm"));
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto prevented = [&] {
+        QString by;
+        return effectsupport::effectPreventsDamage(game, server.library, bear, mine->getPlayerId(), mine, nullptr, 3,
+                                                   false, &by);
+    };
+    EXPECT_TRUE(prevented());
+    setAttr(helm, AttrPhasedOut, true);
+    EXPECT_FALSE(prevented());
+    setAttr(helm, AttrPhasedOut, false);
+    EXPECT_TRUE(prevented());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCantBeCounteredLineShieldsNoSpellAndNoAbility)
+{
+    Server_Player *mine = active();
+    Server_Card *defiance = make(mine, QStringLiteral("Test Defiance"));
+    Server_Card *spell = put(mine, "Test Gain1", ZoneNames::STACK);
+    Server_Card *elf = put(mine, "Test Elf", ZoneNames::HAND);
+    ASSERT_EQ(run(mine, moveCommand(mine, ZoneNames::HAND, ZoneNames::TABLE, elf)), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : mine->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    for (const Server_Card *object : {spell, ability}) {
+        const auto shielded = [&] {
+            return effectsupport::counterShieldMatch(game, server.library, everyone(), object, nullptr);
+        };
+        EXPECT_EQ(shielded(), rules::Match::Yes);
+        setAttr(defiance, AttrPhasedOut, true);
+        EXPECT_EQ(shielded(), rules::Match::No);
+        setAttr(defiance, AttrPhasedOut, false);
+        EXPECT_EQ(shielded(), rules::Match::Yes);
+    }
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantApplyLeavesNoEventToThePlayers)
+{
+    Server_Player *mine = active();
+    Server_Card *odd = make(mine, QStringLiteral("Test Odd Draw"));
+    const auto drawAllowed = [&] {
+        return effectsupport::eventGate(game, server.library, everyone(), rules::ReplacementSpec::DrawEvent).allowed();
+    };
+    EXPECT_FALSE(drawAllowed());
+    setAttr(odd, AttrPhasedOut, true);
+    EXPECT_TRUE(drawAllowed());
+    setAttr(odd, AttrPhasedOut, false);
+    EXPECT_FALSE(drawAllowed());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutManaBonusAddsNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *flare = make(mine, QStringLiteral("Test Flare"));
+    Server_Card *forest = make(mine, QStringLiteral("Forest"));
+    Server_Counter *pool = mine->getCounters().value(ManaTapper::counterIdFor(mine, QLatin1Char('G')), nullptr);
+    ASSERT_NE(pool, nullptr);
+    const auto tapGives = [&] {
+        setAttr(forest, AttrTapped, false);
+        const int before = pool->getCount();
+        GameCommand command;
+        auto *tap = command.MutableExtension(Command_TapForMana::ext);
+        tap->set_card_id(forest->getId());
+        tap->set_ability_index(0);
+        EXPECT_EQ(run(mine, command), Response::RespOk);
+        return pool->getCount() - before;
+    };
+    EXPECT_EQ(tapGives(), 2);
+    setAttr(flare, AttrPhasedOut, true);
+    EXPECT_EQ(tapGives(), 1);
+    setAttr(flare, AttrPhasedOut, false);
+    EXPECT_EQ(tapGives(), 2);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentGivesNoExtraLandPlay)
+{
+    Server_Player *mine = active();
+    Server_Card *explorer = make(mine, QStringLiteral("Test Explorer"));
+    const auto expectLandPlays = [&](int plays) {
+        EXPECT_EQ(serverrules::maxLandPlays(game, mine->getPlayerId()), plays);
+        const serverrules::BoardEvalScope scope(game, server.library); // the same answer from the shared board view
+        EXPECT_EQ(serverrules::maxLandPlays(game, mine->getPlayerId()), plays);
+    };
+    expectLandPlays(2);
+    setAttr(explorer, AttrPhasedOut, true);
+    expectLandPlays(1);
+    setAttr(explorer, AttrPhasedOut, false);
+    expectLandPlays(2);
+}
+
+// Teferi's Protection: the whole board stops acting, undo brings it back acting, and at its controller's next untap
+// step it phases in, with its "phases in" trigger.
+TEST_F(PhasedOutTurnTest, ABoardPhasedOutByASpellDoesNothingUntilItIsBack)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *rest = make(mine, QStringLiteral("Test Rest"));
+    Server_Card *furnace = make(mine, QStringLiteral("Test Furnace"));
+    Server_Card *returner = make(mine, QStringLiteral("Test Returner"));
+    Server_Card *theirs = put(other, "Test Bear", ZoneNames::TABLE);
+    Server_Card *shelter = make(mine, QStringLiteral("Test Shelter"), ZoneNames::STACK);
+    const auto expectActing = [&](bool acting) {
+        for (const Server_Card *card : {rest, furnace, returner}) {
+            EXPECT_EQ(card->getPhasedOut(), !acting) << card->getName().toStdString();
+        }
+        EXPECT_FALSE(theirs->getPhasedOut());
+        EXPECT_EQ(sentInsteadOfGraveyard(theirs, other), acting ? QString(ZoneNames::EXILE) : QString());
+        EXPECT_EQ(threeDamageBecomes(theirs), acting ? 6 : 3);
+    };
+    expectActing(true);
+    GameEventStorage ges;
+    game->recomputeStatics(ges); // the cards above came without a command: their P/T isn't worked out yet
+    const QStringList before = dump();
+
+    ASSERT_EQ(run(mine, resolveCommand(shelter)), Response::RespOk);
+    expectActing(false);
+    ASSERT_EQ(undo(mine), Response::RespOk);
+    expectSame(before);
+    expectActing(true);
+
+    ASSERT_EQ(run(mine, resolveCommand(shelter)), Response::RespOk);
+    expectActing(false);
+    // A creature that arrived later is destroyed: it goes to the graveyard, not to exile.
+    Server_Card *late = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *doom = put(mine, "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(run(mine, aimCommand(mine, doom, late)), Response::RespOk);
+    ASSERT_EQ(run(mine, resolveCommand(doom)), Response::RespOk);
+    EXPECT_TRUE(mine->getZones().value(ZoneNames::GRAVE)->getCards().contains(late));
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), other);
+    expectActing(false);
+    EXPECT_EQ(stackSize(mine), 0);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    expectActing(true);
+    EXPECT_EQ(stackSize(mine), 1) << "its \"phases in\" trigger is offered";
+}
+
+// ---- #3916: nothing the server picks, pumps or counts by itself is phased out -----------------------------------
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotSacrificed)
+{
+    Server_Player *mine = active();
+    Server_Card *hidden = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *shown = put(mine, "Test Bear", ZoneNames::TABLE);
+    setAttr(hidden, AttrPhasedOut, true);
+    cast(mine, "Test Toll"); // one creature left to pick from: nobody is asked
+    EXPECT_TRUE(isIn(mine, ZoneNames::TABLE, hidden));
+    EXPECT_FALSE(isIn(mine, ZoneNames::TABLE, shown));
+    cast(mine, "Test Toll");
+    EXPECT_TRUE(isIn(mine, ZoneNames::TABLE, hidden));
+    setAttr(hidden, AttrPhasedOut, false);
+    cast(mine, "Test Toll");
+    EXPECT_FALSE(isIn(mine, ZoneNames::TABLE, hidden));
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureCantPayAnUnlessSacrifice)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    rules::CostPart part;
+    part.kind = QStringLiteral("Sac");
+    part.selector = QStringLiteral("Creature");
+    part.amount = 1;
+    const auto payable = [&] { return unlessOnePartPayable(part, server.library, mine, mine, nullptr); };
+    EXPECT_TRUE(payable());
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_FALSE(payable());
+    setAttr(bear, AttrPhasedOut, false);
+    EXPECT_TRUE(payable());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotOfferedAsATarget)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *recall = make(mine, QStringLiteral("Test Recall"), ZoneNames::STACK);
+    const auto offered = [&] {
+        Command_QueryValidTargets query;
+        query.set_card_id(recall->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(mine->cmdQueryValidTargets(query, rc, ges), Response::RespOk);
+        const auto *answer = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+        EXPECT_NE(answer, nullptr);
+        bool found = false;
+        for (int i = 0; answer && i < answer->legal_cards_size(); ++i) {
+            found = found || (answer->legal_cards(i).zone() == ZoneNames::TABLE &&
+                              answer->legal_cards(i).card_id() == bear->getId());
+        }
+        return found;
+    };
+    EXPECT_TRUE(offered());
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_FALSE(offered());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutLandPaysForNothing)
+{
+    Server_Player *mine = active();
+    make(mine, QStringLiteral("Forest"));
+    Server_Card *hidden = make(mine, QStringLiteral("Forest"));
+    const ManaTapper tapper(game, mine, server.library);
+    EXPECT_EQ(tapper.sources().size(), 2);
+    setAttr(hidden, AttrPhasedOut, true);
+    EXPECT_EQ(tapper.sources().size(), 1);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureGetsNoPumpAndNoCounter)
+{
+    Server_Player *mine = active();
+    Server_Card *hidden = make(mine, QStringLiteral("Test Explorer")); // 1/1
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    setAttr(hidden, AttrPhasedOut, true);
+    const QString before = hidden->getPT();
+    cast(mine, "Test Rally");
+    EXPECT_EQ(hidden->getPT(), before);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/3"));
+    cast(mine, "Test Train"); // bolster: the least toughness among the creatures that are there
+    EXPECT_TRUE(hidden->getCounters().isEmpty());
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 1);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotCounted)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    const auto draws = [&] {
+        const qsizetype before = mine->getZones().value(ZoneNames::HAND)->getCards().size();
+        cast(mine, "Test Census");
+        return mine->getZones().value(ZoneNames::HAND)->getCards().size() - before;
+    };
+    EXPECT_EQ(draws(), 1);
+    setAttr(bear, AttrPhasedOut, true);
+    EXPECT_EQ(draws(), 0);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentIsNotOfferedAsAChoice)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    cast(mine, "Test Train");
+    const int counter = bear->counterIdForType(QStringLiteral("P1P1"));
+    ASSERT_EQ(bear->getCounter(counter), 1);
+    setAttr(bear, AttrPhasedOut, true);
+    cast(mine, "Test Spread"); // nothing to proliferate: it resolves without a question
+    EXPECT_EQ(stackSize(mine), 0);
+    EXPECT_EQ(bear->getCounter(counter), 1);
+}
+
+// Teferi's Protection, then "each player sacrifices a creature": only the other player does. Undo gives that creature
+// back and leaves the phased-out board alone, which later phases in with its Equipment still attached.
+TEST_F(PhasedOutTurnTest, EachPlayerSacrificesACreatureAfterABoardPhasedOut)
+{
+    Server_Player *mine = active();
+    Server_Player *other = players[1 - mine->getPlayerId()];
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    Server_Card *sword = make(mine, QStringLiteral("Test Sword"));
+    sword->setParentCard(bear);
+    Server_Card *theirs = put(other, "Test Bear", ZoneNames::TABLE);
+    const auto expectMine = [&](bool phasedOut) {
+        for (Server_Card *card : {bear, sword}) {
+            ASSERT_TRUE(isIn(mine, ZoneNames::TABLE, card));
+            EXPECT_EQ(card->getPhasedOut(), phasedOut) << card->getName().toStdString();
+        }
+        EXPECT_EQ(sword->getParentCard(), bear);
+    };
+    cast(mine, "Test Shelter");
+    expectMine(true);
+
+    Server_Card *toll = make(mine, QStringLiteral("Test Toll"), ZoneNames::STACK);
+    const QStringList before = dump();
+    ASSERT_EQ(run(mine, resolveCommand(toll)), Response::RespOk);
+    expectMine(true);
+    EXPECT_FALSE(isIn(other, ZoneNames::TABLE, theirs));
+    EXPECT_EQ(other->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
+    ASSERT_EQ(undo(mine), Response::RespOk);
+    expectSame(before);
+    expectMine(true);
+
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(passTurn(), Response::RespOk);
+    ASSERT_EQ(active(), mine);
+    expectMine(false);
 }
