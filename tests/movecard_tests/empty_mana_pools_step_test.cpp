@@ -697,6 +697,27 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
+TEST_F(EmptyManaPoolsStepTest, SeveralLoseManaReplacementsRecordAGapWithoutThePlayersName)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
+    ASSERT_NE(put(players[0], "Test Lose Black"), nullptr);
+    ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "g"), 2) << "the player chooses, so the mana stays";
+    int found = 0;
+    const auto gaps = game->gapRecorder().snapshot().gaps;
+    for (const gaplog::GapRecord &gap : gaps) {
+        if (gap.code == QLatin1String("manual:lose-mana")) {
+            ++found;
+            EXPECT_TRUE(gap.card.isEmpty()) << gap.card.toStdString();
+        }
+    }
+    EXPECT_EQ(found, 1);
+}
+
 TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementReadsReplacementResult)
 {
     startGame();
