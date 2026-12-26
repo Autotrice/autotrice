@@ -220,8 +220,8 @@ struct ReplacementSpec
         /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
         ScryAmountLine,
         /// `Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
-        /// VarName$ Num | VarValue$ ReplaceCount$Num/Twice>` (Tekuthal) and `Event$ Explore | ActiveZones$ Battlefield |
-        /// ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
+        /// VarName$ Num | VarValue$ ReplaceCount$Num/Twice>` (Tekuthal) and `Event$ Explore | ActiveZones$ Battlefield
+        /// | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
         /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
         /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
         RepeatEventLine,
@@ -246,9 +246,9 @@ struct ReplacementSpec
         /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
         /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
         RemoveCounterEvent = 8192,
-        ConniveEvent = 16384,   ///< Connive: a permanent conniving
-        CopySpellEvent = 32768, ///< CopySpell: copies of a spell being made
-        ScryEvent = 65536,      ///< Scry
+        ConniveEvent = 16384,      ///< Connive: a permanent conniving
+        CopySpellEvent = 32768,    ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,         ///< Scry
         ProliferateEvent = 131072, ///< Proliferate: a player proliferating
         ExploreEvent = 262144,     ///< Explore: a creature exploring
     };

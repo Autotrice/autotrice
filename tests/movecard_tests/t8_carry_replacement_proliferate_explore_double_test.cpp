@@ -87,10 +87,11 @@ public:
     }
 };
 
-const char *kTekuthal = "Name:Test Tekuthal\nManaCost:2 U U\nTypes:Legendary Creature Horror\nPT:3/5\n"
-                        "R:Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ ProlifTwice | "
-                        "AILogic$ DoubleLife | Description$ If you would proliferate, proliferate twice instead.\n"
-                        "SVar:ProlifTwice:DB$ ReplaceEffect | VarName$ Num | VarValue$ ReplaceCount$Num/Twice\n";
+const char *kTekuthal =
+    "Name:Test Tekuthal\nManaCost:2 U U\nTypes:Legendary Creature Horror\nPT:3/5\n"
+    "R:Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ ProlifTwice | "
+    "AILogic$ DoubleLife | Description$ If you would proliferate, proliferate twice instead.\n"
+    "SVar:ProlifTwice:DB$ ReplaceEffect | VarName$ Num | VarValue$ ReplaceCount$Num/Twice\n";
 const char *kTracker = "Name:Test Tracker\nManaCost:2 G\nTypes:Creature Merfolk Scout\nPT:2/2\n"
                        "R:Event$ Explore | ActiveZones$ Battlefield | ValidExplorer$ Creature.YouCtrl | "
                        "ReplaceWith$ Explore1 | Description$ If a creature you control would explore, instead it "
@@ -217,8 +218,8 @@ protected:
         return nullptr;
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId,
-                                         std::initializer_list<unsigned> options, GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);

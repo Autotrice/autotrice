@@ -8,19 +8,17 @@
 // with a notice when it isn't. Generic over every card: it never reads a card name.
 
 #include "../defined_resolver.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
-#include "../server_gap_recorder.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
-
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
 #include <QHash>
 #include <QVariant>
@@ -31,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -274,8 +273,8 @@ public:
                                                                        rules::ReplacementSpec::ExploreEvent, &unknown)
                                    : 1;
             if (unknown) {
-                const QString reason = QStringLiteral("%1 changes how a creature explores; resolve it by hand")
-                                           .arg(nameOf(unknown));
+                const QString reason =
+                    QStringLiteral("%1 changes how a creature explores; resolve it by hand").arg(nameOf(unknown));
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
                 return reason;

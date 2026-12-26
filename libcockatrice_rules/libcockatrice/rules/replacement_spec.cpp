@@ -2710,9 +2710,9 @@ static ReplacementSpec::Kind parseEventBonus(const CardFace &face, const ScriptA
     return copy ? ReplacementSpec::CopySpellAmountLine : ReplacementSpec::ScryAmountLine;
 }
 
-/// `Event$ Proliferate | ValidPlayer$ You | ReplaceWith$ <DB$ ReplaceEffect | VarName$ Num | VarValue$ ReplaceCount$Num/Twice>`
-/// and `Event$ Explore | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
-/// on a permanent: the event happens twice. Any other form is not read.
+/// `Event$ Proliferate | ValidPlayer$ You | ReplaceWith$ <DB$ ReplaceEffect | VarName$ Num | VarValue$
+/// ReplaceCount$Num/Twice>` and `Event$ Explore | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <DB$ Explore |
+/// Defined$ ReplacedCard | Num$ 2>` on a permanent: the event happens twice. Any other form is not read.
 static bool parseRepeatEvent(const CardFace &face, const ScriptAbility &r, int &times)
 {
     const bool prolif = r.api == QLatin1String("Proliferate");
