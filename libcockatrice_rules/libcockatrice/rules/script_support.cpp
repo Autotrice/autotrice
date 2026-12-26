@@ -8573,6 +8573,35 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     return attributedZoneReasons(reasons);
 }
 
+bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    if (trigger.api != QLatin1String("ChangesZone") ||
+        trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+        trigger.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return false;
+    }
+    ScriptAbility link = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    bool clears = false;
+    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+        if (link.api != QLatin1String("Cleanup")) {
+            return false;
+        }
+        for (const auto &param : link.params) {
+            if (param.first == QLatin1String("ClearImprinted") && param.second.trimmed() == QLatin1String("True")) {
+                clears = true;
+            } else if (param.first != QLatin1String("SubAbility")) {
+                return false;
+            }
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return clears;
+        }
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
 bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)
 {
     return staticEntersCostOffer(face, trigger);

@@ -203,6 +203,12 @@ public:
         mayPlay = _mayPlay;
     }
 
+    /// T8-917: `ImprintOnHost$ True`: the stored permissions are the imprint of @p host.
+    void setImprintHost(Server_Card *host)
+    {
+        imprintHost = host;
+    }
+
     /// DRAFT-REMEMBER: the effect remembers the card @p source conjures; it does not exist until that effect has run.
     void setLateCards(const PlannedEffect *source)
     {
@@ -488,6 +494,10 @@ private:
                 g.cardZoneChanges = card->getZoneChanges();
                 g.effectHost = const_cast<Server_Card *>(source);
                 g.faceDownCard = card->getFaceDown();
+                if (imprintHost) {
+                    g.imprintHost = imprintHost;
+                    g.imprintHostChanges = imprintHost->getZoneChanges();
+                }
                 out.append(g);
             }
         }
@@ -496,6 +506,7 @@ private:
 
     Server_Game *game;
     EffectStatic entry;
+    Server_Card *imprintHost = nullptr; ///< `ImprintOnHost$ True`: the host the permissions are imprinted on
     QList<Server_Card *> cards;
     QList<Server_Card *> imprinted;
     QStringList watchedZones;
@@ -765,6 +776,19 @@ public:
         // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
         // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
+        // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
+        // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
+        // names the host, so its printed face is read by name.
+        if ((!source || !source->getZone() || !source->getZone()->getPlayer()) && !detachedParent &&
+            spec.imprintOnHost && ctx.caster && ctx.spell && !ctx.spell->getName().isEmpty()) {
+            departed.detachedSource = true;
+            departed.sourceName = ctx.spell->getName();
+            departed.sourceProviderId = ctx.spell->getProviderId();
+            departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourcePlayerId = ctx.caster->getPlayerId();
+            detachedParent = &departed;
+            source = nullptr;
+        }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
             ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
             spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
@@ -1353,6 +1377,11 @@ public:
         }
         const QStringList zones = zoneNamesOf(moved);
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
+        // A host that is gone by now (a token copy that ceased to exist) imprints nothing: no later trigger of it can
+        // end the permission, which is what Forge's imprint on a vanished card amounts to.
+        if (spec.imprintOnHost && ctx.sourcePermanent) {
+            effect->setImprintHost(ctx.sourcePermanent);
+        }
         effect->setStackable(spec.stackable);
         armEndStep(effect);
         effect->setImprinted(imprintCards);

@@ -31,6 +31,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_mutators.h"
+#include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
@@ -77,6 +78,8 @@ using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
 using effectsupport::snapshotCard;
+
+Q_DECLARE_METATYPE(serverrules::PlayPermission) // T8-917: an ended imprinted permission rides in its undo step
 
 namespace
 {
@@ -1710,6 +1713,45 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
     return {};
 }
 
+/// T8-917: `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile`. The Effects a host imprinted
+/// (`ImprintOnHost$ True`) are the stored permissions it made; exiling them ends those permissions. The undo step
+/// carries the whole book as it was, so undo puts back exactly what this took.
+class EndImprintedPermissionsEffect : public PlannedEffect
+{
+public:
+    EndImprintedPermissionsEffect(Server_Game *_game, Server_Card *_host) : game(_game), host(_host)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const QList<serverrules::PlayPermission> before = game->getPlayBook().snapshot();
+        QList<serverrules::PlayPermission> kept = before;
+        kept.removeIf([this](const serverrules::PlayPermission &g) {
+            return g.imprintHost == host && g.imprintHostChanges == host->getZoneChanges();
+        });
+        if (kept.size() == before.size()) {
+            return; // nothing imprinted: nothing ended, nothing to undo
+        }
+        game->getPlayBook().restore(kept);
+        QVariantList saved;
+        for (const serverrules::PlayPermission &g : before) {
+            saved.append(QVariant::fromValue(g));
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1;
+        step.cardId = host->getId();
+        step.data.insert(QStringLiteral("imprintedPermissions"), saved);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *host;
+};
+
 class ZoneHandler : public EffectHandler
 {
 public:
@@ -1865,6 +1907,15 @@ public:
     {
         if (ctx.remembered && ctx.remembered->pendingConjure) {
             return planDraftedMove(link, ctx);
+        }
+        if (link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted") &&
+            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+            // A host that is gone (a token copy that ceased to exist) holds no earlier permission to end.
+            if (ctx.sourcePermanent) {
+                out.effects.append(std::make_shared<EndImprintedPermissionsEffect>(ctx.game, ctx.sourcePermanent));
+            }
+            return {};
         }
         if (link.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True")) {
             return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
@@ -3915,6 +3966,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("imprintedPermissions"))) {
+            return {}; // the book is put back as it was; nothing on a card to check
+        }
         if (step.data.contains(QStringLiteral("exileLinkId"))) {
             return {}; // a link already returned or dropped leaves nothing to take back
         }
@@ -3962,6 +4016,14 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("imprintedPermissions"))) {
+            QList<serverrules::PlayPermission> saved;
+            for (const QVariant &each : step.data.value(QStringLiteral("imprintedPermissions")).toList()) {
+                saved.append(each.value<serverrules::PlayPermission>());
+            }
+            game->getPlayBook().restore(saved);
+            return;
+        }
         if (step.data.contains(QStringLiteral("exileLinkId"))) {
             game->removeEffectStaticById(step.data.value(QStringLiteral("exileLinkId")).toInt());
             return;
