@@ -33,7 +33,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -116,30 +118,48 @@ const char *kScripts[][2] = {
                     "SubAbility$ DBLose\n"
                     "SVar:DBLose:DB$ LoseLife | Defined$ Opponent.NotedForEveryone | LifeAmount$ 1\n"},
     // t8-977: each opponent picks Fame or Fortune (noting themselves), then the loop runs for the Fortune ones.
-    {"fortune_loop",
-     "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
-     "SubAbility$ DBLoop\n"
-     "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
-     "SpellDescription$ Fame\n"
-     "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
-     "SpellDescription$ Fortune\n"
-     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
-     "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
-     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"fortune_loop", "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
+                     "SubAbility$ DBLoop\n"
+                     "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
+                     "SpellDescription$ Fame\n"
+                     "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
+                     "SpellDescription$ Fortune\n"
+                     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
+                     "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
+                     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
+                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // t8-980: Imposing Grandeur's shape.
+    {"grandeur",
+     "Name:Test Grandeur\nManaCost:3 R\nTypes:Sorcery\n"
+     "A:SP$ GenericChoice | TempRemember$ Chooser | Defined$ Player | Choices$ Discard,No | "
+     "SubAbility$ DBGrandWheel\n"
+     "SVar:Discard:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Discard | "
+     "SpellDescription$ Discard your hand\n"
+     "SVar:No:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Keep | SpellDescription$ No\n"
+     "SVar:DBGrandWheel:DB$ RepeatEach | RepeatPlayers$ Player.NotedForDiscard | "
+     "RepeatSubAbility$ DBWheelDiscard | SubAbility$ DBClearNotes\n"
+     "SVar:DBWheelDiscard:DB$ Discard | Mode$ Hand | Defined$ Player.IsRemembered | "
+     "SubAbility$ DBWheelDraw\n"
+     "SVar:DBWheelDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered\n"
+     "SVar:DBClearNotes:DB$ Bookkeeping | ClearNotedCardsFor$ Discard\n"
+     "SVar:X:Count$ValidBattlefield,Command Card.IsCommander+RememberedPlayerOwn$GreatestCardManaCost\n"},
+    {"titan", "Name:Test Titan\nManaCost:3 R R\nTypes:Creature Giant\nPT:5/5\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
-                                "Test Fortune Loop"}) {
+                             "Test Fortune Loop", "Test Grandeur"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Titan", "main");
+    }
+    for (int i = 0; i < 27; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -260,8 +280,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, unsigned option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -409,4 +429,65 @@ TEST_F(NotedPlayersResolveTest, NoOneNotedMeansNoPassAndTheSubAbilityStillRuns)
     EXPECT_EQ(players[1]->getLifeTotal(), life1);
     EXPECT_EQ(players[2]->getLifeTotal(), life2);
     EXPECT_EQ(players[0]->getLifeTotal(), life0 + 1);
+}
+
+namespace
+{
+const char *kGrandeur =
+    "A:SP$ GenericChoice | TempRemember$ Chooser | Defined$ Player | Choices$ Discard,No | SubAbility$ DBGrandWheel\n"
+    "SVar:Discard:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Discard | "
+    "SpellDescription$ Discard your hand\n"
+    "SVar:No:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Keep | SpellDescription$ No\n"
+    "SVar:DBGrandWheel:DB$ RepeatEach | RepeatPlayers$ Player.NotedForDiscard | RepeatSubAbility$ DBWheelDiscard | "
+    "SubAbility$ DBClearNotes\n"
+    "SVar:DBWheelDiscard:DB$ Discard | Mode$ Hand | Defined$ Player.IsRemembered | SubAbility$ DBWheelDraw\n"
+    "SVar:DBWheelDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered\n"
+    "SVar:DBClearNotes:DB$ Bookkeeping | ClearNotedCardsFor$ Discard\n"
+    "SVar:X:Count$ValidBattlefield,Command Card.IsCommander+RememberedPlayerOwn$GreatestCardManaCost\n";
+} // namespace
+
+TEST(ImposingGrandeurSupportTest, TheWheelLoopIsNoLongerRefused)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Imposing Grandeur\nManaCost:3 R\nTypes:Sorcery\n") + QString::fromLatin1(kGrandeur));
+    QStringList all;
+    for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
+        all.append(a.reasons);
+    }
+    EXPECT_TRUE(all.isEmpty());
+}
+
+TEST_F(NotedPlayersResolveTest, TheDiscardChooserWheelsToTheirCommandersManaValueAndTheOtherKeepsTheirHand)
+{
+    startGame(true);
+    put(players[1], "Test Titan")->setCommander(true);
+    for (int i = 0; i < 3; ++i) {
+        put(players[1], "Test Bear", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 2; ++i) {
+        put(players[2], "Test Bear", ZoneNames::HAND);
+    }
+    Server_Card *spell = put(players[0], "Test Grandeur", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int gy1 = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_GT(hand1, 0);
+    ASSERT_NE(hand1, 5);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Everyone chooses in turn order from the caster: 0 = Discard, 1 = No.
+    for (const auto &[who, pick] : {std::pair{players[0], 1u}, std::pair{players[1], 0u}, std::pair{players[2], 1u}}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(game->getPendingResolve()->responderId, who->getPlayerId());
+        GameEventStorage picked;
+        ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 5) << "discarded the hand, drew the commander's MV";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), gy1 + hand1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
+    EXPECT_TRUE(noted("Discard").isEmpty()) << "the trailing clear dropped the notes";
 }
