@@ -73,6 +73,34 @@ bool trailingSubAbilityIsLoopBody(const ScriptAbility &link)
     return !trailing.isEmpty() && trailing == link.param(QStringLiteral("RepeatSubAbility")).trimmed();
 }
 
+bool chainProducesRemembered(const QString &start, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    QStringList todo{start.trimmed()};
+    while (!todo.isEmpty()) {
+        const QString name = todo.takeLast();
+        if (seen.contains(name) || !svars.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const ScriptAbility sub = ScriptAbility::parse(svars.value(name));
+        if (sub.api == QLatin1String("SetRemembered")) {
+            return true;
+        }
+        for (const auto &[key, value] : sub.params) {
+            if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Imprint")) ||
+                key == QLatin1String("SetRemembered")) {
+                return true;
+            }
+            const QString text = value.trimmed();
+            if (svars.contains(text)) {
+                todo << text;
+            }
+        }
+    }
+    return false;
+}
+
 bool playerLoopClearsRemembered(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     if (link.api != QLatin1String("RepeatEach") || !link.has(QStringLiteral("RepeatPlayers"))) {
@@ -1314,6 +1342,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (key == QLatin1String("TgtZone") && targetZonesSupported(link)) {
             continue;
         }
+        if (key == QLatin1String(kCharmModeFirst)) {
+            continue;
+        }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
         }
@@ -2037,7 +2068,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
         if (lastRead >= 0) {
-            if (!clearBeforeFirstRead && link.kind != QLatin1String("SP") && link.kind != QLatin1String("AB")) {
+            // t8-990: a Charm mode starts with nothing remembered when no sibling mode remembers anything.
+            if (!clearBeforeFirstRead && link.kind != QLatin1String("SP") && link.kind != QLatin1String("AB") &&
+                !link.has(QString::fromLatin1(kCharmModeFirst))) {
                 r << QStringLiteral("repeat:Remembered.stale");
             }
             if (lastClear <= lastRead) {

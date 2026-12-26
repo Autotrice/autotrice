@@ -53,6 +53,14 @@ bool trailingSubAbilityIsLoopBody(const ScriptAbility &link);
 /// a `Cleanup | ClearRemembered$ True` that nothing follows: once the loop is done no player is remembered any more.
 bool playerLoopClearsRemembered(const ScriptAbility &link, const QMap<QString, QString> &svars);
 
+/// t8-990: the marker the Charm check adds to a mode that is a `RepeatEach` when no sibling mode remembers or imprints
+/// anything: the mode's chain starts with an empty remembered set, so its first iteration is the chain's first link.
+inline constexpr const char *kCharmModeFirst = "__CharmModeFirst";
+
+/// t8-990: whether any svar reachable from @p start (through any param naming an svar) writes the remembered or
+/// imprinted set (`Remember*`, `Imprint*`, `SetRemembered`, `RememberObjects`).
+bool chainProducesRemembered(const QString &start, const QMap<QString, QString> &svars);
+
 /// t8-989: whether @p link reads the remembered PLAYERS and nothing else of the memory (`Defined$ Player.IsRemembered`,
 /// an amount of `Remembered$Amount`). With nobody remembered such a link does nothing (CR 121), so it follows a loop
 /// that cleared the memory as a no-op. A link that reads remembered cards is not one.
