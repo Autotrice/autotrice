@@ -3202,6 +3202,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
                 facts.combat.attackingPlayerKnown = true;
                 facts.combat.attackingPlayer = attack->defenderCardId < 0;
+                // `attackingBattle`: the attacked permanent's own types say whether it is a battle.
+                if (attack->defenderCardId < 0) {
+                    facts.combat.attackingBattleKnown = true;
+                } else if (Server_AbstractPlayer *defenderPlayer =
+                               card->getZone()->getPlayer()->getGame()->getPlayer(attack->defenderPlayerId)) {
+                    Server_CardZone *defenderTable = defenderPlayer->getZones().value(ZoneNames::TABLE);
+                    if (const Server_Card *defenderCard =
+                            defenderTable ? defenderTable->getCard(attack->defenderCardId) : nullptr) {
+                        const rules::CardFacts defenderFacts = factsOf(library, defenderCard, false);
+                        if (defenderFacts.typesKnown) {
+                            facts.combat.attackingBattleKnown = true;
+                            facts.combat.attackingBattle = defenderFacts.types.contains(QStringLiteral("Battle"));
+                        }
+                    }
+                }
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
