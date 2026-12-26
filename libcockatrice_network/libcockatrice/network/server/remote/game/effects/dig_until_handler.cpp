@@ -793,6 +793,14 @@ public:
         }
         if (!toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
+            // Found cards the dig puts onto a battlefield are still in the library while the chain is planned: say
+            // where they will be so a later link naming them (Goad Defined$ Imprinted) finds them there.
+            if (imprintFound && result.foundZone == QLatin1String(ZoneNames::TABLE) && !result.foundStays) {
+                Server_Player *enterer = result.taker ? result.taker : result.player;
+                for (Server_Card *found : movedCards) {
+                    ctx.remembered->enteringBattlefield.insert(found, enterer);
+                }
+            }
             // A spell has no permanent to keep the cards on: this resolve's memory is enough.
             if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                 ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
