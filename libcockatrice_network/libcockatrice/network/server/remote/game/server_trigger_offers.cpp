@@ -1923,6 +1923,7 @@ void offerTriggers(Server_Game *game,
                 // card this is (a delayed trigger's carried card, or the source itself).
                 context.turnPlayerIsRemembered = false;
                 context.turnPlayerControlsRemembered = false;
+                context.turnPlayerControlsRememberedCreature = false;
                 context.turnPlayerIsCardOwner = false;
                 if (event.turnPlayerId >= 0) {
                     if (const Server_Card *sourceCard = watcher.card.data()) {
@@ -1943,7 +1944,11 @@ void offerTriggers(Server_Game *game,
                             // `Player.controlsCard.IsRemembered`: the turn player controls a card the effect
                             // remembered (only the battlefield counts as controlling it).
                             for (const RememberedObject &held : entry.remembered) {
-                                const Server_Card *card = sameObject(held);
+                                // An effect's targeted card is not always a recorded object: the zone-change check of
+                                // rememberedObjectPresent covers both (control changes are not zone changes).
+                                const Server_Card *card = serverrules::rememberedObjectPresent(game, held)
+                                                              ? serverrules::rememberedCard(game, held)
+                                                              : nullptr;
                                 const Server_CardZone *zone = card ? card->getZone() : nullptr;
                                 if (!zone || !zone->getPlayer() ||
                                     zone->getPlayer()->getPlayerId() != event.turnPlayerId) {
@@ -1952,6 +1957,10 @@ void offerTriggers(Server_Game *game,
                                 context.turnPlayerIsCardOwner = true;
                                 if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
                                     context.turnPlayerControlsRemembered = true;
+                                    context.turnPlayerControlsRememberedCreature =
+                                        context.turnPlayerControlsRememberedCreature ||
+                                        serverrules::factsOf(*library, const_cast<Server_Card *>(card), true)
+                                            .types.contains(QStringLiteral("Creature"));
                                 }
                             }
                             break;
