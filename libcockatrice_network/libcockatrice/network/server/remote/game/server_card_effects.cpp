@@ -15574,9 +15574,9 @@ QString runResolveSegment(SegmentContext &seg,
             int drawnThisPass = 0;
             if (link.param(QStringLiteral("NumDmg")).trimmed().startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
                 const auto here = repeatPass.constFind(linkIndex);
-                Server_Player *drawer =
-                    here == repeatPass.constEnd() ? nullptr
-                                                  : seg.repeatPassPlayers.value(here->first).value(here->second, nullptr);
+                Server_Player *drawer = here == repeatPass.constEnd()
+                                            ? nullptr
+                                            : seg.repeatPassPlayers.value(here->first).value(here->second, nullptr);
                 if (!drawer) {
                     return QStringLiteral("this spell has no damage amount the server can read");
                 }

@@ -949,8 +949,7 @@ bool drawKeepsHistoryCount(const ScriptAbility &sub, const QMap<QString, QString
         bool number = false;
         const QString text = value.trimmed();
         text.toInt(&number);
-        counted = number || (svars.contains(text) &&
-                             svars.value(text).trimmed() == QLatin1String("Remembered$Amount"));
+        counted = number || (svars.contains(text) && svars.value(text).trimmed() == QLatin1String("Remembered$Amount"));
         if (!counted) {
             return false;
         }
@@ -2027,8 +2026,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     amount.link = linkIndex;
                     amount.key = key;
                     amount.condition = condition;
-                    if (amount.count && !condition && amount.round.isEmpty() &&
-                        amount.key == QLatin1String("NumDmg") && sub.api == QLatin1String("DealDamage") &&
+                    if (amount.count && !condition && amount.round.isEmpty() && amount.key == QLatin1String("NumDmg") &&
+                        sub.api == QLatin1String("DealDamage") &&
                         amount.stat.startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
                         for (const ScriptAbility &earlier : std::as_const(plan.chain)) {
                             amount.afterPassDraw = amount.afterPassDraw || drawKeepsHistoryCount(earlier, svars);
@@ -2190,8 +2189,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // not change what it records, so only the turn-history check below applies to it.
         // T8-991: a draw count read when its link is planned sees the pass's own draw, so only the history check
         // below judges it.
-        if (!amount.lastKnownList && !amount.afterPassDraw && linkfacts::conflicts(reads, iteration) &&
-            !scopedWrites) {
+        if (!amount.lastKnownList && !amount.afterPassDraw && linkfacts::conflicts(reads, iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes

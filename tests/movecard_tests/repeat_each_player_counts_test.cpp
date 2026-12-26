@@ -27,8 +27,8 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -188,8 +188,7 @@ const char *kScripts[][2] = {
 };
 
 /// Real scripts, loaded when FORGE_CARDSFOLDER is set; the tests that play them skip without it.
-const char *kRealScripts[] = {"v/vonas_hunger.txt", "z/zodiark_umbral_god.txt",
-                                "m/molten_psyche.txt"};
+const char *kRealScripts[] = {"v/vonas_hunger.txt", "z/zodiark_umbral_god.txt", "m/molten_psyche.txt"};
 
 QString realScript(const char *file)
 {
@@ -214,10 +213,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Creatures",  "Test Graves",    "Test Burn",          "Test Less",        "Test Cull",
-          "Test Turn",       "Test Wrath",     "Test Gain",          "Test Sac Grave",   "Test Owner Loop",
-          "Test Owner Card", "Test Blim",      "Test Ravager",       "Test Excruciator", "Test Tithe",
-          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",        "Test Famine",      "Test Plain Famine",
+         {"Test Creatures",  "Test Graves",    "Test Burn",           "Test Less",        "Test Cull",
+          "Test Turn",       "Test Wrath",     "Test Gain",           "Test Sac Grave",   "Test Owner Loop",
+          "Test Owner Card", "Test Blim",      "Test Ravager",        "Test Excruciator", "Test Tithe",
+          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",         "Test Famine",      "Test Plain Famine",
           "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God", "Molten Psyche"}) {
         deck.addCard(name, "main");
     }
