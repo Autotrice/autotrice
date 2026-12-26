@@ -1980,11 +1980,17 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
-        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
-        card->getDestroyOnZoneChange()) {
+        card->isOfferedTrigger() || !card->getCopyOf().isEmpty()) {
         return;
     }
-    const auto lookup = library->find(card->getName());
+    // A token made from a double-faced token script (an Incubator token) turns over like a card; any other token has
+    // no face to turn to.
+    const bool scriptToken = !card->getTokenScript().isEmpty();
+    if (!scriptToken && card->getDestroyOnZoneChange()) {
+        return;
+    }
+    const auto lookup = scriptToken ? rules::CardScriptLibrary::Lookup{library->findToken(card->getTokenScript())}
+                                    : library->find(card->getName());
     if (!lookup) {
         return;
     }

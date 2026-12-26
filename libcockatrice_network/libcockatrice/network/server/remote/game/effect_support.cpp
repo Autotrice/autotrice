@@ -6661,6 +6661,13 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             // D3: a once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
             // of a multi-card draw is drawn normally (CR 121.6: each card is a separate draw).
             const bool onceOnly = c.chain && c.chain->retiresEffect;
+            // CR 121.2: each draw from an empty library is replaced on its own, so a body that changes the board
+            // (returns a creature, may lose the game) cannot be planned once per card against the same graveyard.
+            if (drawLineIsLibraryEmptyCheck(c.line) && !c.wholeCount && count > 1 &&
+                !(c.chain && c.chain->body.api == QLatin1String("WinsGame"))) {
+                refuseBody(c);
+                return out;
+            }
             int drawnNormally = 0;
             for (int i = 0; i < count; i += step) {
                 if (skipFirst && i == 0) {
@@ -6860,7 +6867,12 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
         // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
-        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && !c.drawBody && totalLoseLife == 0) {
+        // CR 121.2: every draw past the end of the library is replaced on its own. Only a body that ends the game
+        // (WinsGame) is right to run once; any other body re-plans per draw against a changed board, so with more
+        // than one replaced draw it stays manual.
+        const bool runsOnce =
+            totalDraws - initialLibrarySize <= 1 || (c.chain && c.chain->body.api == QLatin1String("WinsGame"));
+        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && !c.drawBody && totalLoseLife == 0 && runsOnce) {
             if (initialLibrarySize > 0) {
                 out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
             }

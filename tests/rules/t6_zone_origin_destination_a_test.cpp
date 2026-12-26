@@ -103,11 +103,11 @@ TEST(T6ZoneOriginDestinationA, NoDefinedCardAndNoOriginStaysManual)
 
 TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
 {
-    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered, and moves to a
-    // destination other than exile.
+    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered or IsImprinted, and
+    // moves to a destination other than exile.
     EXPECT_TRUE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Card.IsRemembered"));
-    EXPECT_FALSE(supported(
+    EXPECT_TRUE(supported(
         "DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Land.YouOwn+IsImprinted"));
     EXPECT_FALSE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Exile | ChangeType$ Card.IsRemembered"));
