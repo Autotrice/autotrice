@@ -378,7 +378,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("ChooseFromDefined")) &&
         topFractionOfLibraryDivisor(ability.param(QStringLiteral("ChooseFromDefined"))) == 0 &&
         // The cards an earlier link remembered (the chosen pile of a TwoPiles): the pick is among those.
-        ability.param(QStringLiteral("ChooseFromDefined")).trimmed() != QLatin1String("Remembered")) {
+        (ability.param(QStringLiteral("ChooseFromDefined")).trimmed() != QLatin1String("Remembered") ||
+         // An EACH search under Remembered would search the whole library, not the remembered pile.
+         !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty())) {
         reasons.append(QStringLiteral("param:ChangeZone.ChooseFromDefined"));
     }
     reasons.append(reorderReasons(ability));

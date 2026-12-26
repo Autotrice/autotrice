@@ -4626,7 +4626,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
     // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
     if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice") ||
-         link.api == QLatin1String("Repeat")) &&
+         link.api == QLatin1String("Repeat") || link.api == QLatin1String("TwoPiles")) &&
         link.has(QStringLiteral("ConditionCheckSVar"))) {
         EffectPlanContext gateContext;
         gateContext.game = game;

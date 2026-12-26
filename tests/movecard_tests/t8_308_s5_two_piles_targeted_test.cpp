@@ -101,7 +101,7 @@ const char *kScripts[][2] = {
      "| "
      "NoReveal$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ GE10 | SubAbility$ DBTwoPiles\n"
      "SVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | Separator$ Targeted | FaceDown$ True | "
-     "ChosenPile$ DBHand | UnchosenPile$ DBExile\n"
+     "ConditionCheckSVar$ X | ConditionSVarCompare$ GE10 | ChosenPile$ DBHand | UnchosenPile$ DBExile\n"
      "SVar:DBHand:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | "
      "ChooseFromDefined$ Remembered | Mandatory$ True | Shuffle$ True\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Exile\n"
@@ -361,6 +361,36 @@ TEST_F(TwoPilesTargetedTest, UndoRestoresLibraryHandAndExile)
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
+TEST_F(TwoPilesTargetedTest, ALibraryUnderTenCardsResolvesAsANoOpInsteadOfRefusing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Portal", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer arc(0);
+    GameEventStorage aes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arc, aes), Response::RespOk);
+    int guard = 0;
+    while (zone(players[0], ZoneNames::DECK)->getCards().size() >= 9 && guard++ < 40) {
+        ASSERT_NE(put(players[0], "Test Bear", ZoneNames::EXILE), nullptr);
+    }
+    ASSERT_LT(zone(players[0], ZoneNames::DECK)->getCards().size(), 10);
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int exileBefore = zone(players[0], ZoneNames::EXILE)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), exileBefore);
+    EXPECT_EQ(notices(ges).indexOf(QStringLiteral("resolve it by hand")), -1);
+}
+
 TEST(T8308S5Support, PortalShapeIsSupportedAndOtherPoolsStayRefused)
 {
     auto reasonsOf = [](const QString &text) {
@@ -376,6 +406,10 @@ TEST(T8308S5Support, PortalShapeIsSupportedAndOtherPoolsStayRefused)
     QString other = portal;
     other.replace(QStringLiteral("ChooseFromDefined$ Remembered"), QStringLiteral("ChooseFromDefined$ Imprinted"));
     EXPECT_NE(reasonsOf(other).indexOf(QStringLiteral("param:ChangeZone.ChooseFromDefined")), -1);
+    // An EACH search can't honour ChooseFromDefined$ Remembered.
+    QString each = portal;
+    each.replace(QStringLiteral("ChangeType$ Card"), QStringLiteral("ChangeType$ EACH Land & Creature"));
+    EXPECT_NE(reasonsOf(each).indexOf(QStringLiteral("param:ChangeZone.ChooseFromDefined")), -1);
     // A Separator$ that names a target no earlier link took stays refused.
     QString noTarget = portal;
     noTarget.replace(QStringLiteral("ValidTgts$ Opponent | "), QString());
