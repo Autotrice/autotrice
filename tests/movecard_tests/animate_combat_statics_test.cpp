@@ -116,6 +116,11 @@ const char *kScripts[][2] = {
     {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GuardNoSac\n"
               "SVar:GuardNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Secondary$ True\n"},
+    {"spire", "Name:Test Spire\nManaCost:U R\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 1 | Types$ Elemental | "
+              "staticAbilities$ StFirst\n"
+              "SVar:StFirst:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | "
+              "Condition$ PlayerTurn\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
@@ -126,7 +131,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
         for (const char *name : {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac",
-                                 "Test Heist", "Test Guard", "Test Shield", "Test Doom"}) {
+                                 "Test Heist", "Test Guard", "Test Spire", "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }
@@ -467,3 +472,48 @@ TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeFollowsAGainControlInTheSam
 }
 
 } // namespace
+
+TEST_F(AnimateCombatStaticsTest, PlayerTurnKeywordParsesAndOtherConditionsStayRefused)
+{
+    const QMap<QString, QString> good = {
+        {"StFirst", "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn"}};
+    const auto parsed = rules::AnimateSpec::parse(
+        rules::ScriptAbility::parse("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 1 | "
+                                    "staticAbilities$ StFirst | Types$ Creature,Elemental"),
+        good);
+    EXPECT_TRUE(parsed.isSupported());
+    const QMap<QString, QString> bad = {
+        {"StFirst", "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ Hellbent"}};
+    EXPECT_FALSE(rules::AnimateSpec::parse(rules::ScriptAbility::parse("AB$ Animate | Defined$ Self | "
+                                                                       "staticAbilities$ StFirst"),
+                                           bad)
+                     .isSupported());
+}
+
+TEST_F(AnimateCombatStaticsTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndUndoes)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    ASSERT_GE(active, 0);
+    const int other = (active + 1) % 3;
+    Server_Card *mine = put(players[active], "Test Bear");
+    Server_Card *theirs = put(players[other], "Test Bear");
+    int power = 0, toughness = 0;
+    for (Server_Card *target : {mine, theirs}) {
+        Server_Card *card = put(players[0], "Test Spire", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], card, target), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], card, ges), Response::RespOk) << noticeText(ges).toStdString();
+    }
+    EXPECT_TRUE(game->eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "its controller's turn";
+    EXPECT_FALSE(game->eotKeywordsOf(other, theirs->getId()).contains("First Strike")) << "the opponent's turn";
+    for (auto [pid, card] : {std::pair<int, Server_Card *>{active, mine}, {other, theirs}}) {
+        ASSERT_TRUE(game->eotSetPtOf(pid, card->getId(), power, toughness)) << "the base P/T holds on both turns";
+        EXPECT_EQ(power, 5);
+        EXPECT_EQ(toughness, 1);
+    }
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(game->eotSetPtOf(other, theirs->getId(), power, toughness));
+    EXPECT_TRUE(game->eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "the first animation stays";
+}

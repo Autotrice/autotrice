@@ -3710,6 +3710,13 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
                     keywords.append(keyword);
                 }
             }
+            if (activePlayer == playerId) {
+                for (const QString &keyword : buff.controllerTurnKeywords) {
+                    if (!keywords.contains(keyword)) {
+                        keywords.append(keyword);
+                    }
+                }
+            }
         }
     }
     return keywords;

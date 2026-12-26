@@ -380,14 +380,15 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
 
-/// EndOfTurnBuff: every field (64).
+/// EndOfTurnBuff: every field (65).
 inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
            rsame(a.targetCard, b.targetCard) && rsame(a.targetZoneChanges, b.targetZoneChanges) &&
            rsame(a.recordedPlayerId, b.recordedPlayerId) && rsame(a.recordedCardId, b.recordedCardId) &&
            rsame(a.addPower, b.addPower) && rsame(a.addToughness, b.addToughness) &&
-           rsame(a.addKeywords, b.addKeywords) && rsame(a.removeKeywords, b.removeKeywords) &&
+           rsame(a.addKeywords, b.addKeywords) && rsame(a.controllerTurnKeywords, b.controllerTurnKeywords) &&
+           rsame(a.removeKeywords, b.removeKeywords) &&
            rsame(a.removeAllAbilities, b.removeAllAbilities) && rsame(a.removedAbilityIndex, b.removedAbilityIndex) &&
            rsame(a.revertCost, b.revertCost) && rsame(a.enchantKeywords, b.enchantKeywords) &&
            rsame(a.goadedBy, b.goadedBy) && rsame(a.detainedBy, b.detainedBy) &&
