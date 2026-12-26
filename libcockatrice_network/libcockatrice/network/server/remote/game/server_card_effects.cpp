@@ -5133,14 +5133,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
                                               one.api == QLatin1String("FlipCoin") ||
-                                              one.api == QLatin1String("GenericChoice");
+                                              one.api == QLatin1String("GenericChoice") ||
+                                              one.api == QLatin1String("RepeatEach");
                                    }) &&
                        std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
                            QSet<QString> seenBranches;
                            return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
                                   one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost")) ||
-                                  one.api == QLatin1String("RepeatEach") || one.api == QLatin1String("Repeat") ||
-                                  one.api == QLatin1String("Clash");
+                                  one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
                        });
             }
             if (!same && !late) {
@@ -11336,6 +11336,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             QList<rules::ScriptAbility> spliced;
+            std::unique_ptr<linkexpand::ExpansionState> lateExpansion;
             if (verdict == effectsupport::RepeatVerdict::Again && markerLink.has(QStringLiteral("__RepeatLate"))) {
                 // t8-818a: the next pass holds a coin, die or choice: it is expanded now, like the first, with the
                 // roll and question counters where the expansion left them and the SVars the plan has stored so far.
@@ -11366,8 +11367,10 @@ QString runResolveSegment(SegmentContext &seg,
                 if (lateState.halted) {
                     return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
                 }
-                if (!lateState.branchTags.isEmpty() || !lateState.repeatPass.isEmpty() ||
-                    !lateState.unlessSubRanges.isEmpty() || !lateState.unlessPayments.isEmpty()) {
+                // t8-818b: a nested RepeatEach's tables are carried over below; a branch, an unless range or a
+                // payment in a late pass is still not modelled.
+                if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
+                    !lateState.unlessPayments.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                       QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
                                       QStringLiteral("resolve"));
@@ -11380,6 +11383,7 @@ QString runResolveSegment(SegmentContext &seg,
                 seg.unlessQuestions = lateState.unlessQuestions;
                 choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
                 spliced = lateState.chain;
+                lateExpansion = std::make_unique<linkexpand::ExpansionState>(std::move(lateState));
                 rules::ScriptAbility again = markerLink;
                 again.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__RepeatAsk"); });
                 for (auto &pair : again.params) {
@@ -11421,6 +11425,49 @@ QString runResolveSegment(SegmentContext &seg,
                                             "resolve it by hand");
             }
             spliceAt(linkIndex, spliced, nullptr, 0);
+            if (lateExpansion) {
+                // t8-818b: the late pass was expanded from index 0, so each of its RepeatEach tables moves up by the
+                // marker's index, and its groups get ids above every group the segment already holds.
+                const linkexpand::ExpansionState &late = *lateExpansion;
+                int groupBase = 0;
+                const auto above = [&groupBase](int group) { groupBase = qMax(groupBase, group + 1); };
+                for (const auto &each : std::as_const(seg.repeatPass)) {
+                    above(each.first);
+                }
+                for (auto it = seg.repeatPassPlayers.cbegin(); it != seg.repeatPassPlayers.cend(); ++it) {
+                    above(it.key());
+                }
+                for (auto it = seg.repeatPassCards.cbegin(); it != seg.repeatPassCards.cend(); ++it) {
+                    above(it.key());
+                }
+                for (auto it = seg.repeatLoopGates.cbegin(); it != seg.repeatLoopGates.cend(); ++it) {
+                    above(it.key());
+                }
+                for (const int group : std::as_const(seg.repeatPassImprinted)) {
+                    above(group);
+                }
+                for (const int group : std::as_const(seg.repeatPassClear)) {
+                    above(group);
+                }
+                for (auto it = late.repeatPass.cbegin(); it != late.repeatPass.cend(); ++it) {
+                    seg.repeatPass.insert(linkIndex + it.key(), {it->first + groupBase, it->second});
+                }
+                for (auto it = late.repeatPassPlayers.cbegin(); it != late.repeatPassPlayers.cend(); ++it) {
+                    seg.repeatPassPlayers.insert(it.key() + groupBase, it.value());
+                }
+                for (auto it = late.repeatPassCards.cbegin(); it != late.repeatPassCards.cend(); ++it) {
+                    seg.repeatPassCards.insert(it.key() + groupBase, it.value());
+                }
+                for (auto it = late.repeatLoopGates.cbegin(); it != late.repeatLoopGates.cend(); ++it) {
+                    seg.repeatLoopGates.insert(it.key() + groupBase, it.value());
+                }
+                for (const int group : late.repeatPassImprinted) {
+                    seg.repeatPassImprinted.insert(group + groupBase);
+                }
+                for (const int group : late.repeatPassClear) {
+                    seg.repeatPassClear.insert(group + groupBase);
+                }
+            }
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
         }
