@@ -3167,7 +3167,7 @@ int playerPassLinks(const rules::CardFace &face,
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
         static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
         if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
-            rules::asksRememberedExileMove(inPass) || body.size() >= links.size()) {
+            rules::asksExiledCardMove(inPass) || body.size() >= links.size()) {
             return 0;
         }
         body.append(inPass.api);
@@ -3231,7 +3231,7 @@ bool pausableChain(const rules::CardFace &face,
         if (step.api == QLatin1String("Repeat")) {
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-                asksInPass = asksInPass || rules::asksRememberedExileMove(inPass);
+                asksInPass = asksInPass || rules::asksExiledCardMove(inPass);
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
             }
             asksInPass = asksInPass || rules::passAsks(step, face.svars);
@@ -3265,7 +3265,7 @@ bool pausableChain(const rules::CardFace &face,
                  !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
-                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksRememberedExileMove(inPass))) {
+                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksExiledCardMove(inPass))) {
                     return false;
                 }
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
@@ -7257,7 +7257,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
               // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
               (link.has(QStringLiteral("Controller")) &&
                link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-            rules::movesRememberedFromLibraryIf(link) || rules::asksRememberedExileMove(link) ||
+            rules::movesRememberedFromLibraryIf(link) || rules::asksExiledCardMove(link) ||
             // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
             rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
@@ -12221,6 +12221,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
+                // t8-980: a count left to the pass (the greatest commander mana value of the remembered player's own
+                // cards) reads who owns each permanent, which the plan only fills in when asked.
+                handlerContext.resolveCardOwners = groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty();
                 if (groupNow >= 0) {
                     passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
@@ -12301,7 +12304,26 @@ QString runResolveSegment(SegmentContext &seg,
             if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
                 verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
             } else if (passes > 0) {
-                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
+                // t8-988: a resumed segment that opens on the marker plans on the live board: the pass has run, so
+                // the stop is measured on the board it left. Anywhere else the pass is only planned.
+                const bool liveMarker = seg.isResume && steps.isEmpty();
+                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why, liveMarker);
+                // The pass pauses before an imprinted card's optional move (Tainted Pact's shape), so it is run pass
+                // by pass. Primal Surge's remembered move keeps its own planned stop.
+                bool pausedPass = false;
+                for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed();
+                     !key.isEmpty() && !pausedPass;) {
+                    const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+                    pausedPass = rules::asksImprintedExileMove(inPass);
+                    key = inPass.isValid() ? inPass.param(QStringLiteral("SubAbility")).trimmed() : QString();
+                }
+                if (verdict == effectsupport::RepeatVerdict::Refuse && pausedPass && allowPause && !steps.isEmpty()) {
+                    // t8-988: where the planned pass leaves its set can't be read yet (the caster's answer decides
+                    // it): the pass runs first, and the marker is measured when the resolve carries on here.
+                    pausedAtLink = linkIndex;
+                    pauseApiName = QStringLiteral("Repeat");
+                    break;
+                }
             } else {
                 why = QStringLiteral("repeat:Repeat.unspliced");
             }
@@ -12507,23 +12529,49 @@ QString runResolveSegment(SegmentContext &seg,
                 named =
                     effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
             }
-            if (!plan.amounts.isEmpty()) {
+            QList<rules::ScriptAbility> spliced;
+            QList<int> passOf;
+            QList<Server_Player *> passPlayers;
+            bool countRefused = false;
+            for (Server_Player *p : named) {
+                // t8-980: a per-pass count (Imposing Grandeur's commander mana value) is read for the pass player
+                // now; the rules side only lets through counts the pass's own links can't change.
+                const auto stat = [&](const QString &name) {
+                    int value = 0;
+                    if (!name.contains(QLatin1Char('$'))) {
+                        countRefused = true; // a hand/life stat is read where the pass is planned, not here
+                        return 0;
+                    }
+                    EffectPlanContext countContext;
+                    countContext.game = game;
+                    countContext.caster = caster;
+                    countContext.library = &library;
+                    countContext.spell = card;
+                    countContext.svars = !plan.countSvars.isEmpty() ? &plan.countSvars : &face.svars;
+                    countContext.resolveCardOwners = true;
+                    countContext.sourcePermanent = sourcePermanent;
+                    countContext.players = players;
+                    countContext.plannedAscend = spellAscends;
+                    countContext.targetPlayer = p;
+                    rules::ScriptAbility counted;
+                    counted.params.append({QStringLiteral("Amount"), name});
+                    if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
+                        countRefused = true;
+                    }
+                    return qMax(0, value);
+                };
+                for (const rules::ScriptAbility &eachLink : plan.instantiate(p->getPlayerId(), stat)) {
+                    spliced.append(eachLink);
+                    passOf.append(int(passPlayers.size()));
+                }
+                passPlayers.append(p);
+            }
+            if (countRefused) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                   QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.noted-amount"),
                                   QStringLiteral("resolve"));
                 return QStringLiteral("this repeats an effect with a per-player count, which the server can't plan "
                                       "yet; resolve it by hand");
-            }
-            QList<rules::ScriptAbility> spliced;
-            QList<int> passOf;
-            QList<Server_Player *> passPlayers;
-            for (Server_Player *p : named) {
-                for (const rules::ScriptAbility &eachLink :
-                     plan.instantiate(p->getPlayerId(), std::function<int(const QString &)>())) {
-                    spliced.append(eachLink);
-                    passOf.append(int(passPlayers.size()));
-                }
-                passPlayers.append(p);
             }
             if (spliced.size() > 64) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -13135,7 +13183,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         // Asked at plan time, the question would name a card no step has shown yet.
-        if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksRememberedExileMove(link)) {
+        if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksExiledCardMove(link)) {
             gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                               QStringLiteral("repeat:ask-no-pause"), QStringLiteral("resolve"));
             return QStringLiteral("you may only choose this once the card is shown, and the server can't stop here to "
@@ -13192,7 +13240,7 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
-            shouldPause = shouldPause || rules::asksRememberedExileMove(link); // ask once the card is shown
+            shouldPause = shouldPause || rules::asksExiledCardMove(link); // ask once the card is shown
             if (api == QLatin1String("WinsGame") && hasGate) {
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
                 // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.
