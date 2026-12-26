@@ -388,11 +388,10 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.recordedPlayerId, b.recordedPlayerId) && rsame(a.recordedCardId, b.recordedCardId) &&
            rsame(a.addPower, b.addPower) && rsame(a.addToughness, b.addToughness) &&
            rsame(a.addKeywords, b.addKeywords) && rsame(a.controllerTurnKeywords, b.controllerTurnKeywords) &&
-           rsame(a.removeKeywords, b.removeKeywords) &&
-           rsame(a.removeAllAbilities, b.removeAllAbilities) && rsame(a.removedAbilityIndex, b.removedAbilityIndex) &&
-           rsame(a.revertCost, b.revertCost) && rsame(a.enchantKeywords, b.enchantKeywords) &&
-           rsame(a.goadedBy, b.goadedBy) && rsame(a.detainedBy, b.detainedBy) &&
-           rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
+           rsame(a.removeKeywords, b.removeKeywords) && rsame(a.removeAllAbilities, b.removeAllAbilities) &&
+           rsame(a.removedAbilityIndex, b.removedAbilityIndex) && rsame(a.revertCost, b.revertCost) &&
+           rsame(a.enchantKeywords, b.enchantKeywords) && rsame(a.goadedBy, b.goadedBy) &&
+           rsame(a.detainedBy, b.detainedBy) && rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
            rsame(a.mustBlockAttackerCardId, b.mustBlockAttackerCardId) &&
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&

@@ -477,10 +477,10 @@ TEST_F(AnimateCombatStaticsTest, PlayerTurnKeywordParsesAndOtherConditionsStayRe
 {
     const QMap<QString, QString> good = {
         {"StFirst", "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn"}};
-    const auto parsed = rules::AnimateSpec::parse(
-        rules::ScriptAbility::parse("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 1 | "
-                                    "staticAbilities$ StFirst | Types$ Creature,Elemental"),
-        good);
+    const auto parsed =
+        rules::AnimateSpec::parse(rules::ScriptAbility::parse("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 1 | "
+                                                              "staticAbilities$ StFirst | Types$ Creature,Elemental"),
+                                  good);
     EXPECT_TRUE(parsed.isSupported());
     const QMap<QString, QString> bad = {
         {"StFirst", "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ Hellbent"}};
