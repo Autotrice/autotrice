@@ -2988,7 +2988,8 @@ bool pausableChain(const rules::CardFace &face,
                 for (; i < links.size() && links.at(i).api != QLatin1String("Repeat"); ++i) {
                     const QString &made = links.at(i).api;
                     if (!rules::plainInOptionalPass(made) && made != QLatin1String("RollDice") &&
-                        made != QLatin1String("StoreSVar") && made != QLatin1String("FlipCoin") && made != QLatin1String("GenericChoice")) {
+                        made != QLatin1String("StoreSVar") && made != QLatin1String("FlipCoin") &&
+                        made != QLatin1String("GenericChoice")) {
                         return false;
                     }
                 }
