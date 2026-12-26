@@ -9,11 +9,11 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
-#include "game/server_play_permissions.h"
 #include "server_test_helpers.h"
 
 #include <QList>
@@ -243,7 +243,6 @@ bool supported(const char *text)
     return !s.abilities.isEmpty();
 }
 
-
 const char *kFoes = "Name:Test Foes\nManaCost:1 G\nTypes:Creature Rogue\nPT:2/2\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Command | Destination$ Exile | "
                     "SubAbility$ DBCleanup\n"
@@ -261,8 +260,9 @@ TEST(T8917Support, ImprintOnHostEffectChainIsSupported)
 
 TEST(T8917Support, OtherCommandZoneMovesStayRefused)
 {
-    EXPECT_FALSE(supported("Name:T\nManaCost:1 G\nTypes:Creature Rogue\nPT:2/2\n"
-                           "A:AB$ ChangeZone | Cost$ 0 | Defined$ Remembered | Origin$ Command | Destination$ Exile\n"));
+    EXPECT_FALSE(
+        supported("Name:T\nManaCost:1 G\nTypes:Creature Rogue\nPT:2/2\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Defined$ Remembered | Origin$ Command | Destination$ Exile\n"));
     EXPECT_FALSE(supported("Name:T\nManaCost:1 G\nTypes:Creature Rogue\nPT:2/2\n"
                            "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Command | Destination$ Exile | "
                            "Imprint$ True\n"));
@@ -379,9 +379,9 @@ TEST_F(T8917Run, PermissionOnTheLatestCardStaysWhenTheHostLeaves)
     CardToMove move;
     move.set_card_id(foes->getId());
     GameEventStorage mv;
-    ASSERT_EQ(players[0]->moveCard(mv, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(mv, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_TRUE(mayPlay(a));
 }
 
