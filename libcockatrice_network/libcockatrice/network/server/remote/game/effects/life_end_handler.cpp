@@ -1087,7 +1087,53 @@ private:
                 return {};
             }
         }
-        const QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
+        QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
+        // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
+        // remembered), the others draw what they picked. A question still open stops the plan until it is answered.
+        QHash<const Server_Player *, int> pickedAmount;
+        if (link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True")) {
+            QList<Server_Player *> drawing;
+            for (Server_Player *p : drawersNow) {
+                if (!ctx.ask) {
+                    const QString why = QStringLiteral("this draw is up to a player the server can't ask; draw by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                PromptSpec howMany;
+                howMany.kind = PromptSpec::PickMode;
+                howMany.min = 1;
+                howMany.max = 1;
+                howMany.responderId = p->getPlayerId();
+                howMany.text = QStringLiteral("Draw up to %1 cards for %2").arg(amount).arg(nameOf(ctx.spell));
+                for (int n = 0; n <= amount; ++n) {
+                    howMany.options.append({QString::number(n), QString::number(n)});
+                }
+                QStringList howKeys;
+                if (!ctx.ask(howMany, howKeys)) {
+                    return {}; // the resolver reports the question and plans again with the answer
+                }
+                bool howOk = false;
+                const int picked = howKeys.value(0).toInt(&howOk);
+                if (!howOk || picked < 0 || picked > amount) {
+                    const QString why = QStringLiteral("the number chosen is not on offer; draw by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                if (picked > 0) {
+                    pickedAmount.insert(p, picked);
+                    drawing.append(p);
+                }
+            }
+            drawersNow = drawing;
+            if (drawersNow.isEmpty()) {
+                if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
+                    ctx.remembered->produced = true; // "nobody drew" still remembers an empty set
+                }
+                return {};
+            }
+        }
         for (Server_Player *p : drawersNow) {
             // Earlier links' cards are still in the library here, but count as drawn for this one.
             effectsupport::DrawCheckContext check;
@@ -1096,7 +1142,7 @@ private:
             check.drawnThisTurnDelta = drawnEarlier;
             check.librarySizeDelta = ctx.libraryTaken ? -ctx.libraryTaken->value(p) : 0;
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-                ctx.game, *ctx.library, p, amount, check, effectsupport::DrawBodies::Allow);
+                ctx.game, *ctx.library, p, pickedAmount.value(p, amount), check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
