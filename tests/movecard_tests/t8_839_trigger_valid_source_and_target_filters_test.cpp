@@ -19,7 +19,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -103,6 +107,10 @@ const char *kScripts[][2] = {
     {"backup", "Name:Test Backup\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
                "T:Mode$ BecomesTarget | ValidTarget$ Creature.YouCtrl | ValidSource$ Ability.Backup | "
                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"kaust", "Name:Test Kaust\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
+              "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl+turnedFaceUpThisTurn | ValidTarget$ Player | "
+              "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"maze", "Name:Test Maze\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
@@ -119,6 +127,7 @@ std::string makeDeck()
                      : i < 16 ? "Test Backup"
                      : i < 20 ? "Test Maze"
                      : i < 25 ? "Test Bear"
+                     : i < 27 ? "Test Kaust"
                               : "Test Bolt",
                      "main");
     }
@@ -342,6 +351,65 @@ TEST_F(TriggerValidSourceTest, BackupAbilityStaysManual)
     activated->setOfferedAbility(0, host);
     ASSERT_EQ(arrow(game, players[1], activated, players[0], bear), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0) << "no fact names a backup ability, so the trigger is never offered";
+}
+
+/// Player 0 attacks player 1 with @p attacker, unblocked, up to the combat damage.
+void attackAndDeal(Server_Game *game, Server_Player *p0, Server_Player *p1, Server_Card *attacker)
+{
+    game->setActivePhase(5); // declare attackers
+    attacker->setPT("2/2");
+    ResponseContainer rc(0);
+    Command_DeclareAttacker attack;
+    attack.set_card_id(attacker->getId());
+    attack.set_defender_player_id(p1->getPlayerId());
+    attack.set_defender_card_id(-1);
+    GameEventStorage ges;
+    ASSERT_EQ(p0->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(p0->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    game->setActivePhase(6); // declare blockers
+    confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+    ASSERT_EQ(p1->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    Command_DealCombatDamage damage;
+    GameEventStorage dealt;
+    ASSERT_EQ(p0->cmdDealCombatDamage(damage, rc, dealt), Response::RespOk);
+    dealt.sendToGame(game);
+}
+
+Response::ResponseCode flipUp(Server_Player *p, Server_Card *card)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_face_down(false);
+    cmd->set_pay_cost(false);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return p->processGameCommand(command, rc, ges);
+}
+
+TEST_F(TriggerValidSourceTest, TurnedFaceUpThisTurnSourceDealsCombatDamage)
+{
+    startGame();
+    Server_Card *kaust = put(players[0], "Test Kaust");
+    Server_Card *plain = put(players[0], "Test Bear");
+    ASSERT_TRUE(kaust && plain);
+    attackAndDeal(game, players[0], players[1], plain);
+    EXPECT_EQ(offerCount(players[0]), 0) << "a creature never turned face up does not match";
+}
+
+TEST_F(TriggerValidSourceTest, TurnedFaceUpThisTurnCreatureOffers)
+{
+    startGame();
+    Server_Card *kaust = put(players[0], "Test Kaust");
+    Server_Card *morph = put(players[0], "Test Bear");
+    ASSERT_TRUE(kaust && morph);
+    morph->setFaceDown(true);
+    ASSERT_EQ(flipUp(players[0], morph), Response::RespOk);
+    attackAndDeal(game, players[0], players[1], morph);
+    EXPECT_EQ(offerCount(players[0]), 1) << "a creature turned face up this turn dealt combat damage";
 }
 
 } // namespace

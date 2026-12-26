@@ -3257,6 +3257,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                    : -1;
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
+            facts.turnedFaceUpKnown = true;
+            facts.turnedFaceUp =
+                history && history->turnedFaceUp.contains(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.blockedThisTurnKnown = true;
             facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
             // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
