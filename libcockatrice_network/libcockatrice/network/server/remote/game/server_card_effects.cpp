@@ -1147,17 +1147,19 @@ struct DestructionSave
 };
 
 /// Reads every replacement that would save @p card from destruction. @p allowRegenerate is false for a destruction
-/// that says "can't be regenerated": that stops regeneration only, never Umbra armor.
+/// that says "can't be regenerated": that stops regeneration only, never Umbra armor. @p byEffect is false for lethal
+/// damage and deathtouch: a shield counter only replaces destruction by an effect (CR 122.1c).
 DestructionSave destructionSave(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Player *controller,
                                 const Server_Card *card,
-                                bool allowRegenerate)
+                                bool allowRegenerate,
+                                bool byEffect = true)
 {
     DestructionSave save;
     const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
     const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
-    const bool shielded = card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    const bool shielded = byEffect && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
     if (umbras.size() + (regenerate ? 1 : 0) + (shielded ? 1 : 0) > 1) {
         save.kind = DestructionSave::Ambiguous;
         save.reason =
@@ -17293,7 +17295,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
-                               destructionSave(game, library, damageController.value(creature), creature, true);
+                               destructionSave(game, library, damageController.value(creature), creature, true, false);
                            save.kind == DestructionSave::Ambiguous) {
                     return save.reason;
                 } else if (save.kind == DestructionSave::Umbra) {
@@ -17303,12 +17305,6 @@ QString runResolveSegment(SegmentContext &seg,
                     regenerating.insert(creature);
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
-                } else if (save.kind == DestructionSave::Shield) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
-                    }
-                    regenerating.insert(creature);
-                    regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
                     if (regenerating.contains(creature)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
@@ -21254,17 +21250,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it is indestructible")});
             continue;
         }
-        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true);
+        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true, false);
         if (save.kind == DestructionSave::Ambiguous) {
             flags.append({m.card, save.reason});
             continue;
         }
         if (save.kind == DestructionSave::Regenerate) {
             regenerated.append(m);
-            continue;
-        }
-        if (save.kind == DestructionSave::Shield) {
-            flags.append({m.card, QStringLiteral("it has a shield counter; adjust by hand")});
             continue;
         }
         if (save.kind == DestructionSave::Umbra) {

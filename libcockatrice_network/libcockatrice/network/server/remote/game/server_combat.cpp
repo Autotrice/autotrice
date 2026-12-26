@@ -4125,6 +4125,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
     QHash<int, Server_Card *> sourceCards;
     QHash<int, Server_Card *> victimCards;
+    // CR 122.1c: the damage of the step is one event, so one shield counter prevents all of it that a permanent would
+    // be dealt. These have had their counter taken off by an earlier assignment.
+    QSet<const Server_Card *> shieldCounterUsed;
     for (int i = 0; i < plan.assignment_size(); ++i) {
         const CombatAssignment &a = plan.assignment(i);
         sourceCards.insert(i, tableCard(game, a.source_player_id(), a.source_card_id()));
@@ -4240,6 +4243,14 @@ QString CombatResolver::deal(Server_Player *dealer,
                 preventedTotal += a.amount();
                 continue;
             }
+            if (!reflectFirst && victimCard && shieldCounterUsed.contains(victimCard) &&
+                !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true,
+                                                      victimCard)) {
+                effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(),
+                                                     QStringLiteral("shield counter"));
+                preventedTotal += a.amount();
+                continue;
+            }
             // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines and the victim's prevention shield
             // are ordered together (F2-2): the shield counts as one more prevention, so it comes off before any
             // doubling.
@@ -4273,8 +4284,16 @@ QString CombatResolver::deal(Server_Player *dealer,
                 amount = 0;
             }
             if (shieldUsed > 0) {
+                const auto shieldCounters = [&] {
+                    return victimCard ? victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield")))
+                                      : 0;
+                };
+                const int before = shieldCounters();
                 preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
                                                                    game->getActivePlayer(), source, &library, true);
+                if (shieldCounters() < before) {
+                    shieldCounterUsed.insert(victimCard);
+                }
             }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.
