@@ -97,6 +97,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Split second)", K::Read);
     add(R"(Prototype)", K::Read);
     add(R"(Offspring)", K::Read);
+    add(R"(Reflect)", K::Read);
     add(R"(Mentor)", K::Read);
     add(R"(Vanishing)", K::Read);
     add(R"(Strive)", K::Read);

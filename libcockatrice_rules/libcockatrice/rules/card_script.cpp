@@ -2246,6 +2246,36 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // REFLECT: "as this enters, each opponent may pay the cost; when they do, they create a token copy of it that lacks
+    // this ability". Read as an enter trigger whose copy is made only when an opponent pays (UnlessSwitched), the token
+    // losing Reflect. A token never reflects again (the copy's own enter would otherwise ask again).
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("ReflectCopy"))) {
+            continue;
+        }
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            if (!line.startsWith(QLatin1String("Reflect:"))) {
+                continue;
+            }
+            const QString cost = line.mid(8).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                break;
+            }
+            const ScriptAbility link = ScriptAbility::parse(
+                QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | RemoveKeywords$ Reflect | "
+                               "UnlessCost$ %1 | UnlessPayer$ Player.Opponent | UnlessSwitched$ True")
+                    .arg(cost));
+            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+                break;
+            }
+            face.svars.insert(QStringLiteral("ReflectCopy"), abilityText(link));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                               "Card.Self+nonToken | Execute$ ReflectCopy | TriggerDescription$ Reflect")));
+            break;
+        }
+    }
     // KW-GRAVESTORM (CR 702.69a): `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
     // graveyard from the battlefield this turn". Storm's SpellCast trigger with the count read from this turn's moves
     // (read when the trigger resolves, so a permanent that dies in response to the trigger adds a copy too).
