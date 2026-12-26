@@ -57,7 +57,8 @@ struct Context
     // Copied into the std::function; equivalent, as the caller's lambda captures by reference and still updates
     // seg.answersUsed.
     std::function<bool(const PromptSpec &, QStringList &)> ask;
-    /// SpliceAt of the planner, with every argument given. The caller's 4-argument call relies on keepAt defaulting to 0.
+    /// SpliceAt of the planner, with every argument given. The caller's 4-argument call relies on keepAt defaulting to
+    /// 0.
     std::function<void(int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf, int group)>
         spliceAt;
     /// Appends the planned step that pays an unless cost.
