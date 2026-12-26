@@ -897,8 +897,7 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
             return false;
         }
-        static const QSet<QString> chooseKeys = {"Defined", "ETB",        "Type",
-                                                 "AILogic", "SubAbility", "SpellDescription"};
+        static const QSet<QString> chooseKeys = {"Defined", "ETB", "Type", "AILogic", "SubAbility", "SpellDescription"};
         out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
         out.svar = svar;
         if (!onlyKeys(body, chooseKeys)) {

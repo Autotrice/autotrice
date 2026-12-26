@@ -216,8 +216,8 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
-        for (const char *name :
-             {"Test Bear", "Test Elf", "Test Shifter", "Test Forest", "Test Goblin", "Test Banner", "Test Banner Draw"}) {
+        for (const char *name : {"Test Bear", "Test Elf", "Test Shifter", "Test Forest", "Test Goblin", "Test Banner",
+                                 "Test Banner Draw"}) {
             deck.addCard(name, "main");
         }
     }
