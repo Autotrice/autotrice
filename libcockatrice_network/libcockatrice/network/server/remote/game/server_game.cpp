@@ -1357,6 +1357,9 @@ void Server_Game::resetRulesForNewGame()
     // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
     // untap and held-hop holds, combat advance, stack bookkeeping, resolve depths, effect offers, saga bookkeeping,
     // the token batch and the command journal.
+    // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
+    // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
+    // record and the published resolve ids.
     // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
     // nextResolveRecordId), the gap recorder and the replay bookkeeping.
     rules->enterPrompts.clear();
@@ -1384,7 +1387,32 @@ void Server_Game::resetRulesForNewGame()
     rules->tokenBatch = 1;
     journal.clear();
     activePlayer = -1;
+    activePhase = -1;
     turnNumber = 0;
+    rules->handSizeHold = -1;
+    rules->handSizeHoldLimit = -1;
+    rules->cleanupTriggerHold = -1;
+    rules->autoDrawTurn = -1;
+    rules->passedMoments.clear();
+    rules->effectsNextMoment = 0;
+    rules->controlNextMoment = 0;
+    rules->upkeepMarks.clear();
+    rules->sentSpliceOffers.clear();
+    rules->spliceOfferSent = false;
+    rules->spliceOfferHidden = false;
+    rules->currentTurnIsExtra = false;
+    rules->startingExtraTurn = false;
+    rules->startingExtraTurnSkipUntap = false;
+    rules->startingExtraTurnDelayed.reset();
+    rules->endStepHandled = false;
+    rules->offeredPhasesThisTurn = 0;
+    rules->stopsNotifiedThisTurn = 0;
+    rules->mainTwoEndedThisTurn = false;
+    rules->beginChainHeld = false;
+    rules->turnStartPending = false;
+    serverUntapTurn = -1;
+    serverUntapKeptTapped.clear();
+    rules->publishedResolveIds.clear();
     dayTime = DayTime::Neither;
     startingPlayerId = -1;
     turnsTaken.clear();

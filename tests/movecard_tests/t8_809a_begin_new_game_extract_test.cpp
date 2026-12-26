@@ -124,7 +124,7 @@ protected:
                           .startingLifeTotal = 20,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = true,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -207,4 +207,18 @@ TEST_F(BeginNewGameTest, ResetClearsTurnDirectionAndPlayPermissions)
 
     EXPECT_FALSE(game->isTurnOrderReversed());
     EXPECT_TRUE(game->getPlayBook().allCastKeywords().isEmpty());
+}
+
+TEST_F(BeginNewGameTest, ResetClearsTheHandSizeHoldAndPhaseOfTheGameBefore)
+{
+    const int active = game->getActivePlayer();
+    GameEventStorage ges;
+    players[active]->drawCards(ges, 9);
+    game->nextTurn();
+    ASSERT_EQ(game->handSizeHeldPlayer(), active);
+
+    game->beginNewGame(nullptr);
+
+    EXPECT_EQ(game->handSizeHeldPlayer(), -1);
+    EXPECT_EQ(game->getTurnNumber(), 1);
 }
