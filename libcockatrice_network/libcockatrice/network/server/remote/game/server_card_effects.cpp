@@ -1911,6 +1911,32 @@ void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOv
     min = qMin(min, max);
 }
 
+/// CR 601.2c: a target count that counts the corrupted opponents (`TargetMax$ OneEach` with
+/// `PlayerCountOpponents$HasPropertyIsCorrupted`) is fixed as the spell is cast. Answered from the cast-time snapshot
+/// (the players the spell's own `Static$ True` cast line remembered with `RememberObjects$ Opponent.IsCorrupted`),
+/// never from the board at resolve. Unset for any other amount, a spell with no snapshot, or a trigger or ability.
+std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
+                                            const rules::ScriptAbility &link,
+                                            const QString &key,
+                                            const QMap<QString, QString> &svars)
+{
+    if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility() || !spell->isRememberedKnown()) {
+        return std::nullopt;
+    }
+    const std::optional<QString> set = rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
+    if (set != QLatin1String("Opponents")) {
+        return std::nullopt;
+    }
+    bool snapshotted = false;
+    for (const QString &line : svars) {
+        const rules::ScriptAbility each = rules::ScriptAbility::parse(line);
+        snapshotted = snapshotted || (each.api == QLatin1String("Bookkeeping") &&
+                                      rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed())
+                                              .kind == rules::PlayerSpec::Kind::IsCorrupted);
+    }
+    return snapshotted ? std::optional<int>(spell->getRememberedPlayers().size()) : std::nullopt;
+}
+
 bool hasComputableX(const QMap<QString, QString> &svars)
 {
     return svars.contains(QStringLiteral("X")) &&
@@ -8610,7 +8636,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rangeContext.players = players;
                     rangeContext.plannedAscend = spellAscends;
                     int computed = 0;
-                    if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
+                    const std::optional<int> atCast = castCorruptedTargetCount(card, link, key, expandedSvars);
+                    if (atCast) {
+                        computed = *atCast;
+                    } else if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
                         return QStringLiteral("can't work out how many targets this spell takes (%1$ %2); "
                                               "resolve it by hand")
                             .arg(key, text);
@@ -8883,7 +8912,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
-                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
                                    "remove arrows")
@@ -18562,7 +18591,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         int maxTargets = bounds.max;
         for (const QString &key : bounds.amounts) {
             int computed = 0;
-            if (effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+            const std::optional<int> atCast = castCorruptedTargetCount(spell, link, key, svarsFace->svars);
+            if (atCast || effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+                computed = atCast.value_or(computed);
                 (key == QLatin1String("TargetMax") ? maxTargets : minTargets) = qMax(0, computed);
             }
         }

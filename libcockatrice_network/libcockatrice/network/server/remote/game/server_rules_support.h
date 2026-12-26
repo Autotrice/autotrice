@@ -484,6 +484,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
 /// tokens).
 int countControlledPermanents(const Server_Player *player);
 
+/// Corrupted: @p player has three or more poison counters, read on the live board.
+bool controllerIsCorrupted(const Server_Player *player);
+
 /// Whether @p player controls more lands than @p you (the source's controller), counted on the live battlefield with
 /// the types the permanents have now (granted ones included). Unset when a count can't be read: no library, or a
 /// permanent whose types are hidden (face-down) or mutable (a type-changing static). Callers answer Unknown then, and
