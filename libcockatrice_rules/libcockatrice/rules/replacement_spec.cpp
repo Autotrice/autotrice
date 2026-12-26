@@ -1608,8 +1608,10 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     } else if (change.has(QStringLiteral("LibraryPosition"))) {
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
     }
-    if (out.optional != out.effectDiscardOnly ||
-        (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
+    // Optional: only Library of Leng's shape. A mandatory effect-only discard line is read only when it enters the
+    // card.
+    if (out.optional ? (!out.effectDiscardOnly || dest != QLatin1String("Library") || out.libraryPosition != 0)
+                     : (out.effectDiscardOnly && !out.enterBattlefield)) {
         out.reasons.append(QStringLiteral("param.Optional")); // other optional lines: the player's choice is not asked
     }
 
