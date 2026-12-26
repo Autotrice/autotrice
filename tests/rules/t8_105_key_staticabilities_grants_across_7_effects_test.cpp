@@ -79,7 +79,8 @@ TEST(T8105, SelfLiveCountBuffIsReadAndPlayPermissionGrantsStayManual)
                             "Creature,Artifact | staticAbilities$ Static\n"
                             "SVar:Static:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
                             "SVar:X:Count$Valid Artifact.YouCtrl\n")
-                     .join(QLatin1Char(',')).contains(QLatin1String("grants:staticAbilities")));
+                     .join(QLatin1Char(','))
+                     .contains(QLatin1String("grants:staticAbilities")));
     // Nog: a graveyard land-play permission the buff would host: the server does not read MayPlay from a buff.
     EXPECT_TRUE(grantRefused(
         reasonsOf("AB$ Animate | Cost$ 3 | Defined$ Self | staticAbilities$ PlayLands | Duration$ Permanent",
