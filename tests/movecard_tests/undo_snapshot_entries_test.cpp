@@ -23,6 +23,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -115,6 +116,7 @@ const char *kScripts[][2] = {
     {"slay", "Name:Test Slay\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"horn", "Name:Test Horn\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -128,6 +130,7 @@ std::string makeDeck()
     deck.addCard("Test Slay", "main");
     deck.addCard("Test Slay", "main");
     deck.addCard("Test Altar", "main");
+    deck.addCard("Test Horn", "main");
     for (int i = 0; i < 60; ++i) {
         deck.addCard("Test Meadow", "main");
     }
@@ -291,6 +294,21 @@ protected:
         tap->set_ability_index(0);
         tap->set_sacrifice_card_id(creature->getId());
         return command;
+    }
+
+    static GameCommand activateCommand(const Server_Card *card)
+    {
+        GameCommand command;
+        auto *activate = command.MutableExtension(Command_ActivateAbility::ext);
+        activate->set_card_id(card->getId());
+        activate->set_ability_index(0);
+        activate->set_pay_cost(true);
+        return command;
+    }
+
+    static int stackSize(const Server_Player *player)
+    {
+        return int(player->getZones().value(ZoneNames::STACK)->getCards().size());
     }
 
     static GameCommand undoManaCommand()
@@ -868,6 +886,142 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATokenIsRefusedWhileItIsSacrificedForManaA
     ASSERT_EQ(cards.size(), 2);
     EXPECT_EQ(undo(p), Response::RespOk);
     expectSame(before);
+}
+
+/// #3713: the undo of the cast would take the ability off the stack, and its payment could not be undone any more.
+TEST_F(UndoSnapshotEntriesTest, UndoOfACastIsRefusedWhileAPaidAbilityWaitsAboveIt)
+{
+    Server_Player *p = active();
+    Server_Card *horn = put(p, "Test Horn", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    const int entriesBefore = entries();
+    ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(stackSize(p), 2);
+    ASSERT_EQ(entries(), entriesBefore) << "a paid activation makes no entry";
+    const QStringList activated = dump();
+
+    EXPECT_NE(undo(p), Response::RespOk);
+    expectSame(activated);
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    EXPECT_EQ(stackSize(p), 2) << "the ability stays, but it is no longer paid for";
+    ASSERT_EQ(undo(p), Response::RespOk);
+    expectSame(before);
+}
+
+/// The undo of a cast leaves another player's stack alone, so their paid ability doesn't stop it.
+TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsThePaidAbilityOfAnotherPlayer)
+{
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    ASSERT_EQ(run(other, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(stackSize(other), 1);
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(stackSize(p), 0);
+    EXPECT_EQ(stackSize(other), 1);
+    EXPECT_EQ(run(other, undoManaCommand()), Response::RespOk);
+}
+
+/// #3713: the cast after the ability knows of it, but the rewind goes back to before it.
+TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedOverAPaidAbilityThatALaterCastKnows)
+{
+    Server_Player *p = active();
+    Server_Card *horn = put(p, "Test Horn", ZoneNames::TABLE);
+    Server_Card *first = put(p, "Test Gain1", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Gain1", ZoneNames::HAND);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk); // so that no keyframe fits
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, first)), Response::RespOk);
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, second)), Response::RespOk);
+    ASSERT_EQ(stackSize(p), 3);
+    const QStringList all = dump();
+
+    EXPECT_NE(undo(p, firstId), Response::RespOk);
+    expectSame(all);
+    // The order that the refusal names works.
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_EQ(stackSize(p), 2);
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    ASSERT_EQ(undo(p, firstId), Response::RespOk);
+    expectSame(before);
+}
+
+/// #3713: an arrow from the ability names it too, without a change to the stack.
+TEST_F(UndoSnapshotEntriesTest, ARewindOverAnArrowFromAPaidAbilityNamesTheRightOrder)
+{
+    Server_Player *p = active();
+    Server_Card *horn = put(p, "Test Horn", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : p->getZones().value(ZoneNames::STACK)->getCards()) {
+        ability = card == spell ? ability : card;
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(run(p, aimCommand(p, ability, bear)), Response::RespOk);
+    ASSERT_EQ(run(p, aimCommand(p, ability, horn)), Response::RespOk);
+    const int index = game->findResolveRecord(firstId);
+    ASSERT_GT(entries(), index + 1);
+
+    const QString why = undoentries::paidAbilityInTheWay(game, index, p->getPlayerId());
+    EXPECT_TRUE(why.contains(QStringLiteral("one at a time"))) << why.toStdString();
+    EXPECT_NE(undo(p, firstId), Response::RespOk);
+    while (entries() > index + 1) {
+        ASSERT_EQ(undo(p), Response::RespOk);
+    }
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(stackSize(p), 0);
+}
+
+/// #3713: a rewind to a keyframe restores every player's stack.
+TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPaidAbilityWaits)
+{
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    undoentries::captureKeyframe(game);
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    const int first = newest().id;
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(run(other, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(stackSize(other), 1);
+    const QStringList activated = dump();
+
+    EXPECT_NE(undo(p, first), Response::RespOk);
+    expectSame(activated);
+    ASSERT_EQ(run(other, undoManaCommand()), Response::RespOk);
+    ASSERT_EQ(undo(p, first), Response::RespOk);
+    expectSame(before);
+}
+
+/// Without a keyframe the entries go one by one, and these leave the other player's stack alone.
+TEST_F(UndoSnapshotEntriesTest, ARewindWithoutAKeyframeKeepsThePaidAbilityOfAnotherPlayer)
+{
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    const int second = newest().id;
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(run(other, activateCommand(horn)), Response::RespOk);
+
+    ASSERT_EQ(undo(p, second), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(stackSize(other), 1);
+    EXPECT_EQ(run(other, undoManaCommand()), Response::RespOk);
 }
 
 /// The entry changed the card and restores no zone.

@@ -345,6 +345,8 @@ public:
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     /// Whether the newest mana action came after number @p serial and Undo mana would take it back now.
     [[nodiscard]] bool canUndoManaSince(int serial);
+    /// Whether a payment for the spell or ability @p spellId is in the mana history.
+    [[nodiscard]] bool hasPaymentFor(int spellId) const;
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;
