@@ -291,7 +291,7 @@ TEST_P(RealScriptParse, ReportsWhatStillBlocksIt)
 INSTANTIATE_TEST_SUITE_P(T8676,
                          RealScriptParse,
                          ::testing::Values(SliceCard{"b/break_the_spell.txt", ""},
-                                           SliceCard{"c/crimestopper_sprite.txt", "defined:CastSA>Collected"},
+                                           SliceCard{"c/crimestopper_sprite.txt", ""},
                                            SliceCard{"d/demonic_junker.txt", ""},
                                            SliceCard{"f/foundry_helix.txt", ""},
                                            SliceCard{"h/hellish_sideswipe.txt", ""},
