@@ -55,6 +55,24 @@ public:
         return {kFamily};
     }
 
+    /// `ParentTarget` is the player the earlier targeted link chose (ctx.parentTargets), not this link's own target
+    /// (ctx.targetPlayer, which the shared resolver reads); every other word goes through the shared resolver.
+    static QString resolveNamed(const QString &word, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+    {
+        if (word == QLatin1String("ParentTarget")) {
+            for (const EffectTarget &each : ctx.parentTargets) {
+                if (each.player) {
+                    out.append(each.player);
+                }
+            }
+            if (out.size() != 1) {
+                return QStringLiteral("ParentTarget needs one player chosen by an earlier link");
+            }
+            return {};
+        }
+        return definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, out);
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (!ctx.caster) {
@@ -64,8 +82,7 @@ public:
         // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
         QList<Server_Player *> subjects;
         if (link.has(QStringLiteral("Defined"))) {
-            if (const QString reason = definedresolver::resolvePlayers(
-                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, subjects);
+            if (const QString reason = resolveNamed(link.param(QStringLiteral("Defined")).trimmed(), ctx, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -78,8 +95,8 @@ public:
         Server_Player *controller = ctx.caster;
         if (link.has(QStringLiteral("Controller"))) {
             QList<Server_Player *> controllers;
-            if (const QString reason = definedresolver::resolvePlayers(
-                    rules::PlayerSpec::parse(link.param(QStringLiteral("Controller")).trimmed()), ctx, controllers);
+            if (const QString reason =
+                    resolveNamed(link.param(QStringLiteral("Controller")).trimmed(), ctx, controllers);
                 !reason.isEmpty()) {
                 return reason;
             }

@@ -108,8 +108,24 @@ QStringList checkControlPlayer(const ScriptAbility &ability, bool)
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.reasons;
-    // T8-724b: `Defined$ Targeted|Player.Chosen|You` and `Controller$ Player.Chosen|ParentTarget|You` are read by the
-    // resolve side (control_player_handler.cpp); ControlSpec::parse already lists any other word.
+    // T8-724b: only `Defined$ Targeted|Player.Chosen|You` and `Controller$ Player.Chosen|ParentTarget|You` are read by
+    // the resolve side (control_player_handler.cpp). ControlSpec::parse lists the words that are no player reference
+    // at all; every other reference word is listed here. A word that needs the chain (a target, a chosen player) gets
+    // a `defined:ControlPlayer.` reason that script_support settles once the chain supplies it.
+    const auto judge = [&reasons](const QString &word, const QStringList &allowed, const char *what) {
+        if (word.isEmpty() || word == QLatin1String("You")) {
+            return;
+        }
+        if (!allowed.contains(word)) {
+            if (isSinglePlayerRef(word)) {
+                reasons.append(QStringLiteral("controlPlayer:") + QLatin1String(what) + QLatin1Char(':') + word);
+            }
+            return;
+        }
+        reasons.append(QStringLiteral("defined:ControlPlayer.") + word);
+    };
+    judge(spec.defined, {QStringLiteral("Targeted"), QStringLiteral("Player.Chosen")}, "defined");
+    judge(spec.newController, {QStringLiteral("Player.Chosen"), QStringLiteral("ParentTarget")}, "controller");
     reasons.append(QStringLiteral("controlPlayer:no-client"));
     reasons.removeDuplicates();
     return reasons;

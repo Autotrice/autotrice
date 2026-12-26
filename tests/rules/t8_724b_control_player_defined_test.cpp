@@ -40,12 +40,11 @@ TEST(T8ControlPlayerDefined, ChosenControllerOnTargetedPlayerIsRead)
 
 TEST(T8ControlPlayerDefined, DefinedPlayerWithParentTargetControllerIsRead)
 {
-    EXPECT_EQ(faceReasons(QStringLiteral(
-                  "A:SP$ ControlPlayer | ValidTgts$ Player | SubAbility$ DB\n"
-                  "SVar:DB:DB$ ControlPlayer | Defined$ Targeted | Controller$ ParentTarget\n")),
+    EXPECT_EQ(faceReasons(QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | SubAbility$ DB\n"
+                                         "SVar:DB:DB$ ControlPlayer | Defined$ Targeted | Controller$ ParentTarget\n")),
               kHold);
-    EXPECT_EQ(faceReasons(QStringLiteral("A:SP$ ControlPlayer | Defined$ You | Controller$ Player.Chosen\n")).contains(
-                  QStringLiteral("defined:You")),
+    EXPECT_EQ(faceReasons(QStringLiteral("A:SP$ ControlPlayer | Defined$ You | Controller$ Player.Chosen\n"))
+                  .contains(QStringLiteral("defined:You")),
               false);
 }
 
@@ -56,4 +55,35 @@ TEST(T8ControlPlayerDefined, UnreadWordsKeepTheirReason)
     const QStringList controller =
         faceReasons(QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | Controller$ Bogus\n"));
     EXPECT_TRUE(controller.contains(QStringLiteral("newController:Bogus")));
+}
+
+TEST(T8ControlPlayerDefined, OnlyTheListedWordsAreRead)
+{
+    // Player words the shared resolver knows but this handler does not list stay manual.
+    for (const char *word : {"TriggeredPlayer", "TargetedPlayer", "ChosenPlayer", "EnchantedPlayer"}) {
+        EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ ControlPlayer | Defined$ %1\n").arg(QLatin1String(word)))
+                        .contains(QStringLiteral("controlPlayer:defined:%1").arg(QLatin1String(word))))
+            << word;
+        EXPECT_TRUE(
+            faceReasons(
+                QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | Controller$ %1\n").arg(QLatin1String(word)))
+                .contains(QStringLiteral("controlPlayer:controller:%1").arg(QLatin1String(word))))
+            << word;
+    }
+}
+
+TEST(T8ControlPlayerDefined, ChainWordsNeedTheChainToSupplyThem)
+{
+    // No earlier targeting link / ChoosePlayer: the words have nothing to read.
+    EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ ControlPlayer | Defined$ Targeted\n"))
+                    .contains(QStringLiteral("defined:ControlPlayer.Targeted")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | Controller$ ParentTarget\n"))
+                    .contains(QStringLiteral("defined:ControlPlayer.ParentTarget")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | Controller$ Player.Chosen\n"))
+                    .contains(QStringLiteral("defined:ControlPlayer.Player.Chosen")));
+    // A targeting link that is itself the parent's: ParentTarget beside an own ValidTgts$ is its own target.
+    EXPECT_TRUE(
+        faceReasons(QStringLiteral("A:SP$ ControlPlayer | ValidTgts$ Player | SubAbility$ DB\n"
+                                   "SVar:DB:DB$ ControlPlayer | ValidTgts$ Player | Controller$ ParentTarget\n"))
+            .contains(QStringLiteral("defined:ControlPlayer.ParentTarget")));
 }
