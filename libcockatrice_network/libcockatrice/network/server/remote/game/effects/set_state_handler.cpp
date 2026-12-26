@@ -1050,10 +1050,10 @@ private:
         }
         const rules::CardFacts &discarded = paid->first();
         static const QList<std::array<const char *, 3>> kColors = {{"WHITE", "White", "Plains"},
-                                                                    {"BLUE", "Blue", "Island"},
-                                                                    {"BLACK", "Black", "Swamp"},
-                                                                    {"RED", "Red", "Mountain"},
-                                                                    {"GREEN", "Green", "Forest"}};
+                                                                   {"BLUE", "Blue", "Island"},
+                                                                   {"BLACK", "Black", "Swamp"},
+                                                                   {"RED", "Red", "Mountain"},
+                                                                   {"GREEN", "Green", "Forest"}};
         QStringList faceNames;
         QList<int> candidates;
         for (int i = 0; i < script.faces.size(); ++i) {
