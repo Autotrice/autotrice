@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -52,4 +53,34 @@ TEST(T8789MasterDamageMap, MemoryFromAnotherProducerStaysManual)
         memory = memory || a.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory"));
     }
     EXPECT_TRUE(memory);
+}
+
+namespace
+{
+RepeatEachPlan wolfPlan(bool useImprinted)
+{
+    const QMap<QString, QString> svars{
+        {"WolfStrike", "DB$ DealDamage | DamageSource$ Imprinted | NumDmg$ X | Defined$ ParentTarget"},
+        {"X", "Imprinted$CardPower"}};
+    return RepeatEachPlan::parse(
+        ScriptAbility::parse(
+            QString("DB$ RepeatEach | %1RepeatCards$ Creature.Wolf+YouCtrl | RepeatSubAbility$ WolfStrike")
+                .arg(useImprinted ? "UseImprinted$ True | " : "")),
+        svars);
+}
+} // namespace
+
+TEST(T8789MasterDamageMap, ImprintedCardPowerIsBakedPerCard)
+{
+    const RepeatEachPlan plan = wolfPlan(true);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    ASSERT_EQ(plan.amounts.size(), 1);
+    EXPECT_TRUE(plan.amounts.first().card);
+    EXPECT_EQ(plan.amounts.first().stat, QStringLiteral("CardPower"));
+    EXPECT_EQ(plan.amounts.first().key, QStringLiteral("NumDmg"));
+}
+
+TEST(T8789MasterDamageMap, ImprintedAmountWithoutUseImprintedRefuses)
+{
+    EXPECT_FALSE(wolfPlan(false).isSupported());
 }

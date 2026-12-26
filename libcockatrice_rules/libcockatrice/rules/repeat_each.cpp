@@ -1095,11 +1095,14 @@ bool namesEveryLandingZone(const QStringList &zones)
 
 /// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards
 /// is on, read when its iteration is planned.
-bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
+bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out, bool imprinted)
 {
-    static const QRegularExpression shape(
+    // Under `UseImprinted$ True` the pass imprints the iteration card, so `Imprinted$CardPower` reads that same card.
+    static const QRegularExpression remembered(
         QStringLiteral("^(?:Count\\$)?Remembered\\$(CardPower|CardToughness|CardManaCost)$"));
-    const QRegularExpressionMatch m = shape.match(text.trimmed());
+    static const QRegularExpression imprint(
+        QStringLiteral("^(?:Count\\$)?Imprinted\\$(CardPower|CardToughness|CardManaCost)$"));
+    const QRegularExpressionMatch m = (imprinted ? imprint : remembered).match(text.trimmed());
     if (!m.hasMatch()) {
         return false;
     }
@@ -1646,6 +1649,23 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (value.contains(QLatin1String("Remembered"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 } else if (svars.contains(value.trimmed()) &&
+                           svars.value(value.trimmed()).contains(QLatin1String("Imprinted")) &&
+                           !svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
+                    // An SVar reading the imprinted card: only the pass's own imprint (UseImprinted$ True) is the
+                    // iteration card; otherwise it is the source's own imprinted cards, which the plan cannot bake.
+                    Amount amount;
+                    if (plan.useImprinted && plan.deferred && !plan.cardStats) {
+                        // A deferred pass without per-card stats reads the amount while it runs (the pass imprints the
+                        // iteration card), as it always has.
+                    } else if (plan.useImprinted && takesCountAmount(sub.api, key) &&
+                               parseCardAmount(svars.value(value.trimmed()), amount, true)) {
+                        amount.link = linkIndex;
+                        amount.key = key;
+                        plan.amounts.append(amount);
+                    } else {
+                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    }
+                } else if (svars.contains(value.trimmed()) &&
                            svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                     Amount amount;
                     // T8-011: the shared amount table decides which keys read a per-iteration amount, so every API
@@ -1657,7 +1677,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     const QString amountText = svars.value(value.trimmed());
                     const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
                                           CountExpr::parseAmount(value, svars).isSupported();
-                    if (!takesCountAmount(sub.api, key) || !parseCardAmount(amountText, amount)) {
+                    if (!takesCountAmount(sub.api, key) || !parseCardAmount(amountText, amount, false)) {
                         if (!deferred) {
                             r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                         } else {
