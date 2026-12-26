@@ -1824,6 +1824,10 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     if (restriction.defenderMask == R::OtherPlayer && ability.has(QStringLiteral("Secondary"))) {
                         continue;
                     }
+                    // "attack you if able" asks nothing of your own creatures (Taunt aimed at yourself).
+                    if (restriction.defenderMask == R::ControllerPlayer && controllerId == activePlayer) {
+                        continue;
+                    }
                     for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {
                         if (candidatePlayer->getPlayerId() != activePlayer) {
                             continue;
