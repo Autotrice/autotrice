@@ -1,3 +1,4 @@
+// Scope: Invoke the Ancients only; the other cards are queued as t8-826b/c/d.
 // Picked up by the tests/movecard_tests *_test.cpp glob (develop removed test-list.cmake in #3694).
 /** @file t8_826_putcounter_kind_and_shared_keys_test.cpp
  *  @brief t8-826 PutCounter kind keys: `CounterTypePerDefined$` (each defined permanent gets its own pick from
