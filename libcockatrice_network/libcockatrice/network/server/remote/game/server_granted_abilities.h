@@ -92,7 +92,8 @@ public:
     [[nodiscard]] QList<GrantedStatic> ofEntering(const Server_Card *entering,
                                                   const rules::CardFacts &facts,
                                                   const Server_Player *controller,
-                                                  int ownerId) const;
+                                                  int ownerId,
+                                                  const QSet<const Server_Card *> &enteringSet = {}) const;
 
 private:
     struct Grantor

@@ -4062,8 +4062,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
         // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
         // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
+        const StaticGrants grants(game, library, false, false, false, false, true);
         {
-            const StaticGrants grants(game, library, false, false, false, false, true);
             if (!grants.empty()) {
                 for (Server_Player *holderPlayer : live) {
                     Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
@@ -4073,14 +4073,23 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                             continue;
                         }
                         for (const GrantedStatic &granted : grants.of(holder)) {
-                            if (!granted.face || !granted.ability.isValid()) {
-                                continue;
+                            if (!granted.face || !granted.ability.isValid() ||
+                                (granted.grantor && enteringSet.contains(granted.grantor))) {
+                                continue; // a grantor entering together with this card is not there yet (CR 614.12)
                             }
                             const rules::ReplacementSpec &grantedSpec =
                                 rules::cachedReplacementSpec(*granted.face, granted.ability);
                             if (grantedSpec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
                                 !grantedSpec.rememberedCounters.battlefieldHeld) {
                                 continue;
+                            }
+                            if (!grantedSpec.rememberedCounters.needsRemembered) {
+                                // A line that cannot apply to this card needs no ability-loss answer.
+                                const rules::CardFacts judged = holderFactsForLookahead(
+                                    lookahead, library, controller, holderPlayer, card, holder);
+                                if (grantedSpec.rememberedCounters.validCard.matches(judged) == rules::Match::No) {
+                                    continue;
+                                }
                             }
                             const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, enteringSet);
                             if (granted.uncertain || holderLoss.kind != AbilityLossKind::None ||
@@ -4338,9 +4347,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
         // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
         {
-            const StaticGrants grants(game, library, false, false, false, false, true);
             for (const GrantedStatic &granted :
-                 grants.ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId())) {
+                 grants.ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
                 if (!granted.face || !granted.ability.isValid()) {
                     continue;
                 }

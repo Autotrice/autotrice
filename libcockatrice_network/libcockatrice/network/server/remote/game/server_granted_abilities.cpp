@@ -288,7 +288,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
                                               const rules::CardFacts &facts,
                                               const Server_Player *controller,
-                                              int ownerId) const
+                                              int ownerId,
+                                              const QSet<const Server_Card *> &enteringSet) const
 {
     QList<GrantedStatic> result;
     if (grantors.isEmpty() || !replacementLines || entering->getFaceDown()) {
@@ -296,8 +297,8 @@ QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
     }
     ContinuousWalk walk(game, library, entering);
     for (const Grantor &grantor : grantors) {
-        if (grantor.source == entering) {
-            continue; // a permanent grants nothing before it is on the battlefield
+        if (grantor.source == entering || enteringSet.contains(grantor.source)) {
+            continue; // a permanent grants nothing before it is on the battlefield (CR 614.12), nor does a batchmate
         }
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
         bool uncertain = grantor.uncertain;
