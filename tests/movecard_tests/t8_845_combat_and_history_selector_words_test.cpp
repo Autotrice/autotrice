@@ -1,0 +1,68 @@
+/** @file t8_845_combat_and_history_selector_words_test.cpp
+ *  @brief T8-845: combat and history selector words read by the trigger parser. Made-up scripts.
+ *  @ingroup Tests
+ */
+
+#include <QString>
+#include <QStringList>
+#include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+QStringList reasonsOfText(const char *text)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(text));
+    QStringList out;
+    for (const rules::CardFace &face : script.faces) {
+        const rules::FaceSupport support = rules::checkSupport(face);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out += a.reasons;
+        }
+        out += support.vetoReasons;
+    }
+    out.removeDuplicates();
+    return out;
+}
+
+} // namespace
+
+TEST(T8845CombatHistoryWords, DiscardOfTheSacrificedCreaturesColoursIsReadable)
+{
+    const QStringList reasons = reasonsOfText(
+        "Name:Mind Extraction\n"
+        "ManaCost:2 B\n"
+        "Types:Sorcery\n"
+        "A:SP$ Discard | Cost$ 2 B Sac<1/Creature> | ValidTgts$ Player | DiscardValid$ Card.SharesColorWith Sacrificed | Mode$ RevealDiscardAll | SpellDescription$ Target player reveals their hand and discards all cards of each of the sacrificed creature's colors.\n"
+        );
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+}
+
+TEST(T8845CombatHistoryWords, SharesColorWithSacrificedReadsTheSacrificedColours)
+{
+    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Card.SharesColorWith Sacrificed"));
+    ASSERT_TRUE(selector.isSupported());
+
+    rules::CardFacts card;
+    card.colorsKnown = true;
+    card.colors = {QStringLiteral("Black")};
+    // Nothing filled yet: unknown, never a firm answer.
+    EXPECT_EQ(selector.matches(card), rules::Match::Unknown);
+
+    card.sacrificedRef.colors.known = true;
+    card.sacrificedRef.colors.colors = {QStringLiteral("Black"), QStringLiteral("Red")};
+    EXPECT_EQ(selector.matches(card), rules::Match::Yes);
+
+    card.sacrificedRef.colors.colors = {QStringLiteral("Green")};
+    EXPECT_EQ(selector.matches(card), rules::Match::No);
+
+    // A colourless sacrificed card shares no colour with anything.
+    card.sacrificedRef.colors.colors.clear();
+    EXPECT_EQ(selector.matches(card), rules::Match::No);
+}
