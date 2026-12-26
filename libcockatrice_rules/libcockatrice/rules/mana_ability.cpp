@@ -1517,7 +1517,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
 
 std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &trigger)
 {
-    if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
+    const bool manaAdded = trigger.api == QLatin1String("ManaAdded");
+    if (trigger.kind != QLatin1String("Mode") || (trigger.api != QLatin1String("TapsForMana") && !manaAdded)) {
         return std::nullopt;
     }
     ScriptAbility effect = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
@@ -1540,7 +1541,25 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
     }
     ManaBonus bonus;
     static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static", "Produced"};
+    // Mode$ ManaAdded is the same event with Forge's other names: ValidSource$ is the permanent (ValidCard$), Player$
+    // who got the mana (Activator$), and ValidSA$ must name a mana ability, which is the only thing the tap path adds
+    // mana through. A `SpellAbility.!ManaAbility` twin (a non-mana ability adding mana) has no path here.
+    static const QSet<QString> addedAllowed = {"ValidSource", "Player"};
+    const QString validText = trigger.param(manaAdded ? QStringLiteral("ValidSource") : QStringLiteral("ValidCard"));
+    if (manaAdded && trigger.has(QStringLiteral("ValidCard"))) {
+        bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:ValidCard"));
+    }
+    if (manaAdded && trigger.has(QStringLiteral("Activator"))) {
+        bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:Activator"));
+    }
+    if (manaAdded && trigger.has(QStringLiteral("ValidSA")) &&
+        trigger.param(QStringLiteral("ValidSA")).trimmed() != QLatin1String("SpellAbility.ManaAbility")) {
+        bonus.unsupported << QStringLiteral("valid-sa:") + trigger.param(QStringLiteral("ValidSA")).trimmed();
+    }
     for (const auto &param : trigger.params) {
+        if (manaAdded && (addedAllowed.contains(param.first) || param.first == QLatin1String("ValidSA"))) {
+            continue;
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first) && param.first != QLatin1String("CheckDefinedPlayer")) {
             bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
@@ -1560,8 +1579,9 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
             bonus.unsupported << QStringLiteral("produced:") + triggerProduced;
         }
     }
-    const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
-    if (trigger.has(QStringLiteral("Activator")) && activator != QLatin1String("You")) {
+    const QString activatorKey = manaAdded ? QStringLiteral("Player") : QStringLiteral("Activator");
+    const QString activator = trigger.param(activatorKey).trimmed();
+    if (trigger.has(activatorKey) && activator != QLatin1String("You")) {
         bonus.unsupported << QStringLiteral("activator:") + activator;
     }
     bonus.activatorYou = activator == QLatin1String("You");
@@ -1590,7 +1610,7 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
             bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:CheckDefinedPlayer"));
         }
     }
-    bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
+    bonus.valid = ValidSelector::parse(validText);
     for (const QString &part : bonus.valid.unsupported) {
         bonus.unsupported << QStringLiteral("valid:") + part;
     }
@@ -1614,7 +1634,7 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
         // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
         if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
             !(defined == QLatin1String("You") &&
-              (bonus.activatorYou || everyAlternativeYouCtrl(trigger.param(QStringLiteral("ValidCard")))))) {
+              (bonus.activatorYou || everyAlternativeYouCtrl(validText)))) {
             bonus.unsupported << QStringLiteral("defined:") + defined;
         }
         bonus.reflectProduced = true;
@@ -1713,6 +1733,9 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
 
 std::optional<ManaBonus> effectManaBonusOf(const CardFace &face, const ScriptAbility &trigger)
 {
+    if (trigger.api != QLatin1String("TapsForMana")) {
+        return std::nullopt; // the Effect path runs TapsForMana lines only
+    }
     std::optional<ManaBonus> bonus = manaBonusOf(face, trigger);
     if (!bonus) {
         return bonus;
