@@ -20,6 +20,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
@@ -114,6 +115,12 @@ const char *kScripts[][2] = {
                   "A:SP$ Planeswalk | Optional$ True | SubAbility$ DBChaos\n"
                   "SVar:DBChaos:DB$ ChaosEnsues | SubAbility$ DBGain\n"
                   "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"planevote",
+     "Name:Test Planar Vote\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos | SubAbility$ DBGain\n"
+     "SVar:DBPlaneswalk:DB$ Planeswalk | Optional$ True | SpellDescription$ Planeswalk\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -131,6 +138,7 @@ std::string makeDeck()
     deck.addCard("Test Result Spell", "main");
     deck.addCard("Test Planar Spell", "main");
     deck.addCard("Test Planewalk Spell", "main");
+    deck.addCard("Test Planar Vote", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -242,6 +250,33 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Answers the pending vote prompt with @p option, as its responder.
+    Response::ResponseCode vote(unsigned option, GameEventStorage &ges)
+    {
+        const auto *pending = game->getPendingResolve();
+        if (!pending) {
+            return Response::RespContextError;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        return game->getPlayers().value(pending->responderId)->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// The chat lines said in @p ges.
+    static QStringList saysIn(const GameEventStorage &ges)
+    {
+        QStringList says;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameSay::ext)) {
+                says.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+            }
+        }
+        return says;
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -346,6 +381,33 @@ TEST_F(DiceCoinsTest, PlaneswalkAndChaosEnsuesAreLoggedNoOpsAndTheChainStillRuns
     EXPECT_TRUE(says.contains(QStringLiteral("Test Planewalk Spell: chaos ensues, but no plane is face up")))
         << says.join('|').toStdString();
     EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+// Path of the Animist's shape: a Vote over Planeswalk and ChaosEnsues. Neither branch asks a "may", the winner logs,
+// and the chain after the vote still runs.
+TEST_F(DiceCoinsTest, VoteBetweenPlaneswalkAndChaosEnsuesLogsTheChosenBranch)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ ChaosEnsues | Optional$ True")), QStringList{});
+    for (int winner = 0; winner < 2; ++winner) {
+        startGame();
+        const int before = players[0]->getLifeTotal();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], put(players[0], "Test Planar Vote", ZoneNames::STACK), ges), Response::RespOk);
+        // Three voters: two for the winner, one for the other branch.
+        for (const unsigned option : {unsigned(winner), unsigned(winner), unsigned(1 - winner)}) {
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(vote(option, ges), Response::RespOk);
+        }
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << "no \"may\" question follows the vote";
+        const QStringList says = saysIn(ges);
+        const QString line = winner == 0
+                                 ? QStringLiteral("Test Planar Vote: would planeswalk, but there is no planar deck")
+                                 : QStringLiteral("Test Planar Vote: chaos ensues, but no plane is face up");
+        EXPECT_TRUE(says.contains(line)) << says.join('|').toStdString();
+        EXPECT_EQ(players[0]->getLifeTotal(), before + 3) << "the SubAbility after the vote ran";
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)

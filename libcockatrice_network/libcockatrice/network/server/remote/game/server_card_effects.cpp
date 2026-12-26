@@ -7213,8 +7213,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
             !link.has(QStringLiteral("UnlessTriggerCost")) &&
             !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
-            // Planeswalk is a logged no-op without a planar deck: nothing to opt out of, so no question is asked.
-            link.api != QLatin1String("Planeswalk") &&
+            // Planeswalk and ChaosEnsues are logged no-ops without a planar deck: nothing to opt out of, so no
+            // question is asked.
+            link.api != QLatin1String("Planeswalk") && link.api != QLatin1String("ChaosEnsues") &&
             // GRAVE-EACH: the "may" is each pick, which can take none and is asked when the cards are known.
             !rules::picksOneOfEachFromGraveyard(link) &&
             // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
