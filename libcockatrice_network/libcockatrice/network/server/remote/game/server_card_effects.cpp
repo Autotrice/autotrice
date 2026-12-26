@@ -11,6 +11,7 @@
 #include "effects/entering_amount.h"
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
+#include "effects/late_repeat.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -12206,202 +12207,37 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
-            // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
-            // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
-            const rules::ScriptAbility markerLink = supportedLinks.at(linkIndex);
-            const int passes = markerLink.param(QStringLiteral("__RepeatPass")).toInt();
-            const int links = markerLink.param(QStringLiteral("__RepeatLinks")).toInt();
-            QString why;
-            effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
-            const bool optional = rules::isOptionalRepeat(markerLink);
-            // a fixed-count Repeat whose pass asks an optional discard: paused at the marker like an optional one,
-            // but nobody is asked whether to go on
-            const bool silent = !optional && rules::passAsks(markerLink, face.svars);
-            optionalRepeatSeen = optionalRepeatSeen || optional || silent;
-            if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
-                verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
-            } else if (passes > 0) {
-                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
-            } else {
-                why = QStringLiteral("repeat:Repeat.unspliced");
-            }
-            if (optional && verdict == effectsupport::RepeatVerdict::Again &&
-                passes >= effectsupport::kMaxOptionalPasses) {
-                verdict = effectsupport::RepeatVerdict::Stop; // the passes made stay, and the players are told
-                repeatLimitHit = true;
-            }
-            if ((optional || silent) && verdict == effectsupport::RepeatVerdict::Again && !steps.isEmpty()) {
-                // #2900: the pass is only planned here. "You may repeat this process" is decided on what it did, so
-                // it runs first and the question is asked when the resolve carries on at this marker.
-                if (!allowPause) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                      QStringLiteral("Repeat"), QStringLiteral("repeat:optional-no-pause"),
-                                      QStringLiteral("resolve"));
-                    return QStringLiteral("whether to repeat this depends on what each pass does, and the server can't "
-                                          "stop here to ask; resolve it by hand");
-                }
-                seg.supportedLinks[linkIndex].params.append({QStringLiteral("__RepeatAsk"), QStringLiteral("1")});
-                pausedAtLink = linkIndex;
-                pauseApiName = QStringLiteral("Repeat");
-                break;
-            }
-            if (optional && verdict == effectsupport::RepeatVerdict::Again) {
-                // T8-514: the stop condition, if any, still allows a pass, so the caster decides.
-                PromptSpec spec;
-                spec.kind = PromptSpec::Confirm;
-                const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
-                spec.text = text.isEmpty() ? QStringLiteral("Repeat this effect?") : text;
-                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                {QStringLiteral("no"), QStringLiteral("No")}};
-                spec.responderId = caster->getPlayerId();
-                QStringList keys;
-                if (!ask(spec, keys)) {
-                    return prompts.refusal; // the question is open: the resolve is planned again with the answer
-                }
-                if (keys.value(0) != QLatin1String("yes")) {
-                    verdict = effectsupport::RepeatVerdict::Stop;
-                }
-            }
-            QList<rules::ScriptAbility> spliced;
-            std::unique_ptr<linkexpand::ExpansionState> lateExpansion;
-            if (verdict == effectsupport::RepeatVerdict::Again && markerLink.has(QStringLiteral("__RepeatLate"))) {
-                // t8-818a: the next pass holds a coin, die or choice: it is expanded now, like the first, with the
-                // roll and question counters where the expansion left them and the SVars the plan has stored so far.
-                if (passes >= effectsupport::kMaxOptionalPasses || links > 64) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                      QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:limit"),
-                                      QStringLiteral("resolve"));
-                    return QStringLiteral("this repeats too many times to plan; resolve it by hand");
-                }
-                linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
-                lateState.rollsPlanned = seg.rollsPlanned;
-                lateState.offersPlanned = seg.offersPlanned;
-                lateState.randomCharmsPlanned = seg.randomCharmsPlanned;
-                lateState.unlessPoolLeft = seg.unlessPoolLeft;
-                lateState.unlessGraveTaken = seg.unlessGraveTaken;
-                lateState.unlessQuestions = seg.unlessQuestions;
-                lateState.expansionRemembered = remembered;
-                QMap<QString, QString> planned = face.svars;
-                if (handlerContext.svars) {
-                    for (auto it = handlerContext.svars->cbegin(); it != handlerContext.svars->cend(); ++it) {
-                        planned.insert(it.key(), it.value());
-                    }
-                }
-                lateState.expandedSvars = planned;
-                lateState.producedSvars = planned;
-                const rules::ScriptAbility head = rules::ScriptAbility::parse(
-                    face.svars.value(markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed()));
-                linkexpand::expandLink(lateState, head, 0);
-                if (lateState.halted) {
-                    return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
-                }
-                // t8-818b: a nested RepeatEach's tables are carried over below; a branch or an unless range in a
-                // late pass is still not modelled (payments are: t8-818c).
-                if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty()) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                      QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
-                                      QStringLiteral("resolve"));
-                    return QStringLiteral("this repeated effect can't be planned; resolve it by hand");
-                }
-                seg.rollsPlanned = lateState.rollsPlanned;
-                seg.offersPlanned = lateState.offersPlanned;
-                seg.randomCharmsPlanned = lateState.randomCharmsPlanned;
-                seg.unlessPoolLeft = lateState.unlessPoolLeft;
-                seg.unlessGraveTaken = lateState.unlessGraveTaken;
-                seg.unlessQuestions = lateState.unlessQuestions;
-                // t8-818c: the payments the pass's unless links made run first, at the marker's place in the plan.
-                for (const auto &payment : std::as_const(lateState.unlessPayments)) {
+            laterepeat::Context repeatContext{
+                seg,
+                game,
+                card,
+                caster,
+                handlerContext,
+                steps,
+                remembered,
+                prompts,
+                ges,
+                allowPause,
+                choiceResolvedToNoOp,
+                optionalRepeatSeen,
+                repeatLimitHit,
+                pausedAtLink,
+                pauseApiName,
+                ask,
+                [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf, int group) {
+                    spliceAt(marker, spliced, passOf, group);
+                },
+                [&](Server_Player *payer, rules::ManaPool spend) {
                     Step payStep{Step::Handler, {}, 0};
-                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payer, spend);
                     steps.append(payStep);
-                }
-                choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
-                remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
-                spliced = lateState.chain;
-                lateExpansion = std::make_unique<linkexpand::ExpansionState>(std::move(lateState));
-                rules::ScriptAbility again = markerLink;
-                again.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__RepeatAsk"); });
-                for (auto &pair : again.params) {
-                    if (pair.first == QLatin1String("__RepeatPass")) {
-                        pair.second = QString::number(passes + 1);
-                    } else if (pair.first == QLatin1String("__RepeatLinks")) {
-                        pair.second = QString::number(links + spliced.size());
-                    }
-                }
-                spliced.append(again);
-            } else if (verdict == effectsupport::RepeatVerdict::Again) {
-                for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
-                    const rules::ScriptAbility one = rules::ScriptAbility::parse(face.svars.value(key));
-                    spliced.append(one);
-                    key = one.param(QStringLiteral("SubAbility")).trimmed();
-                }
-                if (!optional && !silent && links + spliced.size() > 64) { // optional passes run one by one
-                    verdict = effectsupport::RepeatVerdict::Refuse;
-                    why = QStringLiteral("repeat:Repeat.too-many");
-                } else {
-                    rules::ScriptAbility again = markerLink;
-                    again.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__RepeatAsk"); });
-                    for (auto &pair : again.params) {
-                        if (pair.first == QLatin1String("__RepeatPass")) {
-                            pair.second = QString::number(passes + 1);
-                        } else if (pair.first == QLatin1String("__RepeatLinks")) {
-                            pair.second = QString::number(links + spliced.size());
-                        }
-                    }
-                    spliced.append(again);
-                }
+                }};
+            bool paused = false;
+            if (const std::optional<QString> refusal = laterepeat::planMarker(repeatContext, linkIndex, &paused)) {
+                return *refusal;
             }
-            if (verdict == effectsupport::RepeatVerdict::Refuse) {
-                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                  QStringLiteral("Repeat"), why, QStringLiteral("resolve"));
-                return why == QLatin1String("repeat:Repeat.too-many")
-                           ? QStringLiteral("this repeats too many effects to plan; resolve it by hand")
-                           : QStringLiteral("when this effect stops repeating can't be worked out before it runs; "
-                                            "resolve it by hand");
-            }
-            spliceAt(linkIndex, spliced, nullptr, 0);
-            if (lateExpansion) {
-                // t8-818b: the late pass was expanded from index 0, so each of its RepeatEach tables moves up by the
-                // marker's index, and its groups get ids above every group the segment already holds.
-                const linkexpand::ExpansionState &late = *lateExpansion;
-                int groupBase = 0;
-                const auto above = [&groupBase](int group) { groupBase = qMax(groupBase, group + 1); };
-                for (const auto &each : std::as_const(seg.repeatPass)) {
-                    above(each.first);
-                }
-                for (auto it = seg.repeatPassPlayers.cbegin(); it != seg.repeatPassPlayers.cend(); ++it) {
-                    above(it.key());
-                }
-                for (auto it = seg.repeatPassCards.cbegin(); it != seg.repeatPassCards.cend(); ++it) {
-                    above(it.key());
-                }
-                for (auto it = seg.repeatLoopGates.cbegin(); it != seg.repeatLoopGates.cend(); ++it) {
-                    above(it.key());
-                }
-                for (const int group : std::as_const(seg.repeatPassImprinted)) {
-                    above(group);
-                }
-                for (const int group : std::as_const(seg.repeatPassClear)) {
-                    above(group);
-                }
-                for (auto it = late.repeatPass.cbegin(); it != late.repeatPass.cend(); ++it) {
-                    seg.repeatPass.insert(linkIndex + it.key(), {it->first + groupBase, it->second});
-                }
-                for (auto it = late.repeatPassPlayers.cbegin(); it != late.repeatPassPlayers.cend(); ++it) {
-                    seg.repeatPassPlayers.insert(it.key() + groupBase, it.value());
-                }
-                for (auto it = late.repeatPassCards.cbegin(); it != late.repeatPassCards.cend(); ++it) {
-                    seg.repeatPassCards.insert(it.key() + groupBase, it.value());
-                }
-                for (auto it = late.repeatLoopGates.cbegin(); it != late.repeatLoopGates.cend(); ++it) {
-                    seg.repeatLoopGates.insert(it.key() + groupBase, it.value());
-                }
-                for (const int group : late.repeatPassImprinted) {
-                    seg.repeatPassImprinted.insert(group + groupBase);
-                }
-                for (const int group : late.repeatPassClear) {
-                    seg.repeatPassClear.insert(group + groupBase);
-                }
+            if (paused) {
+                break;
             }
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
