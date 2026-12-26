@@ -159,11 +159,13 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
             // battlefield and its memory is known.
-            if (ctx.sourcePermanent && ctx.sourcePermanent->isRememberedKnown() && ctx.sourcePermanent->getZone() &&
-                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                remembered = true;
-                out.append(ctx.sourcePermanent->getRememberedCards());
-                return {};
+            if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && ctx.library) {
+                if (const auto stored = serverrules::storedMemoryCards(*ctx.library, ctx.sourcePermanent, ctx.game)) {
+                    remembered = true;
+                    out.append(*stored);
+                    return {};
+                }
             }
             return manual;
         case Kind::ChosenCard:
@@ -715,7 +717,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         if (zone && !onTable) {
             facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
-            facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
+            facts.ownerKnown = true;     // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
             // T8-816: an earlier recorded move of the chosen card puts it onto the battlefield (its step has not run
             // yet); the resolver notes it in movedFromLibrary, and only such a move leaves the writes unjudged here.
