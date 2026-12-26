@@ -1531,10 +1531,16 @@ QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin",          "Destination", "LibraryPosition", "ChangeNum",        "ChangeType",
-        "Mandatory",       "Hidden",      "SelectPrompt",    "ChangeTypeDesc",   "DefinedPlayer",
-        "RememberChanged", "RememberLKI", "Optional",        "WithCountersType", "WithCountersAmount"};
+        "Origin",   "Destination",      "LibraryPosition",    "ChangeNum",     "ChangeType",      "Mandatory",
+        "Hidden",   "SelectPrompt",     "ChangeTypeDesc",     "DefinedPlayer", "RememberChanged", "RememberLKI",
+        "Optional", "WithCountersType", "WithCountersAmount", "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-954: the picked permanents are exiled face down (Expose the Culprit); only a move to exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
     // T8-629: the picked permanents are exiled with counters on them ("exile a creature you control and put a takeover
     // counter on it"); the server's pick puts them on in the same step (planChosen). Another destination stays manual.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile"), svars));

@@ -103,12 +103,22 @@ const char *kScripts[][2] = {
     {"valig", "Name:Test Valig\nManaCost:3 R\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | Mandatory$ True | "
               "DefinedPlayer$ Player | Chooser$ You | ChangeType$ Instant,Sorcery\n"},
+    // t8-954: Expose the Culprit's first mode: exile up to X of your face-up disguise creatures face down, then cloak
+    // them. (The Charm and the turn-face-up mode around it are other links.)
+    {"culprit", "Name:Test Culprit\nManaCost:2 U\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | ChangeType$ Creature.faceUp+YouCtrl+withDisguise | Hidden$ True | ChangeNum$ X | "
+                "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | ExileFaceDown$ True | "
+                "SubAbility$ DBCloak\n"
+                "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                "SVar:X:Count$Valid Creature.YouCtrl+faceUp+withDisguise\n"},
+    {"mask", "Name:Test Mask\nManaCost:1 U\nTypes:Creature Rogue\nPT:3/3\nK:Disguise:3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig"}) {
+    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig", "Test Culprit", "Test Mask"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -363,4 +373,81 @@ TEST_F(ChangeZoneChooserTest, CasterPicksFromEachGraveyard)
         EXPECT_EQ(left, 1) << "player " << p->getPlayerId();
         EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 1) << "player " << p->getPlayerId();
     }
+}
+
+// t8-954: `ExileFaceDown$ True` on an untargeted battlefield pick is read, only to exile.
+TEST_F(ChangeZoneChooserTest, BattlefieldPickExileFaceDownIsSupported)
+{
+    auto reasons = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
+    EXPECT_EQ(reasons("DB$ ChangeZone | ChangeType$ Creature.faceUp+YouCtrl | Hidden$ True | ChangeNum$ 2 | "
+                      "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | ExileFaceDown$ True"),
+              QStringList{});
+    EXPECT_TRUE(reasons("DB$ ChangeZone | ChangeType$ Creature.YouCtrl | Hidden$ True | ChangeNum$ 2 | "
+                        "Origin$ Battlefield | Destination$ Hand | ExileFaceDown$ True")
+                    .contains(QStringLiteral("param:ChangeZone.ExileFaceDown")));
+    const auto lookup = server.library.find(QStringLiteral("Test Culprit"));
+    ASSERT_TRUE(lookup);
+    for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
+        EXPECT_TRUE(ability.supported) << ability.reasons.join(',').toStdString();
+    }
+}
+
+TEST_F(ChangeZoneChooserTest, BattlefieldPickExilesFaceDownThenCloaks)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *a = put(caster, QStringLiteral("Test Mask"), ZoneNames::TABLE);
+    Server_Card *b = put(caster, QStringLiteral("Test Mask"), ZoneNames::TABLE);
+    put(caster, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+    Server_Card *spell = put(caster, QStringLiteral("Test Culprit"), ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(caster->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().options_size(), 2) << "only the disguise creatures are offered";
+    EXPECT_EQ(request.prompt().min(), 0) << "up to X: picking none is allowed";
+    EXPECT_EQ(request.prompt().max(), 2);
+    Command_PromptResponse reply;
+    reply.set_prompt_id(request.prompt().prompt_id());
+    reply.add_option(0);
+    GameEventStorage done;
+    ASSERT_EQ(caster->cmdPromptResponse(reply, rc, done), Response::RespOk);
+    int faceDown = 0;
+    int cloaked = 0;
+    for (const Server_Card *card : table->getCards()) {
+        faceDown += card->getFaceDown();
+        cloaked += card->isCloaked();
+    }
+    EXPECT_EQ(faceDown, 1);
+    EXPECT_EQ(cloaked, 1);
+    EXPECT_EQ(table->getCards().size(), 3);
+    EXPECT_EQ(caster->getZones().value(ZoneNames::EXILE)->getCards().size(), 0) << "the cloak left exile";
+}
+
+TEST_F(ChangeZoneChooserTest, BattlefieldPickMayTakeNone)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    put(caster, QStringLiteral("Test Mask"), ZoneNames::TABLE);
+    Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+    Server_Card *spell = put(caster, QStringLiteral("Test Culprit"), ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(caster->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    Command_PromptResponse reply;
+    reply.set_prompt_id(request.prompt().prompt_id());
+    GameEventStorage done;
+    ASSERT_EQ(caster->cmdPromptResponse(reply, rc, done), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_FALSE(table->getCards().first()->getFaceDown());
 }

@@ -263,9 +263,10 @@ public:
                            QString _destination,
                            int _x,
                            QString _counterType = QString(),
-                           int _counterAmount = 0)
+                           int _counterAmount = 0,
+                           bool _faceDown = false)
         : card(_card), battlefield(_battlefield), owner(_owner), destination(std::move(_destination)), x(_x),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount)
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), faceDown(_faceDown)
     {
     }
 
@@ -303,7 +304,17 @@ public:
                                                      attached->isBestowed()});
             }
         }
-        effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
+        if (faceDown && destination == QLatin1String(ZoneNames::EXILE)) {
+            // t8-954 `ExileFaceDown$ True` on a battlefield pick: exiled face down (known to its owner alone). The
+            // moves primitive is used directly, as moveCards() cannot set face_down (zone_all_handler's moveOneCard).
+            const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+            CardToMove move;
+            move.set_card_id(card->getId());
+            move.set_face_down(true);
+            mutators::moveCard(owner, ges, table, {&move}, to, x, 0);
+        } else {
+            effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
+        }
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
         if (!snap.wasToken) { // for a library too: a stolen card gets a new id on the way, and undo looks for it
             snap.movedCardId = card->getId();
@@ -323,6 +334,7 @@ private:
     int x;
     QString counterType;
     int counterAmount;
+    bool faceDown;
 };
 
 /// CHANGEZONE-DURATION: after the exile, the card is linked to the host (`Duration$ UntilHostLeavesPlay`). Skipped when
@@ -2612,6 +2624,9 @@ public:
             (destination != QLatin1String(ZoneNames::EXILE) ||
              !((picking && spec.defined.isEmpty() && spec.origins.size() == 1 &&
                 (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::DECK))) ||
+               // t8-954: an untargeted pick off the battlefield (planPickFromBattlefield) exiles face down too.
+               (picking && !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+                origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) ||
                (!ctx.targeted && spec.defined == QLatin1String("TopOfLibrary") &&
                 origin == QLatin1String(ZoneNames::DECK))))) {
             return QStringLiteral("this ChangeZone's ExileFaceDown is not resolved by the server yet");
@@ -4365,7 +4380,8 @@ private:
                                        int x,
                                        EffectPlan &out,
                                        const QString &counterType = QString(),
-                                       int counterAmount = 0)
+                                       int counterAmount = 0,
+                                       bool faceDown = false)
     {
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
@@ -4394,7 +4410,7 @@ private:
             ctx.markLeaving(card, destination);
         }
         out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x,
-                                                                    counterType, counterAmount));
+                                                                    counterType, counterAmount, faceDown));
         return {};
     }
 
@@ -5626,7 +5642,7 @@ private:
                 return reason;
             }
             if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out,
-                                                           spec.withCountersType, counterAmount);
+                                                           spec.withCountersType, counterAmount, spec.exileFaceDown);
                 !reason.isEmpty()) {
                 return reason;
             }
