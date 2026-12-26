@@ -132,6 +132,16 @@ const char *kScripts[][2] = {
                "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"mirror", "Name:Test Mirror\nManaCost:U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"gchef", "Name:Test Granting Chef\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\n"
+              "S:Mode$ Continuous | Affected$ Creature.IsCommander+YouOwn | AddReplacementEffect$ This & Other\n"
+              "SVar:This:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ExtraCounter | "
+              "ReplacementResult$ Updated\n"
+              "SVar:Other:Event$ Moved | ValidCard$ Creature.Other+YouCtrl | ActiveZones$ Battlefield | Destination$ "
+              "Battlefield | ReplaceWith$ ExtraCounter | ReplacementResult$ Updated\n"
+              "SVar:ExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1\n"},
+    {"humility", "Name:Test Humility\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    {"plains", "Name:Test Plains\nManaCost:no cost\nTypes:Land Plains\n"},
 };
 
 const char *kOozeToken = "Name:Test Ooze Token\nManaCost:no cost\nColors:green\nTypes:Creature Ooze\nPT:1/1\n"
@@ -145,7 +155,7 @@ std::string makeDeck()
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 14; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -548,4 +558,40 @@ TEST_F(EnterBatchTest, AnUnearthedCreatureEntersWithItsCountersAndTrigger)
     ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(ghost));
     EXPECT_EQ(plusCounters(ghost), 1);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EnterBatchTest, AGrantorEnteringWithACommanderGrantsItNothing)
+{
+    startGame();
+    Server_Card *chef = put(players[0], "Test Granting Chef", ZoneNames::GRAVE);
+    Server_Card *commander = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    commander->setCommander(true);
+    resolve(aim("Test Raise", {chef, commander}));
+    ASSERT_EQ(cards(players[0], ZoneNames::TABLE).size(), 2);
+    EXPECT_EQ(plusCounters(commander), 0) << "the grantor was not on the battlefield yet (CR 614.12)";
+    EXPECT_EQ(plusCounters(chef), 0);
+    undo();
+    EXPECT_EQ(plusCounters(commander), 0);
+}
+
+TEST_F(EnterBatchTest, AGrantorEnteringWithACreatureLetsAnExistingCommanderGrantItNothing)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    Server_Card *chef = put(players[0], "Test Granting Chef", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {chef, bear}));
+    ASSERT_EQ(cards(players[0], ZoneNames::TABLE).size(), 3);
+    EXPECT_EQ(plusCounters(bear), 0) << "the grantor was not on the battlefield yet (CR 614.12)";
+}
+
+TEST_F(EnterBatchTest, ALandIsNotRefusedBecauseAnUnrelatedCommanderLostItsAbilities)
+{
+    startGame();
+    put(players[0], "Test Granting Chef", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    put(players[1], "Test Humility", ZoneNames::TABLE);
+    Server_Card *land = put(players[0], "Test Plains", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {land}));
+    EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).contains(land)) << "a land does not match 'Creature.Other'";
 }

@@ -56,6 +56,7 @@ struct GrantedStatic
     QString svar;                          ///< the AddStaticAbility$ name on the grantor's face
     bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
     quint64 timestamp = 0;                 ///< CR 613.7a: max(receiver, grantor)
+    const Server_Card *grantor = nullptr;  ///< the permanent whose static made the grant (set for replacement lines)
 };
 
 /// The statics other permanents grant, worked out from the live board. Built once per walk; it keeps only the outer
@@ -85,6 +86,14 @@ public:
     /// The lines granted to @p receiver. The outer gate and selector are judged with the grantor as the source (a No
     /// drops the line, an Unknown keeps it with `uncertain`). A face-down or phased-out receiver gets nothing.
     [[nodiscard]] QList<GrantedStatic> of(const Server_Card *receiver) const;
+    /// CR 614.12: the replacement lines battlefield statics grant to a card that is about to enter (it is still in
+    /// hand, on the stack or in the command zone, so `of` would give nothing). @p facts are the entering card's
+    /// lookahead facts, @p controller the player it enters under, @p ownerId its owner.
+    [[nodiscard]] QList<GrantedStatic> ofEntering(const Server_Card *entering,
+                                                  const rules::CardFacts &facts,
+                                                  const Server_Player *controller,
+                                                  int ownerId,
+                                                  const QSet<const Server_Card *> &enteringSet = {}) const;
 
 private:
     struct Grantor
