@@ -11160,7 +11160,9 @@ QString runResolveSegment(SegmentContext &seg,
                     steps.append(step);
                 }
                 useUpEffect(body.retireEffectId);
-                if (!body.updated) {
+                if (body.redirected > 0 && body.redirected < amount) {
+                    amount -= body.redirected; // t8-919: a split sent part of it on; the rest is dealt normally
+                } else if (!body.updated) {
                     return QString(); // replaced: the damage is not dealt
                 }
             }

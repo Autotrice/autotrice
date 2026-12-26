@@ -595,8 +595,14 @@ public:
             if (limit >= 0 && picked.size() >= limit) {
                 break;
             }
-            if (!card || !card->getZone() || card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                continue; // gone, or already a permanent: nothing to manifest
+            if (!card || !card->getZone()) {
+                continue; // gone: nothing to manifest
+            }
+            // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
+            // by the time this link runs (t8-954: exile it face down, then cloak it).
+            if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                !(ctx.isLeaving && ctx.isLeaving(card))) {
+                continue;
             }
             picked.append(card);
         }

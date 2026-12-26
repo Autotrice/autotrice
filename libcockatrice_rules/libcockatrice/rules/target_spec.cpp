@@ -612,6 +612,9 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A vote names the spell it votes on, which is on the stack (Split Decision).
         {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
+        // An Aura spell targets what its Enchant ability says (CR 303.4a); `Enchant:Creature.inZoneGraveyard`
+        // (Animate Dead) picks a card in a graveyard (effecthandlers::auraSpellLink writes TgtZone$ then).
+        {QStringLiteral("Attach"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
         // A graveyard choice names the cards it picks there (Command the Dreadhorde); the battlefield stays for
         // the ordinary "choose a permanent" form.
         {QStringLiteral("ChooseCard"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},

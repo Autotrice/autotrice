@@ -97,6 +97,10 @@ public:
 const char *kAura = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
 const char *kOppAura = "Name:Test Opp Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature.OppCtrl\n";
 const char *kPlayerAura = "Name:Test Player Aura\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n";
+const char *kGraveAura =
+    "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\nK:Enchant:Creature.inZoneGraveyard:creature card in a "
+    "graveyard\n";
+const char *kRock = "Name:Test Rock\nManaCost:1\nTypes:Artifact\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kWardedBear =
     "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
@@ -108,7 +112,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Aura", "Test Opp Aura", "Test Player Aura", "Test Bear", "Test Warded Bear",
-                             "Test Bear", "Test Pro White Bear"}) {
+                             "Test Bear", "Test Pro White Bear", "Test Grave Aura", "Test Grave Aura", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -136,6 +140,8 @@ protected:
         server.library.addScript("playeraura", kPlayerAura);
         server.library.addScript("warded", kWardedBear);
         server.library.addScript("prowhite", kProWhiteBear);
+        server.library.addScript("graveaura", kGraveAura);
+        server.library.addScript("rock", kRock);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
@@ -432,6 +438,43 @@ TEST_F(AuraEnchantOnlyTest, TheValidTargetQueryListsWhatTheAuraCanEnchant)
     EXPECT_EQ(re->status(), Response_ValidTargets::OK) << re->reason();
     ASSERT_EQ(re->legal_cards_size(), 1);
     EXPECT_EQ(re->legal_cards(0).card_id(), bear->getId());
+}
+
+TEST_F(AuraEnchantOnlyTest, AGraveyardEnchantAuraListsCreatureCardsInGraveyardsOnly)
+{
+    startGame();
+    Server_Card *live = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *dead = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_NE(dead, nullptr);
+    Command_QueryValidTargets cmd;
+    cmd.set_card_id(aura->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+    const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(re->status(), Response_ValidTargets::OK) << re->reason();
+    ASSERT_EQ(re->legal_cards_size(), 1);
+    EXPECT_EQ(re->legal_cards(0).card_id(), dead->getId());
+    EXPECT_EQ(re->legal_cards(0).zone(), std::string(ZoneNames::GRAVE));
+    EXPECT_EQ(re->legal_cards(0).player_id(), players[2]->getPlayerId());
+    Q_UNUSED(live);
+    Q_UNUSED(rock);
+}
+
+TEST_F(AuraEnchantOnlyTest, AnArrowAtACreatureCardInAGraveyardIsAcceptedOnCast)
+{
+    startGame();
+    Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    EXPECT_EQ(arrow(players[0], aura, dead), Response::RespOk);
+    // A drawn arrow is judged at resolve: the non-creature graveyard card is no legal target.
+    Server_Card *aura2 = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], aura2, rock), Response::RespOk);
+    EXPECT_EQ(resolve(players[0], aura2), Response::RespContextError);
 }
 
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)

@@ -953,7 +953,36 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
-    reasons.append(checkChangeType(ability, svars));
+    // HAND-EACH: `EACH A & B` on the caster's own hand onto the battlefield (Yuna's Decision) is one optional pick per
+    // type, up to one card each, read like the graveyard form. Any other destination or origin stays manual.
+    const QStringList eachTypes = eachChangeTypes(ability.param(QStringLiteral("ChangeType")));
+    if (eachTypes.isEmpty()) {
+        reasons.append(checkChangeType(ability, svars));
+    } else {
+        if (fromSideboard || ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("valid:EACH"));
+        }
+        for (const QString &part : eachTypes) {
+            if (part.isEmpty()) {
+                reasons.append(QStringLiteral("valid:EACH"));
+                continue;
+            }
+            ScriptAbility one = ability;
+            for (auto &pair : one.params) {
+                if (pair.first == QLatin1String("ChangeType")) {
+                    pair.second = part;
+                }
+            }
+            reasons.append(checkChangeType(one, svars));
+        }
+        for (const char *key : {"ChangeNum", "Reorder", "AtRandom", "Mandatory", "GainControl", "Chooser",
+                                "DefinedPlayer", "ValidTgts", "Attacking", "Imprint", "AttachedTo", "FaceDown",
+                                "WithCountersType"}) {
+            if (ability.has(QLatin1String(key))) {
+                reasons.append(QStringLiteral("param:ChangeZone.EACH-with-%1").arg(QLatin1String(key)));
+            }
+        }
+    }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // ZONE-MOVE-OPTIONS: a hand pick into a graveyard (Song of Seasons: "put one of them into your graveyard")
     // moves a card out of the caster's hand, which the server plans like the battlefield or library pick.
@@ -1017,6 +1046,7 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability)
     return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("Defined")) &&
            !ability.has(QStringLiteral("ValidTgts")) &&
            (from == QLatin1String("Graveyard") || from == QLatin1String("Graveyard,Exile") ||
+            from == QLatin1String("Hand") || // HAND-EACH
             from == QLatin1String("Exile,Graveyard")) &&
            !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
 }
@@ -1531,10 +1561,16 @@ QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin",          "Destination", "LibraryPosition", "ChangeNum",        "ChangeType",
-        "Mandatory",       "Hidden",      "SelectPrompt",    "ChangeTypeDesc",   "DefinedPlayer",
-        "RememberChanged", "RememberLKI", "Optional",        "WithCountersType", "WithCountersAmount"};
+        "Origin",   "Destination",      "LibraryPosition",    "ChangeNum",     "ChangeType",      "Mandatory",
+        "Hidden",   "SelectPrompt",     "ChangeTypeDesc",     "DefinedPlayer", "RememberChanged", "RememberLKI",
+        "Optional", "WithCountersType", "WithCountersAmount", "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-954: the picked permanents are exiled face down (Expose the Culprit); only a move to exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
     // T8-629: the picked permanents are exiled with counters on them ("exile a creature you control and put a takeover
     // counter on it"); the server's pick puts them on in the same step (planChosen). Another destination stays manual.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile"), svars));
