@@ -207,6 +207,12 @@ public:
                         .arg(link.api);
                 }
                 for (const Server_Player *p : affected) {
+                    // CR 614.1: "if you do" must not run its body when the step is not skipped.
+                    if (ctx.game->getActivePlayer() != p->getPlayerId() || ctx.game->getActivePhase() != 2) {
+                        return QStringLiteral(
+                                   "%1 can only skip the draw step while it is under way; resolve it by hand")
+                            .arg(link.api);
+                    }
                     out.effects.append(std::make_shared<SkipCurrentStepEffect>(ctx.game, p->getPlayerId(), 2));
                 }
                 return {};

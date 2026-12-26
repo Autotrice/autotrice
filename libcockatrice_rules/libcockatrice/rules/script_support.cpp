@@ -9968,7 +9968,7 @@ FaceSupport checkSupport(const CardFace &face)
         // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
         // C1-5: a `ReplaceWith$ <DB$>` body whose every link is supported is applied by the draw gate, not vetoed.
         if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported &&
-            !BeginPhaseOptional::parse(r).supported && !spec.bodySupported(face)) {
+            !BeginPhaseOptional::parse(r, face).supported && !spec.bodySupported(face)) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -10187,7 +10187,7 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
         if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported ||
-            BeginPhaseOptional::parse(r).supported) {
+            BeginPhaseOptional::parse(r, face).supported) {
             return true;
         }
     }

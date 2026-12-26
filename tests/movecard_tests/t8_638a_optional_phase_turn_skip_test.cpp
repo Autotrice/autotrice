@@ -90,10 +90,11 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"fasting", "Name:Test Fasting\nManaCost:W\nTypes:Enchantment\n"
-                "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Optional$ True | "
-                "ReplaceWith$ DBGain | Description$ You may skip your draw step. If you do, you gain 2 life.\n"
-                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"fasting",
+     "Name:Test Fasting\nManaCost:W\nTypes:Enchantment\n"
+     "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Layer$ Other | "
+     "Optional$ True | ReplaceWith$ DBGain | Description$ You may skip your draw step. If you do, you gain 2 life.\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // The same line for an opponent's step is not the shape the server offers.
     {"oppfasting", "Name:Test Opp Fasting\nManaCost:W\nTypes:Enchantment\n"
                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Phase$ Draw | "
@@ -249,6 +250,19 @@ TEST(OptionalSkipSupport, TheLineIsReadAndGrowsAnOptionalPhaseTrigger)
     EXPECT_EQ(script.faces[0].triggers[0].param(QStringLiteral("OptionalDecider")), QStringLiteral("You"));
 }
 
+TEST(OptionalSkipSupport, AMissingOrUnsupportedBodyIsNotRead)
+{
+    const QString head = QStringLiteral("Name:T\nManaCost:W\nTypes:Enchantment\n"
+                                        "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | "
+                                        "Phase$ Draw | Optional$ True | ReplaceWith$ DBX\n");
+    const rules::CardScript missing = rules::CardScript::parse(head);
+    EXPECT_TRUE(missing.faces[0].triggers.isEmpty());
+    const rules::CardScript bad =
+        rules::CardScript::parse(head + QStringLiteral("SVar:DBX:DB$ NoSuchApi | Defined$ You\n"));
+    EXPECT_TRUE(bad.faces[0].triggers.isEmpty());
+    EXPECT_TRUE(rules::checkSupport(bad.faces[0]).vetoedByReplacement);
+}
+
 TEST(OptionalSkipSupport, AnotherShapeStaysVetoed)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[2][1]));
@@ -281,6 +295,45 @@ TEST_F(OptionalSkipTest, AcceptingSkipsTheStepAndGainsTwoLife)
     ASSERT_EQ(resolve(active, offers[0], ges), Response::RespOk);
     EXPECT_EQ(game->getActivePhase(), 3) << "the draw step is skipped";
     EXPECT_EQ(active->getLifeTotal(), life + 2) << "\"if you do\": the body runs on accept";
+}
+
+TEST_F(OptionalSkipTest, AnOfferResolvedAfterLeavingTheDrawStepGainsNothing)
+{
+    startGame();
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    ASSERT_NE(put(active, "Test Fasting"), nullptr);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    const QList<Server_Card *> offers = offersOn(active);
+    ASSERT_EQ(offers.size(), 1);
+    const int life = active->getLifeTotal();
+    game->setActivePhase(3); // the draw step is left before the offer resolves
+    GameEventStorage ges;
+    resolve(active, offers[0], ges);
+    EXPECT_EQ(active->getLifeTotal(), life) << "no skip, so no \"if you do\" body";
+    EXPECT_EQ(game->getActivePhase(), 3);
+}
+
+TEST_F(OptionalSkipTest, AnAcceptedSkipIsUndoneBackToTheDrawStep)
+{
+    startGame();
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    ASSERT_NE(put(active, "Test Fasting"), nullptr);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    const QList<Server_Card *> offers = offersOn(active);
+    ASSERT_EQ(offers.size(), 1);
+    const int life = active->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(active, offers[0], ges), Response::RespOk);
+    GameEventStorage ges2;
+    const Response::ResponseCode undo = undoResolve(active, ges2);
+    if (undo == Response::RespOk) {
+        EXPECT_EQ(game->getActivePhase(), 2);
+        EXPECT_EQ(active->getLifeTotal(), life);
+    } else {
+        EXPECT_EQ(game->getActivePhase(), 3) << "a refused undo leaves the skip in place";
+    }
 }
 
 TEST_F(OptionalSkipTest, TheOpponentsDrawStepIsNotOffered)

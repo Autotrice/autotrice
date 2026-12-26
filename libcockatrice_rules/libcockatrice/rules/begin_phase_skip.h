@@ -132,8 +132,9 @@ struct BeginPhaseOptional
         if (!line.isValid() || line.kind != QLatin1String("Event") || line.api != QLatin1String("BeginPhase")) {
             return out;
         }
-        static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "Phase",   "Optional",
-                                               "ReplaceWith", "Description", "Secondary",   "AddSVar", "Skip"};
+        static const QSet<QString> lineKeys = {"Event",    "ActiveZones", "ValidPlayer", "Phase",
+                                               "Optional", "ReplaceWith", "Description", "Secondary",
+                                               "AddSVar",  "Skip",        "Layer"};
         for (const auto &[key, value] : line.params) {
             Q_UNUSED(value);
             if (!lineKeys.contains(key) && !isIgnoredParam(key)) {
@@ -153,6 +154,22 @@ struct BeginPhaseOptional
         out.replaceWith = line.param(QStringLiteral("ReplaceWith")).trimmed();
         out.description = line.param(QStringLiteral("Description")).trimmed();
         out.supported = true;
+        return out;
+    }
+
+    /// parse(), and the `ReplaceWith$` body must be a supported single link on @p face (CR 614.1: "if you do" runs only
+    /// a body the server can run); a missing or unsupported SVar leaves supported false.
+    static BeginPhaseOptional parse(const ScriptAbility &line, const CardFace &face)
+    {
+        BeginPhaseOptional out = parse(line);
+        if (!out.supported || out.replaceWith.isEmpty()) {
+            return out;
+        }
+        const ScriptAbility body = ScriptAbility::parse(face.svars.value(out.replaceWith));
+        if (!face.svars.contains(out.replaceWith) || !body.isValid() || body.has(QStringLiteral("SubAbility")) ||
+            !checkAbilityLink(body, false, &face.svars).isEmpty()) {
+            return BeginPhaseOptional();
+        }
         return out;
     }
 };

@@ -6098,7 +6098,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if ((spec.events & rules::ReplacementSpec::BeginPhaseEvent) && !spec.selfOnly &&
                     spec.kind == rules::ReplacementSpec::Unsupported && !rules::BeginPhaseSkip::parse(r).supported &&
-                    !rules::BeginPhaseOptional::parse(r).supported) {
+                    !rules::BeginPhaseOptional::parse(r, *face).supported) {
                     return refuse(permanent);
                 }
             }

@@ -1007,12 +1007,12 @@ CardScript CardScript::parse(const QString &text)
     // Duration$ CurrentStep) and then runs the line's ReplaceWith$ body. Declining the offer leaves the step.
     for (CardFace &face : script.faces) {
         for (const ScriptAbility &line : std::as_const(face.replacements)) {
-            const BeginPhaseOptional optional = BeginPhaseOptional::parse(line);
+            const BeginPhaseOptional optional = BeginPhaseOptional::parse(line, face);
             if (!optional.supported) {
                 continue;
             }
             QString chain = QStringLiteral("DB$ SkipPhase | Defined$ You | Step$ Draw | Duration$ CurrentStep");
-            if (!optional.replaceWith.isEmpty() && face.svars.contains(optional.replaceWith)) {
+            if (!optional.replaceWith.isEmpty()) {
                 chain += QStringLiteral(" | SubAbility$ ") + optional.replaceWith;
             }
             face.svars.insert(QStringLiteral("BeginPhaseOptionalSkip"), chain);
