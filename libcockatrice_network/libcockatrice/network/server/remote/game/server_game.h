@@ -88,6 +88,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
 struct ResolveUndoStep;
@@ -676,6 +677,15 @@ public:
     int findResolveRecord(int id) const;
     const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
+    /// popResolveRecord for a rewind that may still be put back: the entry keeps its cards alive until it goes to
+    /// releaseTakenRecords or putBackUndoHistory puts it back. There must be one.
+    ResolveRecord takeResolveRecord();
+    void releaseTakenRecords(const QList<ResolveRecord> &taken);
+    /// What an undo changes and a GameStateSnapshot leaves out: the entries (making a token again renames it in the
+    /// older ones), what came back as what, and the effect lines the clients got last.
+    [[nodiscard]] std::shared_ptr<const KeptUndoHistory> keepUndoHistory() const;
+    /// No entry may have been released since.
+    void putBackUndoHistory(const KeptUndoHistory &kept);
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);

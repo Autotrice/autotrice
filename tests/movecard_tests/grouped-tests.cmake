@@ -558,6 +558,7 @@ set(MOVECARD_GROUPED_TESTS
     panharmonicon_forms_test
     panharmonicon_landfall_test
     payment_undo_test
+    undo_paid_spell_test
     peek_reveal_kinship_test
     phasevalidplayer_test
     phasing_imprint_test
