@@ -480,6 +480,16 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     spec.present = true;
     const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$")};
+    if (svars) {
+        static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+        auto names = word.globalMatch(costText);
+        while (names.hasNext()) {
+            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+                spec.readsChosenNumber = true;
+                break;
+            }
+        }
+    }
     if (svars && nameRegex.match(costText).hasMatch() && svars->contains(costText)) {
         // UNLESS-VARIABLE-MANA: the amount is a count of generic mana, worked out when the unless is planned.
         const CountExpr expr = CountExpr::parseAmount(costText, *svars);

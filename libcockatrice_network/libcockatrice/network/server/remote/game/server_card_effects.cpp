@@ -4266,7 +4266,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     }
     auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
         const QString sub = fromLink.param(QStringLiteral("SubAbility"));
-        if (!sub.isEmpty() && !halted) {
+        if (!sub.isEmpty() && !halted && !state.noFollowSubs) {
             // SPLICE: a link of a spliced card reads that card's SVars too.
             const QString subText =
                 expandFace->svars.contains(sub) ? expandFace->svars.value(sub) : splicedSvars.value(sub);
@@ -4384,8 +4384,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
     bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
     const QMap<QString, QString> linkSvars = svarsWithProduced();
+    // t8-796a: an UnlessCost$ that reads a picked number is judged with the picker known when a ChooseNumber link
+    // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
+    rules::ScriptAbility judgedLink = link;
+    if (link.has(QStringLiteral("UnlessCost")) &&
+        (!state.lateUnlessAllowed || std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
+            return each.api == QLatin1String("ChooseNumber");
+        }))) {
+        judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+    }
     const QStringList linkCheck =
-        rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
+        rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
     if (!linkCheck.isEmpty()) {
         stoppedExpand = true;
         chain.append(link);
@@ -6350,8 +6359,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
-        if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-            unless.payer != rules::UnlessSpec::Payer::Targeted) {
+        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+                                unless.payer != rules::UnlessSpec::Payer::Targeted && unless.readsChosenNumber &&
+                                state.lateUnlessAllowed;
+        if (lateUnless) {
+            // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
+            // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.
+            toRun.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+        } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+                   unless.payer != rules::UnlessSpec::Payer::Targeted) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
             // happens only if they do). A payer who has left the game never pays.
             toRun = rules::UnlessSpec::stripped(link);
@@ -6429,6 +6445,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 unlessContext.library = &library;
                 unlessContext.spell = card;
                 unlessContext.svars = &expandedSvars;
+                unlessContext.remembered = &state.expansionRemembered;
                 unlessContext.readLibraryCards = &prompts.readLibraryCards;
                 unlessContext.sourcePermanent = sourcePermanent;
                 unlessContext.triggeredCard =
@@ -8908,6 +8925,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
+    seg.unlessPoolLeft = unlessPoolLeft;
+    seg.unlessQuestions = unlessQuestions;
     seg.chosenPlayer = chosenPlayer;
     seg.playerWasChosen = playerWasChosen;
     seg.playerPickedHere = playerPickedHere;
@@ -10154,7 +10173,10 @@ QString runResolveSegment(SegmentContext &seg,
         return false;
     };
     QList<int> linkStarts; // where each link's steps begin
-    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
+    // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
+    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
+                                           [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
+    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
                             (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
@@ -10184,21 +10206,31 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // Replaces the marker link at @p marker with @p spliced, moving every index-keyed table after it. @p passOf tags
     // the spliced links with their RepeatEach pass (null: untagged, as the Repeat passes are).
+    // @p keepAt: which spliced link the marker's own targets follow (the late unless puts its payments in front of the
+    // link they belong to). Nothing follows a marker that is dropped.
     const auto spliceAt = [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf,
-                              int group) {
+                              int group, int keepAt = 0) {
         const int shift = int(spliced.size()) - 1;
         const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+        const auto movedKey = [&](int index) { return index == marker ? marker + keepAt : moved(index); };
+        const bool dropped = spliced.isEmpty();
         QHash<int, QList<Target>> newTargets;
         for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
-            newTargets.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newTargets.insert(movedKey(it.key()), it.value());
+            }
         }
         QHash<int, BranchTag> newBranch;
         for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
-            newBranch.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newBranch.insert(moved(it.key()), it.value());
+            }
         }
         QHash<int, std::pair<int, int>> newPass;
         for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
-            newPass.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newPass.insert(moved(it.key()), it.value());
+            }
         }
         const auto markerBranch = seg.branchTags.constFind(marker);
         const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
@@ -10504,6 +10536,37 @@ QString runResolveSegment(SegmentContext &seg,
                     return why;
                 }
             }
+        }
+        if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
+            // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
+            // by now, so the number is known: the one link is expanded again with it, and what that makes (the
+            // payments, then the link without its unless, or nothing when the payer's answer drops the effect)
+            // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
+            // reaches the same ones.
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__UnlessLate"); });
+            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            lateState.lateUnlessAllowed = false;
+            lateState.noFollowSubs = true;
+            lateState.expansionRemembered = remembered;
+            lateState.unlessPoolLeft = seg.unlessPoolLeft;
+            lateState.unlessQuestions = seg.unlessQuestions;
+            linkexpand::expandLink(lateState, lateLink, 0);
+            if (lateState.halted) {
+                return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
+            }
+            seg.unlessPoolLeft = lateState.unlessPoolLeft;
+            seg.unlessQuestions = lateState.unlessQuestions;
+            for (const auto &payment : std::as_const(lateState.unlessPayments)) {
+                Step payStep{Step::Handler, {}, 0};
+                payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+                steps.append(payStep);
+            }
+            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+            remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
+            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
+            continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
             // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
