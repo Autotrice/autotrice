@@ -256,8 +256,7 @@ TEST_F(ZoneAllHandTest, SupportCheck)
     for (const QString &manual :
          {hand + "Destination$ Hand", hand + "Destination$ Exile | ExileFaceDown$ False",
           hand + "Destination$ Hand | ExileFaceDown$ True",
-          QString(
-              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | Shuffle$ True"),
+          QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library"),
           QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Exile | "
                   "UseAllOriginZones$ True"),
           QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Library | Destination$ Graveyard | "

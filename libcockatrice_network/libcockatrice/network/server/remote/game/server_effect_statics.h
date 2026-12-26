@@ -365,6 +365,8 @@ struct EffectTriggerSource
     QString sourceName;
     QString sourceProviderId;
     QString sourceActiveFace;
+    QString chosenName;  ///< the name the Effect keeps (EffectStatic::chosenName), read by a line as `NamedCard`
+    QString chosenColor; ///< the colour it keeps, read as `ChosenColor`
 };
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.

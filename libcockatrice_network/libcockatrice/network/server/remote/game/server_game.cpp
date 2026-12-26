@@ -388,6 +388,19 @@ int Server_Game::promptDeadline() const
     return secondsElapsed + qMax(1, room->getServer()->getPromptTimeoutSeconds());
 }
 
+namespace
+{
+/// Whether the player asked by @p pending can't know what @p card is: it is face down on the battlefield or the stack
+/// of @p holderId, another player.
+bool faceDownForResponder(const PendingResolve &pending, const Server_Card *card, int holderId)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const int askedId = pending.responderId >= 0 ? pending.responderId : pending.casterId;
+    return zone && card->getFaceDown() && holderId != askedId &&
+           (zone->getName() == QLatin1String(ZoneNames::TABLE) || zone->getName() == QLatin1String(ZoneNames::STACK));
+}
+} // namespace
+
 void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const
 {
     out->set_prompt_id(pending.promptId);
@@ -455,6 +468,12 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
             Server_CardZone *zone = owner ? owner->getZones().value(o.zoneName) : nullptr;
             if (Server_Card *card = zone ? zone->getCard(o.cardId) : nullptr) {
                 card->getInfo(option->mutable_card());
+                // The handlers label an option with the card's own name; the card info above already leaves it out.
+                if (!card->getName().isEmpty() && faceDownForResponder(pending, card, o.playerId)) {
+                    QString label = o.label;
+                    label.replace(card->getName(), QStringLiteral("a face-down card"));
+                    option->set_label(label.toStdString());
+                }
             }
         }
     }
@@ -531,7 +550,7 @@ hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players
                 // An option for a library card carries its position, not its id, so the label says which card it is.
                 for (const PromptOption &option : pending.spec.options) {
                     if (option.playerId == player->getPlayerId() && option.zoneName == zoneName &&
-                        namesCard(option.label, name)) {
+                        namesCard(option.label, name) && !faceDownForResponder(pending, card, option.playerId)) {
                         knownTo.insert(pending.responderId);
                     }
                 }
@@ -1289,15 +1308,23 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     // A new game starts the party over: fresh board, no party cards, no counters.
     commanderParty.init(this, rules::party::findRuleset(commanderPartyRuleset));
 
+    gameStarted = false; // a restart sets the players up as a first start does: commanders are linked once, below
     for (Server_AbstractPlayer *player : players.values()) {
         // A restart runs on players still in the game: drop the old zones, counters, commanders and arrows first.
         // After an ended game this is a no-op.
         player->clearZones();
-        player->setupZones();
+        if (!keep) {
+            player->setConceded(false); // CR 727.1: a restart is for the players still in the game
+        }
     }
-    QList<bool> keptWereCommanders;
+    for (Server_AbstractPlayer *player : players.values()) {
+        if (!player->getConceded()) {
+            player->setupZones();
+        }
+    }
+    QList<Server_Card *> keptCards;
     if (keep) {
-        keptWereCommanders = dropKeptCardsFromRebuiltZones(*keep);
+        keptCards = exileKeptCards(*keep);
     }
     if (commanderRules) {
         linkCommanderDamageCounters();
@@ -1307,7 +1334,6 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     enduringStory.clear();
     enduringStoryTracked = true;
     for (auto *player : players.values()) {
-        player->setConceded(false);
         player->setReadyStart(false);
     }
 
@@ -1348,7 +1374,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
             ges.enqueueGameEvent(said, -1);
             ges.sendToGame(this);
         }
-        enterKeptCards(*keep, keptWereCommanders);
+        enterKeptCards(keep->activatorId, keptCards);
         rolledFirstPlayer = players.contains(keep->activatorId) ? keep->activatorId : -1;
     }
 
@@ -1370,6 +1396,14 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         ges.sendToGame(this);
     }
     nextTurn();
+    if (keep) {
+        GameEventStorage ges;
+        if (hasPendingTriggerEvents()) {
+            offerTriggers(ges); // the first untap step, which offers the kept cards' triggers, was skipped
+        }
+        flushRulesState(ges); // what the kept cards put on the stack: no command follows to publish it
+        ges.sendToGame(this);
+    }
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
@@ -1383,78 +1417,68 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     emit gameInfoChanged(gameInfo);
 }
 
-QList<bool> Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
+QList<Server_Card *> Server_Game::exileKeptCards(const RestartRequest &keep)
 {
-    // The kept cards are in the deck lists, so the rebuilt library holds a copy of each: take out one per kept card,
-    // from its owner's library (a commander from the command zone). A card no deck list had stays kept all the same.
-    // Returns, per kept card, whether it was a commander: the designation follows the card (CR 903.3).
-    QList<bool> wasCommander;
+    // The kept cards are in the deck lists, so the rebuilt library holds a copy of each: that copy goes to its owner's
+    // exile, where the restart leaves it (a commander's from the command zone, still a commander: CR 903.3). A card no
+    // deck list had is made there. A kept card whose owner has left is gone with them (CR 800.4a).
+    QList<Server_Card *> exiled;
     const auto players = getPlayers();
     for (const RestartKeep &kept : keep.keep) {
-        wasCommander.append(false);
         Server_AbstractPlayer *owner = players.value(kept.ownerId, nullptr);
-        if (!owner) {
+        Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE, nullptr) : nullptr;
+        if (!exile) {
             continue;
         }
+        Server_Card *card = nullptr;
         for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND}) {
             Server_CardZone *zone = owner->getZones().value(zoneName, nullptr);
-            bool found = false;
-            for (int i = 0; zone && i < zone->getCards().size(); ++i) {
+            for (int i = 0; zone && !card && i < zone->getCards().size(); ++i) {
                 if (zone->getCards().at(i)->getCardRef() == kept.card) {
                     // A hidden zone is addressed by position, a public one by card id.
                     const int at = zone->getType() == ServerInfo_Zone::HiddenZone ? i : zone->getCards().at(i)->getId();
-                    Server_Card *dropped = zone->getCard(at, nullptr, true);
-                    if (dropped->isCommander()) {
-                        wasCommander.last() = true;
-                        // Clears the owner's commander list, tax counter and the opponents' damage counters first.
-                        if (auto *ownerPlayer = qobject_cast<Server_Player *>(owner)) {
-                            ownerPlayer->unregisterCommander(dropped, nullptr);
-                        }
-                    }
-                    delete dropped;
-                    found = true;
-                    break;
+                    card = zone->getCard(at, nullptr, true);
                 }
             }
-            if (found) {
-                break;
-            }
         }
+        if (card) {
+            card->setId(owner->newCardId()); // nobody can tell which card of the library it was
+        } else {
+            card = new Server_Card(kept.card, owner->newCardId(), 0, 0, exile);
+            card->setOwnerPlayerId(owner->getPlayerId());
+        }
+        exile->insertCard(card, -1, 0);
+        exiled.append(card);
     }
-    return wasCommander;
+    return exiled;
 }
 
-void Server_Game::enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander)
+void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &kept)
 {
-    // Each kept card is made again as a new object owned by its original owner and put onto the activator's
-    // battlefield through the ordinary hand-to-battlefield move, so enter replacements and triggers apply.
+    // The kept cards enter the activator's battlefield together, by the ordinary move from exile.
     const auto players = getPlayers();
-    auto *activator = qobject_cast<Server_Player *>(players.value(keep.activatorId, nullptr));
+    Server_AbstractPlayer *activator = players.value(activatorId, nullptr);
     Server_CardZone *table = activator ? activator->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-    if (!table) {
+    if (!table || kept.isEmpty()) {
         return;
     }
-    for (int index = 0; index < keep.keep.size(); ++index) {
-        const RestartKeep &kept = keep.keep.at(index);
-        auto *owner = qobject_cast<Server_Player *>(players.value(kept.ownerId, nullptr));
-        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
-        if (!hand) {
-            continue;
-        }
-        auto *card = new Server_Card(kept.card, owner->newCardId(), 0, 0, hand);
-        card->setOwnerPlayerId(owner->getPlayerId());
-        hand->insertCard(card, -1, 0);
-        GameEventStorage ges;
-        effectsupport::moveCards(ges, owner, hand, {card}, table, -1);
+    GameEventStorage ges;
+    SagaLoreWatch sagaLore(this);
+    for (Server_Card *card : kept) {
+        auto *owner = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        effectsupport::moveCards(ges, owner, card->getZone(), {card}, table, -1);
         // The owner's own move already notes the entry when the owner is the activator.
-        if (automateCardEffects && card->getZone() == table && kept.ownerId != keep.activatorId) {
+        if (automateCardEffects && card->getZone() == table && owner != activator) {
             noteEntered(card); // the watchers' and the card's own enters triggers
         }
-        if (wasCommander.value(index, false)) {
-            owner->registerCommander(card, &ges, true); // still its owner's commander (CR 903.3)
-        }
-        ges.sendToGame(this);
     }
+    // #3932: no command follows to do this. The enters triggers wait for the first turn, which offers them.
+    offerEnterCopies(this, ges);
+    applyEnterReplacements(ges);
+    offerSagaEntry(this, enteredCards(), ges);
+    sagaLore.offerChapters(ges);
+    openDeferredEnterPrompt(ges);
+    ges.sendToGame(this);
 }
 
 void Server_Game::resetRulesForNewGame()

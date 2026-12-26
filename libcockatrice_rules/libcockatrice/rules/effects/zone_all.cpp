@@ -384,7 +384,12 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     }
     // UseAllOriginZones$ True: every listed origin zone is moved, not one chosen. Hand + graveyard (+ battlefield)
     // shuffled into the library is resolved.
-    const bool useAll = ability.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True");
+    // Forge's ChangeZoneAll always moves from every listed origin; UseAllOriginZones only exists on ChangeZone. A
+    // plain distinct 2-3 zone Hand/Graveyard/Battlefield list shuffled into the library is therefore the same move
+    // (Midnight Clock: `Origin$ Graveyard,Hand | Destination$ Library | Shuffle$ True`). Decided below, once the
+    // origins are known.
+    const bool explicitUseAll = ability.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True");
+    bool useAll = explicitUseAll;
     if (ability.has(QStringLiteral("UseAllOriginZones")) && !useAll) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.UseAllOriginZones"));
     }
@@ -398,6 +403,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             break;
         }
         seenOrigins.insert(z);
+    }
+    if (!useAll && !ability.has(QStringLiteral("UseAllOriginZones")) && allDistinctShufflable && !playerTargeted &&
+        !ability.has(QStringLiteral("ValidTgts")) && spec.hasDestination &&
+        spec.destination == ZoneMoveSpec::Zone::Library &&
+        ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("LibraryPosition")) && !ability.has(QStringLiteral("RandomOrder"))) {
+        useAll = true;
     }
     // A targeted player acting on several origin zones at once (Identity Crisis: `Origin$ Hand,Graveyard` to exile):
     // the handler moves from each origin in turn. Each origin must be one it already moves from for a targeted

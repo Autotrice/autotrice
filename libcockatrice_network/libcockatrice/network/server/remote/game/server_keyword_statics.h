@@ -40,6 +40,8 @@ struct GrantedKeywords
  * (by name: `Flying`, `Protection` matches any `Protection:...`). `you` is the controller the selector's YouCtrl reads
  * and @p source the card whose line asks. Unknown when a card that might match can't be judged (face down, an
  * ability-loss effect that may remove its keywords). Used by the Continuous grants and the Pump / PumpAll arm.
+ * @p landwalks, when given and @p keyword is the bare `Landwalk`, gets every `Landwalk:<ValidLand>` keyword the
+ * matching cards have (each with its land selector) and the walk reads on instead of stopping at the first.
  */
 rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
@@ -48,7 +50,8 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const Server_Player *you,
                                 const Server_Card *source,
                                 const QString &keyword,
-                                const QList<Server_Card *> *remembered = nullptr);
+                                const QList<Server_Card *> *remembered = nullptr,
+                                QStringList *landwalks = nullptr);
 
 /**
  * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts

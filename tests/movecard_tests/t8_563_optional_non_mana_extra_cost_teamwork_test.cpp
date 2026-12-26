@@ -105,6 +105,11 @@ const char *kScripts[][2] = {
      "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +2 | NumDef$ +2 | KW$ Trample | SubAbility$ DBPutCounter\n"
      "SVar:DBPutCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1 | "
      "ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork\n"},
+    {"both_modes", "Name:Test Both Modes\nManaCost:G\nTypes:Instant\nK:Teamwork:3\n"
+                   "A:SP$ Charm | CharmNum$ X | Choices$ DBGain,DBMore\n"
+                   "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | SpellDescription$ You gain 3 life.\n"
+                   "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | SpellDescription$ You gain 5 life.\n"
+                   "SVar:X:Count$Teamwork.2.1\n"},
     {"big_team", "Name:Test Big Team\nManaCost:G\nTypes:Instant\nK:Teamwork:3\n"
                  "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +2 | NumDef$ +2 | SubAbility$ DBPutCounter\n"
                  "SVar:DBPutCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1 | "
@@ -114,7 +119,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Beast Mode", "Test Big Team"}) {
+    for (const char *name : {"Test Beast Mode", "Test Big Team", "Test Both Modes"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -429,6 +434,27 @@ protected:
         }
     }
 
+    /// The "was the ... cost paid" question @p spell asks as it resolves is open with these two answers.
+    void expectPaidQuestion(Server_Player *player, Server_Card *spell, const char *kind)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(player, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "asks whether the cost was paid";
+        EXPECT_TRUE(pending->spec.text.contains(QLatin1String(kind))) << pending->spec.text.toStdString();
+        ASSERT_EQ(pending->spec.options.size(), 2);
+        EXPECT_EQ(pending->spec.options[0].key, "paid");
+    }
+
+    static void discardFromTable(Server_Player *player, const Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -456,7 +482,7 @@ TEST_F(T8563TeamworkTest, TappingACreatureForTeamworkRecordsItAndTheCounterIsPut
     ASSERT_NE(cub, nullptr);
     ASSERT_NE(ogre, nullptr);
     TEAMWORK_CAST(p, "Test Beast Mode", 0, spell);
-    EXPECT_EQ(spell->getTeamwork(), 1);
+    EXPECT_EQ(spell->getTeamwork(), -1) << "nothing is tapped yet";
 
     setPool(p, 0, 0, 0, 0, 1);
     GameEventStorage payGes;
@@ -473,6 +499,7 @@ TEST_F(T8563TeamworkTest, TappingACreatureForTeamworkRecordsItAndTheCounterIsPut
     EXPECT_TRUE(cub->getTapped());
     EXPECT_FALSE(ogre->getTapped());
     EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(spell->getTeamwork(), 1);
 
     arrowToCard(p, spell, ogre);
     GameEventStorage resGes;
@@ -523,6 +550,71 @@ TEST_F(T8563TeamworkTest, UndoUntapsTheTeamworkCreaturesAsOneUnit)
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
     EXPECT_EQ(pool(p, "g"), 1);
     EXPECT_FALSE(cub->getTapped());
+    EXPECT_EQ(spell->getTeamwork(), -1);
+
+    // Resolved without paying again, it asks instead of counting as cast with teamwork.
+    arrowToCard(p, spell, cub);
+    expectPaidQuestion(p, spell, "teamwork");
+    ASSERT_EQ(answerOpen(p, {1}), Response::RespOk);
+    EXPECT_TRUE(cub->getCounters().isEmpty());
+}
+
+// Both modes were chosen for a teamwork cost the server never took. "Not paid" doesn't resolve both of them; "paid"
+// (tapped by hand) does.
+TEST_F(T8563TeamworkTest, BothModesNeedTheTeamworkCostAtResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Ogre", ZoneNames::TABLE), nullptr);
+    TEAMWORK_CAST(p, "Test Both Modes", 0, spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerOpen(p, {0, 1}), Response::RespOk);
+
+    const int life = p->getLifeTotal();
+    expectPaidQuestion(p, spell, "teamwork");
+    answerOpen(p, {1});
+    EXPECT_EQ(p->getLifeTotal(), life);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "left for the players";
+    EXPECT_EQ(spell->getTeamwork(), -1) << "it can be answered again";
+
+    expectPaidQuestion(p, spell, "teamwork");
+    ASSERT_EQ(answerOpen(p, {0}), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life + 8);
+}
+
+// The number of modes follows the answer before anything is tapped. With the creature gone, the cost and the modes are
+// both asked again, so declining leaves one mode.
+TEST_F(T8563TeamworkTest, TheCreatureLeavingAsksTheCostAndTheModesAgain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ogre = put(p, "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    TEAMWORK_CAST(p, "Test Both Modes", 0, spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastModes);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 2);
+    ASSERT_EQ(answerOpen(p, {0, 1}), Response::RespOk);
+
+    discardFromTable(p, ogre);
+    setPool(p, 0, 0, 0, 0, 1);
+    GameEventStorage payGes;
+    EXPECT_FALSE(pay(p, spell, payGes).response.paid());
+    EXPECT_EQ(spell->getTeamwork(), -1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastExtraCost);
+    ASSERT_EQ(answerOpen(p, {1}), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->castChoice, PendingResolve::CastModes);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 1);
+    ASSERT_EQ(answerOpen(p, {0}), Response::RespOk);
+
+    GameEventStorage againGes;
+    EXPECT_TRUE(pay(p, spell, againGes).response.paid());
+    const int life = p->getLifeTotal();
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
+    EXPECT_EQ(p->getLifeTotal(), life + 3);
 }
 
 // Teamwork 3: the chosen creatures' total power must reach 3; a lone 1-power creature is refused.

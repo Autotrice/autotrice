@@ -201,14 +201,12 @@ public:
                     QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
                 Event_GameLogNotice blockedNotice;
                 blockedNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                blockedNotice.set_card_name(subject ? subject->getName().toStdString()
+                blockedNotice.set_card_name(subject ? nameOf(subject).toStdString()
                                                     : std::string(tokens > 0 ? "Recruit" : "Connive"));
                 blockedNotice.set_value(1);
-                blockedNotice.set_reason(
-                    QStringLiteral("a replacement effect changes where %1 would go when discarded, so the discard and "
-                                   "the counter are left to you; do them by hand")
-                        .arg(c->getName())
-                        .toStdString());
+                // The card is still in the hand and everyone reads this, so it is not named.
+                blockedNotice.set_reason("a replacement effect changes where the discarded cards would go, so the "
+                                         "discard and what follows from it are left to you; do them by hand");
                 ges.enqueueGameEvent(blockedNotice, controller->getPlayerId());
                 return;
             }
@@ -232,7 +230,7 @@ public:
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(subject ? subject->getName().toStdString()
+            notice.set_card_name(subject ? nameOf(subject).toStdString()
                                          : std::string(tokens > 0 ? "Recruit" : "Connive"));
             notice.set_value(1);
             notice.set_reason(

@@ -159,6 +159,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
+        // SHARED-KEYWORDS: a bare `Landwalk` in a shared grant means each landwalk of the source cards.
+        if (grant.shared && keyword.trimmed() == QLatin1String("Landwalk")) {
+            continue;
+        }
         if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
             !isDefinedManaValueProtection(ability, keyword) &&
             !(isOwnChosenValueProtection(ability, keyword, face.svars) && EtbChooseSpec::parse(face).isReadable())) {
