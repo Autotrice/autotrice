@@ -12301,14 +12301,17 @@ QString runResolveSegment(SegmentContext &seg,
             if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
                 verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
             } else if (passes > 0) {
-                // t8-988: with nothing planned ahead of the marker (a resumed segment opens on it) the pass has run,
-                // and the stop is measured on the board it left.
-                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why, steps.isEmpty());
-                bool pausedPass = false; // the pass pauses before a move it asks about, so it is run pass by pass
+                // t8-988: a resumed segment that opens on the marker plans on the live board: the pass has run, so
+                // the stop is measured on the board it left. Anywhere else the pass is only planned.
+                const bool liveMarker = seg.isResume && steps.isEmpty();
+                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why, liveMarker);
+                // The pass pauses before an imprinted card's optional move (Tainted Pact's shape), so it is run pass
+                // by pass. Primal Surge's remembered move keeps its own planned stop.
+                bool pausedPass = false;
                 for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed();
                      !key.isEmpty() && !pausedPass;) {
                     const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-                    pausedPass = rules::asksExiledCardMove(inPass);
+                    pausedPass = rules::asksImprintedExileMove(inPass);
                     key = inPass.isValid() ? inPass.param(QStringLiteral("SubAbility")).trimmed() : QString();
                 }
                 if (verdict == effectsupport::RepeatVerdict::Refuse && pausedPass && allowPause && !steps.isEmpty()) {

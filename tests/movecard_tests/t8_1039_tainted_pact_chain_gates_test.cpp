@@ -334,7 +334,11 @@ protected:
 /// so the real script stays manual with a condition key.
 TEST(T81039TaintedPactSupport, RealScriptStaysManual)
 {
-    const QStringList reasons = reasonsOf(QString::fromLatin1(kTaintedPact));
+    const rules::FaceSupport support =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kTaintedPact)).faces[0]);
+    ASSERT_FALSE(support.abilities.isEmpty());
+    EXPECT_FALSE(support.abilities[0].supported) << "the spell ability must stay manual";
+    const QStringList reasons = support.abilities[0].reasons;
     EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &r) {
         return r.startsWith(QLatin1String("condition:"));
     })) << reasons.join(',').toStdString();

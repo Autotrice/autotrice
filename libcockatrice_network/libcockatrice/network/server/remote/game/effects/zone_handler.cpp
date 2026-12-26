@@ -3150,9 +3150,14 @@ public:
                 may.text = QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where);
                 may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                                {QStringLiteral("no"), QStringLiteral("No")}};
+                if (!ctx.ask) {
+                    // nobody can be asked the "may" here: refused rather than planned as a decline
+                    return QStringLiteral("zone:Imprinted.may-unasked: %1 may be moved; resolve it by hand")
+                        .arg(names.join(QStringLiteral(", ")));
+                }
                 QStringList keys;
-                if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
-                    return {};
+                if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                    return {}; // declined: the card stays in exile
                 }
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
