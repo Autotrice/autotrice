@@ -53,6 +53,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// `RNG_Abstract *rng = nullptr;` comes from the shared test helpers; defining it here would be a duplicate symbol.
+
 namespace
 {
 
