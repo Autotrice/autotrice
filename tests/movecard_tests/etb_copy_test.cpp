@@ -138,6 +138,7 @@ const char *kScripts[][2] = {
                    "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"legendbear", "Name:Test Legend Bear\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"},
     {"giant", "Name:Test Giant\nManaCost:5\nTypes:Creature Giant\nPT:5/5\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"reflection",
@@ -166,7 +167,7 @@ std::string makeDeck()
           "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
           "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
           "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
-          "Test Giant",      "Test Elf",         "Test Reflection"}) {
+          "Test Giant",      "Test Elf",         "Test Reflection",  "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -995,4 +996,43 @@ TEST(EffectEnterCopyReader, MarkerWithoutEffectRewriteDoesNotParseOnCardSelf)
     ASSERT_FALSE(face.replacements.isEmpty());
     EXPECT_NE(rules::ReplacementSpec::parse(face, face.replacements[0]).kind,
               rules::ReplacementSpec::EffectEnterCopyLine);
+}
+
+// t8-958c: the edges of an Effect's enters-as-a-copy line.
+TEST_F(EffectEnterCopyServerTest, APlaneswalkerEnteringAsACreatureCopyIsNoPlaneswalkerAndGetsNoLoyalty)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *walker = enterTogether(players[1], {"Test Walker"}).first();
+    EXPECT_EQ(walker->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(walker->getPT(), QString("2/2"));
+    EXPECT_EQ(walker->getCounter(walker->counterIdForType("loyalty")), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, TheChosenCreatureHavingLeftIsStillCopiedByItsLastKnownValues)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    move(players[0], bear, ZoneNames::GRAVE);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
+    EXPECT_EQ(giant->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(giant->getPT(), QString("2/2"));
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRestoresIt)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *elf = enterTogether(players[1], {"Test Elf"}).first();
+    EXPECT_EQ(elf->getCopyOf(), QString("Test Bear"));
+    for (int i = 0; i < 6 && game->hasResolveHistory(); ++i) {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    }
+    EXPECT_TRUE(elf->getCopyOf().isEmpty());
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
 }

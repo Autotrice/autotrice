@@ -3584,10 +3584,38 @@ static bool applyEffectEnterCopy(Server_Game *game,
                 return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
             }
             const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+            if (!copied && source.rememberedCount == 1) {
+                // CR 608.2h / 707.12: the chosen creature left the battlefield (one zone change since it was chosen), so
+                // its last-known copiable values are copied; a token that ceased to exist has none and stays refused.
+                for (const EffectStatic &entry : game->getEffectStatics()) {
+                    if (entry.id != source.effectId || entry.remembered.size() != 1) {
+                        continue;
+                    }
+                    const RememberedObject &object = entry.remembered.first();
+                    const Server_Card *left = object.recorded && object.object.isNull()
+                                                  ? nullptr
+                                                  : serverrules::findCardByObject(game, object.card);
+                    if (left && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+                        left->getZoneChanges() - object.zoneChanges == 1 && !left->getFaceDown()) {
+                        copied = left;
+                    }
+                }
+            }
             if (!copied) {
                 return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
             }
-            const QString blocked = effecthandlers::copyBlockReason(library, copied);
+            QString blocked;
+            if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                blocked = effecthandlers::copyBlockReason(library, copied);
+            } else {
+                // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
+                const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
+                if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
+                    !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
+                    !leftFace->copyFaceFrom.isEmpty()) {
+                    blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
+                }
+            }
             if (!blocked.isEmpty()) {
                 return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
             }
