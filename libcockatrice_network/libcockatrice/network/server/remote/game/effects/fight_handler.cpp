@@ -318,7 +318,7 @@ public:
         // The token's power and toughness are read from its script; counters on entering or a power/toughness static
         // on the battlefield would change them.
         bool changesPt = ctx.remembered->tokenGroupsWithCounters.contains(group);
-        bool changesKeywords = false;
+        QList<QPair<const rules::ScriptAbility *, const Server_Player *>> keywordStatics;
         for (const Server_Player *player : ctx.players) {
             const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -334,7 +334,10 @@ public:
                                                           "Defender", "First Strike", "Double Strike"};
                         for (const QString &word :
                              line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
-                            changesKeywords = changesKeywords || !harmless.contains(word.trimmed());
+                            if (!harmless.contains(word.trimmed())) {
+                                keywordStatics.append({&line, player});
+                                break;
+                            }
                         }
                     }
                 }
@@ -343,10 +346,6 @@ public:
         if (changesPt) {
             return refuse(QStringLiteral("the new token's power or toughness would change on entering; resolve the "
                                          "fight by hand"));
-        }
-        if (changesKeywords) {
-            return refuse(QStringLiteral("a static on the battlefield may give a fighter keywords the fight does not "
-                                         "model, so the keywords would change; resolve the fight by hand"));
         }
         const rules::CardFacts &token = ctx.plannedTokenFacts->last();
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster);
@@ -359,6 +358,21 @@ public:
         }
         if (!facts.powerKnown || !facts.keywordsKnown || !token.powerKnown || !token.keywordsKnown) {
             return refuse(QStringLiteral("the power or keywords of a fighter are not known; resolve it by hand"));
+        }
+        // A keyword static only matters when its Affected$ can reach the fighter or the new token; one that cannot
+        // touch either leaves the fight alone. An answer the selector cannot give counts as reaching.
+        for (const auto &entry : keywordStatics) {
+            const rules::ValidSelector affected =
+                rules::ValidSelector::parse(entry.first->param(QStringLiteral("Affected")));
+            rules::CardFacts fighterFacts =
+                serverrules::factsOf(*ctx.library, target.card, target.controller == entry.second);
+            rules::CardFacts tokenFacts = token;
+            tokenFacts.youControl = ctx.caster == entry.second;
+            if (affected.matches(fighterFacts) != rules::Match::No ||
+                affected.matches(tokenFacts) != rules::Match::No) {
+                return refuse(QStringLiteral("a static on the battlefield may give a fighter keywords the fight does "
+                                             "not model, so the keywords would change; resolve the fight by hand"));
+            }
         }
         // Lifelink, deathtouch, wither and infect change what the damage does; the server fights them only in the
         // ordinary form. A fighter with any keyword by hand keeps the fight by hand.

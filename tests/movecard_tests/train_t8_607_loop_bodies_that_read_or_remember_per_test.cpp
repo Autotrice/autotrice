@@ -111,6 +111,9 @@ const char *kScripts[][2] = {
     {"srcfog", "Name:Test Source Fog\nManaCost:1 G\nTypes:Creature Wall\nPT:2/9\n"
                "K:Prevent all damage that would be dealt by CARDNAME.\n"},
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
+    {"dragonlink", "Name:Test Dragon Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.Dragon | AddKeyword$ Lifelink\n"},
+    {"giant", "Name:Test Giant\nManaCost:5 G\nTypes:Creature Giant\nPT:6/6\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"dmgdoubler", "Name:Test Damage Doubler\nManaCost:2 R\nTypes:Artifact\n"
                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | "
@@ -133,10 +136,10 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
-          "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Damage Doubler",
-          "Test Fog Static", "Test Opposing Lifelink Anthem", "Test Lifelink Anthem", "Test Source Fog"}) {
+    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
+                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre",
+                             "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
+                             "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem", "Test Giant"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -435,6 +438,23 @@ TEST_F(T8607Test, AFlyingOnlyKeywordStaticDoesNotStopTheFight)
     EXPECT_EQ(wall->getDamage(), 0);
 }
 
+TEST_F(T8607Test, AKeywordStaticThatCannotTouchEitherFighterDoesNotStopTheFight)
+{
+    startGame();
+    put(players[0], "Test Dragon Lifelink Anthem");
+    put(players[1], "Test Dragon Lifelink Anthem");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
 REFUSAL_CASE(ALifelinkStaticOnTheCastersSideRefusesTheFight,
              "Test Lifelink Anthem",
              "Test Wall",
@@ -451,6 +471,7 @@ REFUSAL_CASE(ALifelinkStaticAffectingTheFighterRefusesTheFight,
              "keywords would change")
 REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
 REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
+REFUSAL_CASE(AFighterWithPowerAboveTheTokensPowerRefusesTheFight, "", "Test Giant", "would die in the fight")
 REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
 
 } // namespace
