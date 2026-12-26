@@ -138,6 +138,24 @@ const char *kScripts[][2] = {
                 "SVar:DBLose:DB$ Destroy | Defined$ Imprinted | UnlessCost$ 3 | UnlessPayer$ You | "
                 "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd\n"
                 "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
+    // Heads/Tails branches (NoCall$): heads loses 3 unless {3} is paid and repeats; tails gains and ends.
+    {"headsflip", "Name:Test Headsflip\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBFlip | "
+                  "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$1\n"
+                  "SVar:DBFlip:DB$ FlipCoin | NoCall$ True | HeadsSubAbility$ DBHeads | TailsSubAbility$ DBTails\n"
+                  "SVar:DBTails:DB$ GainLife | Defined$ You | LifeAmount$ 7 | SubAbility$ DBEnd\n"
+                  "SVar:DBHeads:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | UnlessCost$ 3 | UnlessPayer$ You | "
+                  "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd2\n"
+                  "SVar:DBEnd2:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"
+                  "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
+    // The same through a die's result branches: 1-3 asks, 4-6 gains and ends.
+    {"dieroller", "Name:Test Dieroller\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBRoll | "
+                  "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$1\n"
+                  "SVar:DBRoll:DB$ RollDice | Sides$ 6 | ResultSubAbilities$ 1-3:DBLow,4-6:DBHigh\n"
+                  "SVar:DBHigh:DB$ GainLife | Defined$ You | LifeAmount$ 7 | SubAbility$ DBEnd\n"
+                  "SVar:DBLow:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | UnlessCost$ 3 | UnlessPayer$ You | "
+                  "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd2\n"
+                  "SVar:DBEnd2:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"
+                  "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
     // RepeatDefined$ with a stray RepeatSVarCompare$ EQ0: Forge reads only RepeatCompare$ (default GE1) there, so a
     // pass that remembers no land stops the loop.
     {"scales0",
@@ -153,7 +171,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0",
-                             "Test Payer", "Test Flipper"}) {
+                             "Test Payer", "Test Flipper", "Test Headsflip", "Test Dieroller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -424,6 +442,56 @@ TEST_F(T818cFixture, LosingTheFlipAndPayingInsideACoinBranchRepeatsThePass)
         ANSWER(p, 0);
     }
     EXPECT_TRUE(testRng.queue.empty()) << "the second coin was flipped";
+    EXPECT_EQ(p->getLifeTotal(), 47);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3);
+}
+
+TEST_F(T818cFixture, PayingInsideAHeadsBranchRepeatsThePassAndUndoes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int manaId = ManaTapper::counterIdFor(p, QLatin1Char('G'));
+    ASSERT_GE(manaId, 0);
+    ASSERT_TRUE(p->getCounters().value(manaId)->setCount(3));
+    testRng.queue = {1, 2};
+    Server_Card *spell = put(p, "Test Headsflip", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ANSWER(p, 0); // pay {3}
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard) {
+        ANSWER(p, 0);
+    }
+    EXPECT_TRUE(testRng.queue.empty()) << "the second pass did not happen";
+    EXPECT_EQ(p->getLifeTotal(), 47);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3);
+}
+
+TEST_F(T818cFixture, PayingInsideADieResultBranchRepeatsThePassAndUndoes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int manaId = ManaTapper::counterIdFor(p, QLatin1Char('G'));
+    ASSERT_GE(manaId, 0);
+    ASSERT_TRUE(p->getCounters().value(manaId)->setCount(3));
+    testRng.queue = {1, 5};
+    Server_Card *spell = put(p, "Test Dieroller", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ANSWER(p, 0); // pay {3}
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard) {
+        ANSWER(p, 0);
+    }
+    EXPECT_TRUE(testRng.queue.empty()) << "the second pass did not happen";
     EXPECT_EQ(p->getLifeTotal(), 47);
     EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 0);
     GameEventStorage undoEvents;
