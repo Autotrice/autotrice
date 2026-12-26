@@ -149,9 +149,10 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
     // table's players (Player), the caster's opponents (Opponent), the caster (You) and the few forms of the next test
     // only, so every other form names a set the rules layer can't hand it. `LTX` needs the face's X, missing here.
-    for (const char *form : {"NonOpponent", "Targeted", "TargetedController", "TargetedAndYou", "RememberedController",
-                             "ImprintedController", "ImprintedOwner", ".Chosen", "Player.HasCardsInHand_Card_LTX",
-                             "OppNonRememberedController", "TriggeredAttackedTarget"}) {
+    // (The targeted forms are read since #3799.)
+    for (const char *form :
+         {"NonOpponent", "RememberedController", "ImprintedController", "ImprintedOwner", ".Chosen",
+          "Player.HasCardsInHand_Card_LTX", "OppNonRememberedController", "TriggeredAttackedTarget"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
         EXPECT_FALSE(plan.isSupported()) << form;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
