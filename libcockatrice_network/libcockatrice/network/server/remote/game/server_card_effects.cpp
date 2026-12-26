@@ -122,6 +122,58 @@ using serverrules::livePlayers;
 namespace
 {
 
+/// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
+/// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
+QString selectorWithoutControllers(const QString &selector)
+{
+    QStringList alts;
+    for (const QString &alt : selector.split(QLatin1Char(','))) {
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot < 0) {
+            alts.append(alt.trimmed());
+            continue;
+        }
+        QStringList props;
+        for (const QString &prop : alt.mid(dot + 1).split(QLatin1Char('+'))) {
+            if (!prop.endsWith(QLatin1String("Ctrl")) && !prop.endsWith(QLatin1String("Own"))) {
+                props.append(prop);
+            }
+        }
+        alts.append(alt.left(dot).trimmed() + (props.isEmpty() ? QString() : QLatin1Char('.') + props.join('+')));
+    }
+    return alts.join(QLatin1Char(','));
+}
+
+/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield (rules::linkfacts::basicLandsMoved)
+/// include a card @p selector (a Sacrifice's SacValid$ or a count's selector) matches or might match. The parser let
+/// the link by because the selector asks for a colour or another land type; a land that is that colour, or has both
+/// types, is read here from the board as it stands, and a selector the server can't judge counts as matching.
+bool basicLandMoveTouches(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Player *caster,
+                          const rules::ScriptAbility &move,
+                          const QString &selector)
+{
+    const rules::ValidSelector moved = rules::ValidSelector::parse(move.param(QStringLiteral("ChangeType")));
+    const rules::ValidSelector read = rules::ValidSelector::parse(selectorWithoutControllers(selector));
+    if (!moved.isSupported() || !read.isSupported()) {
+        return true;
+    }
+    for (Server_Player *player : livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
+            if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
 bool linkTouchesLibrary(const rules::ScriptAbility &other)
 {
@@ -4927,7 +4979,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 disturbing.append(each);
             }
-            if (plan.countsDisturbedBy(disturbing)) {
+            // T8-816: countsDisturbedBy() lets a return of basic lands by when the count asks for another colour
+            // or land type; one of the lands actually on the board may still be what it counts.
+            bool landReturnTouchesCount = false;
+            for (const rules::ScriptAbility &earlier : std::as_const(disturbing)) {
+                if (rules::linkfacts::basicLandsMoved(earlier).isEmpty()) {
+                    continue;
+                }
+                for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
+                    landReturnTouchesCount =
+                        landReturnTouchesCount ||
+                        (amount.count &&
+                         basicLandMoveTouches(game, library, caster, earlier,
+                                              amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0)));
+                }
+            }
+            if (landReturnTouchesCount || plan.countsDisturbedBy(disturbing)) {
                 halted = true;
                 prompts.refusal =
                     QStringLiteral("this counts cards an earlier part of the effect may change; resolve it by hand");
@@ -10198,6 +10265,9 @@ QString runResolveSegment(SegmentContext &seg,
     // have already committed).
     QString handChangedBy;
     QString boardChangedBy;
+    // T8-816: earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
+    // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
+    QList<rules::ScriptAbility> landMoves;
     EffectPlanContext handlerContext;
     handlerContext.game = game;
     handlerContext.caster = caster;
@@ -12248,12 +12318,27 @@ QString runResolveSegment(SegmentContext &seg,
                                         : seg.repeatPassPlayers.value(passHere->first).value(passHere->second, nullptr);
         const bool handBlocked = api == QLatin1String("Discard") && handChangedByOther &&
                                  (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
-        const bool boardBlocked = api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty() &&
-                                  (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()));
+        QString landMoveBlockedBy;
+        if (api == QLatin1String("Sacrifice") && boardChangedBy.isEmpty()) {
+            const QString sacValid = link.param(QStringLiteral("SacValid"));
+            for (const rules::ScriptAbility &moved : std::as_const(landMoves)) {
+                if (!rules::linkfacts::selectorSkipsBasicLands(sacValid, rules::linkfacts::basicLandsMoved(moved)) ||
+                    basicLandMoveTouches(game, library, caster, moved, sacValid)) {
+                    landMoveBlockedBy = moved.api.toLower();
+                    break;
+                }
+            }
+        }
+        const bool boardBlocked = api == QLatin1String("Sacrifice") &&
+                                  ((!boardChangedBy.isEmpty() &&
+                                    (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
+                                   !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
-                    .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+                    .arg(api, api == QLatin1String("Discard")
+                                  ? handChangedBy
+                                  : (boardChangedBy.isEmpty() ? landMoveBlockedBy : boardChangedBy));
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
             const bool randomLink =
@@ -12425,15 +12510,19 @@ QString runResolveSegment(SegmentContext &seg,
             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
             (registeredCheck && registeredCheck->changesBoard)) {
-            if (api == QLatin1String("Sacrifice")) {
-                // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
-                // by another changes its controller's board.
-                boardChangedPlayers.add(changedPlayerIds());
+            if (!rules::linkfacts::basicLandsMoved(link).isEmpty() && !guardCheckSvar && !guardGate) {
+                landMoves.append(link); // T8-816: judged against the Sacrifice that follows, not a board change
             } else {
-                boardChangedPlayers.addEveryone();
-            }
-            if (boardChangedBy.isEmpty()) {
-                boardChangedBy = api.toLower();
+                if (api == QLatin1String("Sacrifice")) {
+                    // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
+                    // by another changes its controller's board.
+                    boardChangedPlayers.add(changedPlayerIds());
+                } else {
+                    boardChangedPlayers.addEveryone();
+                }
+                if (boardChangedBy.isEmpty()) {
+                    boardChangedBy = api.toLower();
+                }
             }
         }
         const auto restoreChangedIfNoStep = [&]() {
@@ -16543,7 +16632,9 @@ QString runResolveSegment(SegmentContext &seg,
         resume->supportedEffects = supportedEffects;
         resume->handChangedByOther = handChangedByOther;
         resume->handChangedBy = handChangedBy;
-        resume->boardChangedBy = boardChangedBy;
+        // T8-816: the lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
+        resume->boardChangedBy = boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall")
+                                                                                  : boardChangedBy;
         resume->nonDrawStepPlanned = nonDrawStepPlanned;
         resume->nextTokenGroup = nextTokenGroup;
         resume->spellSelfExile = spellSelfExile;
