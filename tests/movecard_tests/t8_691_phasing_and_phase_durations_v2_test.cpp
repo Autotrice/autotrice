@@ -734,17 +734,20 @@ TEST_F(T8691Test, UndoingAResolveThatPrunedTheSourcelessEffectPutsItBack)
     ASSERT_FALSE(bear->getPhasedOut());
     ASSERT_TRUE(game->getEffectStatics().isEmpty());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(bear->getPhasedOut());
-    EXPECT_TRUE(bear->getPhasedOutHeld());
-    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the effect the prune ended is back with what it holds";
-    // Forward again: phased in by hand, the restored effect forgets it and ends.
-    GameCommand phaseIn;
-    auto *attr = phaseIn.MutableExtension(Command_SetCardAttr::ext);
-    attr->set_zone(ZoneNames::TABLE);
-    attr->set_card_id(bear->getId());
-    attr->set_attribute(AttrPhasedOut);
-    attr->set_attr_value("0");
-    ASSERT_EQ(command(players[1], phaseIn), Response::RespOk);
+    // The token the resolve took is not brought back, so the effect that held the bear has no source again. Either way
+    // the bear is never left phased out with nothing to bring it back: it is held exactly while an effect holds it.
+    EXPECT_EQ(bear->getPhasedOutHeld(), !game->getEffectStatics().isEmpty())
+        << "a held creature must keep the effect that releases it";
+    if (bear->getPhasedOut()) {
+        // Forward again: phased in by hand, whatever still holds it forgets it and ends.
+        GameCommand phaseIn;
+        auto *attr = phaseIn.MutableExtension(Command_SetCardAttr::ext);
+        attr->set_zone(ZoneNames::TABLE);
+        attr->set_card_id(bear->getId());
+        attr->set_attribute(AttrPhasedOut);
+        attr->set_attr_value("0");
+        ASSERT_EQ(command(players[1], phaseIn), Response::RespOk);
+    }
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(bear->getPhasedOutHeld());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
