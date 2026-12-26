@@ -49,7 +49,7 @@
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
       facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
+      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1), stashedCard(nullptr)
 {
 }
 
@@ -500,6 +500,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     // gaining control of the enchanted permanent's controller, keeps the attachment).
     if (fromZone != toZone) {
         enchantedPlayerId = -1;
+        enchantedGraveCardId = -1;
+        enchantedGraveOwnerId = -1;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.

@@ -107,7 +107,21 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
 {
     const Server_Card *host = card->getParentCard();
     const int enchantedPlayer = card->getEnchantedPlayerId();
-    if (!host && enchantedPlayer < 0) {
+    // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still there.
+    const Server_Card *graveHost = nullptr;
+    if (!host && card->getEnchantedGraveCardId() >= 0) {
+        if (Server_Player *owner = game ? qobject_cast<Server_Player *>(
+                                              game->getPlayers().value(card->getEnchantedGraveOwnerId()))
+                                        : nullptr) {
+            if (Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE)) {
+                graveHost = grave->getCard(card->getEnchantedGraveCardId());
+            }
+        }
+        if (!graveHost) {
+            return QStringLiteral("is not attached to anything");
+        }
+    }
+    if (!host && !graveHost && enchantedPlayer < 0) {
         return QStringLiteral("is not attached to anything");
     }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
@@ -127,12 +141,13 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
             unreadable = true;
             continue;
         }
-        if (host) {
+        if (host || graveHost) {
             if (enchant.playerTarget) {
                 continue;
             }
-            const bool hostYours = host->getZone() && host->getZone()->getPlayer() == you;
-            const rules::CardFacts facts = serverrules::factsOf(library, host, hostYours, false, true, card, false);
+            const Server_Card *h = host ? host : graveHost;
+            const bool hostYours = h->getZone() && h->getZone()->getPlayer() == you;
+            const rules::CardFacts facts = serverrules::factsOf(library, h, hostYours, false, true, card, false);
             const rules::Match m = enchant.selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 unreadable = true;
@@ -153,7 +168,8 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (unreadable) {
         return {};
     }
-    return host ? QStringLiteral("is attached to %1, which it can't enchant").arg(host->getName())
+    return (host || graveHost)
+               ? QStringLiteral("is attached to %1, which it can't enchant").arg((host ? host : graveHost)->getName())
                 : QStringLiteral("is attached to a player it can't enchant");
 }
 

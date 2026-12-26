@@ -221,7 +221,8 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         return checkAttachStep(ability, playerChosen);
     }
     // ATTACH-PARAMS: `TargetMin$ 0` / `TargetMax$ 1` is "up to one target", which the handler reads.
-    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit", "TargetMin", "TargetMax",
+                                         "TgtZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
         reasons.append(QStringLiteral("attach:not-a-spell"));
@@ -248,8 +249,15 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         // enchants one) is not known here. IsCurse$ alone is only an AI hint, so a card host clears it.
         reasons.append(QStringLiteral("attach:curse"));
     }
-    if (valid.contains(QLatin1String("inZone"))) {
+    // GRAVE-HOST: the Aura's synthetic `TgtZone$ Graveyard` link (effecthandlers::auraSpellLink) attaches to a card in
+    // a graveyard (AttachToGraveCardEffect); any other zone, or a TgtZone without that selector, stays manual.
+    const bool graveHost = ability.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard") &&
+                           valid.contains(QLatin1String("inZoneGraveyard")) &&
+                           valid.count(QLatin1String("inZone")) == 1;
+    if (valid.contains(QLatin1String("inZone")) && !graveHost) {
         reasons.append(QStringLiteral("attach:zone")); // enchant a card in a graveyard or another zone
+    } else if (ability.has(QStringLiteral("TgtZone")) && !graveHost) {
+        reasons.append(QStringLiteral("attach:zone"));
     }
     if (reasons.isEmpty() && !parsed.isSimple()) {
         reasons.append(QStringLiteral("attach:shape"));

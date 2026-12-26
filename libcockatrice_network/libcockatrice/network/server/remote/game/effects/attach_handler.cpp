@@ -177,6 +177,67 @@ private:
     Server_Player *hostPlayer;
 };
 
+/// GRAVE-HOST: moves an Aura (Animate Dead, Dance of the Dead) from the stack to the battlefield attached to a card in
+/// a graveyard, recorded as ids on the Aura (there is no parent card). Nothing moves when that card has left the
+/// graveyard (the resolver binns the spell, 608.3b). Undo clears the host and puts the Aura back on the stack.
+class AttachToGraveCardEffect : public PlannedEffect
+{
+public:
+    AttachToGraveCardEffect(Server_Game *_game,
+                            Server_Player *_caster,
+                            Server_Card *_aura,
+                            Server_Card *_host,
+                            Server_Player *_hostOwner)
+        : game(_game), caster(_caster), aura(_aura), host(_host), hostOwner(_hostOwner)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *grave = hostOwner->getZones().value(ZoneNames::GRAVE);
+        if (!stack || !table || !grave || stack->getCard(aura->getId()) != aura ||
+            grave->getCard(host->getId()) != host) {
+            return;
+        }
+        const int auraId = aura->getId();
+        const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
+        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+
+        CardToMove move;
+        move.set_card_id(auraId);
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = auraId;
+        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grave"));
+        undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
+        undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
+        undoSteps.append(undoStep);
+
+        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId());
+
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+        notice.set_card_id(auraId);
+        notice.set_card_name(nameOf(aura).toStdString());
+        notice.set_reason(nameOf(host).toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *aura;
+    Server_Card *host;
+    Server_Player *hostOwner;
+};
+
 /// An Aura spell whose target can't be enchanted when it resolves: nothing moves (the resolver binns the spell); it
 /// only says why.
 class AuraFizzleEffect : public PlannedEffect
@@ -1521,6 +1582,16 @@ public:
         return {};
     }
 
+    /// GRAVE-HOST: an Aura whose `Enchant` names a graveyard card (`TgtZone$ Graveyard`) targets there, not on the
+    /// battlefield.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
+            return {ZoneNames::GRAVE};
+        }
+        return targetZones();
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("Unattach")) {
@@ -1599,6 +1670,15 @@ public:
         }
         if (!ctx.targetCard) {
             return QStringLiteral("this Aura needs a permanent as its target");
+        }
+        if (ctx.targetCard != aura && ctx.targetController && ctx.targetCard->getZone() &&
+            ctx.targetCard->getZone() == ctx.targetController->getZones().value(ZoneNames::GRAVE)) {
+            // GRAVE-HOST: the Aura enters attached to a card in a graveyard.
+            out.effects.append(std::make_shared<AttachToGraveCardEffect>(ctx.game, ctx.caster, aura, ctx.targetCard,
+                                                                         ctx.targetController));
+            out.placesSpell = true;
+            Q_UNUSED(link);
+            return {};
         }
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
@@ -1699,7 +1779,9 @@ public:
         if (!table || !table->getCard(step.cardId)) {
             return QStringLiteral("the Aura is no longer on the battlefield");
         }
-        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
+            // the graveyard host is not required to still be there to put the Aura back
+        } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (!findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt())) {
                 return QStringLiteral("the enchanted player is no longer in the game");
             }
@@ -1790,7 +1872,9 @@ public:
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
         Server_Card *aura = table->getCard(step.cardId);
-        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
+            aura->setEnchantedGraveHost(-1, -1);
+        } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (aura->getEnchantedPlayerId() >= 0) {
                 aura->setEnchantedPlayerId(-1);
                 Event_AttachCard detach;
