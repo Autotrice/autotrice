@@ -13,6 +13,7 @@
 #include "game/server_keyword_statics.h"
 #include "game/server_life_statics.h"
 #include "game/server_player.h"
+#include "game/server_text_box_swap.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -499,7 +500,7 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_received_static_applies_to_a_vanil
     Server_Card *warden = put(players[0], "Test Warden", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     exchange("Test Exchange", {warden, bear});
-    EXPECT_FALSE(canGainLife(players[0])) << "the Bear holds the Warden's static";
+    EXPECT_FALSE(serverrules::canGainLife(players[0])) << "the Bear holds the Warden's static";
 }
 
 TEST_F(ExchangeTextBoxTest, exchange_of_words_ends_when_enchantment_leaves)
