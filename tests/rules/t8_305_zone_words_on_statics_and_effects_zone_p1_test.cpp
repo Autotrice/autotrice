@@ -100,14 +100,18 @@ TEST(T8_305ZoneWordsP1, HandToSideboardExchangeStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Destination.Sideboard")) << joined(reasons);
 }
 
-TEST(T8_305ZoneWordsP1, WishFromSideboardOrExileStaysManual)
+TEST(T8_305ZoneWordsP1, WishFromSideboardOrExileIsRead)
 {
-    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. Missing: a pick
-    // across the sideboard and exile (only a single sideboard origin is read).
+    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. T8-952: the pick across
+    // the sideboard and exile is read; a move option the server does not read for it stays manual.
     const QStringList reasons =
         reasonsOf("SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Card.Eldrazi+YouOwn | "
                   "ChangeNum$ 1 | Hidden$ True | Reveal$ True");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Sideboard")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Sideboard")) << joined(reasons);
+    const QStringList tapped =
+        reasonsOf("SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Card.Eldrazi+YouOwn | "
+                  "ChangeNum$ 1 | Hidden$ True | Reveal$ True | Shuffle$ True");
+    EXPECT_TRUE(has(tapped, "zone:ChangeZone.Origin.Sideboard")) << joined(tapped);
 }
 
 TEST(T8_305ZoneWordsP1, NotedNameSearchInHandStaysManual)

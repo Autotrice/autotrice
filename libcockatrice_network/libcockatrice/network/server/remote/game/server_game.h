@@ -1077,6 +1077,10 @@ public:
     /// KW-OPENING-HAND: opens one question for all queued cards of the next player. The others don't see which cards or
     /// how many.
     void askOpeningHand(GameEventStorage &ges);
+    /// KW-OPENING-HAND: asks @p owner which card of the hand to exile (Gemstone Caverns' form); no cancel.
+    void openOpeningHandExile(Server_Player *owner, Server_CardZone *hand, GameEventStorage &ges);
+    /// KW-OPENING-HAND: exiles the hand card @p key of @p ownerId.
+    void exileFromOpeningHand(int ownerId, const QString &key, GameEventStorage &ges);
     /// KW-OPENING-HAND: applies the answer (pending.openingHand): the chosen cards go onto the battlefield.
     Response::ResponseCode
     answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);

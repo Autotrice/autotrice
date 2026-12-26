@@ -11790,6 +11790,7 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.produced = false;
             remembered.producedExplicitly = false;
             remembered.pendingTokenGroups.clear();
+            remembered.predictedTokenSources.clear();
             remembered.highestDiscarded = -1;
             // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
             remembered.players.clear();
@@ -12911,6 +12912,12 @@ QString runResolveSegment(SegmentContext &seg,
                 (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
+                // A Manifest that remembers its cards with no target player remembers nothing: the set is known
+                // (empty), so a later `Remembered$Amount` link reads 0 instead of an unknown amount.
+                if (api == QLatin1String("Manifest") &&
+                    link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
+                    remembered.produced = true;
+                }
                 continue;
             }
         }
@@ -14464,9 +14471,9 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
                     }
-                    rules::CardFacts facts =
-                        factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
-                                sourcePermanent);
+                    rules::CardFacts facts = factsOf(
+                        library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
+                        sourcePermanent, true, card->isOfferedTrigger() ? card->getOfferedSourceZoneChanges() : -1);
                     if (onlyPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = true;
@@ -14656,6 +14663,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.lkiFacts.clear();
                 remembered.amount.reset();
                 remembered.pendingTokenGroups.clear();
+                remembered.predictedTokenSources.clear();
                 remembered.produced = true;
             }
             remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
