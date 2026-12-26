@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -36,8 +37,10 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -600,6 +603,53 @@ TEST_F(RefusedResolve, AReasonWithALandTypeIsKeptForTheActor)
     ASSERT_NE(put(players[1], "Forest", ZoneNames::HAND), nullptr);
     refuseOver("Forest");
     expectHidden("Forest", "Spell");
+}
+
+// The printing says which card it is as well as the name does.
+TEST_F(RefusalTest, AFaceDownPermanentsPrintingIsSentToNobodyWhoMayNotLookAtIt)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Morph");
+    ASSERT_NE(card, nullptr);
+    card->setProviderId("prov-morph");
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    const auto seenBy = [&](Server_AbstractParticipant *viewer) {
+        ServerInfo_Zone info;
+        table->getInfo(&info, viewer, false); // what a game state carries
+        EXPECT_EQ(info.card_list_size(), 1);
+        return info.card_list_size() == 1 ? info.card_list(0) : ServerInfo_Card();
+    };
+    const auto dumpedFor = [&](Server_Player *viewer) {
+        Command_DumpZone cmd;
+        cmd.set_player_id(players[0]->getPlayerId());
+        cmd.set_zone_name(ZoneNames::TABLE);
+        cmd.set_number_cards(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(viewer->cmdDumpZone(cmd, rc, ges), Response::RespOk);
+        const auto *dump = dynamic_cast<Response_DumpZone *>(rc.getResponseExtension());
+        EXPECT_TRUE(dump && dump->zone_info().card_list_size() == 1);
+        return dump && dump->zone_info().card_list_size() == 1 ? dump->zone_info().card_list(0) : ServerInfo_Card();
+    };
+
+    EXPECT_EQ(seenBy(players[1]).provider_id(), "prov-morph"); // face up: public
+    EXPECT_EQ(dumpedFor(players[1]).provider_id(), "prov-morph");
+
+    card->setFaceDown(true);
+    for (Server_AbstractParticipant *viewer :
+         {static_cast<Server_AbstractParticipant *>(players[1]), static_cast<Server_AbstractParticipant *>(nullptr)}) {
+        const ServerInfo_Card info = seenBy(viewer);
+        EXPECT_TRUE(info.face_down());
+        EXPECT_EQ(info.name(), "");
+        EXPECT_EQ(info.provider_id(), "");
+    }
+    EXPECT_EQ(dumpedFor(players[1]).name(), "");
+    EXPECT_EQ(dumpedFor(players[1]).provider_id(), "");
+
+    card->addMayLookFaceDown(players[2]->getPlayerId());
+    EXPECT_EQ(seenBy(players[2]).name(), "Test Morph");
+    EXPECT_EQ(seenBy(players[2]).provider_id(), "prov-morph");
+    EXPECT_EQ(seenBy(players[1]).provider_id(), "");
 }
 
 } // namespace
