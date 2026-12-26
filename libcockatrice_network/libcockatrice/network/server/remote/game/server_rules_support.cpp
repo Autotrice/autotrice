@@ -5136,6 +5136,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
+    if (zone && zone->getPlayer()) {
+        facts.holderId = zone->getPlayer()->getPlayerId(); // controller on the battlefield, owner elsewhere
+    }
     return facts;
 }
 

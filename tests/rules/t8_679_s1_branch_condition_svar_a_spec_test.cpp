@@ -1,5 +1,5 @@
 // Branch BranchConditionSVar, cards A: Faramir's "attacked you this turn" count reads the triggered player's attacks;
-// Grisly Sigil and Haunting Voyage are accepted; Goblin Welder (a Remembered/Imprinted SVar$ sum) stays manual.
+// Grisly Sigil and Haunting Voyage are accepted; Goblin Welder (a Remembered/Imprinted SVar$ sum) is accepted (t8-1032).
 // Scripts are trimmed copies of the Forge cards.
 
 #include <gtest/gtest.h>
@@ -78,7 +78,7 @@ TEST(BranchConditionSVarA, HauntingVoyageForetoldBranchIsAccepted)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
 
-TEST(BranchConditionSVarA, GoblinWelderRememberedImprintedSumStaysManual)
+TEST(BranchConditionSVarA, GoblinWelderRememberedImprintedSumIsAccepted)
 {
     const QStringList reasons = reasonsOf(QStringLiteral(
         "Name:Goblin Welder\nManaCost:R\nTypes:Creature Goblin Artificer\nPT:1/1\n"
@@ -97,5 +97,5 @@ TEST(BranchConditionSVarA, GoblinWelderRememberedImprintedSumStaysManual)
         "SVar:TargetCheck:SVar$CheckRemem/Plus.CheckImprint\n"
         "SVar:CheckRemem:Remembered$Valid Artifact.sharesControllerWith Imprinted\n"
         "SVar:CheckImprint:Imprinted$Valid Artifact.sharesControllerWith Remembered\n"));
-    EXPECT_FALSE(reasons.isEmpty());
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
