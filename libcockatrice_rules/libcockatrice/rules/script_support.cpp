@@ -2823,7 +2823,8 @@ void checkParams(const ScriptAbility &ability,
               value.trimmed() == ability.param(QStringLiteral("Defined")).trimmed()));
         if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You") && !drawDecider &&
             !dealDamageTargetControllerDecider(ability) &&
-            !(ability.api == QLatin1String("DealDamage") && dividerOnResolutionForm(ability, hasTarget, loneParentTarget))) {
+            !(ability.api == QLatin1String("DealDamage") &&
+              dividerOnResolutionForm(ability, hasTarget, loneParentTarget))) {
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
             continue;
         }

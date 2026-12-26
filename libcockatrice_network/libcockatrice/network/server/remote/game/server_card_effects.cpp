@@ -15115,8 +15115,8 @@ QString runResolveSegment(SegmentContext &seg,
                         // Support admits only ParentTargetedController for both, so the controller is read here.
                         Server_Player *decider = handlerContext.parentTargetController;
                         if (!decider) {
-                            const QString why = QStringLiteral(
-                                "who divides this damage can't be told; deal it by hand");
+                            const QString why =
+                                QStringLiteral("who divides this damage can't be told; deal it by hand");
                             gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
                                               QStringLiteral("resolve"));
                             return why;
