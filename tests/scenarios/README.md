@@ -4,6 +4,8 @@
 fixed RNG, real Forge scripts from `FORGE_CARDSFOLDER`, commands through `Server_Player::processGameCommand`. A file holds
 one scenario object or an array of them. Run `verify.sh server <worktree>` (build and run) or `verify.sh scenarios
 <worktree>` (run only). Under bare ctest the cases skip without `FORGE_CARDSFOLDER`; `VERIFY_STRICT=1` makes that a failure.
+`ScenarioFiles.AllRegistered` always runs, and fails when no scenario file is found, a file can't be read, a scenario has no
+name or a name twice, or `FORGE_CARDSFOLDER` names a folder that isn't there.
 
 CI has no card scripts, so it skips every scenario, the `xfail` ones included: a fix for one of them gets no signal
 there. Running them is manual. Whoever changes rules code for a card or issue that has a scenario runs
