@@ -13,8 +13,8 @@
 #include "game/server_keyword_statics.h"
 #include "game/server_life_statics.h"
 #include "game/server_player.h"
-#include "game/server_text_box_swap.h"
 #include "game/server_rules_support.h"
+#include "game/server_text_box_swap.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -129,8 +129,9 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper",
-                             "Test Banner", "Test Humility", "Test Martyr", "Test Warden", "Test Reaper"}) {
+    for (const char *name :
+         {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper", "Test Banner",
+          "Test Humility", "Test Martyr", "Test Warden", "Test Reaper", "Test Chef"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -173,11 +174,16 @@ protected:
                                  "Description$ x\n");
         server.library.addScript("warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                                            "S:Mode$ CantGainLife | ValidPlayer$ Player | Description$ x\n");
-        server.library.addScript("reaper",
-                                 "Name:Test Reaper\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
-                                 "T:Mode$ ChangesZoneAll | ValidCards$ Card.Self | Origin$ Battlefield | "
-                                 "Destination$ Graveyard | Execute$ Pain | TriggerDescription$ x\n"
-                                 "SVar:Pain:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+        server.library.addScript("reaper", "Name:Test Reaper\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+                                           "T:Mode$ ChangesZoneAll | ValidCards$ Card.Self | Origin$ Battlefield | "
+                                           "Destination$ Graveyard | Execute$ Pain | TriggerDescription$ x\n"
+                                           "SVar:Pain:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+        server.library.addScript(
+            "chef", "Name:Test Chef\nManaCost:2 G\nTypes:Creature Human\nPT:1/1\n"
+                    "S:Mode$ Continuous | Affected$ Creature.IsCommander+YouOwn | AddReplacementEffect$ Other\n"
+                    "SVar:Other:Event$ Moved | ValidCard$ Creature.Other+YouCtrl | ActiveZones$ Battlefield | "
+                    "Destination$ Battlefield | ReplaceWith$ ExtraCounter | ReplacementResult$ Updated\n"
+                    "SVar:ExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1\n");
         server.library.addScript("exchange", kExchangeOfWords);
         server.library.addScript("swapper", kExchangeWhileBoth);
         server.library.addScript("banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
@@ -412,6 +418,22 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_swaps_abilities_not_types_or_pt)
     recompute();
     EXPECT_EQ(flier->getPT(), QStringLiteral("1/1"));
     EXPECT_EQ(brute->getPT(), QStringLiteral("4/4"));
+}
+
+TEST_F(ExchangeTextBoxTest, a_received_text_box_grants_its_enters_with_counters_line)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *chef = put(players[0], "Test Chef", ZoneNames::TABLE);
+    const auto plusCounters = [](const Server_Card *card) {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    };
+    exchange("Test Exchange", {flier, chef});
+    leave(players[0], chef); // the exchange lasts as long as the enchantment, so the Flier keeps the text box
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], bear), Response::RespOk);
+    EXPECT_EQ(plusCounters(bear), 1) << "no permanent's printed text has the line any more, only the received one";
 }
 
 TEST_F(ExchangeTextBoxTest, exchange_of_words_leaves_granted_abilities_alone)
