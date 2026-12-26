@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_automation.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -137,6 +138,9 @@ const char *kScripts[][2] = {
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Sorcery\n"},
     {"red", "Name:Test Red Card\nManaCost:R\nTypes:Sorcery\n"},
+    {"trinisphere",
+     "Name:Test Trinisphere\nManaCost:3\nTypes:Artifact\n"
+     "S:Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3 | RaiseTo$ True | IsPresent$ Card.Self+untapped\n"},
     {"filler", "Name:Test Filler\nManaCost:0\nTypes:Sorcery\n"},
 };
 
@@ -148,6 +152,7 @@ std::string makeDeck()
             deck.addCard(name, "main");
         }
     }
+    deck.addCard("Test Trinisphere", "main");
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Blue Card", "main");
         deck.addCard("Test Red Card", "main");
@@ -420,6 +425,43 @@ TEST_F(MarchCycleTest, TheFiveMarchesNoLongerReportAnnounceOrRelativeReasons)
             EXPECT_FALSE(reason.contains(QLatin1String("cond:Relative"))) << name << ": " << reason.toStdString();
         }
     }
+}
+
+TEST_F(MarchCycleTest, TheFiveMarchesHaveNoKeywordGapOrReason)
+{
+    for (const char *name :
+         {"Test March of Swirling Mist", "Test March of Otherworldly Light", "Test March of Reckless Joy",
+          "Test March of Burgeoning Life", "Test March of Wretched Sorrow"}) {
+        const auto found = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(found) << name;
+        const rules::CardFace &face = found.script->faces[0];
+        const rules::FaceSupport support = rules::checkSupport(face);
+        EXPECT_TRUE(support.vetoReasons.isEmpty()) << name;
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            EXPECT_TRUE(ability.reasons.isEmpty()) << name << ": " << ability.reasons.join(", ").toStdString();
+        }
+        for (const rules::KeywordGap &gap : rules::keywordGaps(face, support)) {
+            ADD_FAILURE() << name << ": " << gap.sentence.toStdString();
+        }
+    }
+}
+
+TEST_F(MarchCycleTest, TheDiscountComesBeforeTrinisphereMinimum)
+{
+    startGame();
+    Server_Player *p = players[0];
+    emptyHand(p);
+    ASSERT_NE(put(players[1], "Test Trinisphere", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = put(p, "Test March of Swirling Mist", ZoneNames::STACK);
+    Server_Card *blue = drawNamed(p, QStringLiteral("Test Blue Card"));
+    Server_Card *island = put(p, "Island");
+    ASSERT_TRUE(spell && blue && island);
+    // X = 2 is {2}{U}; the exile takes it to {U}, Trinisphere lifts it back to three: one Island is not enough.
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, Pay{.x = 2, .sources = {island->getId()}, .picks = {blue->getId()}});
+    EXPECT_FALSE(paid.code == Response::RespOk && paid.response.paid());
+    EXPECT_EQ(zoneName(blue), ZoneNames::HAND);
+    EXPECT_FALSE(island->getTapped());
 }
 
 TEST_F(MarchCycleTest, ExilingNoCardsPaysTheFullCost)

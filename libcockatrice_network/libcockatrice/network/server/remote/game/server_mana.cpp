@@ -8463,18 +8463,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (!handExileIds.isEmpty() && costProblems.isEmpty()) {
         // HAND-EXILE-DISCOUNT (CR 601.2f): the cost is lowered by {2} per card, generic mana only: never below the
-        // coloured part. Cards beyond what the generic cost can take are still exiled.
-        const int genericLeft = rules::mostGenericOwed(
-            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost);
+        // coloured part. It is an ordinary reduction, so it comes before any minimum (Trinisphere).
         rules::CostModifier discount;
         discount.kind = rules::CostModifier::Kind::Reduce;
         discount.applies = rules::CostModifier::Applies::Spell;
-        discount.amount = qMin(2 * int(handExileIds.size()), genericLeft);
-        discount.paysGeneric = true;
-        if (discount.amount > 0) {
-            changes.modifiers.append(discount);
-            changes.adjustments.append({spell->getId(), spell->getName(), false});
-        }
+        discount.amount = 2 * int(handExileIds.size());
+        changes.modifiers.append(discount);
+        changes.adjustments.append({spell->getId(), spell->getName(), false});
         result.issues << QStringLiteral("%1 card(s) exiled from your hand: {2} less each").arg(handExileIds.size());
     }
     result.pool = possible;

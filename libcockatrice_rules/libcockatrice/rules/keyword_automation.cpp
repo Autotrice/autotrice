@@ -81,6 +81,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Persist)", K::Read);
     add(R"(Level up)", K::Read);
     add(R"(Improvise)", K::Read);
+    add(R"(HandExileDiscount)", K::Read);
     add(R"(Encore)", K::Read);
     add(R"(Visit)", K::Manual, R"(attraction deck, roll and visit ability)");
     add(R"(Modular)", K::Read);
