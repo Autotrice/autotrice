@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
@@ -360,11 +361,17 @@ TEST_F(AddTriggersFromTest, TokenGainsTheExiledCardsTriggersAndBothStepsUndo)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "Vecna enters with the Eye's enters trigger";
     clearStack();
 
+    const rules::CardScriptLibrary &library = *game->getRoom()->getServer()->getCardScriptLibrary();
+    const Server_Card *vecna = named(p, ZoneNames::TABLE, "Vecna").first();
+    for (const bool cached : {true, false}) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        serverrules::BoardEvalScope scope(game, library);
+        EXPECT_EQ(grantedTriggersOf(game, library, vecna).lines.size(), 4) << "the Eye's two, the Hand's and the Book's own; cached " << cached;
+    }
+    serverrules::setEvalCacheEnabledForTest(true);
+
     EXPECT_EQ(offeredAt(1), 1) << "Eye of Vecna's upkeep trigger";
     EXPECT_EQ(offeredAt(4), 1) << "Hand of Vecna's combat trigger";
-    serverrules::setEvalCacheEnabledForTest(false);
-    EXPECT_EQ(offeredAt(1), 1) << "uncached parity";
-    serverrules::setEvalCacheEnabledForTest(true);
 
     Command_UndoResolve undoResolve;
     GameEventStorage back;
