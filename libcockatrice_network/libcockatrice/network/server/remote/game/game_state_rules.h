@@ -465,7 +465,7 @@ inline bool rsame(const serverrules::PlayPermission &a, const serverrules::PlayP
            rsame(a.castMode, b.castMode);
 }
 
-/// CastKeyword: every field (7).
+/// CastKeyword: every field (8).
 inline bool rsame(const serverrules::CastKeyword &a, const serverrules::CastKeyword &b)
 {
     return rsame(a.id, b.id) && rsame(a.playerId, b.playerId) && rsame(a.zone, b.zone) && rsame(a.card, b.card) &&
@@ -486,7 +486,7 @@ inline bool rsame(const CombatAttack &a, const CombatAttack &b)
     return rsame(a.attackerPlayerId, b.attackerPlayerId) && rsame(a.attackerCardId, b.attackerCardId) &&
            rsame(a.defenderPlayerId, b.defenderPlayerId) && rsame(a.defenderCardId, b.defenderCardId) &&
            rsame(a.blockers, b.blockers) && rsame(a.blocked, b.blocked) &&
-           rsame(a.enteredAttacking, b.enteredAttacking);
+           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId);
 }
 
 /// CombatIssue: every field (3).
@@ -571,7 +571,8 @@ struct RuleFields
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects);
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects,
+                        r.textBoxSwaps);
     }
     static auto moments(auto &r)
     {

@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
@@ -180,7 +181,9 @@ QStringList keywordsSoFar(Server_Game *game,
 {
     QStringList list;
     if (loss.kind == AbilityLossKind::None) {
-        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
+        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
             list = chosen.script->faces[qMax(0, chosen.face)].keywords;
         }
     }
@@ -237,7 +240,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
 {
     const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
     const bool ownPermanentLine =
-        !line.effect && line.source && serverrules::printedFaceOf(library, line.source) == line.face;
+        !line.effect && line.source && serverrules::textBoxFaceOf(library, line.source) == line.face;
 
     if (rules::isChosenColorProtection(keyword)) {
         if (!ownPermanentLine) {
@@ -371,6 +374,11 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
 
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    const Server_CardZone *zone = card->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+        return swapped->keywords; // EXCHANGE-TEXT-BOX
+    }
     if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
         return chosen.script->faces[qMax(0, chosen.face)].keywords;
     }
@@ -502,7 +510,7 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
                                                   ? nullptr
-                                                  : serverrules::printedFaceOf(library, source);
+                                                  : serverrules::textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -1467,6 +1475,33 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
             const Server_CardZone *attachedZone = attached->getZone();
             if (attachedZone && attachedZone->getPlayer() != you) {
                 youKnown = false; // an Aura an opponent controls may be the grantor
+            }
+        }
+        // `Protection from NotCommanderColorID`: the identity of the controller's commanders. With no commander the
+        // identity is undefined (CR 903.4f), so the creature gets no protection from it. When another player controls
+        // something attached, "your commander" may be that player's, so the answer stays unknown.
+        holder.commanderColorsKnown = youKnown;
+        const auto *youPlayer = qobject_cast<const Server_Player *>(you);
+        holder.noCommander = youPlayer && youPlayer->getCommanders().isEmpty();
+        if (!youPlayer) {
+            holder.commanderColorsKnown = false;
+        }
+        for (const Server_Card *commander : youPlayer ? youPlayer->getCommanders() : QList<const Server_Card *>()) {
+            const auto found = library.find(commander->getName());
+            if (!found) {
+                holder.commanderColorsKnown = false;
+                break;
+            }
+            const QString letters = rules::colorIdentity(*found.script);
+            static const QList<QPair<QChar, QString>> names = {{QLatin1Char('W'), QStringLiteral("White")},
+                                                               {QLatin1Char('U'), QStringLiteral("Blue")},
+                                                               {QLatin1Char('B'), QStringLiteral("Black")},
+                                                               {QLatin1Char('R'), QStringLiteral("Red")},
+                                                               {QLatin1Char('G'), QStringLiteral("Green")}};
+            for (const auto &entry : names) {
+                if (letters.contains(entry.first) && !holder.commanderColors.contains(entry.second)) {
+                    holder.commanderColors.append(entry.second);
+                }
             }
         }
         const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);

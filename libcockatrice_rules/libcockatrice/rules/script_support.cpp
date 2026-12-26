@@ -389,6 +389,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
            // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
            api == QLatin1String("Effect") || api == QLatin1String("GainControl") ||
+           // EXCHANGE-TEXT-BOX: exactly two arrows, one per creature (exchange_text_box_handler).
+           api == QLatin1String("ExchangeTextBox") ||
            // t8-023: the same declaration on the handlers for these families (each_damage_handler,
            // animate_handler, copy_permanent_handler, tap_untap_handler, counter_pick_handler, zone_all_handler).
            api == QLatin1String("EachDamage") || api == QLatin1String("Animate") ||
@@ -2261,6 +2263,8 @@ bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const 
     return amountOk && countOk && amount == count;
 }
 
+static bool costRecordsSacrifice(const ScriptAbility &ability);
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3456,6 +3460,12 @@ void checkParams(const ScriptAbility &ability,
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
                 }
+                // The server records the sacrificed card only for an activated ability's cost, so a spell's
+                // `SharesColorWith Sacrificed` would be Unknown at resolve.
+                if (badParts.isEmpty() && set.contains(QLatin1String("SharesColorWith Sacrificed")) &&
+                    (ability.kind != QLatin1String("AB") || !costRecordsSacrifice(ability))) {
+                    reasons.append(QStringLiteral("valid:SharesColorWith Sacrificed"));
+                }
             }
             continue;
         }
@@ -3699,7 +3709,9 @@ void checkParams(const ScriptAbility &ability,
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
             // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
             // card an earlier link remembered, chose or imprinted. Any other form stays manual.
-            const QString who = value.trimmed();
+            // ThisTargetedCard is Forge's word for the link's own Targeted card; it reads as Targeted.
+            const QString who =
+                value.trimmed() == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
@@ -4719,6 +4731,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            // A pass over players (Truce: each player gains life for the cards they did not draw) frames its player as
+            // the remembered one beside the drawn cards; the pass and its repeated subchain are vetted by RepeatEach's
+            // own check, which reads the drawn cards through the remembered list.
+            if (link.api == QLatin1String("RepeatEach") && link.has(QStringLiteral("RepeatPlayers")) &&
+                (key == QLatin1String("RepeatPlayers") || key == QLatin1String("RepeatSubAbility"))) {
+                continue;
+            }
             // A gate on the drawn cards: the guard is read when the step runs, while the cards are in the hand, so
             // any card filter it names is known then.
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
@@ -4809,10 +4828,26 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
 {
     ScriptAbility link = ability;
     for (int depth = 0; depth < 16; ++depth) {
-        if (!link.isValid() || !plainBeforePause(link.api)) {
+        if (!link.isValid()) {
             return false;
         }
         const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        // T8-817: the resolver's pausableChain lets a link that isn't plain stand when only Cleanup links follow it (a
+        // Dig's Effect that stamps the count of the cards it exiled, then the Cleanup).
+        if (!plainBeforePause(link.api)) {
+            int cleanups = 0;
+            for (QString key = sub; !key.isEmpty();) {
+                if (++cleanups > 16) {
+                    return false; // a Cleanup chain that loops back on itself
+                }
+                const ScriptAbility after = ScriptAbility::parse(face.svars.value(key));
+                if (!after.isValid() || after.api != QLatin1String("Cleanup")) {
+                    return false;
+                }
+                key = after.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            return true;
+        }
         if (sub.isEmpty()) {
             return true;
         }
@@ -4939,11 +4974,11 @@ void checkChain(const CardFace &face,
         ((flow.changedBesidesRememberedDraws && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
-    // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
-    // a RememberDrawn or abstainer draw is planned by another handler that draws the full amount.
+    // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them; the RememberDrawn planner asks
+    // the same question and remembers what was drawn). An abstainer draw is planned by another handler that draws the
+    // full amount.
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("Upto")) &&
         (ability.param(QStringLiteral("Upto")).trimmed() != QLatin1String("True") ||
-         ability.has(QStringLiteral("RememberDrawn")) ||
          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
         reasons.append(QStringLiteral("param:Draw.Upto"));
     }
@@ -9864,14 +9899,11 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
-/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice, in a shape the server does not run.
 static bool rollsAsItEnters(const CardFace &face)
 {
-    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
-        const QStringList parts = keyword.split(QLatin1Char(':'));
-        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
-               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
-    });
+    const EtbRollPt roll = EtbRollPt::parse(face);
+    return roll.present && !roll.isValid();
 }
 
 struct CachedFaceSupport
@@ -9967,7 +9999,7 @@ FaceSupport checkSupport(const CardFace &face)
         // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
         // C1-5: a `ReplaceWith$ <DB$>` body whose every link is supported is applied by the draw gate, not vetoed.
         if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported &&
-            !spec.bodySupported(face)) {
+            !BeginPhaseOptional::parse(r, face).supported && !spec.bodySupported(face)) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -10185,7 +10217,8 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported) {
+        if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported ||
+            BeginPhaseOptional::parse(r, face).supported) {
             return true;
         }
     }

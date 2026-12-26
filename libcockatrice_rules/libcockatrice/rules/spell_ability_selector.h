@@ -58,6 +58,7 @@ struct SpellAbilityFacts
         None,
         TurnFaceUp,
         Foretell,
+        Plot,
     };
     bool isSpecialAction = false;
     SpecialAction specialAction = SpecialAction::None;
@@ -136,6 +137,7 @@ private:
         Tri powerUp = Tri::Unset;
         bool morphUp = false;    ///< `Static.MorphUp`
         bool foretell = false;   ///< `Static.Foretelling`
+        bool plotting = false;   ///< `Static.Plotting`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;

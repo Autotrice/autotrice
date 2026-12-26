@@ -489,22 +489,7 @@ bool namesCard(const QString &text, const QString &name)
     return whole.match(text).hasMatch();
 }
 
-/// Whether everyone can see @p card where it is.
-bool isPublicCard(const Server_Card *card)
-{
-    Server_CardZone *zone = card->getZone();
-    if (!zone || card->getFaceDown()) {
-        return !card->getFaceDown();
-    }
-    const QString name = zone->getName();
-    if (name == QLatin1String(ZoneNames::DECK)) {
-        return zone->getAlwaysRevealTopCard() && !zone->getCards().isEmpty() && zone->getCards().first() == card;
-    }
-    if (name == QLatin1String(ZoneNames::HAND)) {
-        return zone->staticRevealedCardIds().contains(card->getId());
-    }
-    return name != QLatin1String(ZoneNames::SIDEBOARD);
-}
+using effectsupport::isPublicCard;
 
 /// The names in @p text of cards that aren't public (in a hand, a library or a sideboard, or face down), each with the
 /// players who know such a card: its owner, except in their library or face down in exile, and the responder of
@@ -4919,7 +4904,7 @@ int loseManaConvertFor(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -6196,7 +6181,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
             if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -6204,7 +6189,8 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if ((spec.events & rules::ReplacementSpec::BeginPhaseEvent) && !spec.selfOnly &&
-                    spec.kind == rules::ReplacementSpec::Unsupported && !rules::BeginPhaseSkip::parse(r).supported) {
+                    spec.kind == rules::ReplacementSpec::Unsupported && !rules::BeginPhaseSkip::parse(r).supported &&
+                    !rules::BeginPhaseOptional::parse(r, *face).supported) {
                     return refuse(permanent);
                 }
             }
@@ -9920,6 +9906,16 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+QList<TextBoxSwap> &Server_Game::textBoxSwaps()
+{
+    return rules->textBoxSwaps;
+}
+
+const QList<TextBoxSwap> &Server_Game::textBoxSwaps() const
+{
+    return rules->textBoxSwaps;
 }
 
 void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)

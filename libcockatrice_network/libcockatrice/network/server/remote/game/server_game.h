@@ -81,6 +81,7 @@ enum class DutyMoment;
 struct CombatAdvance;
 struct EffectsBeforeDeaths;
 struct EffectStatic;
+struct TextBoxSwap;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
@@ -293,8 +294,9 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;                                        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;                                    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;     ///< DestroyScope nesting (#2269)
+    int destroyCauser = -1;   ///< the innermost DestroyScope's causer player (-1 unknown)
+    int resolveUndoDepth = 0; ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -889,16 +891,20 @@ public:
     class DestroyScope
     {
     public:
-        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        /// @p causerId: the controller of the spell or ability destroying the cards, -1 when not known.
+        explicit DestroyScope(Server_Game *game, bool active = true, int causerId = -1)
+            : game(active ? game : nullptr), savedCauser(game ? game->destroyCauser : -1)
         {
             if (this->game) {
                 ++this->game->destroyDepth;
+                this->game->destroyCauser = causerId;
             }
         }
         ~DestroyScope()
         {
             if (game) {
                 --game->destroyDepth;
+                game->destroyCauser = savedCauser;
             }
         }
         DestroyScope(const DestroyScope &) = delete;
@@ -906,7 +912,13 @@ public:
 
     private:
         Server_Game *game;
+        int savedCauser;
     };
+    /// The player whose spell or ability the live DestroyScope destroys for; -1 when none or not known.
+    int getDestroyCauser() const
+    {
+        return destroyDepth > 0 ? destroyCauser : -1;
+    }
     /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
     bool isDestroying() const
     {
@@ -1283,6 +1295,10 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
+    /// ignored by serverrules::faceOf.
+    QList<TextBoxSwap> &textBoxSwaps();
+    const QList<TextBoxSwap> &textBoxSwaps() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
     /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an

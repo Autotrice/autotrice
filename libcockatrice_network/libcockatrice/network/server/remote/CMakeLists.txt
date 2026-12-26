@@ -91,6 +91,7 @@ add_library(
   game/effects/copy_spell_handler.cpp
   game/effects/change_targets_handler.cpp
   game/effects/change_text_handler.cpp
+  game/effects/exchange_text_box_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp

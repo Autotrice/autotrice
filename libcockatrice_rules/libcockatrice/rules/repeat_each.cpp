@@ -97,7 +97,8 @@ namespace
 
 /// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
 /// this turn, players holding a counted hand, and `HasCardsInHand_Card_LTX` where the face's X is the highest hand
-/// size (the players holding fewer cards than the most). `NotedFor<name>` is not one: the players are noted by
+/// size (the players holding fewer cards than the most). The targeted forms (`Targeted`, `TargetedAndYou`,
+/// `TargetedController`) name the earlier link's targets. `NotedFor<name>` is not one: the players are noted by
 /// Bookkeeping links earlier in the same chain, which have not run when the loop is expanded, so it stays manual.
 QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
 {
@@ -110,6 +111,9 @@ QString playersFilterForm(const QString &players, const QMap<QString, QString> &
     switch (spec.kind) {
         case PlayerSpec::Kind::LostLifeThisTurn:
         case PlayerSpec::Kind::HandCount:
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TargetedAndYou:
+        case PlayerSpec::Kind::TargetedController:
             return players;
         default:
             return {};
@@ -1272,6 +1276,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (const QString form = playersFilterForm(players, svars); !form.isEmpty()) {
         plan.who = Who::Spec;
         plan.playersForm = form;
+        switch (PlayerSpec::parse(form).kind) {
+            case PlayerSpec::Kind::TargetedPlayer:
+            case PlayerSpec::Kind::TargetedAndYou:
+            case PlayerSpec::Kind::TargetedController:
+                // The players are the earlier link's targets, read after the chain is expanded: the loop stays a
+                // marker and is spliced once the arrows are read (as a loop over the targeted cards).
+                plan.deferred = true;
+                break;
+            default:
+                break;
+        }
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
@@ -1527,6 +1542,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     // own check judges the selector.
                 } else if (plan.useImprinted && value.contains(QLatin1String("Imprinted"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
+                } else if (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("ImprintCards") &&
+                           !plan.useImprinted && trimmed.startsWith(QLatin1String("Valid ")) &&
+                           ValidSelector::parse(trimmed.mid(6), false, false, true).isSupported()) {
+                    // T8-820: a pass imprints the cards a selector reading the framed iteration card (`sharesNameWith
+                    // Remembered`, `!IsRemembered`) names. The planned imprint set grows pass by pass and the
+                    // links after the loop read all of it; the pass frame is only the selector's reference.
                 } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
                     // REPEAT-MEMORY-FRAME: as over players, the write is planned; the iteration card is the only
                     // remembered card this chain reads (RememberedController), so nothing here reads the set back.
@@ -1816,7 +1837,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
     }
     if (plan.deferred && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
-        r << QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"); // reads the card itself: separate
+        // Reads the card itself (cards) or a count planned before the targets are known (players): separate
+        r << (plan.over == RepeatEachPlan::Over::Players
+                  ? QStringLiteral("param:RepeatEach.RepeatPlayers:targeted-stat")
+                  : QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"));
     }
     // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
     // (A Sacrifice writes the board, so its own Amount$ is refused here unless it counts the iteration player's cards
@@ -2074,6 +2098,37 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
         reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
+        if (sub.api == QLatin1String("GenericChoice")) {
+            // The link check above reads only the choice itself: every Choices$ branch (and the SubAbility$ chain
+            // under it) is judged link by link here, as a chain walk would.
+            for (const QString &name : sub.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                QString branch = name.trimmed();
+                QSet<QString> walked;
+                while (!branch.isEmpty() && !walked.contains(branch)) {
+                    walked.insert(branch);
+                    if (!svars->contains(branch)) {
+                        reasons << QStringLiteral("svar-missing:") + branch;
+                        break;
+                    }
+                    const ScriptAbility link = ScriptAbility::parse(svars->value(branch));
+                    if (!link.isValid()) {
+                        reasons << QStringLiteral("unparsed");
+                        break;
+                    }
+                    reasons.append(checkAbilityLink(link, playerChosen, svars, scope, false));
+                    branch = link.param(QStringLiteral("SubAbility")).trimmed();
+                }
+            }
+        }
+        if (plan.deferred && plan.over == RepeatEachPlan::Over::Players) {
+            // The links of a pass over the earlier link's targeted players are spliced once the arrows are read,
+            // after the chain was expanded, so a link the expansion itself resolves has no handler left to run it.
+            static const QSet<QString> expanded = {"GenericChoice", "Charm",    "RepeatEach", "Repeat",
+                                                   "RollDice",      "FlipCoin", "Clash",      "VillainousChoice"};
+            if (expanded.contains(sub.api)) {
+                reasons << QStringLiteral("repeat:RepeatEach.targeted-players-%1").arg(sub.api);
+            }
+        }
         if (sub.api == QLatin1String("TwoPiles")) {
             // The pile branches are not read by the link check above (the plan leaves them as written), so each
             // branch and the SubAbility$ chain under it is judged link by link here.

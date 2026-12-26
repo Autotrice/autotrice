@@ -142,6 +142,23 @@ inline QString doublesName()
     return QStringLiteral("Doubles");
 }
 
+/// `K:ETBReplacement:Other:<SVar>` whose chain is `RollDice | ResultSVar$ A | SubAbility$ B`, `RollDice | ResultSVar$ C
+/// | SubAbility$ D`, `Animate | Defined$ Self | Power$ A | Toughness$ C | Duration$ Permanent` (Vedalken
+/// Squirrel-Whacker): as the permanent enters its roller rolls two six-sided dice and its base power and toughness
+/// become the results for good. @ref present is true for a RollDice-rooted line; @ref isValid when it is exactly that
+/// shape (anything else stays manual).
+struct EtbRollPt
+{
+    bool present = false;
+    QString powerSvar;
+    QString toughnessSvar;
+    [[nodiscard]] bool isValid() const
+    {
+        return present && !powerSvar.isEmpty() && !toughnessSvar.isEmpty();
+    }
+    static EtbRollPt parse(const CardFace &face);
+};
+
 /// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.
 void declareRollResults(CardFace &face);
 

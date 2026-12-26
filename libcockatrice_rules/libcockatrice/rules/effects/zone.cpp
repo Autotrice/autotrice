@@ -932,8 +932,12 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     // moves a card out of the caster's hand, which the server plans like the battlefield or library pick.
     const bool handToGraveyard =
         destination == QLatin1String("Graveyard") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
+    // Join the Group: "put a legendary creature card from your hand into the command zone" (the card is picked from
+    // the caster's own hand; the AlterAttribute link after it makes it the commander).
+    const bool handToCommand =
+        destination == QLatin1String("Command") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile") && !handToGraveyard &&
+        destination != QLatin1String("Exile") && !handToGraveyard && !handToCommand &&
         !(fromSideboard && destination == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
@@ -1658,10 +1662,14 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     const bool namedCards = defined == QLatin1String("Remembered") || defined == QLatin1String("Imprinted") ||
                             defined == QLatin1String("ChosenCard");
+    // T8-815: a chosen / remembered card may also come out of exile (Ashiok, Nightmare Weaver's Nightmare).
+    const bool namedOriginOk = origin == QLatin1String("Graveyard") ||
+                               (origin == QLatin1String("Exile") && !ability.has(QStringLiteral("ValidTgts")));
     if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
-        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
+        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+         !(origin == QLatin1String("Exile") && namedCards)) ||
         ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
-        (!targeted && defined.isEmpty()) || (!targeted && namedCards && origin != QLatin1String("Graveyard"))) {
+        (!targeted && defined.isEmpty()) || (!targeted && namedCards && !namedOriginOk)) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
     }
     reasons.removeDuplicates();
@@ -1746,6 +1754,7 @@ QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playe
                                           "ConditionCompare", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.TopOfLibrary")); // read here
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.BottomOfLibrary"));
     reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     // Q6b: the exiled top card is remembered for a later link ("you may play that card this turn").
     if (ability.has(QStringLiteral("RememberChanged")) &&
@@ -2310,6 +2319,23 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             return {QStringLiteral("defined:ChangeZone.TopOfLibrary")}; // only a library origin reads it
         }
         return checkChangeZoneTopOfLibrary(ability, playerChosen);
+    }
+    // T8-811: `Defined$ BottomOfLibrary | Origin$ Library` is the other end of the same named library card (Grenzo,
+    // Dungeon Warden): to the hand, graveyard or exile. A move back into the library stays manual.
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("BottomOfLibrary") &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+        QStringList reasons = checkChangeZoneTopOfLibrary(ability, playerChosen);
+        if (destination == QLatin1String("Library")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
+        }
+        // The server does not plan the bottom card into the remembered set (Grenzo's chained DBChangeZone).
+        if (ability.has(QStringLiteral("RememberChanged")) || ability.has(QStringLiteral("SubAbility"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+        }
+        reasons.removeDuplicates();
+        return reasons;
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
