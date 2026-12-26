@@ -126,6 +126,12 @@ const char *kScripts[][2] = {
     {"count", "Name:Test Count\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | "
               "StoreVoteNum$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | "
               "Defined$ You | LifeAmount$ 2\n"},
+    {"illusion", "Name:Test Illusion\nManaCost:U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ STVoter\n"
+                 "SVar:STVoter:Mode$ Continuous | Affected$ You | ControlVote$ True | Description$ x\n"},
+    {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ You | VoteCard$ Creature | "
+              "VoteSubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"nocards", "Name:Test NoCards\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ You | VoteCard$ Creature.Goblin "
+                "| VoteSubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"opp", "Name:Test Opp\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Opponent | Choices$ "
             "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | "
             "Defined$ You | LifeAmount$ 2\n"},
@@ -147,7 +153,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Poll", "Test Plain", "Test Ballot", "Test Ballot", "Test People", "Test Brago",
-                             "Test Brago", "Test Every", "Test Secret", "Test Count", "Test Opp"}) {
+                             "Test Brago", "Test Every", "Test Secret", "Test Count", "Test Opp", "Test Illusion", "Test Cards", "Test NoCards"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -447,4 +453,101 @@ TEST_F(OptVoteTest, APlayerVoteOffersTheOptionalVoteToo)
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a3), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+}
+
+TEST_F(OptVoteTest, TheVoterNotTheControllerDecidesTheOptionalVote)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    CAST(illusion, "Test Illusion", players[1]);
+    GameEventStorage g0;
+    ASSERT_EQ(resolve(players[1], illusion, g0), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    CAST(spell, "Test Plain", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId())
+        << "the voter decides to vote again, the controller only picks how";
+    GameEventStorage a1;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a1), Response::RespOk); // no
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the vote itself is controlled";
+}
+
+TEST_F(OptVoteTest, ACardVoteOffersTheOptionalVoteAndRunsTheSubAbility)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    CAST(spell, "Test Cards", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage a1, a2, a3;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk); // yes
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "second vote";
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a3), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 45);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(OptVoteTest, ACardVoteWithNothingToVoteForAsksNoOptionalVote)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    CAST(spell, "Test NoCards", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no legal card, so no 'vote again?' prompt";
+}
+
+TEST_F(OptVoteTest, APlayerVoteResolvesWithMandatoryAndOptionalVotes)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    ASSERT_NE(put(players[0], "Test Brago"), nullptr);
+    CAST(spell, "Test People", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage a;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a), Response::RespOk); // yes: 3 votes
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(game->getPendingResolve(), nullptr) << i;
+        EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+        GameEventStorage v;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, v), Response::RespOk);
+    }
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage v;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, v), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41) << "VoteSubAbility ran";
+}
+
+TEST_F(OptVoteTest, StackedOptionalVotesAreAskedOneByOne)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    ASSERT_NE(put(players[0], "Test Ballot"), nullptr);
+    CAST(spell, "Test Plain", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_NE(game->getPendingResolve(), nullptr) << i;
+        GameEventStorage a;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a), Response::RespOk); // yes, yes
+    }
+    int mine = 0;
+    while (game->getPendingResolve() && game->getPendingResolve()->responderId == players[0]->getPlayerId()) {
+        GameEventStorage a;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a), Response::RespOk);
+        ++mine;
+    }
+    EXPECT_EQ(mine, 3);
 }

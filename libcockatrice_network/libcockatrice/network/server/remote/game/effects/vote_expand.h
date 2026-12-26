@@ -200,10 +200,11 @@ inline void spliceVoteDone(const QList<int> &voters,
 }
 
 /// How many votes @p voter casts in their turn to vote: one, plus every mandatory extra vote, plus each optional extra
-/// vote they accept (a yes/no PICK_MODE prompt per optional vote, asked before the first vote and answered by whoever
-/// answers the voter's votes; declining one skips the rest). Returns false when a prompt is pending (the caller
+/// vote they accept (a yes/no PICK_MODE prompt per optional vote, asked before the first vote and answered by the
+/// voter themself, even under ControlVote$; declining one skips the rest). Returns false when a prompt is pending (the caller
 /// returns): planning again reads the same answers, so nothing is stored.
-template <typename Ask> bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &count)
+template <typename Ask>
+bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &count, const QString &message = {})
 {
     count = 1;
     Server_Game *game = caster->getGame();
@@ -217,8 +218,10 @@ template <typename Ask> bool voteCastCount(Server_Player *caster, Server_Player 
     for (int i = 0; i < extras.optional; ++i) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
-        spec.responderId = voteResponderId(caster, voter);
-        spec.text = voteVoterPrefix(spec.responderId, voter) + QStringLiteral("Vote an additional time?");
+        // The voter decides whether to vote again; ControlVote$ only chooses how each vote is cast.
+        spec.responderId = voter->getPlayerId();
+        spec.text = (message.isEmpty() ? QString() : message + QStringLiteral(": ")) +
+                    QStringLiteral("Vote an additional time?");
         PromptOption yes;
         yes.key = QStringLiteral("yes");
         yes.label = QStringLiteral("Yes");
@@ -477,8 +480,23 @@ bool cardVote(const rules::ScriptAbility &link,
     QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order (VOTE-DONE)
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
+        {
+            // A voter with no card to vote for casts no vote and is asked nothing.
+            QList<Server_Card *> probe;
+            if (!poolOf(voter, link, probe, refusal)) {
+                halted = true;
+                return true;
+            }
+            bool any = false;
+            for (Server_Card *each : std::as_const(probe)) {
+                any = any || (each && each->getZone() && each->getZone()->getPlayer());
+            }
+            if (!any) {
+                continue;
+            }
+        }
         int castCount = 1;
-        if (!voteCastCount(caster, voter, ask, castCount)) {
+        if (!voteCastCount(caster, voter, ask, castCount, message)) {
             return true;
         }
         for (int turn = 0; turn < castCount; ++turn) {
@@ -597,8 +615,15 @@ bool playerVote(const rules::ScriptAbility &link,
     QList<int> castVoters; // who voted, and for which player id, in voting order (VOTE-DONE)
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
+        bool anyone = false;
+        for (Server_Player *each : players) {
+            anyone = anyone || !(others && each == voter);
+        }
+        if (!anyone) {
+            continue; // nobody this player may vote for
+        }
         int castCount = 1;
-        if (!voteCastCount(caster, voter, ask, castCount)) {
+        if (!voteCastCount(caster, voter, ask, castCount, message)) {
             return true;
         }
         for (int turn = 0; turn < castCount; ++turn) {
