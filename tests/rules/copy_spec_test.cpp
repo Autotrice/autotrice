@@ -179,8 +179,11 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     const CopySpec spellGain =
         parseLine("SP$ Clone | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
     EXPECT_EQ(spellGain.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
-    const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
-    EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
+    const CopySpec whileSource = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
+    EXPECT_EQ(whileSource.unsupported, QStringList{}); // read since #3682: tied to the source
+    EXPECT_EQ(whileSource.duration, CopySpec::Duration::UntilHostLeavesPlay);
+    const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilTargetedUntaps");
+    EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilTargetedUntaps"}));
     const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "
                                     "GainThisAbility$ True | NonLegendary$ True");
     EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
