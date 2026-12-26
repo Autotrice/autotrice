@@ -557,10 +557,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // from the granted keywords of the affected permanent.
         const bool readable =
             isDamagePreventionSentence(keyword) ||
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
-                                  isYourChosenNameProtection(ability, keyword) ||
-                                  isOwnChosenValueProtection(ability, keyword, svars) || isVariableWard(keyword, svars) ||
-                                  grantedCostKeywordReadable(keyword, svars));
+            battlefieldStatic &&
+                (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
+                 isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
+                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

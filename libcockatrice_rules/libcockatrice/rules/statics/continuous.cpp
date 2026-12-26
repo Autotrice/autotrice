@@ -157,8 +157,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
-            !(isOwnChosenValueProtection(ability, keyword, face.svars) &&
-              EtbChooseSpec::parse(face).isReadable())) {
+            !(isOwnChosenValueProtection(ability, keyword, face.svars) && EtbChooseSpec::parse(face).isReadable())) {
             grantOk = false;
             if (grant.supported()) {
                 reasons.append(QStringLiteral("keyword:") + keyword);

@@ -9,8 +9,8 @@
 #include "valid_selector.h"
 
 #include <QMap>
-#include <optional>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -218,8 +218,8 @@ bool isOwnChosenValueProtection(const ScriptAbility &ability,
                                 const QString &keyword,
                                 const QMap<QString, QString> &svars);
 
-/// @p keyword (see isOwnChosenValueProtection) with the permanent's choices put in: @p parity is "Odd", "Even" or empty.
-/// Empty when the choice it needs hasn't been made.
+/// @p keyword (see isOwnChosenValueProtection) with the permanent's choices put in: @p parity is "Odd", "Even" or
+/// empty. Empty when the choice it needs hasn't been made.
 QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number);
 
 /// Protection from the player with id @p playerId, as ProtectionSpec reads it.

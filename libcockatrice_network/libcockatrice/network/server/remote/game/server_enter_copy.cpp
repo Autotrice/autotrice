@@ -1280,8 +1280,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
-            const int value = spec.number.random ? static_cast<int>(rng->rand(spec.number.min, spec.number.max))
-                                                 : spec.number.min;
+            const int value =
+                spec.number.random ? static_cast<int>(rng->rand(spec.number.min, spec.number.max)) : spec.number.min;
             effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
             game->pushResolveRecord(record);
             settled = true;

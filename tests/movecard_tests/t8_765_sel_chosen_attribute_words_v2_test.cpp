@@ -122,8 +122,8 @@ QString forgeScript(const char *path)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Zap One", "Test Zap Two",
-                             "Test Zap Four", "Test Raise", "Test Bear"}) {
+    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Zap One",
+                             "Test Zap Two", "Test Zap Four", "Test Raise", "Test Bear"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -450,16 +450,16 @@ TEST(ChosenAttributeScripts, RealForgeScriptsAreFullySupported)
 TEST(ChosenAttributeScripts, ProtectionWithoutAStoredChoiceStaysManual)
 {
     const QString parity = QStringLiteral("Protection:Card.cmcChosenEvenOdd");
-    const rules::CardScript noChoice = rules::CardScript::parse(
-        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
-                       "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ %1\n")
-            .arg(parity));
+    const rules::CardScript noChoice =
+        rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
+                                                "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ %1\n")
+                                     .arg(parity));
     EXPECT_TRUE(reasonsOf(noChoice.faces[0]).contains(QStringLiteral("keyword:") + parity));
-    const rules::CardScript others = rules::CardScript::parse(
-        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
-                       "K:ETBReplacement:Other:C\nSVar:C:DB$ ChooseEvenOdd | Defined$ You\n"
-                       "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1\n")
-            .arg(parity));
+    const rules::CardScript others =
+        rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
+                                                "K:ETBReplacement:Other:C\nSVar:C:DB$ ChooseEvenOdd | Defined$ You\n"
+                                                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1\n")
+                                     .arg(parity));
     EXPECT_TRUE(reasonsOf(others.faces[0]).contains(QStringLiteral("keyword:") + parity));
 }
 
