@@ -8411,6 +8411,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             delvePickIds.append(tap.cardId);
             continue;
         }
+        if (graveSource) {
+            // Only a delve pick may name a graveyard card; as a mana-ability tap source it is not a permanent.
+            return refusedPayment(
+                result, QStringLiteral("%1 is in your graveyard: it can't be tapped for mana").arg(pickedName));
+        }
         ManaTapResult checked;
         if (pickTap) {
             const QChar chosen =
