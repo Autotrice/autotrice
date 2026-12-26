@@ -35,6 +35,14 @@ struct AnnouncedCost
 /// ANNOUNCED-COST: the face's `K:AnnouncedCost:<cost>` lines, in the order their counts are asked.
 QList<AnnouncedCost> announcedCosts(const CardFace &face);
 
+/// KW-CHORUS: a permanent's `K:As an additional cost to cast creature spells, you may pay any amount of mana. ...`
+/// (Chorus of the Conclave). Every creature spell may pay {1} any number of times as an additional cost; the count is
+/// announced after the spell's own announced costs and becomes its +1/+1 counters as it enters.
+bool isChorusKeyword(const QString &line);
+/// The announced costs of a spell: the face's own, then the Chorus count when @p chorus (a creature spell with a
+/// Chorus permanent on the battlefield) adds one ({1}, paid per count).
+QList<AnnouncedCost> announcedCostsWith(const CardFace &face, bool chorus);
+
 } // namespace rules
 
 #endif

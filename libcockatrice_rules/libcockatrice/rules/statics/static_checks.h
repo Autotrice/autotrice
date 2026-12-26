@@ -20,6 +20,8 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
 bool checkLandPlays(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkHandSize(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+/// Mode$ RollDiceIncrement (Xenosquirrels, Night Shift of the Living Dead).
+bool checkRollAdjust(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkManaConvert(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);

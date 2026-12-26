@@ -239,6 +239,11 @@ struct ReplacementSpec
         /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
         /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
         RepeatEventLine,
+        /// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone
+        /// | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | Destination$
+        /// Battlefield | Tapped$ True>` (Averna, the Chaos Bloom): as its holder's controller cascades, they may put a
+        /// land among the exiled cards onto the battlefield tapped, before the cast question. The cascade handler asks.
+        CascadeLandLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -266,6 +271,7 @@ struct ReplacementSpec
         ProliferateEvent = 131072, ///< Proliferate: a player proliferating
         ExploreEvent = 262144,     ///< Explore: a creature exploring
         GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
+        CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
     };
 
     Kind kind = Unsupported;
@@ -1300,7 +1306,7 @@ struct ReplacementSpec
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
                kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
                kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine;
+               kind == RepeatEventLine || kind == CascadeLandLine;
     }
     [[nodiscard]] QString reason() const
     {

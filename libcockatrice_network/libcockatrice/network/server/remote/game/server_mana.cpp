@@ -7880,7 +7880,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (spellFace && !spell->isOfferedAbility() && !spell->isOfferedTrigger() && costProblems.isEmpty() &&
         !request.hasCost) {
         // ANNOUNCED-COST: each additional cost as often as the caster announced while casting.
-        const QList<rules::AnnouncedCost> announced = rules::announcedCosts(*spellFace);
+        const QList<rules::AnnouncedCost> announced =
+            rules::announcedCostsWith(*spellFace, player->chorusApplies(spell)); // KW-CHORUS adds the {1} count
         const QList<int> counts = spell->getAnnouncedCounts();
         if (counts.size() == announced.size()) {
             for (int i = 0; i < announced.size(); ++i) {

@@ -459,6 +459,9 @@ public:
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
     /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
     bool castNumberUnanswered(const Server_Card *spell) const;
+    /// KW-CHORUS: @p spell is a creature spell with a Chorus permanent on the battlefield (or was already announced
+    /// that way): its caster may pay {1} any number of times, announced after the spell's own announced costs.
+    bool chorusApplies(const Server_Card *spell) const;
     /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
     bool openCastNumber(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);

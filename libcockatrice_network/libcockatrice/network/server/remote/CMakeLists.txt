@@ -126,6 +126,7 @@ add_library(
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/day_time_handler.cpp
+  game/effects/restart_game_handler.cpp
   game/effects/vote_done_handler.cpp
   game/effects/change_speed_handler.cpp
   game/effects/noted_players_handler.cpp

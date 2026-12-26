@@ -41,6 +41,7 @@
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
+#include "roll_adjust_static.h"
 #include "static_condition.h"
 #include "statics/static_checks.h"
 #include "target_spec.h"
@@ -6680,11 +6681,12 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
         statics::checkLandPlays(face, ability, reasons) || statics::checkUntapOther(face, ability, reasons) ||
-        statics::checkPanharmonicon(face, ability, reasons) || statics::checkCostModifier(face, ability, reasons) ||
-        statics::checkAlternativeCost(face, ability, reasons) || statics::checkSpendRules(face, ability, reasons) ||
-        statics::checkMayPlay(face, ability, reasons) || statics::checkMayLookAt(face, ability, reasons) ||
-        statics::checkCastRestriction(face, ability, reasons) || statics::checkCantTarget(face, ability, reasons) ||
-        statics::checkCantAttach(face, ability, reasons) || statics::checkManaConvert(face, ability, reasons)) {
+        statics::checkRollAdjust(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
+        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
+        statics::checkSpendRules(face, ability, reasons) || statics::checkMayPlay(face, ability, reasons) ||
+        statics::checkMayLookAt(face, ability, reasons) || statics::checkCastRestriction(face, ability, reasons) ||
+        statics::checkCantTarget(face, ability, reasons) || statics::checkCantAttach(face, ability, reasons) ||
+        statics::checkManaConvert(face, ability, reasons)) {
         return;
     }
     if (ability.api == QLatin1String("CantRegenerate")) {
@@ -9263,6 +9265,10 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (sentences.contains(text)) {
         return true;
     }
+    // KW-CHORUS: the server asks a creature spell's caster how much extra mana is paid and adds that many counters.
+    if (isChorusKeyword(text)) {
+        return true;
+    }
     // OPTIONAL-UNTAP: the server asks the controller in the untap step (Server_Game::askOptionalUntaps).
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         return true;
@@ -9636,6 +9642,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (parseStickerSheet(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
             }
+        } else if (isRollAdjustKeyword(line)) {
+            // ROLL-ADJUST: CardScript::parse expands the keyword into a `Mode$ RollDiceIncrement` static, which the
+            // `S:` check judges (a missing or malformed SVar shows up there).
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
