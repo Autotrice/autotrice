@@ -3117,11 +3117,16 @@ TEST_F(PromptTest, ChosenCounterModeWithoutAPickIsAGap)
     Server_Card *spell = put(players[0], "Test Counter Mode", ZoneNames::STACK);
     const unsigned id = resolveToPrompt(players[0], spell);
     ASSERT_NE(id, 0u);
-    const int before = game->gapRecorder().total();
     GameEventStorage ges;
     EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk);
     EXPECT_TRUE(refusalOf(ges).contains("draw an arrow")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->gapRecorder().total(), before + 1);
+    int gaps = 0; // the closed question is recorded as well, under its own code
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code == QLatin1String("refused:resolve") && gap.card == QLatin1String("Test Counter Mode")) {
+            gaps += gap.count;
+        }
+    }
+    EXPECT_EQ(gaps, 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counter Mode"), 1);
 }
 
