@@ -136,6 +136,8 @@ const char *kScripts[][2] = {
     {"rival", "Name:Test Rival\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ FullyUnlock | ValidCard$ Card.Room | ValidPlayer$ Opponent | TriggerZones$ Battlefield | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Enchantment Creature Fox\nPT:2/3\n"
+                "S:Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"key", "Name:Test Key\nManaCost:0\nTypes:Artifact\n"
@@ -151,6 +153,9 @@ std::string makeDeck()
     for (const char *name :
          {"Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key", "Test Skeleton Key"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Glimmer", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
@@ -695,6 +700,64 @@ TEST_F(RoomUnlockTest, UndoManaRefundsAndLocksTheDoorAgain)
     EXPECT_EQ(room->getActiveFace(), QString("Test Lobby"));
 }
 
+TEST_F(RoomUnlockTest, GlimmerTakesOneOffTheDoorsGenericCostAndUndoRefundsIt)
+{
+    Server_Card *room = readyRoom(); // Test Cellar costs {2}{B}; the pool holds {B} and two colorless
+    ASSERT_NE(room, nullptr);
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors().size(), 2);
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 1) << "{1}{B}: only one colorless is spent";
+    EXPECT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+}
+
+TEST_F(RoomUnlockTest, TwoGlimmersTakeTwoOffAndMoreNeverGoBelowZeroGeneric)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    }
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 0) << "the {B} is never reduced";
+    EXPECT_EQ(pool(players[0], "x"), 2) << "three Glimmers: the generic floors at {0}";
+}
+
+TEST_F(RoomUnlockTest, TwoGlimmersLeaveJustTheColoredPart)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    }
+    setPool(players[0], "x", 0);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(RoomUnlockTest, AnOpponentsGlimmerDoesNothing)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    place(players[1], "Test Glimmer", ZoneNames::TABLE);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0) << "the full {2}{B} was spent";
+}
+
+TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    const int before = totalPool(players[0]);
+    Server_Card *room = castRoom("Test Lobby");
+    ASSERT_NE(room, nullptr);
+    EXPECT_EQ(totalPool(players[0]), before);
+}
+
 TEST_F(RoomUnlockTest, WithoutPayCostTheDoorOpensForFree)
 {
     Server_Card *room = readyRoom();
@@ -795,7 +858,7 @@ TEST(StaticUnlockSelectorRules, SelectorMatchesOnlyAnUnlockSpecialAction)
     EXPECT_EQ(rules::SpellAbilitySelector::parse(QStringLiteral("Static.Plotting")).matches(facts), rules::Match::No);
 }
 
-TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockButStaysRefused)
+TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockAndIsPriced)
 {
     const auto ability = rules::ScriptAbility::parse(
         QStringLiteral("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1"));
@@ -803,8 +866,7 @@ TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockButStaysRefused)
     EXPECT_EQ(mod.applies, rules::CostModifier::Applies::SpecialAction);
     EXPECT_EQ(mod.specialActionKind, rules::CostModifier::SpecialActionKind::Unlock);
     EXPECT_EQ(mod.activator, rules::CostModifier::Activator::You);
-    EXPECT_EQ(rules::CostModifier::staticReasons(ability), QStringList{QStringLiteral("unlock-not-priced")});
-    EXPECT_FALSE(mod.pricesSpells());
+    EXPECT_TRUE(rules::CostModifier::staticReasons(ability).isEmpty());
 }
 
 } // namespace

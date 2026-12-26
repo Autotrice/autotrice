@@ -1083,14 +1083,17 @@ struct PlotStatics
 {
     QList<rules::CostModifier> mods; ///< the statics that price this plot, ready for applyCostModifiers
     bool unknown = false;            ///< a matching static the server can't price: pay the cost by hand
+    QStringList names;               ///< the permanents whose statics changed (or could change) the cost
 };
 
-PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
+PlotStatics specialActionStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library,
+                                    const Server_Player *player, rules::SpellAbilityFacts::SpecialAction action,
+                                    const char *word)
 {
     PlotStatics out;
     rules::SpellAbilityFacts plotting;
     plotting.isSpecialAction = true;
-    plotting.specialAction = rules::SpellAbilityFacts::SpecialAction::Plot;
+    plotting.specialAction = action;
     for (const Server_Player *participant : serverrules::livePlayers(game)) {
         const Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -1102,7 +1105,7 @@ PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &li
                 continue;
             }
             for (const rules::ScriptAbility &st : face->statics) {
-                if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Static.Plotting"))) {
+                if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String(word))) {
                     continue;
                 }
                 const QString effectZone = st.param(QStringLiteral("EffectZone")).trimmed();
@@ -1128,13 +1131,29 @@ PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &li
                                         (!mod.validCardText.isEmpty() && mod.validCardText != QLatin1String("Card"));
                 if (unreadable) {
                     out.unknown = true;
+                    out.names.append(permanent->getName());
                 } else if (activatorApplies) {
                     out.mods.append(mod);
+                    out.names.append(permanent->getName());
                 }
             }
         }
     }
     return out;
+}
+
+
+PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
+{
+    return specialActionStaticsFor(game, library, player, rules::SpellAbilityFacts::SpecialAction::Plot,
+                                   "Static.Plotting");
+}
+
+/// `ValidSpell$ Static.Unlock` statics (Inquisitive Glimmer) that price @p player unlocking a Room door.
+PlotStatics unlockStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
+{
+    return specialActionStaticsFor(game, library, player, rules::SpellAbilityFacts::SpecialAction::Unlock,
+                                   "Static.Unlock");
 }
 
 ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player)
@@ -4594,14 +4613,29 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
     }
     ManaRecord record;
     QString spent;
+    QString unlockChangedBy;
     if (cmd.pay_cost()) {
         CostPayRequest request;
         request.hasCost = true;
         request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 116.2)
-        request.cost = rules::Cost::parse(lookup.script->faces[faceIndex].manaCost);
+        const PlotStatics unlockStatics = unlockStaticsFor(game, *library, this);
+        request.cost =
+            rules::applyCostModifiers(rules::Cost::parse(lookup.script->faces[faceIndex].manaCost), unlockStatics.mods);
+        const QString changedBy = unlockStatics.names.join(QStringLiteral(", "));
+        unlockChangedBy = changedBy;
+        if (unlockStatics.unknown) {
+            gaplog::recordGap(game, QStringLiteral("refused:unlock-cost"), card->getName(), QStringLiteral("room"), {},
+                              QStringLiteral("an unlock cost change the server can't price (%1)").arg(changedBy),
+                              QStringLiteral("activate"));
+            return refuse(QStringLiteral("pay the unlock cost by hand: a cost change from %1 applies").arg(changedBy),
+                          Response::RespContextError);
+        }
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
             QStringList why = paid.issues;
+            if (!changedBy.isEmpty()) {
+                why.append(QStringLiteral("cost changed by %1").arg(changedBy));
+            }
             if (!paid.reason.isEmpty()) {
                 why.prepend(paid.reason);
             }
@@ -4640,7 +4674,11 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
             addOffersToLastMana(unlockOffers);
             event.set_notice_type(Event_GameLogNotice::COST_PAID);
             event.set_card_name(card->getName().toStdString());
-            event.set_reason(QStringLiteral("unlock %1: %2").arg(door, spent).toStdString());
+            QString note = QStringLiteral("unlock %1: %2").arg(door, spent);
+            if (!unlockChangedBy.isEmpty()) {
+                note += QStringLiteral(" (cost changed by %1)").arg(unlockChangedBy);
+            }
+            event.set_reason(note.toStdString());
             ges.enqueueGameEvent(event, playerId);
         }
     }
