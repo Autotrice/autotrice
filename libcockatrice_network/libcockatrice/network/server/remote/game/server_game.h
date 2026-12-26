@@ -641,7 +641,8 @@ public:
     /// The number of the record the command being processed made, 0 when it made none.
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
-    void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// Whether that record was there: a concession clears the history.
+    bool addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
     /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
     /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;

@@ -568,12 +568,13 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
     return {};
 }
 
-QString undoEntry(Server_Game *game, const ResolveRecord &entry)
+QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUndo &payments)
 {
     if (entry.delta && entry.delta->payerId >= 0) {
         // Only while Undo mana works, so that there is always something left to undo.
         auto *payer = qobject_cast<Server_Player *>(game->getPlayers().value(entry.delta->payerId, nullptr));
-        if (payer && payer->canUndoManaSince(entry.delta->payerSerial)) {
+        const bool stuck = payer && payments.stuckPlayers && payments.stuckPlayers->contains(payer->getPlayerId());
+        if (payer && !stuck && payer->canUndoManaSince(entry.delta->payerSerial)) {
             return QStringLiteral("mana was made or spent since; undo the mana first");
         }
     }
@@ -617,17 +618,12 @@ bool anyManaHistory(Server_Game *game)
     });
 }
 
-static bool isManaStuck(Server_Player *player)
-{
-    return player->hasManaHistory() && !player->canUndoManaSince(0);
-}
-
 QSet<int> playersWithStuckMana(Server_Game *game)
 {
     QSet<int> stuck;
     for (Server_AbstractPlayer *participant : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(participant);
-        if (player && isManaStuck(player)) {
+        if (player && player->hasManaHistory() && !player->canUndoManaSince(0)) {
             stuck.insert(player->getPlayerId());
         }
     }
@@ -657,7 +653,7 @@ undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo
         }
     }
     if (paid.isEmpty()) {
-        return undoEntry(game, entry);
+        return undoEntry(game, entry, payments);
     }
     payments.seen = true;
     // Named now: an ability is gone after the undo, and a face-down spell shows its face in the hand.
@@ -670,8 +666,11 @@ undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo
     // So the game is kept as it is now, and put back when anything is refused. What the payment's undo would send is
     // dropped either way: after a refusal nothing has changed, and else the players get the whole table again.
     // Refused only while Undo mana can clear the way, else neither undo would ever work again.
-    const auto stuck = [&payments](Server_Player *holder) {
-        return payments.stuckPlayers ? payments.stuckPlayers->contains(holder->getPlayerId()) : isManaStuck(holder);
+    if (!payments.stuckPlayers) {
+        payments.stuckPlayers = playersWithStuckMana(game);
+    }
+    const auto stuck = [&payments](const Server_Player *holder) {
+        return payments.stuckPlayers->contains(holder->getPlayerId());
     };
     QMap<Server_Player *, QString> leftBehind; // whose payments stay, and why
     for (auto it = paid.constBegin(); it != paid.constEnd() && !payments.rewind; ++it) {
@@ -696,7 +695,7 @@ undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo
             }
         }
         if (!blocked) {
-            reason = undoEntry(game, entry);
+            reason = undoEntry(game, entry, payments);
         }
         if (reason.isEmpty()) {
             break;
