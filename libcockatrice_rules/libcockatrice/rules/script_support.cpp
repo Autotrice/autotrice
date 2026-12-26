@@ -7013,9 +7013,9 @@ bool staticChainAsksNothing(const CardFace &face,
         if (!apis.contains(link.api)) {
             return false;
         }
-        doesSomething =
-            doesSomething || (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link))) ||
-            clearsStoredMemory(face, trigger, link);
+        doesSomething = doesSomething ||
+                        (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link))) ||
+                        clearsStoredMemory(face, trigger, link);
         for (const auto &param : link.params) {
             // Defined$ names who or what is acted on; only the printed player words are decided without asking.
             if (param.first == QLatin1String("Defined")) {

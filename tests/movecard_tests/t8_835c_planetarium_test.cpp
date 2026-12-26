@@ -232,7 +232,7 @@ protected:
         return send(player, command);
     }
 };
-}
+} // namespace
 
 rules::FaceSupport supportOfPlanetarium()
 {
