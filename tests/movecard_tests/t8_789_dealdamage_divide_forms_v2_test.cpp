@@ -511,7 +511,7 @@ TEST_F(DivideFormsTest, FireballCostsOneMorePerTargetBeyondTheFirst)
     const QString two = previewCost(players[0], spell);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     const QString three = previewCost(players[0], spell);
-    EXPECT_EQ(one, "X R"); // X is announced at payment, so the preview keeps it symbolic
+    EXPECT_EQ(one, "X R");   // X is announced at payment, so the preview keeps it symbolic
     EXPECT_EQ(two, "1 X R"); // one extra generic for the second target
     EXPECT_EQ(three, "2 X R");
 }
