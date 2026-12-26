@@ -1432,9 +1432,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                 ctx.remembered->produced = true;
                 planned = moving.first();
             }
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
-                searcher, destination, spec.exileFaceDown, spec.rememberChanged ? ctx.remembered : nullptr, planned,
-                fromBottom));
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown,
+                                                                        spec.rememberChanged ? ctx.remembered : nullptr,
+                                                                        planned, fromBottom));
         }
         return {};
     }

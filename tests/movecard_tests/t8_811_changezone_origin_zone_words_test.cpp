@@ -128,9 +128,6 @@ QStringList reasonsOf(const QString &file)
     return out;
 }
 
-
-
-
 class OriginWordsTest : public ::testing::Test
 {
 protected:
