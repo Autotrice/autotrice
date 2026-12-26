@@ -2879,6 +2879,11 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         for (const QString &keyword : buff->addKeywords) {
             facts.addKeyword(keyword, certain);
         }
+        if (game->getActivePlayer() == buff->targetPlayerId) {
+            for (const QString &keyword : buff->controllerTurnKeywords) {
+                facts.addKeyword(keyword, certain);
+            }
+        }
         if (buff->addAbilities.isEmpty()) {
             continue;
         }

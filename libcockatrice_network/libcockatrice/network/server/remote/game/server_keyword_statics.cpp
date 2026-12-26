@@ -172,6 +172,20 @@ bool otherSourceOf(Server_Game *game, const QString &name)
     return false;
 }
 
+/// The keywords @p buff grants now: the plain ones, plus the `Condition$ PlayerTurn` ones on their controller's turn.
+QStringList turnGatedKeywords(const Server_Game *game, const EndOfTurnBuff &buff)
+{
+    QStringList keywords = buff.addKeywords;
+    if (game->getActivePlayer() == buff.targetPlayerId) {
+        for (const QString &keyword : buff.controllerTurnKeywords) {
+            if (!keywords.contains(keyword)) {
+                keywords.append(keyword);
+            }
+        }
+    }
+    return keywords;
+}
+
 /// The keywords @p card has before the keyword statics that read keywords: printed, until-end-of-turn grants and
 /// @p granted (copy exceptions, counters, suspend and the statics that read none), less what a Debuff took away.
 QStringList keywordsSoFar(Server_Game *game,
@@ -199,13 +213,17 @@ QStringList keywordsSoFar(Server_Game *game,
         }
     } else {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+            if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+                continue;
+            }
+            const QStringList buffKeywords = turnGatedKeywords(game, buff);
+            if (buffKeywords.isEmpty()) {
                 continue;
             }
             // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
             // applies first, the grant after it.
             if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
-                for (const QString &keyword : buff.addKeywords) {
+                for (const QString &keyword : buffKeywords) {
                     if (!list.contains(keyword)) {
                         list.append(keyword);
                     }
@@ -659,11 +677,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (loss.kind != AbilityLossKind::None && card->getZone() && card->getZone()->getPlayer()) {
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.addKeywords.isEmpty() && buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
+            if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Unknown) {
+                const QStringList buffKeywords = turnGatedKeywords(game, buff);
+                if (buffKeywords.isEmpty()) {
+                    continue;
+                }
                 result.unknown = true;
-                addUncertain(buff.addKeywords);
-                if (anyProtection(buff.addKeywords)) {
+                addUncertain(buffKeywords);
+                if (anyProtection(buffKeywords)) {
                     markUncertainProtection();
                 }
             }
