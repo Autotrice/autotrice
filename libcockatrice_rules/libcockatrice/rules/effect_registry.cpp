@@ -287,6 +287,7 @@ EffectRegistry::EffectRegistry()
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
     registerChangeTextChecks(*this);
+    registerExchangeTextBoxChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
     registerAttackEnlistChecks(*this);

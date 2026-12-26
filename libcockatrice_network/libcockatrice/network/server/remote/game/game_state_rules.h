@@ -570,7 +570,8 @@ struct RuleFields
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects);
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects,
+                        r.textBoxSwaps);
     }
     static auto moments(auto &r)
     {

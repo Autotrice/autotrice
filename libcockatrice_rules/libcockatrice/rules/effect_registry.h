@@ -241,6 +241,7 @@ void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
 void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerChangeTextChecks(EffectRegistry &registry);
+void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
