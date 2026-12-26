@@ -1377,7 +1377,21 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (body.isEmpty()) {
         return out;
     }
-    const ScriptAbility change = ScriptAbility::parse(body);
+    ScriptAbility change = ScriptAbility::parse(body);
+    // Nephalia Academy shape: `DB$ Reveal | Defined$ You | RevealDefined$ ReplacedCard` ahead of the move.
+    bool reveal = false;
+    if (change.isValid() && change.kind == QLatin1String("DB") && change.api == QLatin1String("Reveal") &&
+        change.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+        change.param(QStringLiteral("RevealDefined")).trimmed() == QLatin1String("ReplacedCard")) {
+        static const QSet<QString> revealKeys = {"Defined", "RevealDefined", "SubAbility"};
+        for (const auto &[key, value] : change.params) {
+            if (!revealKeys.contains(key) && !isIgnoredParam(key)) {
+                return out;
+            }
+        }
+        reveal = true;
+        change = ScriptAbility::parse(face.svars.value(change.param(QStringLiteral("SubAbility")).trimmed()));
+    }
     const QString dest = change.param(QStringLiteral("Destination")).trimmed();
     if (!change.isValid() || change.kind != QLatin1String("DB") || change.api != QLatin1String("ChangeZone") ||
         change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") || dest.isEmpty()) {
@@ -1385,9 +1399,11 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     }
     out.present = true;
     out.newDestination = dest;
+    out.reveal = reveal;
 
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI", "Destination", "Origin",
-                                           "ReplaceWith", "ReplacementResult", "Discard",  "EffectOnly",  "Optional"};
+    static const QSet<QString> lineKeys = {"Event",     "ValidCard",   "ValidLKI",          "Destination",
+                                           "Origin",    "ReplaceWith", "ReplacementResult", "Discard",
+                                           "EffectOnly", "Optional",   "ValidCause"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -1443,6 +1459,17 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (out.optional != out.effectDiscardOnly ||
         (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
         out.reasons.append(QStringLiteral("param.Optional")); // other optional lines: the player's choice is not asked
+    }
+
+    if (r.has(QStringLiteral("ValidCause"))) {
+        // "a spell or ability an opponent controls causes you to discard": only read on a discard line.
+        out.opponentCauseOnly = r.param(QStringLiteral("ValidCause")).trimmed() == QLatin1String("SpellAbility.OppCtrl");
+        if (!out.opponentCauseOnly || !out.effectDiscardOnly) {
+            out.reasons.append(QStringLiteral("param.ValidCause"));
+        }
+    }
+    if (out.reveal && !out.effectDiscardOnly) {
+        out.reasons.append(QStringLiteral("body.Reveal")); // only the discard paths show the card
     }
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$

@@ -329,6 +329,9 @@ struct ReplacementSpec
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
         bool optional = false;
+        /// `ValidCause$ SpellAbility.OppCtrl`: only when an opponent of the line's controller causes the discard
+        bool opponentCauseOnly = false;
+        bool reveal = false; ///< the card is revealed as it is redirected
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {

@@ -430,6 +430,8 @@ TEST_F(ReplMovedTest, MoltenSentryMovedOnTailsIsATwoFive)
 TEST_F(ReplMovedTest, NephaliaAcademyRevealsAnOpponentForcedDiscardAndPutsItOnTop)
 {
     put(players[0], "Nephalia Academy");
+    inHand(players[0], "Test Bear"); // two cards, so the discard is a real pick
+    inHand(players[0], "Sheltered Valley");
     const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     ASSERT_NE(mindRot(players[1], players[0]), nullptr);
@@ -449,6 +451,8 @@ TEST_F(ReplMovedTest, NephaliaAcademyRevealsAnOpponentForcedDiscardAndPutsItOnTo
 TEST_F(ReplMovedTest, NephaliaAcademyIgnoresItsControllersOwnDiscard)
 {
     put(players[0], "Nephalia Academy");
+    inHand(players[0], "Test Bear"); // two cards, so the discard is a real pick
+    inHand(players[0], "Sheltered Valley");
     ASSERT_NE(mindRot(players[0], players[0]), nullptr);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(players[0], {0}), Response::RespOk);

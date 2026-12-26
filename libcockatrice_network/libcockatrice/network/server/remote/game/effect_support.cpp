@@ -3439,7 +3439,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination,
                         DiscardCause cause,
                         bool cycled,
-                        const MoveFollowUpPlanner &planFollowUp)
+                        const MoveFollowUpPlanner &planFollowUp,
+                        int causeControllerId)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -3519,12 +3520,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
         }
+        if (graveyard && spec.redirect.opponentCauseOnly && causeControllerId == p->getPlayerId()) {
+            return false; // its controller's own spell or ability made the discard
+        }
         if (graveyard && spec.redirect.effectDiscardOnly) {
             // Only a card leaving a hand can be discarded; whether an effect makes it is the caller's to say.
             if (origin != QLatin1String("Hand")) {
                 return false;
             }
-            if (cause != DiscardCause::Effect) {
+            if (cause != DiscardCause::Effect || (spec.redirect.opponentCauseOnly && causeControllerId < 0)) {
                 verdict.blocker = holder; // a cost, or a caller that can't tell: by hand
                 return true;
             }
@@ -3602,6 +3606,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
         if (verdict.blocker) {
             return true;
+        }
+        if (graveyard && spec.redirect.reveal) {
+            for (MoveChoice &have : results) {
+                have.reveal = have.reveal || have.redirector == holder;
+            }
         }
         if (graveyard && spec.redirect.optional) {
             if (optionalHolder) {
@@ -3700,6 +3709,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.libraryPosition = results.first().libraryPosition;
         verdict.shuffle = results.first().shuffle;
         verdict.madness = results.first().madness;
+        verdict.reveal = results.first().reveal;
         verdict.followUp = results.first().followUp;
         planMoveFollowUp(verdict, planFollowUp);
     } else if (results.size() > 1) {
@@ -3761,6 +3771,7 @@ bool askMoveChoice(MoveVerdict &verdict,
     verdict.libraryPosition = picked.libraryPosition;
     verdict.shuffle = picked.shuffle;
     verdict.madness = picked.madness;
+    verdict.reveal = picked.reveal;
     verdict.followUp = picked.followUp;
     verdict.blocker = nullptr;
     verdict.choices.clear();
