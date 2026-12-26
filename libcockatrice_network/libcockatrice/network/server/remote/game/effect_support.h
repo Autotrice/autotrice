@@ -998,6 +998,7 @@ struct DrawOutcome
     /// SVars define the body, so the planner reads the same script the rules reader did.
     const rules::CardFace *lineFace = nullptr;
     QList<const Server_Card *> remembered;
+    QList<int> rememberedPlayers; ///< t8-832: the players an Effect-held line's Effect remembers
 };
 
 struct DrawReplacementPlan
