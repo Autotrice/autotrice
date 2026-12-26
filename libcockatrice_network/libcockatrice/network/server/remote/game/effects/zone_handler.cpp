@@ -4388,6 +4388,7 @@ private:
             // The plan is made before anything moves: a remembered card still in the library is one an earlier Mill
             // link is about to put into the graveyard (CR 701.17c).
             if (rememberedPick && ctx.remembered) {
+                // Imprinted cards join the pool here; the facts loop below sets imprintedKnown / isImprinted for them.
                 QList<Server_Card *> named = ctx.remembered->cards;
                 for (Server_Card *card : ctx.remembered->imprinted) {
                     if (!named.contains(card)) {
