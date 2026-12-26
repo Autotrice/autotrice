@@ -19218,7 +19218,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     for (const RestoredArrow &each : restoredArrows) {
         redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
-    game->restoreEndedEffects(record, spellBack);
+    game->restoreEndedEffects(record, spellBack, ges);
     if (record.advance) {
         combatadvance::putDiedBack(game, *record.advance, leftIds, ges);
     }

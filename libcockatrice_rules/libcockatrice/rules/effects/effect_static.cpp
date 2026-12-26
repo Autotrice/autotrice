@@ -2106,10 +2106,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             spec.effectAbilities.append(name);
         }
-        // The carried ability lives on the effect object (an emblem card in the command zone), which only a
-        // permanent Effect keeps: an end-of-turn one would leave its card behind.
+        // The carried ability lives on the effect object (an emblem card in the command zone). A permanent Effect
+        // keeps it; an end-of-turn one (Guardian Angel) has the server take the card away when the effect ends
+        // (Server_Game::pruneEffectStatics). Any other duration stays manual.
         if (!spec.effectAbilities.isEmpty() &&
-            link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+            link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent") &&
+            !endOfTurnDuration(link.param(QStringLiteral("Duration")))) {
             spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
         }
     }
