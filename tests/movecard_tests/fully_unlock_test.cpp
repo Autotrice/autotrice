@@ -926,4 +926,26 @@ TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockAndIsPriced)
     EXPECT_TRUE(rules::CostModifier::staticReasons(ability).isEmpty());
 }
 
+TEST(StaticUnlockSelectorRules, TheUnlockLineDoesNotPriceCastingTheRoomAsASpell)
+{
+    const auto ability = rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1"));
+    const rules::CostModifier mod = rules::CostModifier::parse(ability);
+    rules::SpellAbilityFacts cast;
+    cast.isSpell = true;
+    // The spell-side filter: only mods whose selector matches the cast are applied to the Room's cost.
+    QList<rules::CostModifier> applying;
+    if (mod.validSpellSelector.matches(cast) == rules::Match::Yes) {
+        applying.append(mod);
+    }
+    const rules::Cost base = rules::Cost::parse(QStringLiteral("1 W"));
+    EXPECT_EQ(rules::applyCostModifiers(base, applying).mana.manaValue(), 2) << "casting the Room is still {1}{W}";
+    // The same line does price the unlock special action.
+    rules::SpellAbilityFacts unlocking;
+    unlocking.isSpecialAction = true;
+    unlocking.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(mod.validSpellSelector.matches(unlocking), rules::Match::Yes);
+    EXPECT_EQ(rules::applyCostModifiers(base, {mod}).mana.manaValue(), 1);
+}
+
 } // namespace
