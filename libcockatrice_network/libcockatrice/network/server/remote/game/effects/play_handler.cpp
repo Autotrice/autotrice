@@ -331,7 +331,7 @@ public:
         undoStep.handler = kFamily;
         undoStep.playerId = caster->getPlayerId();
         undoStep.cardId = card->getId();
-        undoStep.countered.rules = rulesBefore;
+        undoStep.countered.rules = rulesBefore; // the only part of `countered` this step fills
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
