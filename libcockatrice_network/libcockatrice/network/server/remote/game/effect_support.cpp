@@ -6460,6 +6460,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         out.draws = count;
         return out;
     }
+    const serverrules::BoardEvalScope evalScope(game, library); // read-only: a plan is made, nothing is drawn yet
 
     const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK);
     const Server_CardZone *hand = drawer->getZones().value(ZoneNames::HAND);

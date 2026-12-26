@@ -4946,6 +4946,7 @@ UnspentManaSummary
 unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *target)
 {
     UnspentManaSummary out;
+    const serverrules::BoardEvalScope evalScope(game, library); // read-only: ends before any pool is emptied
     const auto consider = [&](const rules::ScriptAbility &ability, const Server_Player *controller,
                               const Server_Card *card) {
         if (ability.api == QLatin1String("ManaBurn")) {
@@ -5028,6 +5029,15 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
+            if (!printed || std::none_of(printed->statics.cbegin(), printed->statics.cend(),
+                                         [](const rules::ScriptAbility &ability) {
+                                             return ability.api == QLatin1String("UnspentMana") ||
+                                                    ability.api == QLatin1String("ManaBurn");
+                                         })) {
+                continue;
+            }
             const rules::CardFace *face = serverrules::faceOf(library, card);
             if (!face) {
                 continue;
@@ -5102,6 +5112,9 @@ void emptyManaPools(Server_Game *game)
     std::optional<bool> loseManaBlocked;
     GameEventStorage ges;
     for (Server_Player *player : live) {
+        if (!player->hasManaToEmpty(0)) {
+            continue; // nothing to lose even if no static kept it: the board isn't read
+        }
         const UnspentManaSummary retention = library ? unspentManaFor(game, *library, player) : UnspentManaSummary{};
         if (!player->hasManaToEmpty(retention.retainedMask)) {
             continue;
@@ -7545,13 +7558,18 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
             if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
-                    spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId())) {
-                    return true;
-                }
+            const auto skips = [&](const rules::CardFace *face) {
+                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                           [&](const rules::ScriptAbility &r) {
+                                               const auto spec = rules::cachedReplacementSpec(*face, r);
+                                               return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                                                      spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId());
+                                           });
+            };
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&
+                skips(serverrules::faceOf(*library, permanent))) {
+                return true;
             }
         }
     }
@@ -8004,13 +8022,19 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
             if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
-                if (skip.phase == phase &&
-                    skip.appliesTo(active->getPlayerId(), player->getPlayerId(), activeHellbent)) {
-                    return true;
-                }
+            const auto skips = [&](const rules::CardFace *face) {
+                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                           [&](const rules::ScriptAbility &r) {
+                                               const auto skip = rules::BeginPhaseSkip::parse(r);
+                                               return skip.phase == phase &&
+                                                      skip.appliesTo(active->getPlayerId(), player->getPlayerId(),
+                                                                     activeHellbent);
+                                           });
+            };
+            // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
+            if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&
+                skips(serverrules::faceOf(*library, permanent))) {
+                return true;
             }
         }
     }
