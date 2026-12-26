@@ -136,9 +136,16 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
-std::string makeDeck()
+/// @p extraMain and @p extraSide are added once each to the main deck and the sideboard.
+std::string makeDeck(const QStringList &extraMain = {}, const QStringList &extraSide = {})
 {
     DeckList deck;
+    for (const QString &name : extraMain) {
+        deck.addCard(name, "main");
+    }
+    for (const QString &name : extraSide) {
+        deck.addCard(name, "side");
+    }
     deck.addCard("Test Champion", "main");
     deck.addCard("Test Bear", "main");
     for (int i = 0; i < 20; ++i) {
@@ -181,6 +188,10 @@ protected:
         rng = nullptr;
     }
 
+    QStringList deckMain; ///< extra cards for each player's main deck
+    QStringList deckSide; ///< extra cards for each player's sideboard
+    bool commanderRules = false;
+
     void startGame()
     {
         GameConfig config{.creatorInfo = users[0],
@@ -198,7 +209,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         game->addPlayer(uis[0], rc, GameRoleInfo{}, false);
@@ -209,7 +220,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(deckMain, deckSide));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -334,6 +345,71 @@ TEST_F(PregameChoicesTest, TheGapIsRecordedOnceForTheGame)
     const int once = game->gapRecorder().total();
     ASSERT_EQ(beginTurnOne(), Response::RespOk);
     EXPECT_EQ(game->gapRecorder().total(), once);
+}
+
+TEST_F(PregameChoicesTest, APreDrawChoiceInTheDeckIsRecordedAsAGap)
+{
+    deckMain = {"Test Ploy"};
+    startGame();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_TRUE(gapRecorded(game, "manual:pre-draw-choice", "Test Ploy"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PregameChoicesTest, AStartingHandSizeInTheDeckIsRecordedAsAGap)
+{
+    deckMain = {"Test Realm"};
+    startGame();
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_TRUE(gapRecorded(game, "manual:starting-hand-size", "Test Realm"));
+}
+
+TEST_F(PregameChoicesTest, ACardDrawnIntoTheHandIsStillRecorded)
+{
+    deckMain = {"Test Ploy", "Test Realm"};
+    startGame();
+    ASSERT_NE(toHand(players[0], "Test Ploy"), nullptr);
+    ASSERT_NE(toHand(players[0], "Test Realm"), nullptr);
+    ASSERT_NE(toHand(players[0], "Test Champion"), nullptr);
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_TRUE(gapRecorded(game, "manual:pre-draw-choice", "Test Ploy"));
+    EXPECT_TRUE(gapRecorded(game, "manual:starting-hand-size", "Test Realm"));
+    EXPECT_TRUE(gapRecorded(game, "manual:opening-deck-effect", "Test Champion"));
+}
+
+TEST_F(PregameChoicesTest, AConspiracyKeptInTheSideboardIsStillRecorded)
+{
+    deckSide = {"Test Ploy", "Test Realm"};
+    startGame();
+    ASSERT_NE(zone(players[0], ZoneNames::SIDEBOARD), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::SIDEBOARD)->getCards().size(), 2);
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_TRUE(gapRecorded(game, "manual:pre-draw-choice", "Test Ploy"));
+    EXPECT_TRUE(gapRecorded(game, "manual:starting-hand-size", "Test Realm"));
+}
+
+TEST_F(PregameChoicesTest, ACardInTheCommandZoneIsRecorded)
+{
+    commanderRules = true;
+    startGame();
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    Server_CardZone *command = zone(players[0], ZoneNames::COMMAND);
+    ASSERT_NE(command, nullptr);
+    const QList<Server_Card *> cards = deck->getCards();
+    int index = -1;
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getName() == "Test Champion") {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    CardToMove cm;
+    cm.set_card_id(index);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, deck, {&cm}, command, 0, 0), Response::RespOk);
+    ASSERT_EQ(command->getCards().size(), 1);
+    ASSERT_EQ(beginTurnOne(), Response::RespOk);
+    EXPECT_TRUE(gapRecorded(game, "manual:opening-deck-effect", "Test Champion"));
 }
 
 } // namespace

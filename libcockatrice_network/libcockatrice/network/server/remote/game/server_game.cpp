@@ -6273,7 +6273,7 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
         // The pre-game forms that run before the opening hand is drawn (a reveal from the deck, a choice made
         // before the draw, a starting hand size) are not automated: on record rather than silent.
-        for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND, ZoneNames::HAND, ZoneNames::SIDEBOARD}) {
             Server_CardZone *pregame = owner ? owner->getZones().value(zoneName, nullptr) : nullptr;
             for (Server_Card *card : pregame ? pregame->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = serverrules::faceOf(*library, card);
