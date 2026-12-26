@@ -140,7 +140,7 @@ std::string makeDeck()
                              "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
                              "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
                              "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
-                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",      "Test Wall"}) {
+                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",  "Test Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
