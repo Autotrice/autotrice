@@ -13349,6 +13349,22 @@ QString runResolveSegment(SegmentContext &seg,
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
+        // t8-1006: a Branch arm link's own gate (kept under hidden keys beside the Branch's) must hold too (CR 608.2c).
+        if (rules::BranchPlan::hasArmGate(link)) {
+            const rules::ScriptAbility own = rules::BranchPlan::armGateAsPlain(link);
+            int ownLeft = 0;
+            if (!guardedeffect::conditionAmount(own, handlerContext, &ownLeft)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            const std::optional<bool> ownHolds = guardedeffect::svarGateResult(own, ownLeft, handlerContext);
+            if (!ownHolds) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+            }
+            if (!*ownHolds) {
+                ++supportedEffects;
+                continue;
+            }
+        }
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {

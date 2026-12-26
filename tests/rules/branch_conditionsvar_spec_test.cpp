@@ -70,3 +70,32 @@ TEST(BranchConditionsvarSpecTest, MissingConditionStaysRefused)
     EXPECT_TRUE(reasonsFor(QStringLiteral("BranchConditionSVarCompare$ GE1"), {})
                     .contains(QStringLiteral("param:Branch.BranchConditionSVar:missing")));
 }
+
+TEST(BranchConditionsvarSpecTest, AnArmLinkMayCarryItsOwnGate)
+{
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ T\n"
+        "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Count$Valid Land.YouCtrl\n"
+        "SVar:T:DB$ GainLife | LifeAmount$ 2 | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].reasons.isEmpty()) << s.abilities[0].reasons.join(",").toStdString();
+    // An arm gate the resolver can't read is still refused, as a plain link's would be.
+    const QString bad =
+        QString(text).replace(QStringLiteral("SVar:Y:Count$Valid Land.YouCtrl"), QStringLiteral("SVar:Y:Count$Bogus"));
+    const FaceSupport b = checkSupport(CardScript::parse(bad).faces[0]);
+    ASSERT_EQ(b.abilities.size(), 1);
+    EXPECT_FALSE(b.abilities[0].reasons.isEmpty());
+    EXPECT_FALSE(b.abilities[0].reasons.contains(QStringLiteral("param:Branch.nested-condition")));
+}
+
+TEST(BranchConditionsvarSpecTest, ASetStateArmWithItsOwnGateIsNotRefusedAsNestedCondition)
+{
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:1\nTypes:Artifact\nA:AB$ Branch | Cost$ T | BranchConditionSVar$ X | TrueSubAbility$ T\n"
+        "SVar:X:Count$Valid Card.Self+counters_GE4_CHARGE\nSVar:Y:Count$RememberedSize\n"
+        "SVar:T:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ Y\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:Branch.nested-condition")));
+}
