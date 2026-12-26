@@ -63,7 +63,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Mutate)", K::Read);
     add(R"(Entwine)", K::Read);
     add(R"(Plot)", K::Read);
-    add(R"(MayEffectFromOpeningHand)", K::Partly, R"(only the begin-the-game-on-the-battlefield form (Leylines) runs; reveal it for an effect at the first upkeep (Chancellors) stays manual)");
+    add(R"(MayEffectFromOpeningHand)", K::Partly,
+        R"(only the begin-the-game-on-the-battlefield form (Leylines) runs; reveal it for an effect at the first upkeep (Chancellors) stays manual)");
     add(R"(Disturb)", K::Read);
     add(R"(Splice)", K::Read);
     add(R"(Horsemanship)", K::Read);
