@@ -103,6 +103,25 @@ const char *kScripts[][2] = {
              "TriggerDescription$ When CARDNAME enters, choose an opponent.\n"
              "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // t8-999: Canker Abomination's own text, and two made-up variants it must refuse.
+    {"canker", "Name:Test Canker\nManaCost:5 B\nTypes:Creature Horror\nPT:6/6\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseP | "
+               "ReplacementResult$ Updated | Description$ As this enters, choose an opponent.\n"
+               "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | AILogic$ LeastCreatures | "
+               "SubAbility$ DBCounters\n"
+               "SVar:DBCounters:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ M1M1 | CounterNum$ X\n"
+               "SVar:X:Count$Valid Creature.ChosenCtrl\n"},
+    {"cankerbad", "Name:Test Canker Bad\nManaCost:5 B\nTypes:Creature Horror\nPT:6/6\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseP | "
+                  "ReplacementResult$ Updated\n"
+                  "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"cankerbadchooser", "Name:Test Canker Bad Chooser\nManaCost:5 B\nTypes:Creature Horror\nPT:6/6\n"
+                         "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseP | "
+                         "ReplacementResult$ Updated\n"
+                         "SVar:ChooseP:DB$ ChoosePlayer | Defined$ Opponent | Choices$ Player | SubAbility$ DBC\n"
+                         "SVar:DBC:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ M1M1 | CounterNum$ X\n"
+                         "SVar:X:Count$Valid Creature.ChosenCtrl\n"},
 };
 
 std::string makeDeck()
@@ -110,7 +129,8 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Rack", "main");
     deck.addCard("Test Wisp", "main");
-    for (int i = 0; i < 39; ++i) {
+    deck.addCard("Test Canker", "main");
+    for (int i = 0; i < 38; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -332,4 +352,218 @@ TEST_F(ChosenPlayerTest, AChoosePlayerOnlyTriggerStoresTheChoiceAndUndoRestoresI
     GameEventStorage uges;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, uges), Response::RespOk);
     EXPECT_EQ(wisp->getChosenPlayerId(), -1);
+}
+
+// t8-999: `R:Event$ Moved ... ReplaceWith$ <ChoosePlayer | SubAbility$ PutCounter>` (Canker Abomination).
+namespace
+{
+class CankerTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[4];
+    QuietUserInterface *uis[4] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[4] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 4; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 4,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 4; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    /// Moves the first card called @p name from the library to @p zone and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
+                CardToMove one;
+                one.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&one}, to, 0, 0), Response::RespOk);
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    /// Opponents 1, 2 and 3 hold @p a, @p b and @p c creatures.
+    void giveCreatures(int a, int b, int c)
+    {
+        const int counts[3] = {a, b, c};
+        for (int i = 0; i < 3; ++i) {
+            for (int n = 0; n < counts[i]; ++n) {
+                ASSERT_NE(put(players[i + 1], QStringLiteral("Test Bear"), ZoneNames::TABLE), nullptr);
+            }
+        }
+    }
+
+    /// Plays the Canker from P0's hand; the controller answers the question with opponent number @p pick (1 to 3).
+    Server_Card *enterCanker(int pick)
+    {
+        Server_Card *inHand = put(players[0], QStringLiteral("Test Canker"), ZoneNames::HAND);
+        if (!inHand) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        EXPECT_NE(pendingId(), 0u) << "the opponent is asked for as it enters";
+        if (pendingId() != 0) {
+            Command_PromptResponse answer;
+            answer.set_prompt_id(pendingId());
+            answer.add_option(pick - 1);
+            GameEventStorage done;
+            ResponseContainer rc2(0);
+            EXPECT_EQ(players[0]->cmdPromptResponse(answer, rc2, done), Response::RespOk);
+        }
+        return players[0]->getZones().value(ZoneNames::TABLE)->getCard(inHand->getId());
+    }
+
+    static int minusCounters(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
+    }
+};
+} // namespace
+
+TEST_F(CankerTest, ACankerLineParsesAsAnEnterPlayerChoiceAndOtherFollowUpsStayManual)
+{
+    const auto found = server.library.find(QStringLiteral("Test Canker"));
+    ASSERT_TRUE(found);
+    const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(found.script->faces.first());
+    EXPECT_TRUE(spec.isReadable()) << spec.unsupported.join(' ').toStdString();
+    EXPECT_TRUE(spec.playerChoice);
+    EXPECT_TRUE(spec.opponentsOnly);
+    EXPECT_FALSE(rules::checkSupport(found.script->faces.first()).etbVetoed);
+    for (const char *name : {"Test Canker Bad", "Test Canker Bad Chooser"}) {
+        const auto bad = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(bad) << name;
+        EXPECT_FALSE(rules::EtbChooseSpec::parse(bad.script->faces.first()).isReadable()) << name;
+        EXPECT_TRUE(rules::checkSupport(bad.script->faces.first()).etbVetoed) << name;
+    }
+}
+
+TEST_F(CankerTest, ChoosingTheOpponentWithTwoCreaturesGivesTwoCounters)
+{
+    startGame();
+    giveCreatures(0, 2, 5);
+    Server_Card *canker = enterCanker(2);
+    ASSERT_NE(canker, nullptr);
+    EXPECT_EQ(canker->getChosenPlayerId(), players[2]->getPlayerId());
+    EXPECT_EQ(minusCounters(canker), 2);
+}
+
+TEST_F(CankerTest, ChoosingTheOpponentWithFiveCreaturesGivesFiveAndTheCreatureSurvives)
+{
+    startGame();
+    giveCreatures(0, 2, 5);
+    Server_Card *canker = enterCanker(3);
+    ASSERT_NE(canker, nullptr);
+    EXPECT_EQ(canker->getChosenPlayerId(), players[3]->getPlayerId());
+    EXPECT_EQ(minusCounters(canker), 5);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(canker->getId()), canker) << "a 1/1 stays";
+}
+
+TEST_F(CankerTest, ChoosingTheOpponentWithNoCreaturesGivesNone)
+{
+    startGame();
+    giveCreatures(0, 2, 5);
+    Server_Card *canker = enterCanker(1);
+    ASSERT_NE(canker, nullptr);
+    EXPECT_EQ(canker->getChosenPlayerId(), players[1]->getPlayerId());
+    EXPECT_EQ(minusCounters(canker), 0);
+}
+
+TEST_F(CankerTest, UndoForgetsTheChoiceAndTheCounters)
+{
+    startGame();
+    giveCreatures(0, 2, 5);
+    Server_Card *canker = enterCanker(2);
+    ASSERT_NE(canker, nullptr);
+    ASSERT_EQ(minusCounters(canker), 2);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(minusCounters(canker), 0);
+    EXPECT_EQ(canker->getChosenPlayerId(), -1);
 }

@@ -960,6 +960,9 @@ struct ReplacementSpec
         /// on the card once the type is chosen. Both are empty when nothing follows.
         QString chooseCounterType;
         QString chooseCounterAmount;
+        /// Choice of a player (`DB$ ChoosePlayer`, Canker Abomination): the controller picks one and the card keeps it;
+        /// the same counter fields name what is put on it, read with that player as `ChosenCtrl`.
+        bool choosePlayer = false;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
