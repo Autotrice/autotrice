@@ -14036,6 +14036,17 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            // PER-DEFINED-KIND: only the tokens an earlier link of this resolve makes are read (below).
+            const bool perDefinedKind = api == QLatin1String("PutCounter") &&
+                                        link.param(QStringLiteral("CounterTypePerDefined")).trimmed() ==
+                                            QLatin1String("True");
+            if (perDefinedKind &&
+                !(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                      rules::DefinedSpec::Remembered &&
+                  !remembered.pendingTokenGroups.isEmpty() && remembered.cards.isEmpty())) {
+                return QStringLiteral("a counter kind picked for each permanent is only read for new tokens; resolve "
+                                      "it by hand");
+            }
             // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
             // subject: Defined$ names the permanents the counters go on.
             const bool auxiliaryPlayerTarget =
@@ -14343,6 +14354,60 @@ QString runResolveSegment(SegmentContext &seg,
                         // The counters land on tokens made later in this resolve; the amount can't be counted now.
                         return QStringLiteral("this remembers counters put on tokens made earlier in this resolve; "
                                               "resolve it by hand");
+                    }
+                    if (perDefinedKind) {
+                        // PER-DEFINED-KIND (Invoke the Ancients): the caster picks a kind of the list for each token
+                        // of the group, in the order the tokens are made. One step per token; its x is -1 - the
+                        // token's index in the group (0: every token of it, as the other NamedCounter steps).
+                        QStringList kinds;
+                        for (const QString &kind : type.split(QLatin1Char(','))) {
+                            kinds.append(kind.trimmed());
+                            if (Server_Card::normalizeCounterType(kind.trimmed()).isEmpty()) {
+                                return QStringLiteral("the new tokens can't hold %1 counters; resolve it by hand")
+                                    .arg(kind.trimmed());
+                            }
+                        }
+                        for (int group : remembered.pendingTokenGroups) {
+                            int made = -1;
+                            for (const Step &earlier : steps) {
+                                if (earlier.kind == Step::CreateTokens && earlier.tokenGroup == group) {
+                                    made = 0;
+                                    for (const auto &each : earlier.tokens) {
+                                        made += each.second;
+                                    }
+                                }
+                            }
+                            if (made < 0) {
+                                return QStringLiteral("the new tokens are not planned yet; resolve it by hand");
+                            }
+                            for (int n = 0; n < made; ++n) {
+                                PromptSpec pick;
+                                pick.kind = PromptSpec::PickMode;
+                                pick.min = 1;
+                                pick.max = 1;
+                                pick.text = QStringLiteral("Choose a kind of counter for new token %1 of %2")
+                                                .arg(n + 1)
+                                                .arg(made);
+                                for (const QString &kind : kinds) {
+                                    PromptOption o;
+                                    o.key = kind;
+                                    o.label = kind;
+                                    pick.options.append(o);
+                                }
+                                QStringList keys;
+                                if (!ask(pick, keys)) {
+                                    return prompts.refusal; // empty when cursor->needed holds the question to ask
+                                }
+                                Step step{Step::NamedCounter, {}, signedCount};
+                                step.tokenGroup = group;
+                                step.x = -1 - n;
+                                step.placerId = placerId;
+                                step.counterType = keys.value(0);
+                                steps.append(step);
+                            }
+                        }
+                        ++supportedEffects;
+                        continue;
                     }
                     for (int group : remembered.pendingTokenGroups) {
                         Step step{Step::NamedCounter, {}, signedCount};
@@ -15504,7 +15569,12 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::NamedCounter: {
                 if (step.tokenGroup >= 0) {
                     // TOKEN-ATEOT: counters on the tokens a RememberTokens link of this resolve made.
-                    for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
+                    const QList<Server_Card *> groupTokens = tokenGroupCards.value(step.tokenGroup);
+                    for (int tokenIndex = 0; tokenIndex < groupTokens.size(); ++tokenIndex) {
+                        if (step.x < 0 && tokenIndex != -1 - step.x) {
+                            continue; // PER-DEFINED-KIND: this step is for one token of the group
+                        }
+                        Server_Card *token = groupTokens.at(tokenIndex);
                         Server_CardZone *tokenZone = token->getZone();
                         auto *holder = tokenZone ? qobject_cast<Server_Player *>(tokenZone->getPlayer()) : nullptr;
                         if (!holder || tokenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
