@@ -554,6 +554,13 @@ TEST_F(RemNoProducerTest, LivingLoreSacrificesItselfToCastTheExiledCard)
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Lore"), 1);
     EXPECT_EQ(inZone(players[0], ZoneNames::STACK, "Test Ogre"), 1) << "the exiled card is cast";
     EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 0);
+
+    ASSERT_EQ(undoResolve(game, players[0]), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Lore"), 0);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 1);
+    ASSERT_EQ(lore->getRememberedCards().size(), 1) << "it still knows the card it exiled";
+    EXPECT_EQ(lore->getPT(), "5/5");
 }
 
 /// The cards the tests read the mana value of: Sin Prodder deals damage equal to the revealed card's.

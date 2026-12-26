@@ -110,12 +110,17 @@ const char *kScripts[][2] = {
      "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
      "UnlessCost$ Sac<1/CARDNAME> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
+    {"miller", "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mill | Cost$ T | NumCards$ 2 | RememberMilled$ True | UnlessCost$ Sac<1/Permanent.Other> | "
+               "UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ X | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Queen", "Test Self Queen"}) {
+    for (const char *name : {"Test Queen", "Test Self Queen", "Test Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -315,6 +320,27 @@ TEST_F(UnlessSacSwitchedTest, SacrificingItselfStillRecordsTheSacrificedCard)
     EXPECT_EQ(p->getLifeTotal(), 41);
     EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), hand + 1);
     EXPECT_EQ(queen->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(UnlessSacSwitchedTest, ASacrificedCardIsNotCountedAmongTheMilledOnes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *miller = put(p, "Test Miller");
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(miller, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, miller, ges), Response::RespOk);
+    Server_Card *token = zone(p, ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(p, token, ges2), Response::RespOk);
+    ANSWER(p, 0);
+    for (int guard = 0; game->getPendingResolve() && guard < 4; ++guard) {
+        ANSWER(p, 0);
+    }
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(p->getLifeTotal(), 42) << "two milled cards; the sacrificed one is no third";
 }
 
 TEST_F(UnlessSacSwitchedTest, DecliningGainsNothingAndDrawsNothing)
