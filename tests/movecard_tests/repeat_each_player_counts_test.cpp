@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -91,6 +92,7 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"gem", "Name:Test Gem\nManaCost:1\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"creatures", "Name:Test Creatures\nManaCost:B\nTypes:Sorcery\n"
                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
@@ -186,13 +188,26 @@ const char *kScripts[][2] = {
 };
 
 /// Real scripts, loaded when FORGE_CARDSFOLDER is set; the tests that play them skip without it.
-const char *kRealScripts[] = {"v/vonas_hunger.txt", "z/zodiark_umbral_god.txt"};
+const char *kRealScripts[] = {"v/vonas_hunger.txt", "z/zodiark_umbral_god.txt",
+                                "m/molten_psyche.txt"};
 
 QString realScript(const char *file)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     QFile f(folder + "/" + file);
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+QString refusalReason(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    return {};
 }
 
 std::string makeDeck()
@@ -203,13 +218,16 @@ std::string makeDeck()
           "Test Turn",       "Test Wrath",     "Test Gain",          "Test Sac Grave",   "Test Owner Loop",
           "Test Owner Card", "Test Blim",      "Test Ravager",       "Test Excruciator", "Test Tithe",
           "Test Deep Pick",  "Test Deep Sift", "Test Hunger",        "Test Famine",      "Test Plain Famine",
-          "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God"}) {
+          "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God", "Molten Psyche"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Unscripted Thing", "main");
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Gem", "main");
+    }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -452,6 +470,41 @@ protected:
         ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
         expectBears(1, 3, 1);
         EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+    }
+
+    /// Leaves exactly @p n cards in @p player's hand, trading with the library or graveyard (no draw is recorded).
+    static void setHand(Server_Player *player, int n)
+    {
+        while (count(player, ZoneNames::HAND) > n) {
+            move(player, zone(player, ZoneNames::HAND)->getCards().first(), ZoneNames::HAND, ZoneNames::GRAVE);
+        }
+        while (count(player, ZoneNames::HAND) < n) {
+            ASSERT_GT(count(player, ZoneNames::DECK), 0);
+            CardToMove cardToMove;
+            cardToMove.set_card_id(0);
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardToMove}, zone(player, ZoneNames::HAND),
+                                       0, 0),
+                      Response::RespOk);
+        }
+    }
+
+    /// Sets up a Molten Psyche cast: @p gems artifacts for the caster, hands 4/2/@p handC, B having drawn one card.
+    Server_Card *psyche(int gems, int handC, int drawnByC = 0)
+    {
+        for (int i = 0; i < gems; ++i) {
+            put(players[0], "Test Gem");
+        }
+        Server_Card *spell = put(players[0], "Molten Psyche", ZoneNames::STACK);
+        GameEventStorage ges;
+        EXPECT_EQ(players[1]->drawCards(ges, 1), Response::RespOk);
+        if (drawnByC > 0) {
+            EXPECT_EQ(players[2]->drawCards(ges, drawnByC), Response::RespOk);
+        }
+        setHand(players[0], 4);
+        setHand(players[1], 2);
+        setHand(players[2], handC);
+        return spell;
     }
 
     void expectLife(int a, int b, int c)
@@ -882,3 +935,57 @@ TEST_F(RepeatEachPlayerCountsTest, AutomationOffAutomatesNothing)
 }
 
 } // namespace
+
+// Molten Psyche: the damage reads the cards each opponent has drawn this turn, counting the draw this very pass made.
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheDamagesByTheHistoryPlusThePassDraw)
+{
+    if (realScript(kRealScripts[2]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = psyche(3, 1);
+    const int handA = count(players[0], ZoneNames::HAND);
+    const int libA = count(players[0], ZoneNames::DECK);
+    const int libB = count(players[1], ZoneNames::DECK);
+    const int libC = count(players[2], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handA);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 2);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), 1);
+    expectLife(40, 40 - (1 + 2), 40 - (0 + 1)); // each opponent reads their own count
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    expectLife(40, 40, 40);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handA);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 2);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), libA);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), libB);
+    EXPECT_EQ(count(players[2], ZoneNames::DECK), libC);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheWithoutMetalcraftDamagesNobody)
+{
+    if (realScript(kRealScripts[2]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = psyche(2, 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    expectLife(40, 40, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithNothingToDrawTakesNothing)
+{
+    if (realScript(kRealScripts[2]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = psyche(3, 0);
+    trimLibrary(players[2], 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    expectLife(40, 40 - 3, 40);
+}
