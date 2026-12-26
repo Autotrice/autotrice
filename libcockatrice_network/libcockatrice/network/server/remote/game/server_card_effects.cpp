@@ -12221,6 +12221,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
+                // t8-980: a count left to the pass (the greatest commander mana value of the remembered player's own
+                // cards) reads who owns each permanent, which the plan only fills in when asked.
+                handlerContext.resolveCardOwners = groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty();
                 if (groupNow >= 0) {
                     passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
@@ -12507,23 +12510,49 @@ QString runResolveSegment(SegmentContext &seg,
                 named =
                     effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
             }
-            if (!plan.amounts.isEmpty()) {
+            QList<rules::ScriptAbility> spliced;
+            QList<int> passOf;
+            QList<Server_Player *> passPlayers;
+            bool countRefused = false;
+            for (Server_Player *p : named) {
+                // t8-980: a per-pass count (Imposing Grandeur's commander mana value) is read for the pass player
+                // now; the rules side only lets through counts the pass's own links can't change.
+                const auto stat = [&](const QString &name) {
+                    int value = 0;
+                    if (!name.contains(QLatin1Char('$'))) {
+                        countRefused = true; // a hand/life stat is read where the pass is planned, not here
+                        return 0;
+                    }
+                    EffectPlanContext countContext;
+                    countContext.game = game;
+                    countContext.caster = caster;
+                    countContext.library = &library;
+                    countContext.spell = card;
+                    countContext.svars = !plan.countSvars.isEmpty() ? &plan.countSvars : &face.svars;
+                    countContext.resolveCardOwners = true;
+                    countContext.sourcePermanent = sourcePermanent;
+                    countContext.players = players;
+                    countContext.plannedAscend = spellAscends;
+                    countContext.targetPlayer = p;
+                    rules::ScriptAbility counted;
+                    counted.params.append({QStringLiteral("Amount"), name});
+                    if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
+                        countRefused = true;
+                    }
+                    return qMax(0, value);
+                };
+                for (const rules::ScriptAbility &eachLink : plan.instantiate(p->getPlayerId(), stat)) {
+                    spliced.append(eachLink);
+                    passOf.append(int(passPlayers.size()));
+                }
+                passPlayers.append(p);
+            }
+            if (countRefused) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                   QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.noted-amount"),
                                   QStringLiteral("resolve"));
                 return QStringLiteral("this repeats an effect with a per-player count, which the server can't plan "
                                       "yet; resolve it by hand");
-            }
-            QList<rules::ScriptAbility> spliced;
-            QList<int> passOf;
-            QList<Server_Player *> passPlayers;
-            for (Server_Player *p : named) {
-                for (const rules::ScriptAbility &eachLink :
-                     plan.instantiate(p->getPlayerId(), std::function<int(const QString &)>())) {
-                    spliced.append(eachLink);
-                    passOf.append(int(passPlayers.size()));
-                }
-                passPlayers.append(p);
             }
             if (spliced.size() > 64) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
