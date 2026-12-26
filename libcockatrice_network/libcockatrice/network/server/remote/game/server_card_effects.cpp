@@ -6899,6 +6899,35 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else {
                     spec.responderId = responder->getPlayerId();
                 }
+            } else if (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                       link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                       link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+                       link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer")) {
+                // t8-308-s2 (Oath of Lieges): the trigger's player is the searcher, so the "may" is theirs, not the
+                // caster's. It is asked only when a target is legal: with none, the trigger does nothing (CR 603.3d).
+                const QList<Server_Player *> searchers = definedPlayers(QStringLiteral("TriggeredPlayer"));
+                if (searchers.size() != 1 || !searchers.first() || searchers.first()->getConceded()) {
+                    run = false;
+                    choiceResolvedToNoOp = true;
+                } else {
+                    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+                    const rules::TargetSpec tgtSpec = rules::TargetSpec::parse(valid, true);
+                    bool anyTarget = false;
+                    for (Server_Player *each : players) {
+                        QString why;
+                        if (playerTargetLegality(tgtSpec, valid, caster, each, why, &library, card) !=
+                            Legality::Illegal) {
+                            anyTarget = true;
+                            break;
+                        }
+                    }
+                    if (!anyTarget) {
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else {
+                        spec.responderId = searchers.first()->getPlayerId();
+                    }
+                }
             } else if (link.api == QLatin1String("AddOrRemoveCounter") && link.has(QStringLiteral("DefinedPlayer"))) {
                 // T8-632: the DefinedPlayer$ (the triggered player) decides, so the "may" goes to them too.
                 const QList<Server_Player *> deciders =
