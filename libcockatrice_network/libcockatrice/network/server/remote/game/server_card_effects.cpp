@@ -4570,6 +4570,40 @@ void ExpansionState::recordTriggeredSourceGap(const rules::UnlessSpec &unless, c
     }
 }
 
+/// Whether @p link, or a link that runs after it, names the card a payment sacrificed (`ConditionDefined$ Sacrificed`,
+/// `RememberObjects$ Sacrificed`). An amount (`X:Sacrificed$CardPower`) reads the facts recorded with the cost instead,
+/// so only the links themselves count.
+static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    static const QRegularExpression word(QStringLiteral("\\bSacrificed(Cards)?\\b(?!\\$)"));
+    QList<rules::ScriptAbility> open{link};
+    QSet<QString> seen;
+    while (!open.isEmpty()) {
+        const rules::ScriptAbility each = open.takeLast();
+        for (const auto &param : each.params) {
+            if (param.first.endsWith(QLatin1String("Description")) || param.first.endsWith(QLatin1String("Desc"))) {
+                continue;
+            }
+            if (word.match(param.second).hasMatch()) {
+                return true;
+            }
+            for (const QString &part : param.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                const QString text = svars.value(name);
+                if (!text.startsWith(QLatin1String("DB$")) || seen.contains(name)) {
+                    continue;
+                }
+                seen.insert(name);
+                const rules::ScriptAbility next = rules::ScriptAbility::parse(text);
+                if (next.isValid()) {
+                    open.append(next);
+                }
+            }
+        }
+    }
+    return false;
+}
+
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
 {
     Server_Game *const game = state.game;
@@ -7901,6 +7935,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 game->noteTriggerEvent(upkeepEvent);
             }
+            // #4121: only a chain that names the sacrificed card remembers it. Any other reads `Remembered` as its own
+            // cards (Living Lore's exiled card), and the sacrificed one is none of them.
+            const bool remembersSacrificed = unless.switched && chainNamesSacrificed(link, expandFace->svars);
             if (paid && unless.hasPart) {
                 // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
                 // whole cost is undone as one unit with the effect. L1a: a payer other than the caster is named by
@@ -7945,7 +7982,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         continue;
                     }
                     rules::ScriptAbility paidLink = payment;
-                    if (unless.switched && payment.api == QLatin1String("Sacrifice")) {
+                    if (remembersSacrificed && payment.api == QLatin1String("Sacrifice")) {
                         // T8-935: the card sacrificed to pay a switched unless is the `Sacrificed` card of the links
                         // after it (the later gate reads the remembered one).
                         paidLink.params.append({QStringLiteral("RememberSacrificed"), QStringLiteral("True")});
@@ -7961,7 +7998,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
             }
             run = unless.switched ? paid : !paid;
-            if (unless.switched && unless.hasPart && unless.part.kind == QLatin1String("Sac")) {
+            if (remembersSacrificed && unless.hasPart && unless.part.kind == QLatin1String("Sac")) {
                 // T8-935: paid or declined, the sacrificed card is known afterwards (none when declined).
                 optionalRememberCards = true;
             }
