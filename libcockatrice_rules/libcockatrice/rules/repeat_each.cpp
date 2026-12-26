@@ -5,6 +5,7 @@
 
 #include "repeat_each.h"
 
+#include "choose_spec.h"
 #include "copy_spec.h"
 #include "count_expr.h"
 #include "effect_registry.h"
@@ -14,6 +15,7 @@
 #include "player_spec.h"
 #include "script_support.h"
 #include "target_spec.h"
+#include "unless_spec.h"
 #include "valid_selector.h"
 #include "zone_move_spec.h"
 
@@ -2048,14 +2050,30 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
     // A pass over players frames its player as the remembered one, so `IsRemembered` reads it.
     TriggerScope scope;
     scope.hasRememberedPlayer = plan.over == RepeatEachPlan::Over::Players;
+    // t8-796c: who picked the number an earlier ChooseNumber link of the pass body took (the pass player), so an
+    // UnlessCost$ that reads `Count$ChosenNumber` and is paid by that same player is asked when the plan reaches it.
+    QString pickedBy;
     for (const ScriptAbility &sub : chain) {
         if (sub.has(QStringLiteral("ValidTgts"))) {
             reasons << QStringLiteral("repeat:%1.ValidTgts").arg(sub.api); // one arrow set per link, not per player
             continue;
         }
+        if (sub.api == QLatin1String("ChooseNumber")) {
+            const ChooseNumberSpec number = ChooseNumberSpec::parse(sub, svars);
+            pickedBy = number.reasons.isEmpty() && !number.group && !number.random && number.chooserRemembered
+                           ? sub.param(QStringLiteral("Defined")).trimmed()
+                           : QString();
+        }
+        ScriptAbility judged = sub;
+        if (plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
+            sub.has(QStringLiteral("UnlessCost")) && sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
+            UnlessSpec::parse(sub, svars).readsChosenNumber) {
+            judged.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+            judged.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
+        }
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
-        reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget));
+        reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
         if (sub.api == QLatin1String("TwoPiles")) {
             // The pile branches are not read by the link check above (the plan leaves them as written), so each
             // branch and the SubAbility$ chain under it is judged link by link here.

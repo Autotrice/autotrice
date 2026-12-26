@@ -84,7 +84,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser = {});
+                                           const QString &numberChooser = {},
+                                           bool lateStore = false);
 
 namespace
 {
@@ -7306,7 +7307,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser)
+                                           const QString &numberChooser,
+                                           bool lateStore)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -7412,7 +7414,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
                               // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
                               // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                              withUnless.api != QLatin1String("StoreSVar") &&
+                              // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
+                              // after the loop, in the same plan, so its store may carry the late unless.
+                              (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
                               (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
                               unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                               !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
@@ -8031,10 +8035,12 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
         // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
         ScriptAbility plain = ability;
-        plain.params.removeIf(
-            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
+        plain.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
+        });
         return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText);
+                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
