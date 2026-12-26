@@ -115,12 +115,26 @@ const char *kScripts[][2] = {
                     "A:SP$ Bookkeeping | Defined$ Player | NoteCards$ Self | NoteCardsFor$ Everyone | "
                     "SubAbility$ DBLose\n"
                     "SVar:DBLose:DB$ LoseLife | Defined$ Opponent.NotedForEveryone | LifeAmount$ 1\n"},
+    // t8-977: each opponent picks Fame or Fortune (noting themselves), then the loop runs for the Fortune ones.
+    {"fortune_loop",
+     "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
+     "SubAbility$ DBLoop\n"
+     "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
+     "SpellDescription$ Fame\n"
+     "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
+     "SpellDescription$ Fortune\n"
+     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
+     "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
+     "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice"}) {
+    for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
+                                "Test Fortune Loop"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -246,6 +260,31 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Resolves the Fortune Loop spell; each opponent in turn answers with its option (0 Fame, 1 Fortune).
+    void castFortuneLoop(unsigned pick1, unsigned pick2)
+    {
+        Server_Card *spell = put(players[0], "Test Fortune Loop", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        for (const auto &[who, pick] : {std::pair{players[1], pick1}, std::pair{players[2], pick2}}) {
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(game->getPendingResolve()->responderId, who->getPlayerId());
+            GameEventStorage picked;
+            ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
+        }
+    }
+
     QSet<int> noted(const QString &name) const
     {
         return game->notedPlayers(name);
@@ -326,4 +365,48 @@ TEST_F(NotedPlayersResolveTest, UndoTakesBackSeveralStepsOfOneNameInOneResolve)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(noted("Foes"), QSet<int>{players[0]->getPlayerId()}) << "undo restores the set from before the resolve";
+}
+
+TEST_F(NotedPlayersResolveTest, ALoopOverTheFortuneNotedPlayersRunsOnePassForTheFortuneChooser)
+{
+    startGame();
+    const int life1 = players[1]->getLifeTotal();
+    const int life2 = players[2]->getLifeTotal();
+    const int life0 = players[0]->getLifeTotal();
+    castFortuneLoop(1, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), life1 - 2) << "the Fortune chooser got the one pass";
+    EXPECT_EQ(players[2]->getLifeTotal(), life2) << "the Fame chooser is not in the loop";
+    EXPECT_EQ(players[0]->getLifeTotal(), life0 + 1) << "the loop's SubAbility runs after the passes";
+    EXPECT_EQ(noted("Fortune"), QSet<int>{players[1]->getPlayerId()});
+    EXPECT_EQ(noted("Fame"), QSet<int>{players[2]->getPlayerId()});
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(noted("Fortune").isEmpty()) << "undo restores the notes";
+    EXPECT_TRUE(noted("Fame").isEmpty());
+    EXPECT_EQ(players[1]->getLifeTotal(), life1);
+    EXPECT_EQ(players[0]->getLifeTotal(), life0);
+}
+
+TEST_F(NotedPlayersResolveTest, BothChoosersFortuneRunsAPassForEachInTurnOrder)
+{
+    startGame();
+    const int life1 = players[1]->getLifeTotal();
+    const int life2 = players[2]->getLifeTotal();
+    castFortuneLoop(1, 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), life1 - 2);
+    EXPECT_EQ(players[2]->getLifeTotal(), life2 - 2);
+}
+
+TEST_F(NotedPlayersResolveTest, NoOneNotedMeansNoPassAndTheSubAbilityStillRuns)
+{
+    startGame();
+    const int life1 = players[1]->getLifeTotal();
+    const int life2 = players[2]->getLifeTotal();
+    const int life0 = players[0]->getLifeTotal();
+    castFortuneLoop(0, 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), life1);
+    EXPECT_EQ(players[2]->getLifeTotal(), life2);
+    EXPECT_EQ(players[0]->getLifeTotal(), life0 + 1);
 }

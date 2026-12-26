@@ -358,13 +358,16 @@ TEST(RepeatPlayersTargetedForms, TargetedPlayerIsRead)
     EXPECT_FALSE(raisesRepeatPlayers(reasons)) << reasons.join(", ").toStdString();
 }
 
-// A value PlayerSpec cannot read stays refused.
+// A value PlayerSpec cannot read stays refused (a NotedFor<name> form is read now, from the notes of the same chain).
 TEST(RepeatPlayersTargetedForms, UnreadFormStaysRefused)
 {
     const QStringList reasons =
-        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ DBLose\n"
+        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.Bogus | RepeatSubAbility$ DBLose\n"
                                    "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"));
     EXPECT_TRUE(raisesRepeatPlayers(reasons));
+    EXPECT_FALSE(raisesRepeatPlayers(
+        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ DBLose\n"
+                                   "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"))));
 }
 
 // CR 101.4: the caster is the active player, so their pass comes before the targeted player's.

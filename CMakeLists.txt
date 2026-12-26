@@ -177,7 +177,8 @@ if(MSVC) # Microsoft Visual C++ compiler
   # /Zc:__cplusplus    Enable correct __cplusplus reporting
   # /Z7                Generate debugging information in each object file (ccache-cacheable)
   #                    instead of a compiler-shared PDB, which ccache rejects
-  set(CMAKE_CXX_FLAGS "/EHsc /MP /permissive- /utf-8 /W4 /Zc:__cplusplus /Z7")
+  # /bigobj            Allow more than 65535 sections per object file (server_card_effects.cpp)
+  set(CMAKE_CXX_FLAGS "/EHsc /MP /permissive- /utf-8 /W4 /Zc:__cplusplus /Z7 /bigobj")
   # /O2                Balanced optimization
   # /MD                Link against the multi-threaded DLL runtime library (Release CRT)
   set(CMAKE_CXX_FLAGS_RELEASE "/O2 /MD")

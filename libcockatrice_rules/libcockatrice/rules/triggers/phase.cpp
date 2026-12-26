@@ -60,7 +60,15 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // OptionalDecider$ / TriggerController$: the shared readers take the words a phase's event names (the turn
     // player is the decider or the trigger's controller), any other word keeps its reason.
-    if (!eventparams::readOptionalDecider(trigger, spec)) {
+    // OptionalDecider$ EnchantedController beside ValidPlayer$ Player.EnchantedController (Dance of the Dead): the
+    // phase's player is the enchanted creature's controller, so that player is the turn player the offer goes to.
+    const bool enchantedDecider =
+        trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("EnchantedController") &&
+        trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("Player.EnchantedController");
+    if (enchantedDecider) {
+        spec.optionalDecider = TriggerSpec::TriggerPlayer::TriggeredPlayer;
+        spec.optional = true;
+    } else if (!eventparams::readOptionalDecider(trigger, spec)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.OptionalDecider"));
         ready = false;
     }

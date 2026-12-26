@@ -367,6 +367,10 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                 mod.specialActionKind = SpecialActionKind::MorphUp;
             } else if (mod.validSpell.contains(QLatin1String("Static.Plotting"))) {
                 mod.specialActionKind = SpecialActionKind::Plot;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Unlock"))) {
+                mod.specialActionKind = SpecialActionKind::Unlock;
+                // The server does not price unlock statics yet: stay refused (removed in t8-939d).
+                mod.reasons.append(QStringLiteral("unlock-not-priced"));
             }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&

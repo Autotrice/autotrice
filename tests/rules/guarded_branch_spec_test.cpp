@@ -4,6 +4,7 @@
 
 #include <QMap>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -192,4 +193,27 @@ TEST(GuardedBranchSpec, BranchCountOfACommandZoneEffectStaysManual)
     EXPECT_FALSE(
         reasonsOf(QStringLiteral("SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ T | FalseSubAbility$ F"), svars)
             .isEmpty());
+}
+
+TEST(GuardedBranchSpec, AnArmGateOfOnlyACompareKeyIsStillAnArmGate)
+{
+    for (const char *key : {"__ArmCheckSVar", "__ArmCompare", "__ArmOrOther"}) {
+        const ScriptAbility link =
+            ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | %1$ X").arg(QString::fromLatin1(key)));
+        EXPECT_TRUE(BranchPlan::hasArmGate(link)) << key;
+        EXPECT_FALSE(BranchPlan::hasArmGate(BranchPlan::withoutArmGate(link))) << key;
+    }
+    EXPECT_FALSE(BranchPlan::hasArmGate(ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1"))));
+}
+
+TEST(GuardedBranchSpec, GuardedBranchRefusesAnArmWhoseOwnGateIsOnlyACompare)
+{
+    for (const char *gate : {" | ConditionSVarCompare$ GE1", " | OrOtherConditionSVarCompare$ GE1"}) {
+        const QMap<QString, QString> svars = {
+            {"B", kFork},
+            {"N", "Count$Valid Creature.YouCtrl"},
+            {"T", QStringLiteral("DB$ LoseLife | LifeAmount$ 3") + QString::fromLatin1(gate)},
+            {"F", "DB$ GainLife | LifeAmount$ 2"}};
+        EXPECT_TRUE(branchAfter(reasonsOf(kWipe, svars))) << gate;
+    }
 }

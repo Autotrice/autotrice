@@ -165,8 +165,8 @@ TEST(T8_439ForEachLoopBodies, APlayerPassCountOfTheFrameIsLeftToTheResolver)
 
 TEST(T8_439ForEachLoopBodies, ShapesStillManual)
 {
-    // Ezuri's Predation: the Fight reads the token the previous link made, and the chain is planned before it runs.
-    EXPECT_EQ(reasonsForCard(QStringLiteral("Ezuri's Predation")), QStringLiteral("repeat:Fight.Defined"));
+    // Ezuri's Predation is supported since t8-607: the Fight handler binds the pass's token when the step runs.
+    EXPECT_EQ(reasonsForCard(QStringLiteral("Ezuri's Predation")), QString());
     // Olórin's Searing Light is no longer listed here: #2779 accepts a property summed over a filtered remembered
     // list, but the sum ignores the filter (#2784), so nothing here says that its amount is right. A property, or a
     // filter, that nobody can read still keeps the amount manual. The same goes for the damage dealt to the

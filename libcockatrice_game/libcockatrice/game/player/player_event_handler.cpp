@@ -20,6 +20,7 @@
 #include "player_info.h"
 #include "player_logic.h"
 #include "player_manager.h"
+#include "unlock_door_command.h"
 
 #include <QDebug>
 #include <QList>
@@ -264,7 +265,9 @@ void PlayerEventHandler::setCardAttrHelper(const GameEventContext &context,
             break;
         }
         case AttrActiveFace: {
-            // The desktop client draws the front face of a card; the server tracks the face for its rules.
+            // The desktop client draws the front face of a card; the server tracks the face for its rules. A Room's
+            // face switch names the door just unlocked (or, after an undo, the one still unlocked).
+            card->setUnlockedDoors(unlock_door::afterFaceEvent(card->getUnlockedDoors(), avalue));
             break;
         }
         case AttrPT: {

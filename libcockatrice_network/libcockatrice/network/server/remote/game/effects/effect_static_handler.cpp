@@ -1381,6 +1381,33 @@ public:
                 return error;
             }
         }
+        // `Targeted & TargetedOwner` read by a name-sharing cast bar (Reflector Mage): the target moves (a token ceases
+        // to exist) when the chain applies, so only its last-known name is kept. plan() runs for every link before any
+        // step applies (server_card_effects.cpp builds `steps` first), so the card is still in place and the pointer
+        // valid here; the name is copied and no card pointer is held. `entry.remembers` stays true on purpose: the
+        // cast-restriction reader (server_cast_restrictions.cpp) only reads rememberedNames when it is set, and the
+        // empty card list means no live card is ever read.
+        if (spec.remembersTargetedNames) {
+            if (!ctx.library || cards.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
+            }
+            for (const Server_Card *card : cards) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
+                if (!facts.nameKnown) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                      {}, link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
+                }
+                if (!entry.rememberedNames.contains(facts.name)) {
+                    entry.rememberedNames.append(facts.name);
+                }
+            }
+            cards.clear();
+        }
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
         entry.forgetUntapped = spec.untilTargetedUntaps;

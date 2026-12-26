@@ -305,10 +305,10 @@ TEST(RepeatPlayersReaderSupportTest, TheFiveFormsLeaveTheCoverageDump)
                     .isEmpty());
 }
 
-TEST(RepeatPlayersReaderSupportTest, ANotedForFilterStaysManual)
+TEST(RepeatPlayersReaderSupportTest, ANotedForFilterIsReadFromTheNotesOfTheSameChain)
 {
-    // Imposing Grandeur / Seize the Spotlight: the players are noted by earlier links of the same chain, which
-    // have not run when the loop is expanded, so the loop would silently run no pass.
+    // Imposing Grandeur / Seize the Spotlight: the players are noted by earlier links of the same chain; the loop
+    // stays a marker until the resolver has planned those, so the support check no longer refuses the form.
     for (const char *name : {"Player.NotedForDiscard", "Player.NotedForFame"}) {
         const QStringList reasons =
             faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ %1 | "
@@ -316,7 +316,7 @@ TEST(RepeatPlayersReaderSupportTest, ANotedForFilterStaysManual)
                                        "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | "
                                        "LifeAmount$ 1\n")
                             .arg(QLatin1String(name)));
-        EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:%1").arg(QLatin1String(name))))
+        EXPECT_FALSE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:%1").arg(QLatin1String(name))))
             << name;
     }
 }

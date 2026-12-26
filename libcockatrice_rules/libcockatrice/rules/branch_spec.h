@@ -51,6 +51,19 @@ struct BranchPlan
     {
         return QStringLiteral("BranchSideDescription");
     }
+
+    /// An arm link's own `ConditionCheckSVar$` / `ConditionSVarCompare$` / `OrOtherConditionSVarCompare$` (the Branch's
+    /// own gate is appended after the link's params, and the first match wins, so the two cannot share keys): kept
+    /// under these hidden keys, in the same order as the plain ones. CR 608.2c: both conditions must hold.
+    static QStringList armGateKeys()
+    {
+        return {QStringLiteral("__ArmCheckSVar"), QStringLiteral("__ArmCompare"), QStringLiteral("__ArmOrOther")};
+    }
+    static bool hasArmGate(const ScriptAbility &link);
+    /// @p link as if its own gate were the only one: the Branch's gate dropped, the hidden keys made plain.
+    static ScriptAbility armGateAsPlain(const ScriptAbility &link);
+    /// @p link without its own (hidden) gate: only the Branch's gate remains.
+    static ScriptAbility withoutArmGate(const ScriptAbility &link);
 };
 
 } // namespace rules

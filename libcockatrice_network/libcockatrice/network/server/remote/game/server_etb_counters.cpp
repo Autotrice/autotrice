@@ -392,13 +392,27 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         int amount = 0;
-        if (card->getChosenType().isEmpty()) {
-            continue;
-        }
-        // `ChosenType` reads the type the card kept as it entered.
         RememberedCards chosen;
-        chosen.spellChosenType = card->getChosenType();
         EffectPlanContext counted = ctx;
+        if (repl.enterPrompt.choosePlayer) {
+            // `ChosenCtrl` reads the player the card kept as it entered (Canker Abomination).
+            Server_Player *picked = nullptr;
+            for (Server_Player *other : ctx.players) {
+                if (other->getPlayerId() == card->getChosenPlayerId()) {
+                    picked = other;
+                }
+            }
+            if (!picked) {
+                continue;
+            }
+            counted.chosenPlayer = picked;
+        } else {
+            if (card->getChosenType().isEmpty()) {
+                continue;
+            }
+            // `ChosenType` reads the type the card kept as it entered.
+            chosen.spellChosenType = card->getChosenType();
+        }
         counted.remembered = &chosen;
         if (!effectsupport::evalAmount(repl.enterPrompt.chooseCounterAmount, counted, &amount) || amount <= 0) {
             continue;
