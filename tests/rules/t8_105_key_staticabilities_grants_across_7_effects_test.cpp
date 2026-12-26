@@ -57,3 +57,37 @@ TEST(T8105, ConditionedAndLandPlayGrantsStayManual)
                   "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ "
                   "PlayerTurn\n")));
 }
+
+namespace
+{
+QStringList allReasons(const char *text)
+{
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    QStringList out = s.vetoReasons;
+    for (const AbilitySupport &a : s.abilities) {
+        out += a.reasons;
+    }
+    return out;
+}
+} // namespace
+
+TEST(T8105, SelfLiveCountBuffIsReadAndPlayPermissionGrantsStayManual)
+{
+    // Iron Man Armor: a live `AddPower$ X` on the receiver itself is read.
+    EXPECT_FALSE(allReasons("Name:T\nManaCost:3\nTypes:Artifact Equipment\n"
+                            "A:AB$ Animate | Cost$ 2 | Defined$ Self.nonCreature | Power$ 0 | Toughness$ 0 | Types$ "
+                            "Creature,Artifact | staticAbilities$ Static\n"
+                            "SVar:Static:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
+                            "SVar:X:Count$Valid Artifact.YouCtrl\n")
+                     .join(QLatin1Char(',')).contains(QLatin1String("grants:staticAbilities")));
+    // Nog: a graveyard land-play permission the buff would host: the server does not read MayPlay from a buff.
+    EXPECT_TRUE(grantRefused(
+        reasonsOf("AB$ Animate | Cost$ 3 | Defined$ Self | staticAbilities$ PlayLands | Duration$ Permanent",
+                  "SVar:PlayLands:Mode$ Continuous | Affected$ Land.YouOwn | MayPlay$ True | AffectedZone$ Graveyard | "
+                  "EffectZone$ Battlefield\n")));
+    // Monk Class: a MayPlay on the exiled card itself, gated by a count.
+    EXPECT_TRUE(grantRefused(reasonsOf(
+        "AB$ Animate | Defined$ Remembered | staticAbilities$ StPlay | Duration$ Permanent",
+        "SVar:StPlay:Mode$ Continuous | MayPlay$ True | EffectZone$ Exile | Affected$ Card.Self+nonLand | "
+        "AffectedZone$ Exile | CheckSVar$ YouCastThisTurn\nSVar:YouCastThisTurn:Count$ThisTurnCast_Card.YouCtrl\n")));
+}
