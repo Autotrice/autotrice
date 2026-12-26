@@ -553,7 +553,8 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
                 continue;
             }
             if (namedLater.contains(key)) {
-                // Without the ability, the entries made after it could not be undone.
+                // This order always works. Undo mana takes a Crew ability off the stack, and then an entry that names
+                // it can't be undone any more.
                 return QStringLiteral("an ability on the stack was paid for in between; undo what came after it one at "
                                       "a time, then the mana");
             }

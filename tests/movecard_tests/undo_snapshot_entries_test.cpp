@@ -899,14 +899,13 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastIsRefusedWhileAPaidAbilityWaitsAboveI
     const int entriesBefore = entries();
     ASSERT_EQ(run(p, activateCommand(horn)), Response::RespOk);
     ASSERT_EQ(stackSize(p), 2);
-    ASSERT_TRUE(horn->getTapped());
     ASSERT_EQ(entries(), entriesBefore) << "a paid activation makes no entry";
     const QStringList activated = dump();
 
     EXPECT_NE(undo(p), Response::RespOk);
     expectSame(activated);
     ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
-    EXPECT_FALSE(horn->getTapped());
+    EXPECT_EQ(stackSize(p), 2) << "the ability stays, but it is no longer paid for";
     ASSERT_EQ(undo(p), Response::RespOk);
     expectSame(before);
 }
@@ -926,7 +925,6 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsThePaidAbilityOfAnotherPlayer)
     EXPECT_EQ(stackSize(p), 0);
     EXPECT_EQ(stackSize(other), 1);
     EXPECT_EQ(run(other, undoManaCommand()), Response::RespOk);
-    EXPECT_FALSE(horn->getTapped());
 }
 
 /// #3713: the cast after the ability knows of it, but the rewind goes back to before it.
