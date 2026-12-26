@@ -2682,6 +2682,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // Bluff, Livio): the targeted card's controller is asked, at resolve time, whether to exile it. One target only;
     // the server asks that card's controller instead of the caster (planCards).
     const bool controllerMay =
+        ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
         definedPlayer == QLatin1String("TargetedController") &&
         ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController") &&
         ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&

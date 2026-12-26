@@ -7197,6 +7197,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         why = readLinkTargets(library, caster, card, sourcePermanent, prev, earlyArrows, earlyTargets,
                                               earlyDropped, otherZones, false);
                     }
+                    if (!why.isEmpty() && ownTargetController) {
+                        // CR 608.2b: the target is gone or no longer legal, so nobody is asked and the link does
+                        // nothing (the resolve's own target pass fizzles it), rather than halting for a manual fix.
+                        nobodyTargeted = true;
+                        why.clear();
+                        break;
+                    }
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
@@ -7209,6 +7216,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         }
                     }
                     nobodyTargeted = copyTargetCtrl && earlyMin == 0 && earlyArrows.isEmpty();
+                    if (ownTargetController && !responder) {
+                        nobodyTargeted = true; // every target was dropped as illegal: nothing to ask (CR 608.2b)
+                    }
                     break;
                 }
                 if (nobodyTargeted) {

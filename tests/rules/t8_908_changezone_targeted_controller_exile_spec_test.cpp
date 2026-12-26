@@ -48,3 +48,19 @@ TEST(T8908TargetedControllerExileSpec, AnotherChooserStaysManual)
     text.replace(QStringLiteral("Chooser$ TargetedController"), QStringLiteral("Chooser$ Bogus"));
     EXPECT_FALSE(faceReasons(text).isEmpty());
 }
+
+TEST(T8908TargetedControllerExileSpec, WithoutValidTgtsStaysManual)
+{
+    QString text = QString::fromLatin1(kOffer);
+    text.replace(QStringLiteral("ValidTgts$ Creature.Other | TgtPrompt$ Select another target creature | "),
+                 QString());
+    EXPECT_FALSE(faceReasons(text).isEmpty());
+}
+
+TEST(T8908TargetedControllerExileSpec, DefinedTargetedStaysManual)
+{
+    QString text = QString::fromLatin1(kOffer);
+    text.replace(QStringLiteral("ValidTgts$ Creature.Other | TgtPrompt$ Select another target creature | "),
+                 QStringLiteral("Defined$ Targeted | "));
+    EXPECT_FALSE(faceReasons(text).isEmpty());
+}

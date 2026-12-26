@@ -318,3 +318,26 @@ TEST_F(T8908Test, DecliningLeavesTheCardOnTheBattlefield)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
 }
+
+// CR 608.2b: the target left the battlefield before the resolve, so nobody is asked and the spell fizzles instead of
+// halting on a manual refusal.
+TEST_F(T8908Test, ATargetThatLeftFizzlesInsteadOfHalting)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Offer", ZoneNames::STACK);
+    target(players[0], spell, bear, ZoneNames::TABLE);
+    {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
+                                       zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage done;
+    EXPECT_EQ(resolve(players[0], spell, done), Response::RespOk);
+    EXPECT_EQ(requestOf(done).prompt().options_size(), 0) << "nobody is asked";
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Offer"), 0) << "the spell left the stack";
+}
