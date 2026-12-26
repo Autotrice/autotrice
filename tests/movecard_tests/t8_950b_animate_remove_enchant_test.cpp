@@ -10,6 +10,7 @@
 #include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,9 +18,6 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <libcockatrice/rules/animate_spec.h>
-#include <libcockatrice/rules/script_support.h>
-#include "game/server_rules_support.h"
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -35,7 +33,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -106,7 +106,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 28; ++i) {
-        deck.addCard(i % 4 == 0 ? "Test Bear" : i % 4 == 1 ? "Test Grave Aura" : i % 4 == 2 ? "Test Plain Aura" : "Test Swap",
+        deck.addCard(i % 4 == 0   ? "Test Bear"
+                     : i % 4 == 1 ? "Test Grave Aura"
+                     : i % 4 == 2 ? "Test Plain Aura"
+                                  : "Test Swap",
                      "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -280,7 +283,8 @@ TEST(T8950bSpec, RemoveKeywordsEnchantIsReadNotRefused)
 {
     const QString line = QStringLiteral(
         "DB$ Animate | Defined$ Self | Keywords$ Enchant:Creature.IsRemembered:creature put onto the battlefield with "
-        "CARDNAME | RemoveKeywords$ Enchant:Creature.inZoneGraveyard:creature card in a graveyard | Duration$ Permanent");
+        "CARDNAME | RemoveKeywords$ Enchant:Creature.inZoneGraveyard:creature card in a graveyard | Duration$ "
+        "Permanent");
     const rules::AnimateSpec spec = rules::AnimateSpec::parse(rules::ScriptAbility::parse(line), {});
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_EQ(spec.removeEnchantKeywords,
@@ -290,9 +294,10 @@ TEST(T8950bSpec, RemoveKeywordsEnchantIsReadNotRefused)
 
 TEST(T8950bSpec, AnUnreadableEnchantSelectorStaysManual)
 {
-    const rules::AnimateSpec spec = rules::AnimateSpec::parse(
-        rules::ScriptAbility::parse(QStringLiteral("DB$ Animate | Defined$ Self | RemoveKeywords$ Enchant:Creature.Zorp")),
-        {});
+    const rules::AnimateSpec spec =
+        rules::AnimateSpec::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                      "DB$ Animate | Defined$ Self | RemoveKeywords$ Enchant:Creature.Zorp")),
+                                  {});
     EXPECT_FALSE(spec.isSupported());
 }
 

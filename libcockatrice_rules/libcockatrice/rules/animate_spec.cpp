@@ -1165,8 +1165,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (name.isEmpty()) {
                     continue;
                 }
-                // The Aura's enchant restriction is not one of the walk's keywords: it is taken off the Aura's effective
-                // enchant list (effectiveEnchantKeywords), so only an unreadable selector stays manual.
+                // The Aura's enchant restriction is not one of the walk's keywords: it is taken off the Aura's
+                // effective enchant list (effectiveEnchantKeywords), so only an unreadable selector stays manual.
                 AttachSpec::Enchant enchant;
                 if (AttachSpec::parseEnchant(name, enchant)) {
                     if (!enchant.isSupported() || enchant.playerTarget) {
