@@ -8002,8 +8002,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool hasConvoke = false;
     bool hasImprovise = false;
     bool hasDelve = false;
-    // HAND-EXILE-DISCOUNT (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from the
-    // hand, each covering {2} of the generic cost.
+    // HAND-EXILE-DISCOUNT (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from
+    // the hand, each covering {2} of the generic cost.
     bool hasHandExile = false;
     rules::AltCostPick handExilePick;
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
@@ -8302,16 +8302,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (handSource) {
             // HAND-EXILE-DISCOUNT: a matching card in the payer's hand, exiled with the payment.
             if (!hasHandExile) {
-                return refusedPayment(
-                    result, QStringLiteral("%1 is in your hand: this spell has no card to exile from it")
-                                .arg(handSource->getName()));
+                return refusedPayment(result,
+                                      QStringLiteral("%1 is in your hand: this spell has no card to exile from it")
+                                          .arg(handSource->getName()));
             }
             if (tapIds.contains(tap.cardId)) {
                 return refusedPayment(result, QStringLiteral("%1 is listed twice").arg(handSource->getName()));
             }
             if (!altPickCards(game, player, *library, handExilePick, spell).contains(handSource)) {
-                return refusedPayment(result, QStringLiteral("%1 can't be exiled for this spell")
-                                                  .arg(handSource->getName()));
+                return refusedPayment(result,
+                                      QStringLiteral("%1 can't be exiled for this spell").arg(handSource->getName()));
             }
             tapIds.insert(tap.cardId);
             handExileIds.append(tap.cardId);
@@ -8961,9 +8961,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
     if ((hasConvoke || hasImprovise || hasDelve || hasHandExile) && !request.convokeAnswered && convokeCount == 0 &&
-        handExileIds.isEmpty() && !request.preview &&
-        !request.hasPayment && !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library &&
-        table && !result.costMayChange && loyaltyProblem.isEmpty() && harmonizeTapId < 0) {
+        handExileIds.isEmpty() && !request.preview && !request.hasPayment && !altNeeded.needed && !altPickSpec &&
+        !behold && costProblems.isEmpty() && library && table && !result.costMayChange && loyaltyProblem.isEmpty() &&
+        harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
         if (hasConvoke) {
             for (Server_Card *candidate : table->getCards()) {

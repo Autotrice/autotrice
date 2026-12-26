@@ -1,6 +1,6 @@
 /** @file t8_945_march_cycle_exile_from_hand_cost_reduction_test.cpp
- *  @brief The March cycle (Swirling Mist, Otherworldly Light, ...): "you may exile any number of <colour> cards from your
- *         hand as an additional cost; this spell costs {2} less for each card exiled this way" (CR 601.2f).
+ *  @brief The March cycle (Swirling Mist, Otherworldly Light, ...): "you may exile any number of <colour> cards from
+ * your hand as an additional cost; this spell costs {2} less for each card exiled this way" (CR 601.2f).
  *  @ingroup Tests
  */
 
@@ -89,7 +89,8 @@ public:
 };
 
 const char *kMarchShared =
-    "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Cost$ ExileFromHand<Y/Card.%1/%2 cards> | EffectZone$ All\n"
+    "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Cost$ ExileFromHand<Y/Card.%1/%2 cards> | EffectZone$ "
+    "All\n"
     "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Z | EffectZone$ All | Relative$ True | "
     "Secondary$ True\n"
     "SVar:X:Count$xPaid\nSVar:Y:SVar$Exiled\nSVar:Z:SVar$Y/Times.2\nSVar:Exiled:Number$0\n";
@@ -101,28 +102,33 @@ QString march(const QString &name, const QString &cost, const QString &line, con
 }
 
 const QString kMist =
-    march(QStringLiteral("Test March of Swirling Mist"), QStringLiteral("X U"),
+    march(QStringLiteral("Test March of Swirling Mist"),
+          QStringLiteral("X U"),
           QStringLiteral("A:SP$ Phases | AnnounceTitle$ how many blue cards to exile | Announce$ Exiled | ValidTgts$ "
                          "Creature | TgtPrompt$ Select up to X target creatures | TargetMin$ 0 | TargetMax$ X"),
           QStringLiteral("Blue"));
 const QString kLight =
-    march(QStringLiteral("Test March of Otherworldly Light"), QStringLiteral("X W"),
+    march(QStringLiteral("Test March of Otherworldly Light"),
+          QStringLiteral("X W"),
           QStringLiteral("A:SP$ ChangeZone | AnnounceTitle$ how many white cards to exile | Announce$ Exiled | "
                          "Origin$ Battlefield | Destination$ Exile | ValidTgts$ Artifact.cmcLEX,Creature.cmcLEX | "
                          "TgtPrompt$ Select target"),
           QStringLiteral("White"));
 const QString kJoy =
-    march(QStringLiteral("Test March of Reckless Joy"), QStringLiteral("X R"),
+    march(QStringLiteral("Test March of Reckless Joy"),
+          QStringLiteral("X R"),
           QStringLiteral("A:SP$ Dig | AnnounceTitle$ how many red cards to exile | Announce$ Exiled | Defined$ You | "
                          "DigNum$ X | ChangeNum$ All | DestinationZone$ Exile"),
           QStringLiteral("Red"));
 const QString kLife =
-    march(QStringLiteral("Test March of Burgeoning Life"), QStringLiteral("X G"),
+    march(QStringLiteral("Test March of Burgeoning Life"),
+          QStringLiteral("X G"),
           QStringLiteral("A:SP$ TargetOnly | AnnounceTitle$ how many green cards to exile | Announce$ Exiled | "
                          "ValidTgts$ Creature.cmcLTX | TgtPrompt$ Choose target creature"),
           QStringLiteral("Green"));
 const QString kSorrow =
-    march(QStringLiteral("Test March of Wretched Sorrow"), QStringLiteral("X B"),
+    march(QStringLiteral("Test March of Wretched Sorrow"),
+          QStringLiteral("X B"),
           QStringLiteral("A:SP$ DealDamage | AnnounceTitle$ how many black cards to exile | Announce$ Exiled | "
                          "ValidTgts$ Creature,Planeswalker | TgtPrompt$ Select target | NumDmg$ X"),
           QStringLiteral("Black"));
@@ -406,9 +412,9 @@ static QStringList reasonsOf(const rules::CardScriptLibrary &library, const QStr
 
 TEST_F(MarchCycleTest, TheFiveMarchesNoLongerReportAnnounceOrRelativeReasons)
 {
-    for (const char *name : {"Test March of Swirling Mist", "Test March of Otherworldly Light",
-                             "Test March of Reckless Joy", "Test March of Burgeoning Life",
-                             "Test March of Wretched Sorrow"}) {
+    for (const char *name :
+         {"Test March of Swirling Mist", "Test March of Otherworldly Light", "Test March of Reckless Joy",
+          "Test March of Burgeoning Life", "Test March of Wretched Sorrow"}) {
         for (const QString &reason : reasonsOf(server.library, QString::fromLatin1(name))) {
             EXPECT_FALSE(reason.contains(QLatin1String(".Announce"))) << name << ": " << reason.toStdString();
             EXPECT_FALSE(reason.contains(QLatin1String("cond:Relative"))) << name << ": " << reason.toStdString();

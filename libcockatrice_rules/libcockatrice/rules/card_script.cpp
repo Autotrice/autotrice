@@ -857,13 +857,14 @@ void rewriteHandExileDiscount(CardFace &face)
         }
     }
     const QString name = face.abilities[spellIndex].param(QStringLiteral("Announce")).trimmed();
-    if (name.isEmpty() || name.contains(QLatin1Char(',')) || face.svars.value(name).trimmed() != QLatin1String("Number$0")) {
+    if (name.isEmpty() || name.contains(QLatin1Char(',')) ||
+        face.svars.value(name).trimmed() != QLatin1String("Number$0")) {
         return;
     }
     static const QSet<QString> readKeys = {
-        QStringLiteral("Mode"),   QStringLiteral("ValidCard"),  QStringLiteral("Type"),        QStringLiteral("Cost"),
-        QStringLiteral("Amount"), QStringLiteral("EffectZone"), QStringLiteral("Description"), QStringLiteral("Relative"),
-        QStringLiteral("Secondary")};
+        QStringLiteral("Mode"),        QStringLiteral("ValidCard"), QStringLiteral("Type"),
+        QStringLiteral("Cost"),        QStringLiteral("Amount"),    QStringLiteral("EffectZone"),
+        QStringLiteral("Description"), QStringLiteral("Relative"),  QStringLiteral("Secondary")};
     const auto selfSpell = [](const ScriptAbility &st) {
         bool plain = st.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
                      st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell") &&
