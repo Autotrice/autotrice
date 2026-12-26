@@ -1030,6 +1030,13 @@ const QSet<QString> &discardProducers()
     return producers;
 }
 
+/// Taps leave the permanents on the battlefield under the same controller (T8-789).
+const QSet<QString> &tappedProducers()
+{
+    static const QSet<QString> producers = {"TapAll.RememberTapped"};
+    return producers;
+}
+
 /// The links whose remembered cards the resolver can loop over (its `rememberedRepeatBlocker` refuses any other).
 const QSet<QString> &loopProducers()
 {
@@ -1227,6 +1234,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 remembersOnlyBy(linksBefore(link, svars), discardProducers())) {
                 plan.deferred = true;
                 plan.fromRemembered = true;
+            } else if (memory == PoolMemory::Remembered &&
+                       plan.zones == QStringList{ZoneMoveSpec::serverZoneName(QStringLiteral("Battlefield"))} &&
+                       remembersOnlyBy(linksBefore(link, svars), tappedProducers())) {
+                // T8-789: the permanents an earlier TapAll tapped stay on the battlefield, so the resolver reads each
+                // one's live controller and stats where it reaches the marker (Master of the Wild Hunt).
+                plan.deferred = true;
+                plan.fromRemembered = true;
+                plan.cardStats = true;
             } else {
                 r << QStringLiteral("param:RepeatEach.RepeatCards:memory");
             }
@@ -1851,7 +1866,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
     }
-    if (plan.deferred && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
+    if (plan.deferred && !plan.cardStats && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
         // Reads the card itself (cards) or a count planned before the targets are known (players): separate
         r << (plan.over == RepeatEachPlan::Over::Players
                   ? QStringLiteral("param:RepeatEach.RepeatPlayers:targeted-stat")

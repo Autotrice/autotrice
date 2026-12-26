@@ -171,6 +171,9 @@ struct RepeatEachPlan
     /// the remembered cards the selector matches (over stays Over::Cards). Any other `RepeatCards$` on the resolve's
     /// memory is unsupported.
     bool fromRemembered = false;
+    /// `RepeatCards$` over the permanents an earlier TapAll remembered (T8-789): the resolver reads each card's live
+    /// controller and power/toughness/mana value where it splices the passes, so a per-card amount can be baked.
+    bool cardStats = false;
     /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
     /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.
     bool fromChosen = false;

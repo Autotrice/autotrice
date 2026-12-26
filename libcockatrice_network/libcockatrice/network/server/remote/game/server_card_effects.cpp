@@ -11754,7 +11754,10 @@ QString runResolveSegment(SegmentContext &seg,
                 const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
                 QList<Server_Card *> matching;
                 for (Server_Card *each : std::as_const(subjects)) {
-                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND)) {
+                    // T8-789: the permanents a TapAll tapped are still on the battlefield, under their controller.
+                    const bool tappedOnTable =
+                        plan.cardStats && each->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND) && !tappedOnTable) {
                         return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
                                             QStringLiteral("the cards this effect repeats for can't be worked out "
                                                            "before the earlier effects run; resolve it by hand"));
@@ -11868,9 +11871,39 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            if (plan.damageFromCard) {
+                // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
+                // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
+                for (Server_Card *each : subjects) {
+                    const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    bool changesDamage = false;
+                    for (const QString &keyword : facts.keywords) {
+                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+                        changesDamage = changesDamage || name == QLatin1String("Lifelink") ||
+                                        name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
+                                        name == QLatin1String("Deathtouch") || name == QLatin1String("Protection");
+                    }
+                    if (!facts.keywordsKnown || changesDamage) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.damage-source"),
+                                            QStringLiteral("can't tell what %1 does when it deals damage; resolve it "
+                                                           "by hand")
+                                                .arg(nameOf(each)));
+                    }
+                }
+            }
             for (Server_Card *each : subjects) {
+                // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
+                const rules::CardFacts eachFacts =
+                    factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                const auto eachStat = [&eachFacts](const QString &stat) {
+                    return stat == QLatin1String("CardPower")       ? eachFacts.power
+                           : stat == QLatin1String("CardToughness") ? eachFacts.toughness
+                                                                    : eachFacts.cmc;
+                };
                 for (rules::ScriptAbility eachLink :
-                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
+                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId(),
+                                          plan.cardStats ? std::function<int(const QString &)>(eachStat)
+                                                         : std::function<int(const QString &)>())) {
                     if (plan.amountFromVotes) {
                         eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
                     }
