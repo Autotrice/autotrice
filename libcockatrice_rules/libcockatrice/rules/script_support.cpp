@@ -6550,7 +6550,8 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChangeZone") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
-        targeted == 0) {
+        targeted == 0 &&
+        !ability.has(QStringLiteral("ValidTgts"))) { // T8-908: the link's own target names the controller
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // Q2a: `DefinedPlayer$ Targeted / TargetedOwner` names the player an earlier link targeted (or the owner of its
@@ -8766,9 +8767,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
-        family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
-        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Cipher") || family == QLatin1String("Epic") || family == QLatin1String("Decayed") ||
+        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }

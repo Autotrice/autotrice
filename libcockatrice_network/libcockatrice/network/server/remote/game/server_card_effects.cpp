@@ -7156,8 +7156,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 Server_Player *responder = nullptr;
                 bool nobodyTargeted = false; // an "up to one target" with no target
                 // The searching link names its own player target (it is not in the chain yet).
+                // T8-908: a ChangeZone that targets the card whose controller decides names that target itself too.
+                const bool ownTargetController =
+                    link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                    link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController");
                 const QList<rules::ScriptAbility> targetLinks =
-                    targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                    (targetSearchDecides || ownTargetController) ? QList<rules::ScriptAbility>{link} : chain;
                 for (const rules::ScriptAbility &prev : targetLinks) {
                     if (!prev.has(QStringLiteral("ValidTgts"))) {
                         continue;
@@ -7196,6 +7200,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         why = readLinkTargets(library, caster, card, sourcePermanent, prev, earlyArrows, earlyTargets,
                                               earlyDropped, otherZones, false);
                     }
+                    if (!why.isEmpty() && ownTargetController) {
+                        // CR 608.2b: the target is gone or no longer legal, so nobody is asked and the link does
+                        // nothing (the resolve's own target pass fizzles it), rather than halting for a manual fix.
+                        nobodyTargeted = true;
+                        why.clear();
+                        break;
+                    }
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
@@ -7208,6 +7219,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         }
                     }
                     nobodyTargeted = copyTargetCtrl && earlyMin == 0 && earlyArrows.isEmpty();
+                    if (ownTargetController && !responder) {
+                        nobodyTargeted = true; // every target was dropped as illegal: nothing to ask (CR 608.2b)
+                    }
                     break;
                 }
                 if (nobodyTargeted) {

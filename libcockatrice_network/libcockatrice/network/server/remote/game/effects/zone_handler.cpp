@@ -2644,7 +2644,14 @@ public:
                                 spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
                                 spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
-        const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
+        // T8-908: `Chooser$ TargetedController` is read the same way: the targeted card's controller answers the "may"
+        // before the plan (server_card_effects.cpp), so the move itself needs no chooser.
+        const bool targetedYou =
+            ctx.targeted && !playerPick &&
+            (spec.chooser == QLatin1String("You") ||
+             (spec.chooser == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")));
         // J4b: "target player searches ... library" read by `You` (the caster), an opponent of the caster or the
         // target: planLibrarySearch.
         const bool targetedSearch =
@@ -3509,7 +3516,11 @@ public:
             const QString optional = link.param(QStringLiteral("Optional")).trimmed();
             const bool allCards = std::all_of(targets.cbegin(), targets.cend(),
                                               [](const EffectTarget &each) { return each.card != nullptr; });
-            if (!targets.isEmpty() && allCards && ctx.caster &&
+            // T8-908: with `Chooser$ TargetedController` the targeted card's controller was asked before the plan
+            // (server_card_effects.cpp); the caster has no "may" of their own.
+            const bool controllerAnswered =
+                link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController");
+            if (!targets.isEmpty() && allCards && ctx.caster && !controllerAnswered &&
                 (optional == QLatin1String("True") || optional == QLatin1String("You"))) {
                 PromptSpec may;
                 may.kind = PromptSpec::Confirm;
