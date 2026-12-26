@@ -4102,7 +4102,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("AlternativeCost"),
     QStringLiteral("OptionalCost"),
     QStringLiteral("AlternateAdditionalCost"),
-    // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
+    // CR 702.132: another player pays part of the generic cost; costChanges settles it from the assist answers.
     QStringLiteral("Assist"),
 };
 
@@ -4946,7 +4946,8 @@ CostChanges costChanges(Server_Game *game,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
                         PricedFor pricedFor = PricedFor::Spell,
-                        const CastFacts &castFacts = {})
+                        const CastFacts &castFacts = {},
+                        int assistAmount = -1)
 {
     CostChanges out;
     const bool forAbility = pricedFor == PricedFor::Ability;
@@ -5031,6 +5032,28 @@ CostChanges costChanges(Server_Game *game,
                     out.modifiers.append(affinity);
                     out.adjustments.append({spell->getId(), spell->getName(), false});
                 }
+                continue;
+            }
+        }
+        if (forSpell && keyword.trimmed() == QLatin1String("Assist")) {
+            // KW-ASSIST: once the caster and the helper have answered, the helper's share is a generic reduction.
+            // Before that the cost is open, unless nobody else has mana to give.
+            if (assistAmount > 0) {
+                rules::CostModifier assist;
+                assist.kind = rules::CostModifier::Kind::Reduce;
+                assist.applies = rules::CostModifier::Applies::Spell;
+                assist.validCardText = QStringLiteral("Card.Self");
+                assist.validCard = rules::ValidSelector::parse(assist.validCardText);
+                assist.amount = assistAmount;
+                out.modifiers.append(assist);
+                out.adjustments.append({spell->getId(), spell->getName(), false});
+                continue;
+            }
+            bool someoneCanHelp = false;
+            for (Server_Player *other : serverrules::livePlayers(game)) {
+                someoneCanHelp = someoneCanHelp || (other != caster && CostPayer::poolOf(other).total() > 0);
+            }
+            if (assistAmount >= 0 || !someoneCanHelp) {
                 continue;
             }
         }
@@ -6442,7 +6465,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     castFacts.kicks = 0; // the count pays Squad or Offspring: not a kicked spell (CR 702.33d)
                 }
                 changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts);
+                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -6716,7 +6739,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 const QString earlierVeto = changes.vetoer;
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts);
+                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (changes.vetoer != earlierVeto) {
                     const QString warning = QStringLiteral("cost may be changed by %1; check the payment");
                     result.issues.removeAll(warning.arg(earlierVeto));
@@ -8445,6 +8468,61 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.giftValue = -1;
         }
     }
+    // KW-ASSIST (CR 702.132): the caster names a player (none is fine), who then says how much of the generic cost they
+    // pay from their own pool. Asked once, before the payment is made; a payment sent explicitly is never asked.
+    bool hasAssist = false;
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
+        for (const QString &line : spellFace->keywords) {
+            hasAssist = hasAssist || line.trimmed() == QLatin1String("Assist");
+        }
+    }
+    if (hasAssist && !request.assistAnswered && !request.preview && !request.hasPayment && !altNeeded.needed &&
+        !altPickSpec && !behold && costProblems.isEmpty() && library && !result.altPick.needed) {
+        const int generic = cost.mana.genericAmount();
+        CostPayResult::AltPickNeeded assistNeeded;
+        assistNeeded.players = true;
+        assistNeeded.count = 1;
+        if (request.assistPayerId < 0) {
+            for (Server_Player *other : serverrules::livePlayers(game)) {
+                if (other != player && CostPayer::poolOf(other).total() > 0 && generic > 0) {
+                    assistNeeded.options.append({other->getPlayerId(), other->getPlayerName(), -1, QString()});
+                }
+            }
+            if (!assistNeeded.options.isEmpty()) {
+                assistNeeded.needed = true;
+                assistNeeded.anyNumber = true; // none is a valid answer
+                assistNeeded.assistStage = 1;
+                assistNeeded.text =
+                    QStringLiteral("Choose a player to assist with %1 (none is fine)?").arg(result.cardName);
+            }
+        } else if (auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId))) {
+            const int most = qMin(generic, CostPayer::poolOf(helper).total());
+            for (int k = 0; k <= most; ++k) {
+                assistNeeded.options.append({k, QStringLiteral("Pay {%1}").arg(k), -1, QString()});
+            }
+            assistNeeded.needed = true;
+            assistNeeded.assistStage = 2;
+            assistNeeded.responderId = helper->getPlayerId();
+            assistNeeded.text =
+                QStringLiteral("Pay how much of the generic cost of %1 from your pool?").arg(result.cardName);
+        }
+        if (assistNeeded.needed) {
+            altNeeded = assistNeeded;
+            result.altPick = assistNeeded;
+            result.issues << QStringLiteral("another player may pay part of the generic cost (assist)");
+            payNow = false;
+        }
+    }
+    if (request.assistAnswered && request.assistAmount > 0) {
+        auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
+        if (!helper || helper == player || CostPayer::poolOf(helper).total() < request.assistAmount ||
+            request.assistAmount > cost.mana.genericAmount()) {
+            gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                              QStringLiteral("the assisting player can no longer pay that much"),
+                              QStringLiteral("cast"));
+            return refusedPayment(result, QStringLiteral("the assisting player can no longer pay that much"));
+        }
+    }
     // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
@@ -8603,6 +8681,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         addToCounter(player, id, -amount, *ges);
         record.counterDeltas[id] -= amount;
+    }
+    if (request.assistAnswered && request.assistAmount > 0) {
+        // KW-ASSIST: the helper pays their share from their own pool, any mana in type order (checked above).
+        if (auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId))) {
+            rules::ManaPool free = poolOf(helper);
+            int left = request.assistAmount;
+            for (int i = 0; i < rules::ManaPool::TypeCount && left > 0; ++i) {
+                const int take = qMin(left, free.at(i));
+                if (take > 0) {
+                    addToCounter(helper, ManaTapper::counterIdFor(helper, rules::ManaPool::letter(i)), -take, *ges);
+                    left -= take;
+                }
+            }
+            result.issues << QStringLiteral("%1 paid {%2} of the cost (assist)")
+                                 .arg(helper->getPlayerName())
+                                 .arg(request.assistAmount);
+        }
     }
     if (result.spend.life > 0) {
         {
