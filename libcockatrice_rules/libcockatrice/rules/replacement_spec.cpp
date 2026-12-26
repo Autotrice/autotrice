@@ -1767,12 +1767,31 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
-                                           "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect",
-                                           "Fizzle"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ValidCard",
+                                           "ValidLKI",
+                                           "Origin",
+                                           "Destination",
+                                           "ReplaceWith",
+                                           "ReplacementResult",
+                                           "ActiveZones",
+                                           "Cycling",
+                                           "ExcludeDestination",
+                                           "EffectZone",
+                                           "RetiresEffect",
+                                           "Fizzle",
+                                           "FoundSearchingLibrary"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
+    }
+    // FoundSearchingLibrary$ True (Opposition Agent): the line concerns only a card a library search found. The
+    // move verdict matches it only when its caller says the move is a search's (never a draw, mill or scry).
+    if (r.has(QStringLiteral("FoundSearchingLibrary"))) {
+        if (r.param(QStringLiteral("FoundSearchingLibrary")).trimmed() != QLatin1String("True") ||
+            r.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+            return false;
+        }
+        out.foundSearching = true;
     }
     // Fizzle$ False (Rod of Absorption): "the spell is exiled instead of going to the graveyard as it finishes
     // resolving". Only the resolve path moves a spell stack to graveyard without being countered or fizzled, and only

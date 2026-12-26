@@ -2824,8 +2824,9 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
                     // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
-                    (redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
-                                        spec.kind == rules::ReplacementSpec::MoveBodyLine));
+                    (redirectsBlock &&
+                     (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
+                      (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody.foundSearching)));
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     // C2a: an enters-the-battlefield exile/shuffle line whose selector certainly rejects this card
@@ -3557,7 +3558,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause,
                         bool cycled,
                         const MoveFollowUpPlanner &planFollowUp,
-                        int causeControllerId)
+                        int causeControllerId,
+                        bool foundSearching)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -3647,6 +3649,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const bool shuffle = body && spec.moveBody.shuffle;
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
+        }
+        if (body && spec.moveBody.foundSearching && !foundSearching) {
+            return false; // `FoundSearchingLibrary$ True`: only the card a library search found
         }
         if (body && spec.moveBody.exiledWithEffectSource && !fromEffect) {
             verdict.blocker = holder; // the link is the Effect's: a permanent's own line has none to write
