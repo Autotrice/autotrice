@@ -772,6 +772,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.defenderMask |= CardOwner;
                 continue;
             }
+            // "can't attack the planeswalkers its owner controls": judged by the walker's current controller.
+            if (part == QLatin1String("Planeswalker.ControlledBy Player.CardOwner") && result.kind == CantAttack) {
+                result.defenderMask |= CardOwnerWalkers;
+                continue;
+            }
             // A player the Effect stored: remembered (`RememberObjects$`) or chosen (`ChoosePlayer`). The server
             // compares the attacked player with it when the static is judged.
             if (part == QLatin1String("Player.IsRemembered") || part == QLatin1String("Player.Remembered") ||

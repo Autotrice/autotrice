@@ -35,6 +35,15 @@ const QString kFamily = QStringLiteral("Fight");
 
 const QString kMinusCounter = QStringLiteral("M1M1");
 
+/// t8-1019: the power and toughness a card will have once the counters and pumps earlier links of this resolve plan
+/// have run (their steps come before the fight's, but the board still shows the old values).
+void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power, int &toughness)
+{
+    if (ctx.plannedPtDelta) {
+        ctx.plannedPtDelta(card, power, toughness, false);
+    }
+}
+
 /// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).
 /// FightOnce groups the events of one command into a single offer per watcher.
 void noteFight(Server_Card *card, Server_Player *controller)
@@ -354,7 +363,10 @@ public:
                 }
             }
         }
-        const int cardPower = qMax(0, facts.power);
+        int plannedPower = 0;
+        int plannedToughness = 0;
+        plannedPt(ctx, target.card, plannedPower, plannedToughness);
+        const int cardPower = qMax(0, facts.power + plannedPower);
         const int tokenPower = qMax(0, token.power);
         if (cardPower >= token.toughness) {
             return refuse(QStringLiteral("the new token would die in the fight; resolve it by hand"));
@@ -364,9 +376,9 @@ public:
             return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer)));
         }
         QString preventedBy;
-        if (tokenPower > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr,
-                                                                  ctx.caster->getPlayerId(), target.controller,
-                                                                  target.card, tokenPower, false, &preventedBy)) {
+        if (tokenPower > 0 &&
+            effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr, ctx.caster->getPlayerId(),
+                                                target.controller, target.card, tokenPower, false, &preventedBy)) {
             return refuse(
                 QStringLiteral("%1 stops the token's damage to the fighter; resolve it by hand").arg(preventedBy));
         }
@@ -468,7 +480,10 @@ public:
             }
             // T8-848: a WitherDamage static makes every damage source wither.
             withers[i] |= serverrules::witherDamageActive(ctx.game, *ctx.library);
-            powers[i] = qMax(0, facts.power);
+            int plannedPower = 0;
+            int plannedToughness = 0;
+            plannedPt(ctx, target.card, plannedPower, plannedToughness);
+            powers[i] = qMax(0, facts.power + plannedPower);
             fighters[i].card = target.card;
             fighters[i].controller = target.controller;
         }
@@ -573,8 +588,11 @@ public:
             } else if (!excessSVar.isEmpty()) {
                 // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left).
                 int toughness = 0;
+                int plannedPower = 0;
+                int plannedToughness = 0;
+                plannedPt(ctx, victim.card, plannedPower, plannedToughness);
                 int capacity = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                   ? qMax(0, toughness - victim.card->getDamage())
+                                   ? qMax(0, toughness + plannedToughness - victim.card->getDamage())
                                    : 0;
                 if (deathtouch[dealer]) {
                     capacity = qMin(capacity, 1); // CR 702.2b: any damage from it is lethal
@@ -603,8 +621,11 @@ public:
             if (deathtouch[dealer]) {
                 // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
                 int toughness = 0;
+                int plannedPower = 0;
+                int plannedToughness = 0;
+                plannedPt(ctx, victim.card, plannedPower, plannedToughness);
                 const int lethal = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                       ? qMax(1, toughness - victim.card->getDamage())
+                                       ? qMax(1, toughness + plannedToughness - victim.card->getDamage())
                                        : 1;
                 marked = qMax(marked, lethal);
             }

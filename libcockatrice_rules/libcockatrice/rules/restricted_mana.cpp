@@ -808,7 +808,7 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
                 }
             }
             if (!entry) {
-                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0});
+                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0, t.spentSvar});
                 entry = &out.sources.last();
             }
             entry->low += cut;

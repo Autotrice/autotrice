@@ -4581,10 +4581,11 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
-    bool lostLifePlanned = false;      ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
-    bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
-    bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
+    bool lostLifePlanned = false;   ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
+    bool insideSpellCast = false;   ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool triggerLifeAmount = false; ///< the host trigger carries TriggerCount$LifeAmount (LifeGained/LifeLost/PayLife)
+    bool sacRecorded = false;       ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool returnRecorded = false;    ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool unlessSacrificed = false;     ///< an earlier link's switched `UnlessCost$ Sac<...>` records the card it paid
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
@@ -5020,10 +5021,22 @@ void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap
     const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
     // A bound that reads the game (Plunge into Darkness: Max$ the life total) may depend on an earlier link of the
     // chain (Entwine's life gain) that a late-unless chain, which is never paused at, has not applied when the
-    // number is asked (CR 608.2c), so only literal bounds are run late.
+    // number is asked (CR 608.2c), so only literal bounds are run late. Two computed bounds are safe: the energy
+    // count (the plan overlays the energy an earlier link gave, t8-796b) and the amount of the trigger event, which
+    // is fixed before any link runs. Any other SVar stays refused.
     static const QRegularExpression literal(QStringLiteral("^-?\\d+$"));
     for (const QString &key : {QStringLiteral("Min"), QStringLiteral("Max")}) {
-        if (ability.has(key) && !literal.match(ability.param(key).trimmed()).hasMatch()) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        const QString text = ability.param(key).trimmed();
+        if (literal.match(text).hasMatch()) {
+            continue;
+        }
+        const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
+        const bool energy = body == QLatin1String("Count$YourCountersEnergy");
+        const bool lifeAmount = body == QLatin1String("TriggerCount$LifeAmount") && flow.triggerLifeAmount;
+        if (!energy && !lifeAmount) {
             return;
         }
     }
@@ -7339,6 +7352,7 @@ bool staticLineRuns(const CardFace &face,
     ChainFlow flow;
     flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
@@ -7593,6 +7607,7 @@ void checkTrigger(const CardFace &face,
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
     if (effectHosted) {
