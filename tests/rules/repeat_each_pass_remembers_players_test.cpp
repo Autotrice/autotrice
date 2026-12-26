@@ -4,10 +4,12 @@
  *  @ingroup Tests
  */
 
+#include <QFile>
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/repeat_each.h>
+#include <libcockatrice/rules/script_support.h>
 
 namespace
 {
@@ -54,19 +56,23 @@ TEST(RepeatEachPassRemembersPlayers, AnSVarAmountReadingRememberedStaysRefused)
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported());
 }
 
+// Runs the same checkSupport the coverage generator (forge_coverage_test.cpp) uses on the real script: Master of
+// Ceremonies has no unsupported ability, so it is not a sole-blocker row. Skipped without FORGE_CARDSFOLDER.
 TEST(RepeatEachPassRemembersPlayers, CoverageNoLongerListsMasterOfCeremonies)
 {
-    const QMap<QString, QString> svars{
-        {"DBMoney", "DB$ RepeatEach | RepeatPlayers$ Player.NotedForMoney | RepeatSubAbility$ DBMoneyNote | "
-                    "SubAbility$ DBSecrets | ClearRememberedBeforeLoop$ True"},
-        {"DBMoneyNote", "DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBTreasure"},
-        {"DBTreasure", "DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac"},
-        {"DBSecrets", "DB$ RepeatEach | RepeatPlayers$ Player.NotedForSecrets | RepeatSubAbility$ DBSecretsNote | "
-                      "ClearRememberedBeforeLoop$ True"},
-        {"DBSecretsNote", "DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw"},
-        {"DBDraw", "DB$ Draw | Defined$ Remembered"}};
-    for (const QString &head : {svars.value("DBMoney"), svars.value("DBSecrets")}) {
-        const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(head), svars);
-        EXPECT_TRUE(plan.isSupported());
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
+    }
+    QFile file(folder + QStringLiteral("/m/master_of_ceremonies.txt"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const auto script = rules::CardScript::parse(QString::fromUtf8(file.readAll()));
+    ASSERT_FALSE(script.faces.isEmpty());
+    for (const rules::CardFace &face : script.faces) {
+        const rules::FaceSupport support = rules::checkSupport(face);
+        EXPECT_FALSE(support.abilities.isEmpty());
+        for (const rules::AbilitySupport &ab : support.abilities) {
+            EXPECT_TRUE(ab.supported) << ab.source.toStdString() << ' ' << ab.reasons.join(',').toStdString();
+        }
     }
 }
