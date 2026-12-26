@@ -198,6 +198,13 @@ struct CopySpec
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
     /// battlefield)
     QString choiceZone;
+    /// Clone `CloneZone$ Battlefield`: only a permanent still on the battlefield becomes the copy; one that has left
+    /// is skipped and nothing is left to do by hand. Other zones stay manual.
+    bool cloneZoneBattlefield = false;
+    /// The `CloneZone$` form the server runs: `Defined$ Self` names the card copied and `CloneTarget$` names the
+    /// permanent that becomes it (`ParentTarget`, or the permanent a DamageDone trigger's damage went to), with no
+    /// target or `Choices$` pick of this link's own.
+    [[nodiscard]] bool clonesOntoNamedCard() const;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false;       ///< `Optional$ True`: "you may"
     /// Clone `ImprintRememberedNoCleanup$ True`: the card this copy was made from stays imprinted on the source, and

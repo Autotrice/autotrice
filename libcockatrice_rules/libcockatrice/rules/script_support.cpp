@@ -7551,6 +7551,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
+    // Clone's `CloneZone$` form reads its becomer from the chain's targets or the damage trigger's record.
+    if (ability.api == QLatin1String("Clone") && ability.has(QStringLiteral("CloneZone"))) {
+        const QString becomer = ability.param(QStringLiteral("CloneTarget")).trimmed();
+        if (becomer == QLatin1String("ParentTarget")
+                ? !hasTarget
+                : DefinedSpec::parse(becomer).usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard) {
+            triggeredReasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+    }
     // The matched-attacker count exists only in an AttackersDeclared trigger's chain, whichever parameter reads it.
     if (svars && !triggerScope.hasAttackerCount) {
         for (const auto &[key, value] : ability.params) {
@@ -9342,8 +9351,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Scavenge")) {
             // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
-            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
-            // Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a).
+            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
@@ -9359,6 +9367,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Embalm")) {
+            // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
+            // cost it can't write, or a second line, stays manual.
+            entry.recognised = true;
+            int sameKind = 0;
+            for (const QString &other : face.keywords) {
+                sameKind += other.section(QLatin1Char(':'), 0, 0).trimmed() == entry.family ? 1 : 0;
+            }
+            if (sameKind != 1 ||
+                graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Embalm.shape"));
             }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
