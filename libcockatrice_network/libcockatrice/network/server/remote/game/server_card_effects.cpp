@@ -303,6 +303,22 @@ QStringList targetZonesOf(const rules::ScriptAbility &link)
     return {};
 }
 
+/// t8-1034: whether @p link is followed by a caster's GenericChoice one of whose branches is an optional Repeat (the
+/// shape the resolver pauses between passes in). Only a Shuffle that opens such a chain keeps it plain.
+bool opensOptionalRepeatChoice(const rules::ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    const rules::ScriptAbility next = rules::ScriptAbility::parse(svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!next.isValid() || next.api != QLatin1String("GenericChoice")) {
+        return false;
+    }
+    for (const QString &choice : next.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+        if (rules::isOptionalRepeat(rules::ScriptAbility::parse(svars.value(choice.trimmed())))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 namespace
@@ -3299,7 +3315,7 @@ bool pausableChain(const rules::CardFace &face,
                     // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
                     // plain link (the choice that follows is asked as the chain is planned).
                     !(i == 0 && step.api == QLatin1String("Shuffle") &&
-                      rules::opensOptionalRepeatChoice(step, face.svars)) &&
+                      opensOptionalRepeatChoice(step, face.svars)) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||

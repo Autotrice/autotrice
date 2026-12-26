@@ -132,22 +132,6 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceIsAskedBetweenPasses)
     EXPECT_FALSE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceAfterANonHeadShuffleStaysManual)
-{
-    // The server follows a chain link by link only when a Shuffle opens it; Draw | Shuffle | choice is refused when it
-    // resolves, so the verdict must refuse it too.
-    const QStringList r = reasonsOf("Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBShuf",
-                                    QStringLiteral("SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBChoose\n"
-                                                   "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBLose | "
-                                                   "Defined$ You\n") +
-                                        kLosePass +
-                                        QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | "
-                                                       "RepeatOptional$ True\n"
-                                                       "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All"
-                                                       " | DestinationZone$ Exile\n"));
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
-}
-
 TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
 {
     // The resolver only pauses in a chain that runs straight through, the links after the loop included.
@@ -157,17 +141,3 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceAfterALaterShuffleInAShuffleHeadedChainStaysManual)
-{
-    // Only the link that opens the chain is exempt; a second Shuffle after a plain link is refused when it resolves.
-    const QStringList r =
-        reasonsOf("Shuffle | Defined$ You | SubAbility$ DBGain",
-                  QStringLiteral("SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBShuf\n"
-                                 "SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBChoose\n"
-                                 "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBLose | Defined$ You\n") +
-                      kLosePass +
-                      QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
-                                     "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All"
-                                     " | DestinationZone$ Exile\n"));
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
-}

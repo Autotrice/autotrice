@@ -1,6 +1,5 @@
 /** @file t8_1034_dance_with_calamity_test.cpp
- *  @brief t8-1034: Dance with Calamity, optional Repeat inside a GenericChoice branch with remembered cards read after
- * the loop. Also a made-up head-GenericChoice form of the same shape.
+ *  @brief Tests for an optional Repeat in a GenericChoice branch: support verdicts, runtime pauses and refusals.
  *  @ingroup Tests
  */
 
@@ -355,12 +354,44 @@ TEST_F(T81034DanceWithCalamityTest, AHeadChoiceWithAnOptionalRepeatPausesBetween
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
 }
 
-TEST(T81034DanceWithCalamitySupport, OnlyAShuffleThatOpensTheChoiceKeepsTheChainPlain)
+TEST(T81034DanceWithCalamitySupport, AShuffleThatDoesNotOpenTheChoiceStaysRefused)
 {
     // a Shuffle that is not followed by the choice with the loop gets no exemption
     const QString text = QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You | SubAbility$ DBGain\n"
         "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
+        "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBGain2 | Defined$ You\n"
+        "SVar:DBGain2:DB$ GainLife | LifeAmount$ 2\n"
+        "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
+        "Exile\n");
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:optional-no-pause"))) << reasons.join(',').toStdString();
+}
+
+TEST(T81034DanceWithCalamitySupport, AChoiceAfterANonHeadShuffleStaysRefused)
+{
+    // The server follows a chain link by link only when a Shuffle opens it; Draw | Shuffle | choice is refused when it
+    // resolves, so the verdict must refuse it too.
+    const QString text = QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBShuf\n"
+        "SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBChoose\n"
+        "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBGain | Defined$ You\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"
+        "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
+        "Exile\n");
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:optional-no-pause"))) << reasons.join(',').toStdString();
+}
+
+TEST(T81034DanceWithCalamitySupport, ALaterShuffleInAShuffleHeadedChainStaysRefused)
+{
+    // Only the link that opens the chain is exempt; a second Shuffle after a plain link is refused when it resolves.
+    const QString text = QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You | SubAbility$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBShuf\n"
+        "SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBChoose\n"
         "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBGain2 | Defined$ You\n"
         "SVar:DBGain2:DB$ GainLife | LifeAmount$ 2\n"
         "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"

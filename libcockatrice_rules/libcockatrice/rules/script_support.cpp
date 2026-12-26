@@ -762,6 +762,22 @@ const QSet<QString> &actorParams()
     return params;
 }
 
+/// t8-1034: whether @p link is followed by a caster's GenericChoice one of whose branches is an optional Repeat (the
+/// shape the resolver pauses between passes in). Only a Shuffle that opens such a chain keeps it plain.
+static bool opensOptionalRepeatChoice(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility next = ScriptAbility::parse(svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!next.isValid() || next.api != QLatin1String("GenericChoice")) {
+        return false;
+    }
+    for (const QString &choice : next.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+        if (rules::isOptionalRepeat(ScriptAbility::parse(svars.value(choice.trimmed())))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
 /// placement to the one player `Placer$` names, and a sacrifice, a decision and a delayed trigger to the link's
 /// controller, so only the controller word is read for those three.
