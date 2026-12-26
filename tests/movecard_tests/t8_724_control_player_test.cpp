@@ -5,12 +5,14 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
@@ -1255,6 +1257,58 @@ TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)
     const PendingResolve *prompt = game->getPendingResolve();
     ASSERT_NE(prompt, nullptr);
     EXPECT_EQ(prompt->responderId, players[0]->getPlayerId());
+}
+
+/// t8-984: the Agent's `FoundSearchingLibrary$` line (body without the Effect follow-up, which stays refused until
+/// t8-985) exiles the card an opponent's own-library search found, and only that.
+static const char *kFoundLines =
+    "Name:Test Agent\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
+    "S:Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ You\n"
+    "R:Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ True | Origin$ Library | ReplaceWith$ RepExile | "
+    "ActiveZones$ Battlefield\n"
+    "SVar:RepExile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n";
+
+TEST_F(SearchControlTest, ACardAnOpponentFindsIsExiledInsteadOfGoingToHisHand)
+{
+    server.library.addScript("t/test_agent.txt", QString::fromLatin1(kFoundLines));
+    startGame();
+    ASSERT_NE(moveTo(players[0], "Test Agent", ZoneNames::TABLE), nullptr);
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int libBefore = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int exileBefore = zone(players[1], ZoneNames::EXILE)->getCards().size();
+    ASSERT_EQ(castSeek(), players[0]->getPlayerId());
+    ASSERT_EQ(answerAs(players[0], 0), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore) << "not into the hand";
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), exileBefore + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), libBefore - 1);
+}
+
+TEST_F(SearchControlTest, TheControllersOwnFoundCardAndNonSearchMovesAreNotExiled)
+{
+    server.library.addScript("t/test_agent.txt", QString::fromLatin1(kFoundLines));
+    startGame();
+    ASSERT_NE(moveTo(players[0], "Test Agent", ZoneNames::TABLE), nullptr);
+    // Not a search: a draw / mill / scry move out of bob's library is never matched by the line.
+    const Server_Card *top = zone(players[1], ZoneNames::DECK)->getCards().first();
+    const effectsupport::MoveVerdict plain =
+        effectsupport::moveVerdict(server.library, serverrules::livePlayers(game), top, players[1], players[1],
+                                   QStringLiteral("Library"), QStringLiteral("Hand"));
+    EXPECT_EQ(plain.blocker, nullptr);
+    EXPECT_EQ(plain.redirector, nullptr);
+    const effectsupport::MoveVerdict found = effectsupport::moveVerdict(
+        server.library, serverrules::livePlayers(game), top, players[1], players[1], QStringLiteral("Library"),
+        QStringLiteral("Hand"), effectsupport::DiscardCause::Unknown, false, {}, -1, true);
+    EXPECT_NE(found.redirector, nullptr) << "the same move found by a search is redirected";
+    EXPECT_EQ(found.zone, QString::fromLatin1(ZoneNames::EXILE));
+    // The Agent's controller searching their own library: their found card is theirs, so it is untouched.
+    const int aliceHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Server_Card *spell = moveTo(players[1], "Test Seek", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(command(bob, resolve), Response::RespOk);
+    ASSERT_EQ(answerAs(players[0], 0), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), aliceHand + 1);
 }
 
 } // namespace
