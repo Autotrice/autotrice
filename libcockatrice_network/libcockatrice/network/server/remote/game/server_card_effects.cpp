@@ -6384,7 +6384,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
             rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
-            rules::scryAsksEachPlayer(link);
+            rules::scryAsksEachPlayer(link) ||
+            // An Optional$ TgtChoose Discard's "may" is each discarding player's own up-to-N pick (the Discard arm).
+            rules::optionalDiscardPick(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
         if (linkCheck.isEmpty() &&

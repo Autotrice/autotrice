@@ -91,6 +91,23 @@ inline bool isOptionalRepeat(const ScriptAbility &link)
            link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
 }
 
+/// An `Optional$ True` `Mode$ TgtChoose` Discard of a fixed amount from a player group (no target, no AnyNumber): each
+/// discarding player is asked for an "up to NumCards" pick of their own hand, and the caster is never asked. The parser
+/// and the Discard arm both read this; the generic caster yes/no is skipped for it.
+inline bool optionalDiscardPick(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("Discard") ||
+        link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+        link.has(QStringLiteral("AnyNumber")) || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessType")) || link.has(QStringLiteral("DefinedCards"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return defined.isEmpty() || (defined != QLatin1String("ParentTarget") &&
+                                 PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported);
+}
+
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
 /// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
