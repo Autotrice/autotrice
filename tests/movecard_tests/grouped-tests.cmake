@@ -441,6 +441,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_undo_redo_test
     zero_amount_looks_test
     t8_1014_unless_paylife_life_lock_test
+    t8_1037_waterbend_unless_cost_test
     t8_1038_multiversal_passage_test
     t8_672_replicating_terror_test
     t8_677_coin_and_dice_effects_test
