@@ -356,6 +356,9 @@ TEST_F(T8959IrencragTest, CoverageNoLongerReportsStaticGrantsForTheCard)
     const char *forge = std::getenv("FORGE_CARDSFOLDER");
     QFile real(QString::fromUtf8(forge ? forge : "") + QStringLiteral("/t/the_irencrag.txt"));
     const bool haveReal = forge && real.open(QIODevice::ReadOnly | QIODevice::Text);
+    if (forge && !haveReal) {
+        ADD_FAILURE() << "FORGE_CARDSFOLDER is set but the_irencrag.txt cannot be read: " << real.fileName().toStdString();
+    }
     if (haveReal) {
         server.library.addScript(QStringLiteral("the_irencrag"), QString::fromUtf8(real.readAll()));
     }
@@ -446,6 +449,11 @@ TEST_F(T8959IrencragTest, LeavingAndReturningDropsThePermanentBuffAndThePump)
                                    0, 0),
               Response::RespOk);
     EXPECT_EQ(game->getEotBuffs().size(), 0);
+    // The object that left reads as its printed card again, not the Equipment it had become.
+    const QList<Server_Card *> graveCards = zone(players[0], ZoneNames::GRAVE)->getCards();
+    ASSERT_FALSE(graveCards.isEmpty());
+    EXPECT_EQ(graveCards.last()->getName(), QStringLiteral("Test Rock"));
+    EXPECT_EQ(abilityLossOf(game, server.library, graveCards.last()).kind, AbilityLossKind::None);
     Server_Card *back = put(players[0], "Test Rock", ZoneNames::TABLE);
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(back->getName(), QStringLiteral("Test Rock"));
