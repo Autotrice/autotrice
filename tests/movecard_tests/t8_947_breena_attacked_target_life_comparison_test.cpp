@@ -6,6 +6,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_combat.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -357,7 +358,7 @@ protected:
     QList<Server_Card *> attack(int attackerIndex, int defenderIndex, Server_Card *&attackerBear, int defenderCard = -1)
     {
         game->setActivePlayer(players[attackerIndex]->getPlayerId());
-        game->setActivePhase(5);
+        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
         attackerBear = put(players[attackerIndex], "Test Bear");
         if (!attackerBear) {
             return {};
@@ -385,7 +386,7 @@ TEST_F(T8947BreenaTest, AttackingTheLowestLifeOpponentDoesNothing)
     Server_Card *breena = put(players[0], "Test Breena");
     setLife(players[1], 20);
     setLife(players[2], 10);
-    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int handBefore = static_cast<int>(zone(players[1], ZoneNames::HAND)->getCards().size());
     Server_Card *bear = nullptr;
     EXPECT_TRUE(attack(1, 2, bear).isEmpty());
     EXPECT_NOTHING_HAPPENED(breena, bear, players[1], handBefore);
@@ -402,7 +403,7 @@ TEST_F(T8947BreenaTest, AttackingAHigherLifeOpponentDrawsAndPutsCounters)
     Server_Card *bear = nullptr;
     const QList<Server_Card *> found = attack(2, 1, bear);
     ASSERT_EQ(static_cast<int>(found.size()), 1) << "offers for A";
-    const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "the resolution finished without a prompt";
@@ -421,7 +422,7 @@ TEST_F(T8947BreenaTest, EqualLifeTotalsDoNothing)
     Server_Card *breena = put(players[0], "Test Breena");
     setLife(players[1], 15);
     setLife(players[2], 15);
-    const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
     Server_Card *bear = nullptr;
     EXPECT_TRUE(attack(2, 1, bear).isEmpty());
     EXPECT_NOTHING_HAPPENED(breena, bear, players[2], handBefore);
@@ -436,7 +437,7 @@ TEST_F(T8947BreenaTest, AttackingAPlaneswalkerDoesNotFire)
     ASSERT_NE(walker, nullptr);
     setLife(players[1], 20);
     setLife(players[2], 10);
-    const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
     Server_Card *bear = nullptr;
     EXPECT_TRUE(attack(2, 1, bear, walker->getId()).isEmpty());
     EXPECT_NOTHING_HAPPENED(breena, bear, players[2], handBefore);
@@ -452,7 +453,7 @@ TEST_F(T8947BreenaTest, LifeLostBeforeResolutionSkipsTheDrawAndTheCounters)
     Server_Card *bear = nullptr;
     const QList<Server_Card *> found = attack(2, 1, bear);
     ASSERT_EQ(static_cast<int>(found.size()), 1);
-    const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
     setLife(players[1], 10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
@@ -511,4 +512,69 @@ TEST_F(T8947BreenaTest, AnUnsupportedOperandStaysRefused)
     text.replace(QStringLiteral("SVar:X:PlayerCountOpponents$LowestLifeTotal"),
                  QStringLiteral("SVar:X:Count$SomethingUnheardOf"));
     EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// A live-read condition on any other trigger mode stays refused: only the AttackersDeclared form is allowed.
+TEST_F(T8947BreenaTest, TheSameConditionOnAnotherTriggerModeStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX"),
+                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// A live-read condition that is not the attacked-player life comparison stays refused after an earlier link.
+TEST_F(T8947BreenaTest, AnotherLiveReadConditionStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("DBPutCounter:DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | "
+                                "CounterNum$ 2 | ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$"
+                                "HasPropertylifeGTX"),
+                 QStringLiteral("DBPutCounter:DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | "
+                                "CounterNum$ 2 | ConditionCheckSVar$ Count$YourHandSize"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// Breena leaves play with the trigger on the stack: the attacked player's life is still higher, and the draw and
+// counters still happen (the counters go on the remaining creature).
+TEST_F(T8947BreenaTest, BreenaLeavingPlayInResponseStillResolves)
+{
+    startGame();
+    Server_Card *breena = put(players[0], "Test Breena");
+    ASSERT_NE(breena, nullptr);
+    setLife(players[1], 20);
+    setLife(players[2], 10);
+    Server_Card *bear = nullptr;
+    const QList<Server_Card *> found = attack(2, 1, bear);
+    ASSERT_EQ(static_cast<int>(found.size()), 1);
+    Server_Card *other = put(players[0], "Test Bear");
+    ASSERT_NE(other, nullptr);
+    CardToMove move;
+    move.set_card_id(breena->getId());
+    GameEventStorage leave;
+    ASSERT_EQ(players[0]->moveCard(leave, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size()), handBefore + 1);
+}
+
+// Two attackers on the same player make one trigger (one attacked target): one draw, not two.
+TEST_F(T8947BreenaTest, TwoAttackersOnOnePlayerMakeOneOffer)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Breena"), nullptr);
+    setLife(players[1], 20);
+    setLife(players[2], 10);
+    game->setActivePlayer(players[2]->getPlayerId());
+    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *attacker = put(players[2], "Test Bear");
+        ASSERT_NE(attacker, nullptr);
+        EXPECT_EQ(declare(players[2], attacker, players[1]->getPlayerId()), Response::RespOk);
+    }
+    EXPECT_EQ(confirmAttackers(players[2]), Response::RespOk);
+    EXPECT_EQ(static_cast<int>(offers(players[0]).size()), 1);
 }
