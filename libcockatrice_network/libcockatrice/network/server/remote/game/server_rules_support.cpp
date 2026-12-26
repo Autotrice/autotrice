@@ -91,7 +91,67 @@ QList<Server_Card *> permanentsOf(const Server_Player *player)
     return out;
 }
 
-QString nameInEffect(const Server_Card *card)
+namespace
+{
+/// NAME-STATIC: set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.
+thread_local bool matchingNameStatic = false;
+
+/// The latest `SetName$` static (CR 613.7: by its source's timestamp) that reaches the permanent @p card.
+void readNameStatics(const rules::CardScriptLibrary &library,
+                     Server_Game *game,
+                     const Server_Card *card,
+                     std::optional<QString> &latest,
+                     quint64 &latestTimestamp)
+{
+    if (matchingNameStatic) {
+        return;
+    }
+    const auto read = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace &face) {
+        for (const rules::ScriptAbility &ability : liveStaticsOf(source, face)) {
+            const rules::NameStatic line = rules::NameStatic::parse(ability);
+            if (!line.supported) {
+                continue;
+            }
+            const bool reaches =
+                line.affectedDefined == QLatin1String("Self") ? source == card : source->getParentCard() == card;
+            if (!reaches || source->getTimestamp() < latestTimestamp) {
+                continue;
+            }
+            if (line.hasAffected) {
+                matchingNameStatic = true;
+                const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
+                                                       source == card, source->getParentCard() == card, source);
+                const rules::Match match = line.affected.matches(facts);
+                matchingNameStatic = false;
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+            }
+            latest = line.name;
+            latestTimestamp = source->getTimestamp();
+        }
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->nameStaticCards) {
+            read(ref.player, ref.card, *ref.printedFace);
+        }
+        return;
+    }
+    for (const Server_Player *player : livePlayers(game)) {
+        for (const Server_Card *source : permanentsOf(player)) {
+            if (source->getFaceDown()) {
+                continue;
+            }
+            if (const rules::CardFace *face = printedFaceOf(library, source)) {
+                read(player, source, *face);
+            }
+        }
+    }
+}
+} // namespace
+
+QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->getFaceDown()) {
         return {}; // CR 708.2: a face-down card has no name, so no effect gives it one either
@@ -102,7 +162,7 @@ QString nameInEffect(const Server_Card *card)
     // Only a permanent on a battlefield has the name an Animate gives it: the buff names it by (player, card id) there.
     if (game && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
         const int playerId = player->getPlayerId();
-        const QString *latest = nullptr;
+        std::optional<QString> latest;
         quint64 latestTimestamp = 0;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId() || buff.newName.isEmpty()) {
@@ -110,10 +170,11 @@ QString nameInEffect(const Server_Card *card)
             }
             // CR 613.7: the latest name-setting effect wins.
             if (!latest || (buff.timestamp == 0 ? latestTimestamp == 0 : buff.timestamp >= latestTimestamp)) {
-                latest = &buff.newName;
+                latest = buff.newName;
                 latestTimestamp = buff.timestamp;
             }
         }
+        readNameStatics(library, game, card, latest, latestTimestamp);
         if (latest) {
             return *latest;
         }
@@ -2893,8 +2954,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache =
-        (readHost && !abilityLossWalkActive() && !goadFillActive) ? activeEvalCache(library, card) : nullptr;
+    // While a SetName$ line's Affected$ is matched the name isn't resolved yet (readNameStatics is skipped), so those
+    // facts must neither be read from nor written to the base cache: they would hand the printed name to later reads.
+    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive() && !goadFillActive && !matchingNameStatic)
+                                    ? activeEvalCache(library, card)
+                                    : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
@@ -3082,7 +3146,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // Animate's Name$ or a copy's NewName$) is read first; without one a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
         if (!card->getFaceDown()) {
-            const QString effectName = nameInEffect(card);
+            const QString effectName = nameInEffect(library, card);
             if (!effectName.isEmpty()) {
                 facts.nameKnown = true;
                 facts.name = effectName;

@@ -111,6 +111,9 @@ LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QSt
             hasDisallowedParam = true;
             break;
         }
+        if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
+            continue; // NAME-STATIC: the layer 3 name, read by nameInEffect
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
             hasDisallowedParam = true;
