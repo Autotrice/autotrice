@@ -4377,7 +4377,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         return;
     }
     auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
-        const QString sub = fromLink.param(QStringLiteral("SubAbility"));
+        // A RepeatEach whose SubAbility$ is its own RepeatSubAbility$ ran it in the passes; nothing follows the loop.
+        const QString sub =
+            rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : fromLink.param(QStringLiteral("SubAbility"));
         if (!sub.isEmpty() && !halted && !state.noFollowSubs) {
             // SPLICE: a link of a spliced card reads that card's SVars too.
             const QString subText =

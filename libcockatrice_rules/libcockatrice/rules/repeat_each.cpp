@@ -45,6 +45,15 @@ int rememberedPlayerId(const QString &defined)
     return ok ? id : -1;
 }
 
+bool trailingSubAbilityIsLoopBody(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("RepeatEach")) {
+        return false;
+    }
+    const QString trailing = link.param(QStringLiteral("SubAbility")).trimmed();
+    return !trailing.isEmpty() && trailing == link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+}
+
 QString assignGroupPassLink(const ScriptAbility &choice)
 {
     if (choice.api != QLatin1String("RepeatEach") ||

@@ -4380,9 +4380,9 @@ struct ChainFlow
     /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
     bool untalliedDamage = false; ///< an earlier link deals damage the resolver's own damage tally leaves out
-    bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
+    bool remembers = false;       ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool votedObjects = false;    ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false;    ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -6331,7 +6331,8 @@ void checkChain(const CardFace &face,
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
-    const QString sub = ability.param(QStringLiteral("SubAbility"));
+    // A RepeatEach whose trailing SubAbility$ is its own RepeatSubAbility$ ends with the loop (checked as its body).
+    const QString sub = trailingSubAbilityIsLoopBody(ability) ? QString() : ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
     noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
