@@ -105,26 +105,24 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:3 G\nTypes:Creature Giant\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"rashmi",
-     "Name:Test Rashmi\nManaCost:2 G U\nTypes:Legendary Creature Elf Druid\nPT:2/3\n"
-     "T:Mode$ SpellCast | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ1 | ValidCard$ Card | "
-     "Execute$ DBReveal | TriggerZones$ Battlefield\n"
-     "SVar:DBReveal:DB$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | "
-     "SubAbility$ DBMayCast\n"
-     "SVar:DBMayCast:DB$ Play | Defined$ Remembered | ForgetRemembered$ True | WithoutManaCost$ True | "
-     "ValidSA$ Spell | Optional$ True | ConditionDefined$ Remembered | ConditionPresent$ Card.nonLand | "
-     "ConditionCompare$ EQ1 | ConditionCheckSVar$ X | ConditionSVarCompare$ GTY | SubAbility$ DBChangeZone\n"
-     "SVar:DBChangeZone:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | "
-     "NoShuffle$ True | ForgetChanged$ True\n"
-     "SVar:X:TriggeredCard$CardManaCost\nSVar:Y:Remembered$CardManaCost\n"},
+    {"rashmi", "Name:Test Rashmi\nManaCost:2 G U\nTypes:Legendary Creature Elf Druid\nPT:2/3\n"
+               "T:Mode$ SpellCast | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ1 | ValidCard$ Card | "
+               "Execute$ DBReveal | TriggerZones$ Battlefield\n"
+               "SVar:DBReveal:DB$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | "
+               "SubAbility$ DBMayCast\n"
+               "SVar:DBMayCast:DB$ Play | Defined$ Remembered | ForgetRemembered$ True | WithoutManaCost$ True | "
+               "ValidSA$ Spell | Optional$ True | ConditionDefined$ Remembered | ConditionPresent$ Card.nonLand | "
+               "ConditionCompare$ EQ1 | ConditionCheckSVar$ X | ConditionSVarCompare$ GTY | SubAbility$ DBChangeZone\n"
+               "SVar:DBChangeZone:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | "
+               "NoShuffle$ True | ForgetChanged$ True\n"
+               "SVar:X:TriggeredCard$CardManaCost\nSVar:Y:Remembered$CardManaCost\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy",
-          "Test Peek Remember", "Test Big", "Forest", "Test Rashmi"}) {
+    for (const char *name : {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy",
+                             "Test Peek Remember", "Test Big", "Forest", "Test Rashmi"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -468,7 +466,6 @@ TEST_F(PeekRevealTest, NoPeekStillRemembersTheLookedAtCards)
 }
 
 } // namespace
-
 
 TEST_F(PeekRevealTest, RashmiPlayGateComparingManaValuesIsSupported)
 {

@@ -386,7 +386,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!((rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i))) ||
               (rules::readsChosenCard(link) && lookOrChoice) ||
               // A gate on the remembered cards reads the same after a look: the card stays in its zone (CR 701.20).
-              (lookOrChoice && link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered")))) {
+              (lookOrChoice &&
+               link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered")))) {
             writes.add(links.at(i));
         }
     }

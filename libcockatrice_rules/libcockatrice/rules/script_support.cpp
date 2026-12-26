@@ -5472,7 +5472,8 @@ void checkChain(const CardFace &face,
         }
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
-                return onlyLooksEarlier || text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
+                return onlyLooksEarlier || text.isEmpty() || isInteger(text) ||
+                       text.startsWith(QLatin1String("Number$")) ||
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
