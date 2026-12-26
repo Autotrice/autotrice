@@ -3020,7 +3020,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
             }
         }
         {
-            const Server_Game::DestroyScope destroying(game, step.destroyed);
+            const Server_Game::DestroyScope destroying(game, step.destroyed, step.causerId);
             if (effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), step.destination, step.x) !=
                 Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
@@ -9510,6 +9510,7 @@ QString runResolveSegment(SegmentContext &seg,
                     redirected.redirector = verdict.redirector;
                     redirected.sacrificed = step.sacrificed;
                     redirected.destroyed = step.destroyed;
+                    redirected.causerId = step.causerId;
                     redirected.exploiter = step.exploiter;
                     it = redirectedSteps.insert(key, redirected);
                 } else {
@@ -13034,6 +13035,7 @@ QString runResolveSegment(SegmentContext &seg,
             const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = true; // #2269: DestroyAll destroys
+            step.causerId = caster ? caster->getPlayerId() : -1;
             // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
             const bool rememberDestroyed =
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True") ||
@@ -13218,6 +13220,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = api == QLatin1String("Destroy"); // #2269
+            step.causerId = caster ? caster->getPlayerId() : -1;
             if (api == QLatin1String("ChangeZone")) {
                 step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
                 if (step.destination.isEmpty()) {
