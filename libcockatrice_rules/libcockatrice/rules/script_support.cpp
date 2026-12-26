@@ -1753,6 +1753,10 @@ static bool branchGuardable(const CardFace &face,
         return false;
     }
     for (const ScriptAbility &link : plan.links) {
+        // A second gate on the arm can't be measured again when the step runs (no half-measured AND).
+        if (BranchPlan::hasArmGate(link)) {
+            return false;
+        }
         // T8-384: a neutral link (Cleanup) plans nothing; a registered family's link is wrapped by the guard like the
         // built-in forms (the server's canGuardArm), unless it asks or takes a target of its own.
         const bool handlerArm = EffectRegistry::instance().find(link.api) && !link.has(QStringLiteral("ValidTgts")) &&
@@ -7842,6 +7846,19 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QString &numberChooser,
                                            bool lateStore)
 {
+    // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with
+    // the link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
+    if (BranchPlan::hasArmGate(withUnless)) {
+        QStringList both = checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars,
+                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore);
+        ScriptAbility own = BranchPlan::armGateAsPlain(withUnless);
+        own.params.removeIf(
+            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("BranchSideDescription"); });
+        both.append(checkAbilityLinkInChain(own, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget,
+                                            numberChooser, lateStore));
+        both.removeDuplicates();
+        return both;
+    }
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
     const QMap<QString, QString> *svars = faceSvars ? &rolledSvars : nullptr;

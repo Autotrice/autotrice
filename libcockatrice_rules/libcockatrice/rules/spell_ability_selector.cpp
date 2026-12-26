@@ -161,6 +161,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.foretell = true;
                 } else if (p == QLatin1String("Plotting")) {
                     term.plotting = true;
+                } else if (p == QLatin1String("Unlock")) {
+                    term.unlock = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -327,6 +329,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
                 result = both(result,
                               facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
+            }
+            if (term.unlock) {
+                // `Static.Unlock`: only unlocking a Room door as a special action is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Unlock ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

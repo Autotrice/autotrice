@@ -904,7 +904,9 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // mana.condition below, which the server checks on activation. SorcerySpeed$ and ActivationPhases$ are not
     // listed either: they are read below (MANA-ACTIVATION-GATES) and the server enforces them at the tap.
     // InstantSpeed$ only widens timing, and the server has no priority model to enforce it against.
-    static const QStringList vetoed = {QStringLiteral("Activator")};
+    // TriggersWhenSpent$: the "when this mana is spent" trigger (CR 106.6) is not implemented, so the mana would be
+    // added without it; refuse as `param:Mana.TriggersWhenSpent`.
+    static const QStringList vetoed = {QStringLiteral("Activator"), QStringLiteral("TriggersWhenSpent")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs

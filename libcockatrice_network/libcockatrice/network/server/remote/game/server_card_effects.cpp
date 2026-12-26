@@ -9756,6 +9756,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!plan.deferred) {
             continue;
         }
+        if (plan.fromNoted) {
+            // Spliced in the planning loop, where the earlier Bookkeeping notes are planned; the pass chain is judged
+            // here once, as for the other deferred loops.
+            for (const rules::ScriptAbility &eachLink : plan.instantiate(-1, std::function<int(const QString &)>())) {
+                const QStringList reasons =
+                    rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
+                if (!reasons.isEmpty()) {
+                    gaplog::recordGaps(game, reasons, card->getName(), QStringLiteral("SP"), eachLink.api,
+                                       QStringLiteral("resolve"));
+                    return QStringLiteral("part of this repeated effect isn't automated (%1); resolve it by hand")
+                        .arg(reasons.first());
+                }
+            }
+            continue;
+        }
         if (plan.fromChosen || plan.fromImprinted) {
             continue; // spliced in the planning loop, where the earlier ChooseCard has planned its picks
         }
@@ -12329,6 +12344,70 @@ QString runResolveSegment(SegmentContext &seg,
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
         }
+        if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach") &&
+            rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars).fromNoted) {
+            // NOTED-LOOP: `RepeatPlayers$ Player.NotedFor<name>` was left as a marker; the Bookkeeping links (and the
+            // GenericChoice branches spliced before this point) that noted the players are planned now, so the
+            // planned notes are read: one pass per noted player, in turn order. Nobody noted: no pass, and the
+            // marker's own SubAbility still runs.
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars);
+            const rules::PlayerSpec notedSpec = rules::PlayerSpec::parse(plan.playersForm);
+            QSet<int> notedIds = remembered.notedPlanned.contains(notedSpec.notedName)
+                                     ? remembered.notedPlanned.value(notedSpec.notedName)
+                                     : game->notedPlayers(notedSpec.notedName);
+            QList<Server_Player *> named;
+            for (Server_Player *p : players) {
+                if (notedIds.contains(p->getPlayerId()) && !p->getConceded()) {
+                    named.append(p);
+                }
+            }
+            if (!plan.startingWith.isEmpty()) {
+                named =
+                    effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
+            }
+            if (!plan.amounts.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                  QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.noted-amount"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this repeats an effect with a per-player count, which the server can't plan "
+                                      "yet; resolve it by hand");
+            }
+            QList<rules::ScriptAbility> spliced;
+            QList<int> passOf;
+            QList<Server_Player *> passPlayers;
+            for (Server_Player *p : named) {
+                for (const rules::ScriptAbility &eachLink :
+                     plan.instantiate(p->getPlayerId(), std::function<int(const QString &)>())) {
+                    spliced.append(eachLink);
+                    passOf.append(int(passPlayers.size()));
+                }
+                passPlayers.append(p);
+            }
+            if (spliced.size() > 64) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                  QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.too-many"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this repeats too many effects to plan; resolve it by hand");
+            }
+            int group = 0;
+            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+                group = qMax(group, it.value().first + 1);
+            }
+            for (auto it = seg.repeatPassPlayers.cbegin(); it != seg.repeatPassPlayers.cend(); ++it) {
+                group = qMax(group, it.key() + 1);
+            }
+            for (auto it = seg.repeatPassCards.cbegin(); it != seg.repeatPassCards.cend(); ++it) {
+                group = qMax(group, it.key() + 1);
+            }
+            if (!spliced.isEmpty()) {
+                seg.repeatPassPlayers[group] = passPlayers;
+            } else {
+                choiceResolvedToNoOp = true;
+            }
+            spliceAt(linkIndex, spliced, &passOf, group);
+            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
+            continue;
+        }
         if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach")) {
             // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered | ChosenCard` was
             // left as a marker (see the splice before planning). The cards the earlier links remembered or chose are
@@ -13460,6 +13539,22 @@ QString runResolveSegment(SegmentContext &seg,
                 gate->reader = guardedeffect::checkSvarReader(probe, handlerContext);
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
+        }
+        // t8-1006: a Branch arm link's own gate (kept under hidden keys beside the Branch's) must hold too (CR 608.2c).
+        if (rules::BranchPlan::hasArmGate(link)) {
+            const rules::ScriptAbility own = rules::BranchPlan::armGateAsPlain(link);
+            int ownLeft = 0;
+            if (!guardedeffect::conditionAmount(own, handlerContext, &ownLeft)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            const std::optional<bool> ownHolds = guardedeffect::svarGateResult(own, ownLeft, handlerContext);
+            if (!ownHolds) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+            }
+            if (!*ownHolds) {
+                ++supportedEffects;
+                continue;
+            }
         }
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
             int left = 0;
