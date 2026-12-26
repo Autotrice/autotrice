@@ -342,6 +342,16 @@ TEST_F(DicePtExchangeTest, AnotherDiceChangerLeavesTheRollsByHand)
     EXPECT_NE(whacker->getPT(), QStringLiteral("4/2"));
 }
 
+TEST_F(DicePtExchangeTest, AnOpponentsDiceChangerDoesNotBlockTheRolls)
+{
+    startGame();
+    put(players[1], "Test Swapper");
+    testRng.queue = {4, 2};
+    Server_Card *whacker = play(players[0], "Test Whacker");
+    ASSERT_NE(whacker, nullptr);
+    EXPECT_EQ(whacker->getPT(), QStringLiteral("4/2"));
+}
+
 TEST_F(DicePtExchangeTest, AFaceWithAnOddRollChainStaysUncovered)
 {
     const rules::CardScript script = rules::CardScript::parse(

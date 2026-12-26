@@ -90,9 +90,14 @@ void applyEtbRollPt(Server_Game *game,
             if (other == card || enteringSet.contains(other) || other->getFaceDown() || !serverrules::exists(other)) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, other);
-            for (const rules::ScriptAbility &line : printed ? printed->replacements : QList<rules::ScriptAbility>()) {
+            const rules::CardFace *current = serverrules::faceOf(library, other);
+            for (const rules::ScriptAbility &line : current ? current->replacements : QList<rules::ScriptAbility>()) {
                 if (line.api != QLatin1String("RollDice")) {
+                    continue;
+                }
+                // `ValidPlayer$ You` only changes its own controller's rolls (CR 614.1).
+                if (holder != controller &&
+                    line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You")) {
                     continue;
                 }
                 gaplog::recordGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
