@@ -4434,6 +4434,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return each.api == QLatin1String("ChooseNumber");
         }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+        if (!state.lateUnlessAllowed) {
+            // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads
+            // the SVar its store writes in the same plan).
+            judgedLink.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
+        }
     }
     const QStringList linkCheck =
         rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
@@ -4887,6 +4892,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 for (rules::ScriptAbility each_link : plan.instantiate(p->getPlayerId(), stat)) {
                     if (plan.amountFromVotes) {
                         each_link = voteexpand::withVotes(each_link, playerVoteCounts.value(p->getPlayerId()));
+                    }
+                    if (each_link.has(QStringLiteral("UnlessCost")) &&
+                        rules::UnlessSpec::parse(each_link, &expandedSvars).readsChosenNumber) {
+                        // t8-796c: the chain walk judged this pass body (its picker is the payer), so a late unless
+                        // in it may sit on a store link too.
+                        each_link.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
                     }
                     expandLink(state, each_link, depth + 1);
                     if (halted) {
@@ -10767,7 +10778,9 @@ QString runResolveSegment(SegmentContext &seg,
             // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
             // reaches the same ones.
             rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__UnlessLate"); });
+            lateLink.params.removeIf([](const auto &pair) {
+                return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
+            });
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
