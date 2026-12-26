@@ -312,6 +312,22 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
+    // PLAYER-HAND-KEYWORD: `Affected$ You | AddKeyword$ PayLifeInsteadOf:B` (K'rrik): the keyword is shown and the
+    // players apply the alternative payment by hand, the way a granted copy on a card is (keyword_grant.cpp). `You`
+    // is a player, not a card selector, so it is not a `valid:` reason.
+    // Every '&'-separated keyword must be a PayLifeInsteadOf:<mana>; the host zone is the battlefield or command zone
+    // and a gate must be measurable, as PlayerKeywordStatic::parse requires.
+    bool handKeywordsOk = true;
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        handKeywordsOk = handKeywordsOk && keyword.startsWith(QLatin1String("PayLifeInsteadOf:")) &&
+                         !keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty();
+    }
+    const QString handZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    const bool youHandKeyword =
+        !youKeyword && ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") && handKeywordsOk &&
+        (handZone == QLatin1String("Battlefield") || handZone == QLatin1String("Command")) && conditionOk &&
+        !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
     // PLAYER-KEYWORD-MIXED: `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
     // permanents; KeywordGrant judges those, so the Affected$ check below sees only the permanent parts.
     const QString affectedParam = ability.param(QStringLiteral("Affected")).trimmed();
@@ -336,6 +352,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
              value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
             continue;
+        }
+        if (youHandKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
+                               key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
+            continue; // the players apply the payment by hand
         }
         if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                            key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
