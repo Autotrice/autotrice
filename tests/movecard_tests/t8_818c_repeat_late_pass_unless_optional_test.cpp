@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -513,9 +514,23 @@ TEST_F(T818cFixture, PayingInsideADieResultBranchRepeatsThePassAndUndoes)
     EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3);
 }
 
-// #4002: the question came before the first look, and every later look showed the same cards. Refused, so it is by
-// hand: nothing is asked, paid, shown or moved, and there is nothing to undo.
-TEST_F(T818cFixture, ALookBetweenPaymentsIsLeftToThePlayer)
+/// The options of the prompt in @p ges as its responder gets it, or as everyone else does with @p toOthers; -1 without
+/// one.
+int optionsShown(const GameEventStorage &ges, bool toOthers)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext).prompt().options_size();
+        }
+    }
+    return -1;
+}
+
+// #4002: the payment was asked before the first look, and every later look showed the same cards. Now the first look
+// runs and the loop is left to the players: nothing is asked, paid or moved by it.
+TEST_F(T818cFixture, ALookBetweenPaymentsIsLeftToThePlayerAfterTheFirstLook)
 {
     startGame();
     Server_Player *p = players[0];
@@ -523,13 +538,35 @@ TEST_F(T818cFixture, ALookBetweenPaymentsIsLeftToThePlayer)
     ASSERT_NE(spell, nullptr);
     const QList<Server_Card *> library = zone(p, ZoneNames::DECK)->getCards();
     GameEventStorage ges;
-    EXPECT_NE(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const PendingResolve *look = game->getPendingResolve();
+    ASSERT_NE(look, nullptr);
+    EXPECT_EQ(look->spec.kind, PromptSpec::PickCards); // the look itself, not "pay 1 life?"
+    EXPECT_EQ(look->spec.max, 0);
+    EXPECT_EQ(optionsShown(ges, false), 2);
+    EXPECT_LE(optionsShown(ges, true), 0); // nobody else sees a card
+
+    Command_PromptResponse seen;
+    seen.set_prompt_id(look->promptId);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(p->cmdPromptResponse(seen, rc, done), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    int partial = 0;
+    for (const auto *item : done.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        partial +=
+            event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED;
+    }
+    EXPECT_EQ(partial, 1); // "finish by hand"
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards(), library);
-    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+
     GameEventStorage undoEvents;
-    EXPECT_EQ(undoResolve(p, undoEvents), Response::RespContextError);
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards(), library);
 }
@@ -556,7 +593,7 @@ TEST(T818cLatePassSupport, UnlessOrOptionalLinkInACoinPassRaisesNoSplicedPassRea
     EXPECT_FALSE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 
-/// The reasons that keep Lim-Dul's Vault by hand; the same links without the look are not refused for it.
+/// The reason that keeps the loop of Lim-Dul's Vault by hand; the loops without a look are not refused for it.
 TEST(T818cLatePassSupport, ALookInAPassThatAsksIsRefused)
 {
     const QString look = QStringLiteral("repeat:late-pass:PeekAndReveal");
