@@ -16711,6 +16711,14 @@ QString runResolveSegment(SegmentContext &seg,
                 step.tokenGainedTriggers = gainedTriggers;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
+                    int groupCount = 0;
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        groupCount += made.second;
+                    }
+                    remembered.tokenGroupCounts.insert(step.tokenGroup, groupCount);
+                    if (perOwnerPlan.counterAmount > 0 && !perOwnerPlan.counterType.isEmpty()) {
+                        remembered.tokenGroupsWithCounters.insert(step.tokenGroup);
+                    }
                 }
                 step.tapped = perOwnerPlan.tapped;
                 // Rule 506.3a: only creatures can attack. After replacements the tokens may be noncreature (Flitwing's

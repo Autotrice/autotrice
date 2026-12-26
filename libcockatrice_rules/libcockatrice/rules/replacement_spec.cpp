@@ -931,6 +931,43 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // "As this enters, choose an opponent" (Canker Abomination): the controller picks a player the permanent keeps,
+    // then `PutCounter | ETB$ True` counts what that player controls. Any other follow-up stays manual.
+    if (body.api == QLatin1String("ChoosePlayer") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        static const QSet<QString> playerKeys = {"Defined", "Choices", "AILogic", "SubAbility", "SpellDescription"};
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        if (!onlyKeys(body, playerKeys) ||
+            body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
+            body.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
+            out.reasons.append(QStringLiteral("etbchoose:player"));
+            return true;
+        }
+        out.choosePlayer = true;
+        const QString next = body.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        static const QSet<QString> putKeys = {"Defined", "ETB", "CounterType", "CounterNum"};
+        const ScriptAbility put = ScriptAbility::parse(face.svars.value(next));
+        const QString amount = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+            !onlyKeys(put, putKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            put.param(QStringLiteral("CounterType")).trimmed().isEmpty() ||
+            !amount.startsWith(QLatin1String("Count$Valid ")) ||
+            !ValidSelector::parse(amount.mid(QStringLiteral("Count$Valid ").size())).isSupported()) {
+            out.reasons.append(QStringLiteral("etbchoose:subability"));
+            return true;
+        }
+        out.chooseCounterType = put.param(QStringLiteral("CounterType")).trimmed();
+        out.chooseCounterAmount = amount;
+        return true;
+    }
+
     // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
     if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
         QSet<QString> keys = commonKeys;
