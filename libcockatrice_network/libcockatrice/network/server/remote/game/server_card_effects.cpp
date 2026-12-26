@@ -10035,7 +10035,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // A player's pass: `Defined$ Remembered` names that player, as it does in a loop over players.
                 for (rules::ScriptAbility &passLink : passLinks) {
                     for (auto &pair : passLink.params) {
-                        if (pair.first == QLatin1String("Defined") && pair.second.trimmed() == QLatin1String("Remembered")) {
+                        if (pair.first == QLatin1String("Defined") &&
+                            pair.second.trimmed() == QLatin1String("Remembered")) {
                             pair.second = QStringLiteral("%1:%2")
                                               .arg(QLatin1String(rules::kRememberedPlayer))
                                               .arg(eachController->getPlayerId());

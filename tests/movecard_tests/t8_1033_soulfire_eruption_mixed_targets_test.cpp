@@ -1,13 +1,14 @@
 /** @file t8_1033_soulfire_eruption_mixed_targets_test.cpp
- *  @brief t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar TargetMax: t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar TargetMax
- *         Uses made-up scripts only.
+ *  @brief t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar
+ * TargetMax: t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar
+ * TargetMax Uses made-up scripts only.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_counter.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -22,10 +23,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -158,7 +159,7 @@ protected:
         // exiles as "exiled with" the spell, so that Effect still stays manual (second seam, not widened here).
         QString soulfire = realScript("s/soulfire_eruption.txt");
         soulfire.replace("ImprintRevealed$ True", "Imprint$ True");
-        soulfire.replace(" | SubAbility$ DBEffect", ""); 
+        soulfire.replace(" | SubAbility$ DBEffect", "");
         server.library.addScript("soulfire", soulfire);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -287,7 +288,8 @@ protected:
             if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext) &&
                 item->getGameEvent().GetExtension(Event_GameLogNotice::ext).notice_type() ==
                     Event_GameLogNotice::RESOLVE_REFUSED) {
-                ADD_FAILURE() << "notice: " << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).DebugString();
+                ADD_FAILURE() << "notice: "
+                              << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).DebugString();
             }
         }
         return code == Response::RespOk;
@@ -328,7 +330,6 @@ TEST(T81033SoulfireEruptionSupport, UnreadableTargetMaxStaysRefused)
     ASSERT_FALSE(reasons.isEmpty());
     EXPECT_TRUE(reasons.join(",").contains("TargetMax")) << reasons.join(",").toStdString();
 }
-
 
 int manaValue(const Server_Card *card)
 {
