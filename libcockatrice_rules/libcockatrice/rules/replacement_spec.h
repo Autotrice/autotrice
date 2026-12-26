@@ -1077,9 +1077,10 @@ struct ReplacementSpec
     /// server can judge (Arlinn's `Creature.YouCtrl`).
     struct RememberedCounters
     {
-        ValidSelector validCard;     ///< the entering card must match (empty when the subject is only `.IsRemembered`)
-        bool needsRemembered = true; ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
-        bool effectSource = false;   ///< the subject was `Card.EffectSource`: the card is the Effect's source card
+        ValidSelector validCard;      ///< the entering card must match (empty when the subject is only `.IsRemembered`)
+        bool needsRemembered = true;  ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
+        bool effectSource = false;    ///< the subject was `Card.EffectSource`: the card is the Effect's source card
+        bool battlefieldHeld = false; ///< `ActiveZones$ Battlefield`: a permanent's line about other entering cards
         bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
         int counterNum = 0;          ///< literal `CounterNum$`
