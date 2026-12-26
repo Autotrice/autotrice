@@ -262,16 +262,28 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
     }
+    // CR 101.4: players asked in turn order starting with the active player (APNAP), not seat order.
+    const auto apnapDefined = [&](const QString &spec) {
+        const QList<Server_Player *> group = definedPlayers(spec);
+        Server_Player *active = nullptr;
+        for (Server_Player *candidate : serverrules::livePlayers(handlerContext.game)) {
+            if (candidate->getPlayerId() == handlerContext.game->getActivePlayer()) {
+                active = candidate;
+            }
+        }
+        return (active && group.size() > 1) ? effectsupport::inTurnOrderFrom(handlerContext.game, group, active, false)
+                                            : group;
+    };
     QList<Server_Player *> affected = picksSources                  ? QList<Server_Player *>{caster}
                                       : !namedControllers.isEmpty() ? namedControllers
                                       : sacSelf                     ? QList<Server_Player *>{caster}
                                       : targeted                    ? targetedAffected
                                       : readsOwnTarget              ? definedTargeted
-                                                                    : definedPlayers(defined);
+                                                                    : apnapDefined(defined);
     if (targetChooses) {
         // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
         // chooses from that player's revealed hand, so the target is not the discarder.
-        const QList<Server_Player *> definedOnes = definedPlayers(defined);
+        const QList<Server_Player *> definedOnes = apnapDefined(defined);
         if (!definedOnes.isEmpty()) {
             affected = definedOnes;
         }

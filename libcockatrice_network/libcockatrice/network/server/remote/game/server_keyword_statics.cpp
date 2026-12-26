@@ -406,7 +406,8 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::ValidSelector &restrictions,
                                 const Server_Player *you,
                                 const Server_Card *source,
-                                const QString &keyword)
+                                const QString &keyword,
+                                const QList<Server_Card *> *remembered)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
     bool unknown = false;
@@ -418,7 +419,10 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                    : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
                                    : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
                                    : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
-                                                                            : nullptr;
+                                   // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the
+                                   // restriction names one card (the triggering one or a remembered one).
+                                   : zoneWord == QLatin1String("Library") ? ZoneNames::DECK
+                                                                          : nullptr;
             if (!zoneName) {
                 unknown = true; // a zone the server doesn't read
                 continue;
@@ -428,10 +432,6 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || !serverrules::exists(card)) {
-                    unknown = true;
-                    continue;
-                }
                 const bool mine = zone->getPlayer() == you;
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
                                                               source && source->getParentCard() == card, source);
@@ -440,8 +440,17 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
                 }
+                if (remembered) {
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = remembered->contains(const_cast<Server_Card *>(card));
+                }
                 const rules::Match match = restrictions.matches(facts);
                 if (match == rules::Match::No) {
+                    continue;
+                }
+                // A face-down or phased-out card is judged only when the restriction might pick it.
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    unknown = true;
                     continue;
                 }
                 const AbilityLoss loss = abilityLossOf(game, library, card);

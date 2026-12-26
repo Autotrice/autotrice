@@ -185,7 +185,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser"}},
+          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
+          // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
+          "RemovePhase"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -1623,6 +1625,17 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
         }
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
+        // Branch arm can send the remembered cards to hand or the library bottom
+        if (link.api == QLatin1String("ChangeZoneAll") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+            // Ordered library placement asks the owner to order the cards while planning: only a random or shuffled
+            // one asks nobody.
+            const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
+            const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
+                                   link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+        }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
                link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") &&
@@ -2311,6 +2324,24 @@ void checkParams(const ScriptAbility &ability,
                  bool hasTarget = false,
                  bool loneParentTarget = false)
 {
+    if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("RemovePhase"))) {
+        // RemovePhase$ End of Turn: the counters this put gives come off at the next end step (an end-step duty on
+        // each target). Only a targeted put of +1/+1 or -1/-1 counters is run that way; Cleanup (after the end step,
+        // so a spell cast in the end step would be run wrongly) and every other shape stay manual.
+        const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+        for (const char *other : {"Defined", "Choices", "Subtract", "UpTo", "Placer", "CounterNumPerDefined",
+                                  "CounterTypes", "CounterTypePerDefined", "ValidCards"}) {
+            if (ability.has(QString::fromLatin1(other))) {
+                reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+                break;
+            }
+        }
+        if (ability.param(QStringLiteral("RemovePhase")).trimmed() != QLatin1String("End of Turn") ||
+            !ability.has(QStringLiteral("ValidTgts")) ||
+            (kind != QLatin1String("P1P1") && kind != QLatin1String("M1M1"))) {
+            reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+        }
+    }
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
@@ -3649,9 +3680,15 @@ void checkParams(const ScriptAbility &ability,
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
             // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            // Over the library the look has already shown the cards by then, so it is refused up front.
+            const bool readsLibrary = SharedKeywordSpec::parse(ability).zones.contains(QStringLiteral("Library"));
             for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
                 const QString name = part.trimmed();
                 QStringList unsupported;
+                if (readsLibrary && (name == QLatin1String("Protection") || name == QLatin1String("Landwalk"))) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                    continue;
+                }
                 if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
                     pumpKeywords(name, &unsupported).isEmpty()) {
                     reasons.append(QStringLiteral("pump-param:KW.") + name);
@@ -5102,7 +5139,8 @@ void checkChain(const CardFace &face,
             linkReasons.append(QStringLiteral("count:AFLifeLost"));
         }
     }
-    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+    if ((isOptionalRepeat(ability) || passAsks(ability, face.svars)) &&
+        (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
         linkReasons.append(QStringLiteral("repeat:optional-no-pause"));

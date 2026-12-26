@@ -2585,8 +2585,16 @@ public:
             !ctx.targeted && spec.defined == QLatin1String("Self") && spec.transformed &&
             origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE) &&
             !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty();
+        // t8-800: remembered Curses (a delayed trigger's cards) return from a graveyard attached to the caster
+        // (`AttachedToPlayer$ You`, Lynde): planCards checks each can enchant a player.
+        const bool attachedRememberedToYou = !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
+                                             spec.attachedToPlayer == QLatin1String("You") && !spec.transformed &&
+                                             origin == QLatin1String(ZoneNames::GRAVE) &&
+                                             destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown &&
+                                             !spec.attacking && !spec.imprint && !spec.shuffle &&
+                                             spec.staticEffect.isEmpty() && !spec.tapped && !spec.gainControl;
         if (!attachedSearch && !attachedSelfReturn && !attachedTargetedReturn && !attachedRememberedTransform &&
-            !attachedTriggeredTransform && !attachedSelfTransform &&
+            !attachedTriggeredTransform && !attachedSelfTransform && !attachedRememberedToYou &&
             (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -5656,6 +5664,8 @@ private:
         } else if (!spec.attachedToPlayer.isEmpty()) {
             if (spec.attachedToPlayer == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
                 attachPlayer = ctx.parentTargets.first().player;
+            } else if (spec.attachedToPlayer == QLatin1String("You") && !spec.transformed) {
+                attachPlayer = ctx.caster; // t8-800: the controller of the (delayed) ability
             }
             if (!attachPlayer || attachPlayer->getConceded()) {
                 return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
@@ -5748,6 +5758,24 @@ private:
                                 .arg(nameOf(card));
                         }
                     }
+                }
+            }
+            if (attachPlayer && !spec.transformed) {
+                // t8-800: the card itself must be an Aura that enchants a player (a Curse), or it would enter
+                // attached to somebody it can't enchant.
+                const auto lookup = ctx.library->find(card->getName());
+                const rules::CardFace *face =
+                    lookup && !lookup.script->faces.isEmpty() ? &lookup.script->faces[0] : nullptr;
+                if (!face || !hasTypeWord(face, QStringLiteral("Aura"))) {
+                    return QStringLiteral("%1 is not an Aura, so it can't enter attached to a player; resolve it by "
+                                          "hand")
+                        .arg(nameOf(card));
+                }
+                const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
+                if (attach.enchants.size() != 1 || !attach.enchants.first().playerTarget ||
+                    !attach.enchants.first().isSupported()) {
+                    return QStringLiteral("the server can't tell that %1 can enchant a player; attach it by hand")
+                        .arg(nameOf(card));
                 }
             }
             if (destination == QLatin1String(ZoneNames::TABLE) && !spec.transformed) {
@@ -6105,6 +6133,11 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
     // The first check the server can't answer. A later check that surely forbids the host wins over it.
     QString uncertain;
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
+    // t8-411: an `Event$ Attached` colour choice (Sanctuary Blade) is made by the attach handler, which this path
+    // doesn't go through, so the card would enter attached with no colour: attach it by hand.
+    if (face && !rules::ReplacementSpec::attachedChooseColorSvar(*face).isEmpty()) {
+        return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand").arg(nameOf(card));
+    }
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;

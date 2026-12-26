@@ -161,7 +161,8 @@ struct EndStepDuty
         Exile,
         Sacrifice,
         Destroy,
-        ReturnToHand
+        ReturnToHand,
+        RemoveCounters ///< RemovePhase$ counters come off; the permanent stays
     };
     What what() const;
     /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or an upkeep (anyone's, or the
@@ -1497,7 +1498,7 @@ public:
     /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
     /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
-    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
+    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack, GameEventStorage &ges);
     /// Undo: a buff that ended runs again, in the order the buffs were made.
     void putEotBuffBack(const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt

@@ -5038,7 +5038,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
         }
     }
-    game->restoreEndedEffects(record, nullptr);
+    game->restoreEndedEffects(record, nullptr, ges);
     // Creatures that died come back into the combat where they were.
     if (advance) {
         combatadvance::putDiedBack(game, *advance, restored, ges);
