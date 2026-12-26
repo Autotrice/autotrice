@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -333,6 +334,33 @@ TEST_F(PilesOverValidCardsTest, StoreSvarTargetIsReadByTheUnlessPayerAndTheSubLi
     reply(players[1], {1}, e1); // does not pay
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life - 4);
+}
+
+TEST_F(PilesOverValidCardsTest, StoreSvarPaidUnlessCostStillLeavesTheTargetForTheSubLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer arc(0);
+    GameEventStorage aes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arc, aes), Response::RespOk);
+    const int life = players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    const int red = ManaTapper::counterIdFor(players[1], QLatin1Char('R'));
+    EXPECT_TRUE(players[1]->getCounters().value(red)->setCount(2));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId()) << "the targeted player is the payer";
+    GameEventStorage e1;
+    reply(players[1], {0}, e1); // pays {2}
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life - 2);
 }
 
 } // namespace
