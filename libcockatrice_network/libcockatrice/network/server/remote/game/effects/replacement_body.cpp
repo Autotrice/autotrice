@@ -1769,8 +1769,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                         request, link.api,
                         QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
                 }
+                // "If you can't, you lose the game" is not optional: the loss concedes the player unasked.
+                EffectPlanContext gatedCtx = ctx;
+                gatedCtx.mandatoryGameLoss = !move;
                 EffectPlan plan;
-                if (const QString reason = handler->plan(bare, ctx, plan); !reason.isEmpty()) {
+                if (const QString reason = handler->plan(bare, gatedCtx, plan); !reason.isEmpty()) {
                     return refuse(request, link.api, reason);
                 }
                 if (plan.placesSpell) {

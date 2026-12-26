@@ -344,6 +344,9 @@ struct EffectPlanContext
     /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
     /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
     int promptResponderId = -1;
+    /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
+    /// says "if you can't, you lose the game": declining isn't allowed).
+    bool mandatoryGameLoss = false;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

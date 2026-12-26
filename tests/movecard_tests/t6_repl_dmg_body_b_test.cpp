@@ -464,10 +464,20 @@ TEST_F(DamageBodyChainTest, LichWithTooFewCardsLosesTheGame)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(lifeOf(players[1]), life1); // the damage is still replaced
     EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1) << "nothing is exiled when the graveyard is too small";
-    EXPECT_TRUE(anyPrompt(ges)) << "the loss is offered";
+    // "If you can't, you lose the game": the loss is not offered, so it cannot be declined.
+    EXPECT_FALSE(anyPrompt(ges)) << "the loss is mandatory, not offered";
+    bool lossNotice = false;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext) &&
+            item->getGameEvent().GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::GAME_END_EFFECT) {
+            lossNotice = true;
+        }
+    }
+    EXPECT_TRUE(lossNotice) << "the holder is told they lose the game";
 }
 
-TEST_F(DamageBodyChainTest, LichInCombatWithTooFewCardsLeavesTheDamageToBeSentByHand)
+TEST_F(DamageBodyChainTest, LichInCombatWithTooFewCardsReplacesTheDamageAndTheLossNeedsNoAnswer)
 {
     startGame();
     put(players[1], "Test Lich");
@@ -475,6 +485,8 @@ TEST_F(DamageBodyChainTest, LichInCombatWithTooFewCardsLeavesTheDamageToBeSentBy
     bear->setPT("2/2");
     const int life1 = lifeOf(players[1]);
     GameEventStorage ges;
-    EXPECT_NE(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    // The loss is mandatory, so combat needs no answer to a concede offer.
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(lifeOf(players[1]), life1);
+    EXPECT_FALSE(anyPrompt(ges));
 }
