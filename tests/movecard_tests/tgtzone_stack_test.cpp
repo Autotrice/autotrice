@@ -1053,11 +1053,11 @@ TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | "
                                                     "TargetMin$ 0 | TargetMax$ 2")),
               QStringList{});
-    // Still manual: keyword grants that carry a cost, a MakeCard that copies a target's name, a ChooseCard from a zone
-    // its handler does not read, and a TgtZone the shared reader does not know.
+    // Still manual: a granted Eternalize (Embalm and Encore are read since #3758), a MakeCard that copies a target's
+    // name, a ChooseCard from a zone its handler does not read, and a TgtZone the shared reader does not know.
     for (const char *manual : {
              "AB$ Pump | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | "
-             "KW$ Embalm:CardManaCost",
+             "KW$ Eternalize:CardManaCost",
              "DB$ MakeCard | Conjure$ True | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | DefinedName$ Targeted "
              "| Zone$ Graveyard",
              "SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Hand | TargetMin$ 0 | TargetMax$ 2",

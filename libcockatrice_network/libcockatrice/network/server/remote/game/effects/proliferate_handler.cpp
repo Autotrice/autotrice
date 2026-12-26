@@ -19,12 +19,14 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
@@ -248,6 +250,20 @@ public:
             }
             return {};
         }
+        if (ctx.library) {
+            // "If you would proliferate, proliferate twice instead" (Tekuthal): each proliferate runs again.
+            const Server_Card *unknown = nullptr;
+            const int repeat = effectsupport::replacedEventTimes(*ctx.library, ctx.players, ctx.caster,
+                                                                 rules::ReplacementSpec::ProliferateEvent, &unknown);
+            if (unknown) {
+                const QString reason =
+                    QStringLiteral("%1 changes how you proliferate; proliferate by hand").arg(nameOf(unknown));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            times *= repeat;
+        }
         if (times > kMaxRounds) {
             return QStringLiteral("too many times to ask about; proliferate by hand");
         }
@@ -299,7 +315,10 @@ public:
             if (remembers) {
                 ctx.remembered->produced = true;
             }
-            return {}; // nothing has a counter
+            // Nothing has a counter: still a proliferate action per time (CR 701.34), so its triggers fire.
+            out.effects.append(std::make_shared<ProliferateEffect>(QList<ProliferateEffect::Round>(), ctx.caster,
+                                                                   ctx.library, ctx.players, times));
+            return {};
         }
         if (prompt.options.size() > kMaxOptions) {
             return QStringLiteral("too many permanents have counters to list; proliferate by hand");

@@ -422,6 +422,7 @@ bool isTurnControllerCommand(GameCommand::GameCommandType type)
         case GameCommand::UNDO_MANA:
         case GameCommand::PAY_COST:
         case GameCommand::DEAL_COMBAT_DAMAGE:
+        case GameCommand::KEEP_HAND_SIZE: // the cleanup of the controlled turn waits for it (Commander)
             return true;
         default:
             return false;

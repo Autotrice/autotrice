@@ -489,9 +489,13 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 rules::Cost &cost,
                 QString &text,
                 bool &free,
-                int times = 0)
+                int times = 0,
+                bool *unpayable = nullptr)
 {
     free = false;
+    if (unpayable) {
+        *unpayable = false;
+    }
     if (!unless.perCounter.isEmpty() && !unless.hasPart) {
         // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
         free = times <= 0;
@@ -519,21 +523,87 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             free = announced <= 0;
         }
         // t8-318: `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
-        // the card that bears the cost.
+        // the card that bears the cost. t8-321: the chosen card, the remembered card (less {N}) and the triggering
+        // spell are priced the same way, from the card the part's Defined$ word names.
         bool ownManaCost = false;
+        bool namedNothing = false;
         for (const rules::CostPart &each : unless.allParts()) {
-            ownManaCost = ownManaCost || each.kind == QLatin1String("DefinedCost_Self");
-        }
-        if (ownManaCost) {
-            const rules::CardFace *face = ctx.sourcePermanent && ctx.library
-                                              ? serverrules::printedFaceOf(*ctx.library, ctx.sourcePermanent)
-                                              : nullptr;
-            if (!face) {
-                return false; // the card that bears the cost is gone: its mana cost can't be read
+            const std::optional<rules::DefinedCostSource> priced = rules::definedCostSource(each.kind);
+            if (!priced) {
+                continue;
             }
-            for (const rules::ManaShard &shard : rules::ManaCost::parse(face->manaCost).shards) {
+            ownManaCost = true;
+            const Server_Card *priceCard = nullptr;
+            if (priced->defined == QLatin1String("Self")) {
+                priceCard = ctx.sourcePermanent;
+            } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
+                priceCard = ctx.triggeredSpell;
+            } else if (ctx.library && ctx.remembered) {
+                // The one card an earlier link chose or remembered. The link is planned late (`__UnlessLate`), once
+                // those links are, so the card is known here. Several can't be priced as one cost; none leaves nothing
+                // for the effect to act on, so nothing is owed.
+                QList<EffectTarget> named;
+                const QString refusal =
+                    definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(priced->defined), ctx, named);
+                if (!refusal.isEmpty() || named.size() > 1) {
+                    return false;
+                }
+                if (named.isEmpty()) {
+                    namedNothing = true;
+                    continue;
+                }
+                priceCard = named.first().card;
+            }
+            if (priceCard && priceCard->getFaceDown() && unpayable) {
+                // CR 708.2a / 118.6: a face-down object has no mana cost, so it can't be paid, and its hidden face
+                // is not read.
+                *unpayable = true;
+                return true;
+            }
+            const rules::CardFace *face =
+                priceCard && ctx.library ? serverrules::printedFaceOf(*ctx.library, priceCard) : nullptr;
+            if (!face) {
+                return false; // the card that prices the cost is gone or not one card: it can't be read
+            }
+            const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
+            if ((printed.noCost || printed.isEmpty()) && unpayable) {
+                // CR 118.6: a card with no mana cost has no cost to pay, so the payer can't pay: it counts as declined.
+                *unpayable = true;
+                return true;
+            }
+            int reduce = priced->reduce;
+            for (rules::ManaShard shard : printed.shards) {
+                if (shard.kind == rules::ManaShard::X) {
+                    // CR 107.3a / 202.3e: an X shard counts 0 off the stack or battlefield, but a spell on the stack
+                    // counts the X its caster chose.
+                    int x = 0;
+                    if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
+                        x = priceCard->getXPaid();
+                        if (x < 0) {
+                            return false; // no X was chosen for it: what is owed can't be read
+                        }
+                    }
+                    if (x <= 0) {
+                        continue;
+                    }
+                    shard.kind = rules::ManaShard::Generic;
+                    shard.generic = x;
+                    shard.text = QString::number(x);
+                }
+                if (shard.kind == rules::ManaShard::Generic && reduce > 0) {
+                    const int taken = qMin(reduce, shard.generic);
+                    reduce -= taken;
+                    shard.generic -= taken;
+                    shard.text = QString::number(shard.generic);
+                    if (shard.generic <= 0) {
+                        continue;
+                    }
+                }
                 cost.mana.shards.append(shard);
             }
+        }
+        if (namedNothing && cost.mana.shards.isEmpty() && !unless.hasMana) {
+            free = true; // the card the cost prices is not there: the effect has nothing to act on, nothing is owed
         }
         text = literalText;
         if (unless.hasPart) {
@@ -565,7 +635,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
 bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
 {
     for (const rules::CostPart &each : unless.allParts()) {
-        if (each.kind == QLatin1String("DefinedCost_Self")) {
+        if (rules::definedCostSource(each.kind)) {
             return true;
         }
     }
@@ -3020,7 +3090,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
             }
         }
         {
-            const Server_Game::DestroyScope destroying(game, step.destroyed);
+            const Server_Game::DestroyScope destroying(game, step.destroyed, step.causerId);
             if (effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), step.destination, step.x) !=
                 Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
@@ -4430,9 +4500,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
     rules::ScriptAbility judgedLink = link;
     if (link.has(QStringLiteral("UnlessCost")) &&
-        (!state.lateUnlessAllowed || std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
-            return each.api == QLatin1String("ChooseNumber");
-        }))) {
+        (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
+         std::any_of(chain.cbegin(), chain.cend(),
+                     [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
         if (!state.lateUnlessAllowed) {
             // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads
@@ -6517,8 +6587,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                                unless.payer != rules::UnlessSpec::Payer::Targeted && unless.readsChosenNumber &&
-                                state.lateUnlessAllowed;
+                                unless.payer != rules::UnlessSpec::Payer::Targeted &&
+                                (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.
@@ -6614,6 +6684,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 rules::Cost owedCost;
                 QString costText;
                 bool owedFree = false;
+                bool owedUnpayable = false;
                 // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
                 // resolve put on it (the age counter goes on first, and counts, after counter replacements).
                 int perCounterTimes = 0;
@@ -6865,7 +6936,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 if (amountsKnown && !(askedBefore && keys.first() == QLatin1String("decline")) &&
                     !unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                                costText, owedFree, perCounterTimes)) {
+                                costText, owedFree, perCounterTimes, &owedUnpayable)) {
                     amountsKnown = false;
                 }
                 if (!amountsKnown) {
@@ -6888,6 +6959,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                 if (askedBefore) {
                     // G9c: a free X was asked above; keys hold the answer.
+                } else if (owedUnpayable) {
+                    keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: nothing to pay or ask
                 } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty() &&
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
@@ -9074,6 +9147,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.library = &library;
             unlessContext.spell = card;
             unlessContext.svars = &expandedSvars;
+            unlessContext.remembered = &expansionRemembered;
             unlessContext.readLibraryCards = &prompts.readLibraryCards;
             unlessContext.sourcePermanent = sourcePermanent;
             unlessContext.triggeredCard =
@@ -9110,8 +9184,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::Cost owedCost;
             QString costText;
             bool owedFree = false;
+            bool owedUnpayable = false;
             if (!unlessOwed(unless, withUnless.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                            costText, owedFree)) {
+                            costText, owedFree, 0, &owedUnpayable)) {
                 return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
                     .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
             }
@@ -9133,7 +9208,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             QStringList keys;
-            if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
+            if (owedUnpayable) {
+                keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: it can't be paid
+            } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty() &&
+                                    !unlessPricesOwnMana(unless))) {
                 keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                 owedFree = true;
             } else if (unless.hasPart &&
@@ -9510,6 +9588,7 @@ QString runResolveSegment(SegmentContext &seg,
                     redirected.redirector = verdict.redirector;
                     redirected.sacrificed = step.sacrificed;
                     redirected.destroyed = step.destroyed;
+                    redirected.causerId = step.causerId;
                     redirected.exploiter = step.exploiter;
                     it = redirectedSteps.insert(key, redirected);
                 } else {
@@ -11260,6 +11339,7 @@ QString runResolveSegment(SegmentContext &seg,
                         const Server_Card *about = passCards.value(passOf.at(at), nullptr);
                         if (about && about->getZone()->getPlayer() == payer) {
                             spec.text += QStringLiteral(" (for %1)").arg(nameOf(about));
+                            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(about);
                         }
                         spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
@@ -13033,6 +13113,7 @@ QString runResolveSegment(SegmentContext &seg,
             const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = true; // #2269: DestroyAll destroys
+            step.causerId = caster ? caster->getPlayerId() : -1;
             // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
             const bool rememberDestroyed =
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True") ||
@@ -13217,6 +13298,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = api == QLatin1String("Destroy"); // #2269
+            step.causerId = caster ? caster->getPlayerId() : -1;
             if (api == QLatin1String("ChangeZone")) {
                 step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
                 if (step.destination.isEmpty()) {

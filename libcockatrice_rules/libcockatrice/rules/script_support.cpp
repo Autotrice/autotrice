@@ -2263,6 +2263,8 @@ bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const 
     return amountOk && countOk && amount == count;
 }
 
+static bool costRecordsSacrifice(const ScriptAbility &ability);
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3457,6 +3459,12 @@ void checkParams(const ScriptAbility &ability,
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
+                }
+                // The server records the sacrificed card only for an activated ability's cost, so a spell's
+                // `SharesColorWith Sacrificed` would be Unknown at resolve.
+                if (badParts.isEmpty() && set.contains(QLatin1String("SharesColorWith Sacrificed")) &&
+                    (ability.kind != QLatin1String("AB") || !costRecordsSacrifice(ability))) {
+                    reasons.append(QStringLiteral("valid:SharesColorWith Sacrificed"));
                 }
             }
             continue;
@@ -4723,6 +4731,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            // A pass over players (Truce: each player gains life for the cards they did not draw) frames its player as
+            // the remembered one beside the drawn cards; the pass and its repeated subchain are vetted by RepeatEach's
+            // own check, which reads the drawn cards through the remembered list.
+            if (link.api == QLatin1String("RepeatEach") && link.has(QStringLiteral("RepeatPlayers")) &&
+                (key == QLatin1String("RepeatPlayers") || key == QLatin1String("RepeatSubAbility"))) {
+                continue;
+            }
             // A gate on the drawn cards: the guard is read when the step runs, while the cards are in the hand, so
             // any card filter it names is known then.
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
@@ -4959,11 +4974,11 @@ void checkChain(const CardFace &face,
         ((flow.changedBesidesRememberedDraws && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
-    // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
-    // a RememberDrawn or abstainer draw is planned by another handler that draws the full amount.
+    // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them; the RememberDrawn planner asks
+    // the same question and remembers what was drawn). An abstainer draw is planned by another handler that draws the
+    // full amount.
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("Upto")) &&
         (ability.param(QStringLiteral("Upto")).trimmed() != QLatin1String("True") ||
-         ability.has(QStringLiteral("RememberDrawn")) ||
          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
         reasons.append(QStringLiteral("param:Draw.Upto"));
     }
@@ -7447,25 +7462,29 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
         // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
         // link (a late unless), which the shapes below can run; every other form stays manual.
-        if (unless.readsChosenNumber) {
+        if (unless.readsChosenNumber || unless.pricesEarlierCard) {
             bool conditioned = false;
             for (const auto &pair : withUnless.params) {
                 conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
                               pair.first == QLatin1String("Optional") ||
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
-            const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
-                              // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
-                              // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                              // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
-                              // after the loop, in the same plan, so its store may carry the late unless.
-                              (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
-                              (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
-                              unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
-                              !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
-                              !withUnless.has(QStringLiteral("UnlessTriggerCost"));
+            const bool late =
+                (unless.pricesEarlierCard || (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
+                !conditioned &&
+                // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
+                // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
+                // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
+                // after the loop, in the same plan, so its store may carry the late unless.
+                (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
+                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
+                !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
+                !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
-                reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
+                reasons.append(unless.pricesEarlierCard && !unless.readsChosenNumber
+                                   ? QStringLiteral("unless:cost:DefinedCost")
+                                   : QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
             }
         }

@@ -4380,7 +4380,11 @@ private:
                                      });
         const bool rememberedPick =
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+                // T8-799: `IsImprinted` names the cards a Mill link kept on the source (Blanchwood Prowler); it is
+                // read like the remembered cards.
+                return (each.contains(QLatin1String("IsRemembered")) &&
+                        !each.contains(QLatin1String("!IsRemembered"))) ||
+                       (each.contains(QLatin1String("IsImprinted")) && !each.contains(QLatin1String("!IsImprinted")));
             });
         // M2-1 / Q2a: a pick across the holder's hand, graveyard and library reads every zone in `extraZones`.
         const bool graveOrExile = spec.origins.size() == 2 &&
@@ -4472,7 +4476,14 @@ private:
             // The plan is made before anything moves: a remembered card still in the library is one an earlier Mill
             // link is about to put into the graveyard (CR 701.17c).
             if (rememberedPick && ctx.remembered) {
-                for (Server_Card *card : ctx.remembered->cards) {
+                // Imprinted cards join the pool here; the facts loop below sets imprintedKnown / isImprinted for them.
+                QList<Server_Card *> named = ctx.remembered->cards;
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!named.contains(card)) {
+                        named.append(card);
+                    }
+                }
+                for (Server_Card *card : std::as_const(named)) {
                     Server_CardZone *at = card->getZone();
                     if (!at || at->getPlayer() != p) {
                         continue;
@@ -5075,6 +5086,10 @@ private:
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
                                                        pickCounterType, pickCounterAmount));
+                // A later link reading the remembered card (a declined unless cost sacrificing it) finds it entering.
+                if (spec.rememberChanged && ctx.remembered) {
+                    ctx.remembered->enteringBattlefield.insert(card, enterer);
+                }
                 // A face-down entry shows no name, so the "enters" notice stays out of the log.
                 if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));

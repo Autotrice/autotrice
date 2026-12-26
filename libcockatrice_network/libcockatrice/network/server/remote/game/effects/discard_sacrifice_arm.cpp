@@ -458,6 +458,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                     pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                     pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
+                    // `SacValid$ Card.ChosenCard` (a DefinedCost_ChosenCard chain): the card an earlier link chose.
+                    if (remembered.chosenProduced) {
+                        pickFacts.chosenCardKnown = true;
+                        pickFacts.isChosenCard = remembered.chosen.contains(c);
+                    }
                     effectsupport::applySpellChosenType(pickFacts,
                                                         &remembered); // Q3a: a spell's chosen type/colour/name
                     const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
@@ -713,6 +718,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = !destroy;
             step.destroyed = destroy;
+            step.causerId = caster ? caster->getPlayerId() : -1;
             // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
             if (exploit && sourcePermanent && sourcePermanent->getZone() &&
                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {

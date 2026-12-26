@@ -381,7 +381,7 @@ face is read).
   only) and the turn-ended hook gives the card back; an entry whose card has left or moved again no longer
   matches and is dropped. `CONTROL_CHANGED` announces each change. Undo moves the card back and is refused once
   it has left. Player targets, `Defined$` cards, `NewController$`, durations other than `EOT`, `ExchangeControl`,
-  `ControlPlayer` and control statics stay manual.
+  `ControlPlayer` (until a client can play the controlled turn) and control statics stay manual.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player

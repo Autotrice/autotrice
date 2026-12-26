@@ -1,7 +1,7 @@
 // T5B-API-TURN-STRUCTURE: the turn-structure APIs. EndOfTurn arms an end-step duty, EndCombatPhase ends combat,
 // ReverseTurnOrder flips the turn order, and AddPhase knows the `Beginning` and `End of Turn` phase names.
-// ControlPlayer needs a different seam (redirecting a player's prompts) and stays manual; ControlSpell is read since
-// T8-494 (taking control of a spell on the stack). Scripts are made-up cards.
+// ControlPlayer is read (T8-724) but stays manual until a client can play the controlled turn; ControlSpell is read
+// since T8-494 (taking control of a spell on the stack). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -66,10 +66,11 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
 
 TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellAreRead)
 {
-    // T8-724: the targeted form runs. A chosen controller or a Defined$ player stays manual.
-    EXPECT_TRUE(reasonsFor("ControlPlayer | ValidTgts$ Player").isEmpty());
-    EXPECT_FALSE(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ ChosenPlayer").isEmpty());
-    EXPECT_FALSE(reasonsFor("ControlPlayer | Defined$ Player.IsRemembered").isEmpty());
+    // T8-724: the server runs the targeted form, and only the missing client keeps it manual. A chosen controller or a
+    // Defined$ player has a reason of its own.
+    EXPECT_EQ(reasonsFor("ControlPlayer | ValidTgts$ Player"), QStringList{"controlPlayer:no-client"});
+    EXPECT_GT(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ ChosenPlayer").size(), 1);
+    EXPECT_GT(reasonsFor("ControlPlayer | Defined$ Player.IsRemembered").size(), 1);
     // T8-494 reads ControlSpell: the spell's controller is the player whose stack zone holds it.
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | Mode$ Gain").isEmpty()) << "no target and no Defined$";

@@ -292,6 +292,21 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
             } else {
                 spec.options = {QStringLiteral("(creature types from the card scripts)")};
             }
+        } else if (type == QLatin1String("CreatureInTargetedDeck")) {
+            // Aswan Jaguar: a random creature type among those in the targeted player's deck. The server narrows the
+            // options to that player's cards when it plans; the support check only needs the library's list. A pick
+            // the player makes, or a target that is not one player, stays manual.
+            const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (!spec.random || !link.has(QStringLiteral("ValidTgts")) || !target.isSupported() ||
+                target.players == TargetSpec::None || target.hasCards || target.activeOnly ||
+                link.has(QStringLiteral("TargetMin")) || link.has(QStringLiteral("TargetMax"))) {
+                spec.reasons.append(QStringLiteral("choose:type-CreatureInTargetedDeck"));
+            } else if (creatureTypes && creatureTypes->isEmpty()) {
+                spec.reasons.append(QStringLiteral("choose:creature-types-unavailable"));
+            } else {
+                spec.deckOfTarget = true;
+                spec.options = creatureTypes ? *creatureTypes : QStringList{QStringLiteral("(creature types)")};
+            }
         } else if (type == QLatin1String("Card")) {
             spec.options = kCardTypes;
         } else if (type == QLatin1String("Basic Land")) {
@@ -325,6 +340,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         for (const QString &invalid : splitList(link.param(QStringLiteral("InvalidTypes")))) {
             spec.options.removeAll(invalid);
         }
+    }
+    if (spec.kind == Type && link.has(QStringLiteral("ValidTgts")) && !spec.deckOfTarget) {
+        spec.reasons.append(QStringLiteral("param:ChooseType.ValidTgts")); // only the targeted deck reads a target
     }
     if (spec.reasons.isEmpty() && spec.options.isEmpty()) {
         spec.reasons.append(QStringLiteral("choose:no-options"));
@@ -489,6 +507,7 @@ namespace
 QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> typeKeys = {"Type",
+                                           "ValidTgts",
                                            "ValidTypes",
                                            "InvalidTypes",
                                            "Defined",
