@@ -787,6 +787,24 @@ TEST_F(UndoRemovedAttackerTest, AttackersOfTheFirstCombatDoNotJoinTheSecond)
     EXPECT_NE(attackOf(squirrel), nullptr);
 }
 
+// A creature sacrificed for mana keeps the number of its combat, also when an undo goes back to before that combat. The
+// combat begun after that is another one.
+TEST_F(UndoRemovedAttackerTest, CombatBegunAgainAfterAnUndoHasANewNumber)
+{
+    startGame();
+    goTo(kDeclareAttackers - 2);
+    const int before = game->getCombatSerial();
+    goTo(kDeclareAttackers - 1);
+    const int first = game->getCombatSerial();
+    EXPECT_NE(first, before);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kDeclareAttackers - 2);
+    EXPECT_EQ(game->getCombatSerial(), before);
+    goTo(kDeclareAttackers - 1);
+    EXPECT_NE(game->getCombatSerial(), before);
+    EXPECT_NE(game->getCombatSerial(), first);
+}
+
 /// #3686: the tap's entry names the creature and what was attached to it, and restores no zone.
 TEST_F(UndoRemovedAttackerTest, UndoOfATapIsRefusedWhileTheEquippedCreatureIsSacrificedForMana)
 {

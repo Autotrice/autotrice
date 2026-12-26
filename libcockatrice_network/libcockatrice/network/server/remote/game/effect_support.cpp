@@ -2162,6 +2162,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         }
         if (!kept.isEmpty()) {
             snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
+            snap.controlNextMoment = zone->getPlayer()->getGame()->controlNextMoment();
         }
         snap.combatPlace = combat::placeOf(zone->getPlayer()->getGame(), controllerId, card);
         snap.leftEffects = zone->getPlayer()->getGame()->effectsLeavingWith(card, controllerId);
@@ -4421,6 +4422,7 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step)
         step.cardId = entry.sourceCardId;
         step.data.insert(QStringLiteral("ended"), true);
         step.data.insert(QStringLiteral("endedIndex"), i);
+        step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
         step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
         return true;
     }

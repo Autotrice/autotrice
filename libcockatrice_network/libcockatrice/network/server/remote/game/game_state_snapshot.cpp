@@ -921,7 +921,10 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         delta.game = before.game;
     }
     if (before.rules && after.rules) {
-        delta.rules = diffRules(*before.rules, *after.rules);
+        const bool turnMoved = before.game.turnNumber != after.game.turnNumber ||
+                               before.game.activePlayer != after.game.activePlayer ||
+                               before.game.activePhase != after.game.activePhase;
+        delta.rules = diffRules(*before.rules, *after.rules, turnMoved);
     }
     return delta;
 }
