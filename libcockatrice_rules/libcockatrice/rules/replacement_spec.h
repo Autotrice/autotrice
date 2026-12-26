@@ -195,8 +195,8 @@ struct ReplacementSpec
         /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
         /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
         /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
-        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). Read only: the server does not
-        /// apply it yet, so it is not in isApplied() and the card stays manual.
+        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). The enter path applies it
+        /// (server_enter_event.cpp applyEffectEnterCopy), so the card no longer stays manual.
         EffectEnterCopyLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
@@ -415,7 +415,7 @@ struct ReplacementSpec
         bool notFizzled = false; ///< `Fizzle$ False`: the line skips a spell that was countered or fizzled
         /// `ExiledWithEffectSource$ True` on the body: the exiled card is recorded as exiled with the Effect's source.
         bool exiledWithEffectSource = false;
-        QString fromZone;        ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        QString fromZone; ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
@@ -1347,7 +1347,8 @@ struct ReplacementSpec
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
                kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
                kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine;
+               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
+               kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {

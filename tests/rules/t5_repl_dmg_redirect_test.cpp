@@ -92,8 +92,9 @@ TEST(DamageRedirectSpec, EffectSelfDestinationIsSupported)
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
-// A chosen-source redirect needs the chosen card, which the damage body path doesn't have: still manual.
-TEST(DamageRedirectSpec, ChosenSourceRedirectStaysManual)
+// A chosen-source redirect keeps the chosen card as the effect's imprint. A link that already imprints something else
+// has no place for it and stays manual.
+TEST(DamageRedirectSpec, ChosenSourceRedirectKeepsTheSourceAsImprint)
 {
     const QMap<QString, QString> svars{
         {"SelflessDamage",
@@ -103,7 +104,14 @@ TEST(DamageRedirectSpec, ChosenSourceRedirectStaysManual)
         {"ExileEffect", kExileTail}};
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ SelflessDamage | RememberObjects$ Remembered");
-    EXPECT_FALSE(effect.supported());
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
+    EXPECT_EQ(effect.imprintObjects, QStringLiteral("ChosenCard"));
+
+    const EffectStaticSpec imprinting = effectOf(
+        svars, "DB$ Effect | ReplacementEffects$ SelflessDamage | RememberObjects$ Remembered | ImprintCards$ Self");
+    EXPECT_FALSE(imprinting.supported());
+    EXPECT_TRUE(imprinting.reasons.contains(QStringLiteral("replacement:chosen-source-imprint")))
+        << imprinting.reasons.join(",").toStdString();
 }
 
 // A permanent's own redirect to an attached card (Pariah: `DamageTarget$ Enchanted`): t6-repl-dmg-redirect planned it.
