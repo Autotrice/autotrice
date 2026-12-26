@@ -122,6 +122,9 @@ struct Step
     /// NamedCounter: PLACER: the player the counters are put by (`Placer$`), so a "whenever a player puts counters"
     /// trigger and the turn history see that player; -1 keeps the resolving controller.
     int placerId = -1;
+    /// NamedCounter: RemovePhase$ End of Turn: a rules::TokenEffect::EndStep value (0 for none). The counters this step
+    /// really puts on `card` come off again at the next end step, by an end-step duty.
+    int removeAction = 0;
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;

@@ -14647,6 +14647,17 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller = battlefield;
                 step.counterType = type;
                 step.placerId = placerId;
+                if (api == QLatin1String("PutCounter") && link.has(QStringLiteral("RemovePhase"))) {
+                    // RemovePhase$ End of Turn: the parser reads only a targeted put of +1/+1 or -1/-1 counters.
+                    const QString kind = Server_Card::normalizeCounterType(type);
+                    if (link.param(QStringLiteral("RemovePhase")).trimmed() != QLatin1String("End of Turn") ||
+                        (kind != QLatin1String("+1/+1") && kind != QLatin1String("-1/-1"))) {
+                        return QStringLiteral("this counter removal is not one the server runs; resolve it by hand");
+                    }
+                    step.removeAction =
+                        int(kind == QLatin1String("+1/+1") ? rules::TokenEffect::EndStep::RemoveP1P1Counters
+                                                           : rules::TokenEffect::EndStep::RemoveM1M1Counters);
+                }
                 steps.append(step);
                 counterTotal += qMax(0, landing);
                 if (landing > 0 && !counteredCards.contains(permanent)) {
@@ -16331,6 +16342,20 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.counterId = counterId;
                     undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
                     undoStep.delta = delta;
+                    if (step.removeAction != 0 && delta > 0) {
+                        // RemovePhase$ End of Turn: as many counters as were put come off at the next end step.
+                        EndStepDuty duty;
+                        duty.playerId = step.controller->getPlayerId();
+                        duty.cardId = step.card->getId();
+                        duty.card = step.card;
+                        duty.creatorId =
+                            record.casterPlayerId; // the spell's controller, not the permanent's (CR 603.7)
+                        duty.action = step.removeAction;
+                        duty.source = record.spellName;
+                        duty.conditionSourceZoneChanges = delta;
+                        game->addEndStepDuty(duty);
+                        undoStep.data.insert(QStringLiteral("removeDuty"), duty.source);
+                    }
                     record.steps.append(undoStep);
                 }
                 if (step.dealsDamage && delta > 0) {
@@ -19170,6 +19195,25 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     ResponseContainer rc(0);
                     p->cmdSetCardCounter(cmd, rc, ges);
                 }
+                if (step.data.contains(QStringLiteral("removeDuty"))) {
+                    // RemovePhase$: the duty this step armed goes with it; an earlier duty of the same card and source
+                    // (another resolve) stays.
+                    const QString dutySource = step.data.value(QStringLiteral("removeDuty")).toString();
+                    QList<EndStepDuty> kept = game->getEndStepDuties();
+                    for (int at = int(kept.size()) - 1; at >= 0; --at) {
+                        if (kept[at].playerId == step.playerId && kept[at].cardId == step.cardId &&
+                            kept[at].source == dutySource && kept[at].conditionSourceZoneChanges == step.delta) {
+                            kept.removeAt(at);
+                            break;
+                        }
+                    }
+                    game->removeEndStepDuty(step.playerId, step.cardId, dutySource);
+                    for (const EndStepDuty &keep : kept) {
+                        if (keep.playerId == step.playerId && keep.cardId == step.cardId && keep.source == dutySource) {
+                            game->reinstateEndStepDuty(keep);
+                        }
+                    }
+                }
                 break;
             }
             case ResolveUndoStep::EnterHaste: {
@@ -20025,6 +20069,33 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             record.casterPlayerId = dutyControllerId;
         };
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (duty.action == int(rules::TokenEffect::EndStep::RemoveP1P1Counters) ||
+            duty.action == int(rules::TokenEffect::EndStep::RemoveM1M1Counters)) {
+            // RemovePhase$ End of Turn: the counters the put gave come off again (at most what is left).
+            const QString kind = duty.action == int(rules::TokenEffect::EndStep::RemoveP1P1Counters)
+                                     ? QStringLiteral("+1/+1")
+                                     : QStringLiteral("-1/-1");
+            const int counterId = token->counterIdForType(kind);
+            const int before = counterId >= 0 ? token->getCounter(counterId) : 0;
+            const int removed = qMin(before, duty.conditionSourceZoneChanges);
+            if (removed > 0) {
+                (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, token, kind,
+                                                     before - removed);
+            }
+            const int actual = before - (counterId >= 0 ? token->getCounter(counterId) : 0);
+            if (actual > 0) {
+                ResolveUndoStep counterUndo;
+                counterUndo.kind = ResolveUndoStep::CardCounter;
+                counterUndo.playerId = controller->getPlayerId();
+                counterUndo.cardId = token->getId();
+                counterUndo.counterId = counterId;
+                counterUndo.counterType = Server_Card::normalizeCounterType(kind);
+                counterUndo.delta = -actual;
+                record.steps.append(counterUndo);
+            }
+            recordDuty(controller->getPlayerId(), token->getId()); // spent; undo gives it back with the counters
+            continue;
+        }
         const EndStepDuty::What what = duty.what();
         // AtEOTCondition$: the action is done only while the condition holds as the step begins ("... unless ...").
         // The duty is spent either way.
