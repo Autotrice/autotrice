@@ -5399,8 +5399,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // each later pass the same way instead of splicing the raw SVars. An optional loop does it once the
             // player has said yes (t8-818d), so the next coin is not flipped before the answer.
             bool late = false;
-            if ((!same || askingPass) && !rules::isOptionalRepeat(link)) {
-                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then).
+            const bool optionalLoop = rules::isOptionalRepeat(link);
+            if (!same || (askingPass && !optionalLoop)) {
+                // t8-818c: so does a pass with an Optional$ / UnlessCost$ link (its question is asked then), but not in
+                // an optional loop: there such a link stays by hand.
                 late = std::any_of(raw.cbegin(), raw.cend(),
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
@@ -5410,11 +5412,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               one.has(QStringLiteral("UnlessCost")) ||
                                               one.api == QLatin1String("RepeatEach");
                                    }) &&
-                       std::none_of(raw.cbegin(), raw.cend(), [&expandedSvars](const rules::ScriptAbility &one) {
-                           QSet<QString> seenBranches;
-                           return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
-                                  one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
-                       });
+                       std::none_of(raw.cbegin(), raw.cend(),
+                                    [&expandedSvars, optionalLoop](const rules::ScriptAbility &one) {
+                                        QSet<QString> seenBranches;
+                                        return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
+                                               (optionalLoop && (one.has(QStringLiteral("Optional")) ||
+                                                                 one.has(QStringLiteral("UnlessCost")))) ||
+                                               one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
+                                    });
             }
             if (!same && !late) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
