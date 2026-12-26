@@ -373,6 +373,35 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
     return {};
 }
 
+/// The ways mana may be spent on one ability a `GainsAbilitiesOf$` static gave @p receiver (`ManaConversion$`). Read
+/// from the gained list, which already holds only grants that are live now (grantor on the battlefield or hosted where
+/// its static works, gate and selector passed), and only from the static that granted this ability: @p key names it
+/// (a mana ability's `G:` key), or @p grantor and @p token (a stack token's face name and SVar).
+rules::ManaConversion grantedAbilityConversion(Server_Game *game,
+                                               const rules::CardScriptLibrary &library,
+                                               const Server_Card *receiver,
+                                               const QString &key,
+                                               const Server_Card *grantor,
+                                               const QString &token)
+{
+    rules::ManaConversion conversion;
+    if (!receiver) {
+        return conversion;
+    }
+    for (const GainedAbility &gained : gainedAbilitiesOf(game, library, receiver)) {
+        const bool same = !key.isEmpty()
+                              ? gained.key == key
+                              : gained.grantor == grantor && grantedAbilityToken(*gained.face, gained.svar) == token;
+        if (!same || gained.manaConversion.isEmpty()) {
+            continue;
+        }
+        if (const auto parsed = rules::ManaConversion::parse(gained.manaConversion)) {
+            conversion.merge(*parsed);
+        }
+    }
+    return conversion;
+}
+
 /// MANA-CONVERT: every way @p payer may spend mana "as though it were" another kind for @p purpose, from the
 /// `ManaConvert` statics on the battlefield. @p subject is the spell, or the permanent whose ability it is.
 /// @p unread names the permanents whose line may matter here but can't be worked out; @p restricts is set when one
@@ -2275,6 +2304,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         purpose.facts = serverrules::factsOf(library, card, true);
         purpose.onBattlefield = true;
         conversion = boardSpendConversion(game, library, player, purpose, card);
+        if (ability.source.startsWith(QLatin1String("G:"))) {
+            conversion.merge(grantedAbilityConversion(game, library, card, ability.source, nullptr, QString()));
+        }
         manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0, {}, conversion);
         switch (manaPlan.status) {
             case rules::PaymentPlan::Forced:
@@ -3378,8 +3410,11 @@ static const Server_Card *ignoredSource(Server_Game *game, int controllerId, int
     return table ? table->getCard(cardId) : nullptr;
 }
 
-QString ManaTapper::undo(
-    Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges, bool checkOnly)
+QString ManaTapper::undo(Server_Game *game,
+                         Server_Player *player,
+                         const ManaRecord &record,
+                         GameEventStorage &ges,
+                         bool checkOnly)
 {
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
     QList<Server_Card *> toUntap;
@@ -4376,7 +4411,7 @@ struct CastFacts
     QSet<QString> modes;
     QSet<QString> unclear;
     QList<const Server_Card *> castSources; ///< the cards whose play permission the cast used (MayPlaySource)
-    QString turnUpKeyword; ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
+    QString turnUpKeyword;                  ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
     /// The kicker choice of this payment (`Command_PayCost::kicks`): the card records it only once the cost is
     /// paid, so the price of the cast reads it from the request. kicksKnown is false when the payer did not say.
     bool kicksKnown = false;
@@ -6120,6 +6155,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
                     }
+                    // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Retrace);
+                    }
                     if ((alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) &&
                         !request.hasAltPicks &&
                         (!castFacts.castSources.isEmpty() ||
@@ -7694,6 +7733,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (purpose.kind == rules::SpendPurpose::Spell) {
             conversion.merge(serverrules::castSpendConversion(game, player->getPlayerId(), spell));
         }
+        // `ManaConversion$` on a GainsAbilitiesOf static (Drana and Linvala): the ability it gave is paid with it.
+        if (spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+            conversion.merge(grantedAbilityConversion(game, *library, spell->getOfferedTriggerSource(), QString(),
+                                                      spell->getOriginalHost(), spell->getOfferedTriggerSvar()));
+        }
     }
     rules::RestrictedMana ledger = player->restrictedMana(); // a copy: a preview changes nothing
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
@@ -7800,6 +7844,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     int convokeCount = 0;
+    QList<RememberedObject> convokedObjects; // the creatures tapped to convoke, for `Defined$ Convoked`
     QString convokeNeeds; // coloured pips the cost still needs after the pool (one letter each), for the server's pick
     if (hasConvoke && costProblems.isEmpty()) {
         const rules::ManaPool &have = sure;
@@ -7852,6 +7897,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
                 if (checked.status == ManaTapResult::Done) {
                     ++convokeCount;
+                    convokedObjects.append(recordObject(source));
                     conversion.literal.at(rules::ManaPool::indexOf(checked.produced.at(0))) +=
                         1; // a creature, not mana
                     const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
@@ -8506,7 +8552,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
-        spell->setConvoked(convokeCount); // Count: `Convoked$Amount`
+        spell->setConvoked(convokeCount, convokedObjects); // Count: `Convoked$Amount`
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B

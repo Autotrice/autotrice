@@ -141,6 +141,9 @@ struct DefinedSpec
         /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
         /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
         PaidTapped,
+        /// `Convoked`: the creatures tapped to convoke the spell (Venerated Loxodon), as the objects they are. Only
+        /// PutCounter reads it.
+        Convoked,
         /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
         TriggeredCards,
         /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,

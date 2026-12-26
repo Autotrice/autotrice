@@ -183,6 +183,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     gainedTriggers.clear();
     phasedOut = false;
     phasedOutIndirectly = false;
+    phasedOutHeld = false;
     exerted = false;
     renowned = false;
     enterHaste = false;
@@ -254,6 +255,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castInOwnMainPhase = -1;
         manaSpent.clear();
         convoked = -1;
+        convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
@@ -309,6 +311,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
         convoked = -1;
+        convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
@@ -343,6 +346,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
+        phasedOutHeld = false;
         exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;    // KW-RENOWN: nor renowned
         enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
@@ -453,9 +457,11 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
     const bool livePhasedOutIndirectly = phasedOutIndirectly;
+    const bool livePhasedOutHeld = phasedOutHeld;
     *this = snap;
     phasedOut = livePhasedOut;
     phasedOutIndirectly = livePhasedOutIndirectly;
+    phasedOutHeld = livePhasedOutHeld;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;

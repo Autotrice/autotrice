@@ -1313,6 +1313,8 @@ public:
         }
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
+        entry.forgetOnPhasedIn = spec.forgetOnPhasedIn;
+        entry.phaseInTapped = spec.phaseInTapped;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
         entry.exileOnMoved = !spec.watchesEffectSource &&
@@ -1411,6 +1413,10 @@ QString graveyardKeywordOf(const rules::ScriptAbility &link)
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
     if (text == QLatin1String("Harmonize")) {
         text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
+    if (const int colon = text.indexOf(QLatin1Char(':'));
+        colon > 0 && !rules::graveyardKeywordAbility(text.left(colon), text.mid(colon + 1).trimmed()).isEmpty()) {
+        return keyword; // Embalm / Encore: offered as an activated ability from the graveyard
     }
     const rules::AltCastSpec spec = rules::AltCastSpec::parse(text);
     if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth &&

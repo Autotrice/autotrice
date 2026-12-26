@@ -1168,6 +1168,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         postCmdScope.emplace(g, *perfLib);
     }
     g->recomputeStatics(ges);
+    if (response == Response::RespOk && !isUndo && !justPaused &&
+        (commandOffersTriggers(type) || commandOffersZoneBatches(type))) {
+        // What the recompute itself did (a held permanent phasing in tapped as its holder left) raised events after the
+        // offers above; they are offered with this command, not left to the next one's clear.
+        g->offerTriggers(ges);
+    }
     const qint64 recomputeNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);

@@ -952,6 +952,22 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
+    if (ctx.plannedPlayerCounters) {
+        // t8-796b: counters an earlier link of this resolve plans to give a player read as already held.
+        for (rules::PlayerStats &stats : board.playerStats) {
+            for (const Server_Player *player : ctx.players) {
+                if (player->getPlayerId() != stats.id) {
+                    continue;
+                }
+                for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
+                    if (const int planned = ctx.plannedPlayerCounters(player, QLatin1String(kind))) {
+                        stats.counters[QLatin1String(kind)] =
+                            qMax(0, stats.counters.value(QLatin1String(kind)) + planned);
+                    }
+                }
+            }
+        }
+    }
     for (rules::PlayerStats &stats : board.playerStats) {
         for (const Server_Player *player : ctx.players) {
             if (player->getPlayerId() == stats.id) {

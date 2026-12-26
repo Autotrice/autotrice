@@ -3150,8 +3150,57 @@ namespace
 int lastRecordIndex(const QList<ResolveRecord> &history);
 }
 
-void Server_Game::pruneEffectStatics()
+void Server_Game::pruneEffectStatics(GameEventStorage &ges)
 {
+    // ForgetOnPhasedIn$: an effect that ends because its source is gone (a token copy that left, a controller who
+    // conceded) ends its "until" duration: what it holds phases in (CR 610.3, 702.26b). The step lets an undo of the
+    // resolve that did it phase them out again.
+    const auto releaseHeld = [&](const EffectStatic &held, int index) {
+        if (!held.forgetOnPhasedIn) {
+            return;
+        }
+        QStringList returned;
+        QStringList tapped;
+        QList<Server_Card *> back;
+        for (const RememberedObject &object : held.remembered) {
+            Server_Card *card = serverrules::rememberedCard(this, object);
+            if (!card || !serverrules::rememberedObjectPresent(this, object) || !card->getPhasedOutHeld() ||
+                !card->getZone() || !card->getZone()->getPlayer()) {
+                continue;
+            }
+            const bool indirectly = card->getPhasedOutIndirectly();
+            for (Server_Card *each : phasing::phaseIn(ges, card)) {
+                const Server_CardZone *zone = each->getZone();
+                const int holderId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+                returned.append(QStringLiteral("%1:%2:%3:%4")
+                                    .arg(holderId)
+                                    .arg(each->getId())
+                                    .arg(each != card || indirectly ? 1 : 0)
+                                    .arg(each == card ? 1 : 0));
+                back.append(each);
+                if (held.phaseInTapped && each == card && !each->getTapped() && zone && zone->getPlayer() &&
+                    mutators::setCardTapped(zone->getPlayer(), ges, each, true, true)) {
+                    tapped.append(QStringLiteral("%1:%2").arg(holderId).arg(each->getId()));
+                }
+            }
+        }
+        if (back.isEmpty()) {
+            return;
+        }
+        if (undoentries::commandMadeResolve(this)) {
+            if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = QStringLiteral("Phases");
+                step.playerId = held.controllerId;
+                step.data.insert(QStringLiteral("returned"), returned);
+                step.data.insert(QStringLiteral("tapped"), tapped);
+                rules->resolveHistory[last].steps.append(step);
+                // The effect ends with it: an undo of this resolve puts the effect back along with what it holds.
+                rules->resolveHistory[last].steps.append(serverrules::effectEndedStep(this, held, index));
+            }
+        }
+    };
     const rules::CardScriptLibrary *library =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     for (EffectStatic &entry : rules->effectStatics) {
@@ -3187,6 +3236,7 @@ void Server_Game::pruneEffectStatics()
             serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
             (rules->effectStatics[i].detachedSource && !rules->effectStatics[i].sourceName.isEmpty());
         if (!controller || controller->getConceded() || !hasSource) {
+            releaseHeld(rules->effectStatics[i], i);
             rules->effectStatics.removeAt(i);
             continue;
         }
@@ -3209,6 +3259,15 @@ void Server_Game::pruneEffectStatics()
         };
         for (int r = entry.remembered.size() - 1; r >= 0; --r) {
             if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
+                // ForgetOnPhasedIn$: the effect held it phased out; phased in again, it is forgotten.
+                if (entry.forgetOnPhasedIn) {
+                    const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
+                    if (held && !held->getPhasedOut()) {
+                        watchedLeft = true;
+                        drop(r);
+                        continue;
+                    }
+                }
                 // ForgetCounter$: still there, but it no longer has the counter the effect depends on.
                 if (!entry.forgetCounter.isEmpty()) {
                     const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
@@ -3603,7 +3662,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::invalidateActiveEvalCache(this);
     }
     const int fxBefore = rules->effectStatics.size();
-    pruneEffectStatics();
+    pruneEffectStatics(ges);
     if (rules->effectStatics.size() != fxBefore) {
         serverrules::invalidateActiveEvalCache(this);
     }
@@ -6707,11 +6766,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
             std::optional<bool> typesMutable;
             // A dynamic amount (`SetMaxHandSize$ X`) is counted with the static's own card as the source: its
             // counters and the rest of its facts. An amount that can't be known now is not applied (never guessed).
-            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
-                                      const Server_Card *card) -> std::optional<int> {
-                if (!hs.amount) {
-                    return hs.value;
-                }
+            const auto boardOf = [&](const Server_Player *controller, const Server_Card *card) {
                 if (!typesMutable) {
                     typesMutable = serverrules::anyTypeChangingStatic(players, *library);
                 }
@@ -6722,7 +6777,19 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         board.sourceCounters = own.counters;
                     }
                 }
-                return hs.amount->evaluate(board);
+                board.yourTurn = controller && getActivePlayer() == controller->getPlayerId();
+                return board;
+            };
+            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
+                                      const Server_Card *card) -> std::optional<int> {
+                return hs.amount ? hs.amount->evaluate(boardOf(controller, card)) : std::optional<int>(hs.value);
+            };
+            // A gate (`Condition$ Delirium`) is measured for the static's controller; one that can't be told is off.
+            const auto gateHolds = [&](const rules::HandSizeStatic &hs, const rules::CardFace &face,
+                                       const Server_Player *controller, const Server_Card *card) {
+                return !hs.condition.conditional ||
+                       hs.condition.evaluate(hs.condition.measure(boardOf(controller, card), face.svars)) ==
+                           rules::Match::Yes;
             };
             for (Server_Player *controller : players) {
                 const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -6748,7 +6815,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                                              (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
                                              (hs.target == rules::HandSizeStatic::Chosen &&
                                               card->getChosenPlayerId() == player->getPlayerId());
-                        if (!affects) {
+                        if (!affects || !gateHolds(hs, *face, controller, card)) {
                             continue;
                         }
                         if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
@@ -6782,7 +6849,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                                      (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
                                      (hs.target == rules::HandSizeStatic::Chosen && effect.card &&
                                       effect.card->getChosenPlayerId() == player->getPlayerId());
-                if (!affects) {
+                if (!affects || !gateHolds(hs, *effect.face, effect.controller, effect.card)) {
                     continue;
                 }
                 if (hs.kind == rules::HandSizeStatic::SetUnlimited) {

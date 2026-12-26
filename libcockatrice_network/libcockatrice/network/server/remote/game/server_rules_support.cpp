@@ -2247,7 +2247,8 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
-        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
+        if (!grant.supported() || grant.condition.conditional || grant.hiddenKeywords.isEmpty() ||
+            grant.affected.matches(self) != rules::Match::Yes) {
             continue;
         }
         for (const QString &keyword : grant.hiddenKeywords) {

@@ -405,6 +405,31 @@ bool chainReadsRememberedPlayer(const ScriptAbility &trigger, const QMap<QString
     return false;
 }
 
+/// Whether a `DB$ Phases` step of the `Execute$` chain of @p trigger says `Tapped$ True` (what phases in does so
+/// tapped).
+bool chainPhasesInTapped(const ScriptAbility &trigger, const QMap<QString, QString> &svars)
+{
+    QStringList pending{trigger.param(QStringLiteral("Execute")).trimmed()};
+    QSet<QString> seen;
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeLast();
+        if (seen.contains(name) || !svars.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const ScriptAbility step = ScriptAbility::parse(svars.value(name));
+        if (step.api == QLatin1String("Phases") &&
+            step.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")) {
+            return true;
+        }
+        const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+        if (!next.isEmpty()) {
+            pending.append(next);
+        }
+    }
+    return false;
+}
+
 /// Whether anything the `Execute$` chain of @p trigger names mentions the remembered set.
 bool chainMentionsRemembered(const ScriptAbility &trigger,
                              const QMap<QString, QString> &svars,
@@ -1466,6 +1491,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                           "RememberObjects",
                                           "ExileOnMoved",
                                           "ForgetOnMoved",
+                                          "ForgetOnPhasedIn",
                                           "ValidTgts",
                                           "TargetMin",
                                           "TargetMax",
@@ -1936,6 +1962,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.ForgetCounter"));
         }
     }
+    if (link.has(QStringLiteral("ForgetOnPhasedIn"))) {
+        spec.forgetOnPhasedIn = link.param(QStringLiteral("ForgetOnPhasedIn")).trimmed() == QLatin1String("True");
+        if (!spec.forgetOnPhasedIn || !link.has(QStringLiteral("RememberObjects")) || spec.remembersPlayer) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnPhasedIn"));
+        }
+        // What the effect's own trigger phases in tapped, the phase-in it has to make when its source is gone does too.
+        if (link.has(QStringLiteral("Triggers"))) {
+            for (const QString &name :
+                 link.param(QStringLiteral("Triggers")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (chainPhasesInTapped(ScriptAbility::parse(svars.value(name.trimmed())), svars)) {
+                    spec.phaseInTapped = true;
+                }
+            }
+        }
+    }
     if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
     }
@@ -2235,14 +2276,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         // T7-025: an exclusion (`Creature.!IsRemembered`) leaves the set out instead of watching it,
                         // so the effect need not end with the remembered source.
                         const bool excludesRemembered = onlyExcludes(trigger, QStringLiteral("Remembered"));
+                        // A `Static$` "when this leaves" trigger on the imprinted source alone: the entry
+                        // outlives its source, and the server marks the imprinted card as it leaves.
+                        const bool staticSourceLeaves =
+                            !mentionsRemembered && trigger.param(QStringLiteral("Static")) == QLatin1String("True");
                         refused = refused ||
                                   trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
-                                  (!excludesRemembered && (spec.rememberObjects == QLatin1String("Self") ||
-                                                           spec.imprintObjects == QLatin1String("Self") ||
-                                                           ((link.has(QStringLiteral("ExileOnMoved")) ||
-                                                             link.has(QStringLiteral("ForgetOnMoved"))) &&
-                                                            (link.has(QStringLiteral("StaticAbilities")) ||
-                                                             link.has(QStringLiteral("ReplacementEffects"))))));
+                                  (!excludesRemembered &&
+                                   (spec.rememberObjects == QLatin1String("Self") ||
+                                    (spec.imprintObjects == QLatin1String("Self") && !staticSourceLeaves) ||
+                                    ((link.has(QStringLiteral("ExileOnMoved")) ||
+                                      link.has(QStringLiteral("ForgetOnMoved"))) &&
+                                     (link.has(QStringLiteral("StaticAbilities")) ||
+                                      link.has(QStringLiteral("ReplacementEffects"))))));
                         spec.watchesLeaving = spec.watchesLeaving || !excludesRemembered;
                     }
                 }

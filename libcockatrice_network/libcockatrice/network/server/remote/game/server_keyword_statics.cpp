@@ -1083,9 +1083,18 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
     };
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
         if (!grant.supported() || !grant.graveyard) {
             return;
+        }
+        if (grant.condition.conditional) {
+            const rules::Match gate = walk.gate(line, grant.condition);
+            if (gate == rules::Match::Unknown) {
+                result.unknown = true;
+            }
+            if (gate != rules::Match::Yes) {
+                return;
+            }
         }
         // A card in a graveyard belongs to its owner, who is the one "You" names: owner == controller of the source.
         const bool mine = zone->getPlayer() == line.player;

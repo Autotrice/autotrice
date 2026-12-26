@@ -6,6 +6,7 @@
 #include "alt_cast_spec.h"
 #include "cost.h"
 #include "cost_modifier.h"
+#include "cost_payment.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
@@ -419,7 +420,8 @@ bool GainedAbilities::ownsKey(const QString &key)
                                         "GainsTriggerAbsOf",
                                         "GainsValidAbilities",
                                         "TopCardOfLibraryIs",
-                                        "GainsAbilitiesLimitPerTurn"};
+                                        "GainsAbilitiesLimitPerTurn",
+                                        "ManaConversion"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -451,7 +453,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
                                           "GainsTriggerAbsOf",
                                           "GainsValidAbilities",
                                           "TopCardOfLibraryIs",
-                                          "GainsAbilitiesLimitPerTurn"};
+                                          "GainsAbilitiesLimitPerTurn",
+                                          "ManaConversion"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
@@ -526,6 +529,17 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         } else {
             refuse(QStringLiteral("GainsAbilitiesLimitPerTurn"),
                    {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesLimitPerTurn"))});
+        }
+    }
+    // `ManaConversion$ AnyType->AnyColor`: "you may spend mana as though it were mana of any color to activate
+    // those abilities". The server merges it into the payment of an ability this static gave (boardSpendConversion).
+    if (ability.has(QStringLiteral("ManaConversion"))) {
+        const QString text = ability.param(QStringLiteral("ManaConversion")).trimmed();
+        if (ManaConversion::parse(text)) {
+            result.manaConversion = text;
+        } else {
+            refuse(QStringLiteral("ManaConversion"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:ManaConversion"))});
         }
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
