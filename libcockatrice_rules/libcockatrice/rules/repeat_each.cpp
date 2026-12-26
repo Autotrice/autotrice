@@ -1805,7 +1805,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
         if (lastRead >= 0) {
-            if (!clearBeforeFirstRead && link.kind != QLatin1String("SP")) {
+            if (!clearBeforeFirstRead && link.kind != QLatin1String("SP") && link.kind != QLatin1String("AB")) {
                 r << QStringLiteral("repeat:Remembered.stale");
             }
             if (lastClear <= lastRead) {

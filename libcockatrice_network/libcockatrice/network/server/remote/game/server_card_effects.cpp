@@ -5609,6 +5609,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
             return;
         }
+        QMap<int, int> onceCounts; // COIN-COUNT-X: flips per result, when the branches run once after all flips
         for (int flip = 0; flip < maxFlips; ++flip) {
             int result = 0;
             QStringList diceValues;
@@ -5850,10 +5851,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!dice.resultSVar.isEmpty()) {
                 expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
             }
-            chain.append(rolled);
             if (link.has(QStringLiteral("ValidTgts"))) {
                 expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
             }
+            if (dice.headsCountOnce && flip > 0) {
+                // COIN-COUNT-X: one spell target, taken by the first flip; the later flips are the same flip of the
+                // same ability, so they must not each ask for another.
+                for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "TgtZone"}) {
+                    rolled.params.removeIf([&](const auto &pair) { return pair.first == QLatin1String(key); });
+                }
+            }
+            chain.append(rolled);
             const auto runBranch = [&](int branchResult) {
                 const QString branch = dice.branchFor(branchResult);
                 if (branch.isEmpty()) {
@@ -5874,7 +5882,36 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 expandLink(state, branchLink, depth + 1);
             };
-            if (dice.subsForEach) {
+            if (dice.headsCountOnce) {
+                // COIN-COUNT-X: every coin is flipped and announced first; on the last flip the Heads branch runs
+                // once with the heads count and the Tails branch once with the tails count (each only above zero),
+                // the name bound for that branch only.
+                ++onceCounts[result];
+                if (flip + 1 == maxFlips) {
+                    for (const int side : {1, 2}) {
+                        const int count = onceCounts.value(side);
+                        if (count <= 0) {
+                            continue;
+                        }
+                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
+                        const QString saved = expandedSvars.value(dice.countSVar);
+                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
+                                .arg(dice.countSVar)
+                                .arg(count)));
+                        runBranch(side);
+                        if (hadSaved) {
+                            expandedSvars.insert(dice.countSVar, saved);
+                        } else {
+                            expandedSvars.remove(dice.countSVar);
+                        }
+                        if (halted) {
+                            return;
+                        }
+                    }
+                }
+            } else if (dice.subsForEach) {
                 // "for each result": every kept die runs its own branch, in roll order (the same branch may run
                 // twice, like a coin flipped twice).
                 for (const int one : std::as_const(kept)) {
@@ -10025,10 +10062,19 @@ QString runResolveSegment(SegmentContext &seg,
     const auto &paidSacrificed = card->getPaidSacrificed();
     const auto &paidDiscarded = card->getPaidDiscarded();
     std::optional<serverrules::RefCardsScope> sharesRefs;
+    // t8-763: a trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
+    const bool picksPayment =
+        std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+            return link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("Amount")) &&
+                   defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
+        });
     if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
         sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
-                           paidSacrificed ? &*paidSacrificed : nullptr, paidDiscarded ? &*paidDiscarded : nullptr,
-                           nullptr);
+                           paidSacrificed ? &*paidSacrificed
+                           : picksPayment ? &remembered.paymentSacrificed
+                                          : nullptr,
+                           paidDiscarded ? &*paidDiscarded : nullptr, nullptr);
     }
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
@@ -14328,6 +14374,46 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral(
                     "the source of the token's memory is not on the battlefield; create the tokens by hand");
             }
+            // AddTriggersFrom$ ExiledCards: whose triggered abilities the tokens get, read off the cards the cost
+            // exiled. A cost paid by hand leaves nothing to read.
+            QList<QPair<QString, QString>> gainedTriggers;
+            if (tokenPlan.addTriggersFromExiled) {
+                const QList<RememberedObject> exiled = card ? card->getPaidExiledObjects() : QList<RememberedObject>();
+                if (exiled.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the cards the cost exiled are not known"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
+                }
+                for (const RememberedObject &object : exiled) {
+                    // CR 400.7: a card that left exile since the cost is a new object, no longer an exiled card.
+                    if (!serverrules::rememberedObjectPresent(game, object)) {
+                        continue;
+                    }
+                    const rules::CardFace *face = object.object ? serverrules::faceOf(library, object.card) : nullptr;
+                    if (!face) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                          QStringLiteral("an exiled card's abilities are not known"),
+                                          QStringLiteral("resolve"));
+                        return QStringLiteral("an exiled card's abilities are not known; create the tokens by hand");
+                    }
+                    for (int i = 0; i < face->triggers.size(); ++i) {
+                        const rules::ScriptAbility &line = face->triggers.at(i);
+                        const QStringList zones = rules::triggerZoneNames(line);
+                        if (!zones.isEmpty() && !zones.contains(QLatin1String("Battlefield"))) {
+                            continue; // works only elsewhere, so it does nothing on a token
+                        }
+                        if (!rules::checkTriggerLine(*face, line).isEmpty()) {
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              QStringLiteral("a gained trigger can't be run"),
+                                              QStringLiteral("resolve"));
+                            return QStringLiteral(
+                                "an exiled card has a trigger the server can't run; create the tokens by hand");
+                        }
+                        gainedTriggers.append({face->name, QStringLiteral("#T%1").arg(i)});
+                    }
+                }
+            }
             // TokenTypes$ ChosenType / TokenColors$ ChosenColor: the host's own choice, read now. With none made (or an
             // unreadable colour) the token would be the wrong thing, so the link stays manual.
             QString chosenTokenType;
@@ -14399,6 +14485,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.rememberSourceOnTokens = rememberSource;
                 step.tokenChosenType = chosenTokenType;
                 step.tokenChosenColor = chosenTokenColor;
+                step.tokenGainedTriggers = gainedTriggers;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
@@ -15726,6 +15813,10 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                         }
                         undoStep.createdTokenIds.append(token->getId());
+                        if (!step.tokenGainedTriggers.isEmpty()) {
+                            // Before any trigger scan: a gained "enters" trigger fires for this very entry.
+                            token->setGainedTriggers(step.tokenGainedTriggers);
+                        }
                         if (step.tokenGroup >= 0) {
                             tokenGroupCards[step.tokenGroup].append(token);
                         }

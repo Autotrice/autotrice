@@ -208,6 +208,8 @@ struct TriggerEventRecord
     [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
+    /// t8-763: the eventSources that are still the same object, each judged alone (one of them is picked).
+    [[nodiscard]] QList<Server_Card *> remainingEventSources() const;
     [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
     /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
     [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
@@ -347,6 +349,7 @@ struct CardRulesState
     /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
     /// annotation names the bearer); U: yes (whole-struct snapshot; the RingTempts undo step restores it by hand).
     bool ringBearer = false;
+    QList<QPair<QString, QString>> gainedTriggers; ///< AddTriggersFrom (tokens only)
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
@@ -1776,6 +1779,15 @@ public:
     {
         return rules.paidDiscardedObjects;
     }
+    /// AddTriggersFrom: triggered abilities a token was made with, as {card name, "#T<n>"}.
+    const QList<QPair<QString, QString>> &getGainedTriggers() const
+    {
+        return rules.gainedTriggers;
+    }
+    void setGainedTriggers(const QList<QPair<QString, QString>> &triggers)
+    {
+        rules.gainedTriggers = triggers;
+    }
     const QList<RememberedObject> &getPaidExiledObjects() const
     {
         return rules.paidExiledObjects;
@@ -2857,6 +2869,15 @@ inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
 inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
 {
     return sameObjects(eventSources, eventSourceZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < eventSources.size(); ++i) {
+        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
+    }
+    return result;
 }
 
 inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const

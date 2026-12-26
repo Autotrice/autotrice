@@ -3,6 +3,7 @@
 #ifndef COCKATRICE_RULES_TOKEN_EFFECT_H
 #define COCKATRICE_RULES_TOKEN_EFFECT_H
 
+#include "alt_cast_spec.h"
 #include "card_script.h"
 #include "player_spec.h"
 
@@ -12,6 +13,10 @@
 
 namespace rules
 {
+
+/// One battlefield `Exile<1/CARDNAME>` (pick.self) or `Exile<1/Valid>` part of an activated ability's cost into
+/// @p pick (its kind is ReturnToHand, the battlefield move it shares, sent to exile instead). False otherwise.
+bool readCostExilePart(const CostPart &part, AltCostPick &pick);
 
 /**
  * The part of a Forge `Token` effect the server can run (docs/forge-rules.md, build order 7b):
@@ -67,6 +72,10 @@ struct TokenEffect
     /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
     /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
     bool imprintTokens = false;
+    /// `AddTriggersFrom$ ExiledCards`: each new token also has the triggered abilities of the cards the ability's
+    /// cost exiled. Read only on an activated ability whose cost parts are all `Exile<1/..>` (readCostExilePart),
+    /// so the server pays it and knows which cards they are.
+    bool addTriggersFromExiled = false;
     /// `RememberSource$ True`: each new token remembers the permanent that made it, so the token's own static can
     /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
     /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.

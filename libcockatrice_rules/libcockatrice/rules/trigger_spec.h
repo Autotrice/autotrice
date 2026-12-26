@@ -328,11 +328,16 @@ struct TriggerSpec
         DefenderHasMostLife,
         /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
         /// opponent this declaration does not attack.
-        AttackerHasUnattackedOpponent
+        AttackerHasUnattackedOpponent,
+        /// `Player.IsRemembered+counters_<compare>_<type>` (an Effect's Always line): a player the Effect remembers
+        /// has that many `designationType` counters (designationCompare).
+        RememberedPlayerCounters
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
     QString designationType;
+    /// RememberedPlayerCounters: how many counters the remembered player must have.
+    ConditionCompare designationCompare;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
     /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
     bool revolt = false;
