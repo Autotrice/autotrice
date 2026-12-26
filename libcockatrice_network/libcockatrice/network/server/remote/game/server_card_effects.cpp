@@ -7213,6 +7213,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
             !link.has(QStringLiteral("UnlessTriggerCost")) &&
             !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
+            // Planeswalk and ChaosEnsues are logged no-ops without a planar deck: nothing to opt out of, so no
+            // question is asked.
+            link.api != QLatin1String("Planeswalk") && link.api != QLatin1String("ChaosEnsues") &&
             // GRAVE-EACH: the "may" is each pick, which can take none and is asked when the cards are known.
             !rules::picksOneOfEachFromGraveyard(link) &&
             // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
@@ -11320,6 +11323,31 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         return delta;
+    };
+    handlerContext.plannedPtDelta = [&steps, &hiddenFrom, &hiddenTo](const Server_Card *c, int &power, int &toughness,
+                                                                     bool gainsOnly) {
+        for (int i = 0; i < int(steps.size()); ++i) {
+            const Step &s = steps.at(i);
+            if (i >= hiddenFrom && i < hiddenTo) {
+                continue;
+            }
+            if (s.kind == Step::NamedCounter && s.card == c && !(gainsOnly && s.amount < 0)) {
+                const QString type = s.counterType.toUpper();
+                const int change = type == QLatin1String("P1P1")   ? s.amount
+                                   : type == QLatin1String("M1M1") ? -s.amount
+                                                                   : 0;
+                power += change;
+                toughness += change;
+            } else if (s.kind == Step::Pump && c && c->getZone()) {
+                for (const EndOfTurnBuff &buff : s.buffs) {
+                    if (buff.targetCardId == c->getId() &&
+                        buff.targetPlayerId == c->getZone()->getPlayer()->getPlayerId()) {
+                        power += buff.addPower;
+                        toughness += buff.addToughness;
+                    }
+                }
+            }
+        }
     };
     handlerContext.plannedSourceCounters = [&steps, &hiddenFrom, &hiddenTo, sourcePermanent]() {
         QMap<QString, int> planned;
@@ -17173,7 +17201,16 @@ QString runResolveSegment(SegmentContext &seg,
         for (Server_Card *creature : damageOrder) {
             int toughness = 0;
             const int total = creature->getDamage() + plannedDamage.value(creature);
-            if (!toughnessOf(library, creature, toughness)) {
+            const bool toughnessKnown = toughnessOf(library, creature, toughness);
+            if (toughnessKnown && handlerContext.plannedPtDelta) {
+                // A +1/+1 counter or a pump an earlier link of this resolve planned counts (their steps have run by
+                // the time the damage is checked). The counters a link takes off are already in plannedCounterLoss.
+                int power = 0;
+                int planned = 0;
+                handlerContext.plannedPtDelta(creature, power, planned, true);
+                toughness += planned;
+            }
+            if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
             } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature) &&
                        combatKeywordsOf(library, creature)
@@ -17266,11 +17303,11 @@ QString runResolveSegment(SegmentContext &seg,
             return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
-                                   fizzled ? effectsupport::DiscardCause::Countered
-                                           : effectsupport::DiscardCause::Unknown,
-                                   false, planSpellFollowUp);
+        spellVerdict =
+            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
+                        spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                        fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
+                        planSpellFollowUp);
         // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
                                           : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
@@ -18874,11 +18911,10 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
-                                   QStringLiteral("Graveyard"),
-                                   fizzled ? effectsupport::DiscardCause::Countered
-                                           : effectsupport::DiscardCause::Unknown,
-                                   false, planSpellFollowUp);
+        spellVerdict = moveVerdict(
+            *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"),
+            fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
+            planSpellFollowUp);
         // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool printedLostInGrave =
             spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && game->getAutomateCardEffects() &&

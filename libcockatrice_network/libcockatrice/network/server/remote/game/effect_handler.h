@@ -249,6 +249,10 @@ struct EffectPlanContext
     /// Power a card gains or loses from counters earlier links of this resolve plan to put on it (their steps have
     /// not run yet, so the card's power on the board is still the old one). Null: no change.
     std::function<int(const Server_Card *)> plannedPowerDelta;
+    /// What earlier links of this resolve plan to add to a card's power and toughness (+1/+1 and -1/-1 counters put
+    /// on it, and Pump buffs on it), added to the P/T the board shows. A fight reads both before its steps run.
+    /// @p gainsOnly skips the counters a link takes off (the lethal pass counts those apart). Null: no change.
+    std::function<void(const Server_Card *, int &power, int &toughness, bool gainsOnly)> plannedPtDelta;
     /// Every arrow the caster drew from the spell, as drawn (not only the one the link's target came from).
     /// Valid only during plan(); arrows are deleted when their cards move.
     QList<Server_Arrow *> arrows;

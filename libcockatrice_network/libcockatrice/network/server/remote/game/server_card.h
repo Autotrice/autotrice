@@ -903,6 +903,11 @@ private:
     /// R: attach_player_id, with attach_card_id left at its default (-1) to tell a player-attach from a card one;
     /// U: no, the Attach handler's own undo step puts it back (as for parentCard, which Command_AttachCard restores).
     int enchantedPlayerId = -1;
+    /// GRAVE-HOST: the card in a graveyard this Aura enchants (Animate Dead, Dance of the Dead) and that graveyard's
+    /// owner, -1 when none. Mutually exclusive with parentCard and enchantedPlayerId. Z: cleared on a move to a
+    /// different zone name; R: not sent (no client attach shape for a graveyard host); U: the Attach handler's undo.
+    int enchantedGraveCardId = -1;
+    int enchantedGraveOwnerId = -1;
     Server_Card *stashedCard;
     // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
     // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
@@ -2036,6 +2041,22 @@ public:
     void setEnchantedPlayerId(int playerId)
     {
         enchantedPlayerId = playerId;
+    }
+    /// GRAVE-HOST: the id of the graveyard card this Aura enchants, or -1.
+    int getEnchantedGraveCardId() const
+    {
+        return enchantedGraveCardId;
+    }
+    /// GRAVE-HOST: the player whose graveyard holds the enchanted card, or -1.
+    int getEnchantedGraveOwnerId() const
+    {
+        return enchantedGraveOwnerId;
+    }
+    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants.
+    void setEnchantedGraveHost(int cardId, int ownerId)
+    {
+        enchantedGraveCardId = cardId;
+        enchantedGraveOwnerId = ownerId;
     }
 
     void setId(int _id)

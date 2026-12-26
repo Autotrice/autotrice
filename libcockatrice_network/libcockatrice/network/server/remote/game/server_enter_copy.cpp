@@ -568,6 +568,10 @@ QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
         if (batch.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
             continue;
         }
+        // CR 701.17 / CantSacrifice (Assault Suit, Sigarda): a creature that can't be sacrificed isn't a candidate.
+        if (!serverrules::canSacrifice(card, false, controller)) {
+            continue;
+        }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
         const rules::Match m = selector.matches(facts);
         if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {

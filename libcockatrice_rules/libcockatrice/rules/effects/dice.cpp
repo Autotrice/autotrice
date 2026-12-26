@@ -589,6 +589,23 @@ QStringList checkPlanarDice(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// Planeswalk and ChaosEnsues are logged no-ops (CR 901: no planar deck outside Planechase). Optional$ and
+/// Defined$ are ignored; any other key stays manual.
+QStringList checkPlanarNoop(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"SubAbility", "Cost",        "SpellDescription", "StackDescription",
+                                          "AILogic",    "PrecostDesc", "SorcerySpeed",     "InstantSpeed",
+                                          "LockInText", "Optional",    "Defined"};
+    QStringList reasons;
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerDiceChecks(EffectRegistry &registry)
@@ -601,6 +618,10 @@ void registerDiceChecks(EffectRegistry &registry)
     EffectCheck planar;
     planar.check = checkPlanarDice;
     registry.add(QStringLiteral("RollPlanarDice"), planar);
+    EffectCheck noop;
+    noop.check = checkPlanarNoop;
+    registry.add(QStringLiteral("Planeswalk"), noop);
+    registry.add(QStringLiteral("ChaosEnsues"), noop);
 }
 
 } // namespace rules
