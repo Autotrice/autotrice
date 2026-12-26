@@ -2487,7 +2487,7 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     // Unsupported forms remain rejected.
     EXPECT_FALSE(
         HandSizeStatic::parse(
-            ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+            ScriptAbility::parse("Mode$ Continuous | Condition$ Bogus | Affected$ Opponent | SetMaxHandSize$ 4"))
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());

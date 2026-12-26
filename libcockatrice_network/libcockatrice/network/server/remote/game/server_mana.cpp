@@ -6120,6 +6120,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
                     }
+                    // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Retrace);
+                    }
                     if ((alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) &&
                         !request.hasAltPicks &&
                         (!castFacts.castSources.isEmpty() ||

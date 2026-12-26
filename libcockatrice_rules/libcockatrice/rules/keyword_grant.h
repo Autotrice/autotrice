@@ -137,7 +137,7 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword);
  * play-permission reader's (PlayPermissionStatic); every other keyword (Embalm, a costed Flashback, bar the
  * GRANTED-INFO set), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
  *
- * STACK-GATE: a stack grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate StaticCondition reads; the
+ * STACK-GATE: a stack or graveyard grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate StaticCondition reads; the
  * server measures it on every call (ContinuousWalk::gate), and a gate that fails grants nothing.
  *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
@@ -155,7 +155,7 @@ struct ZoneKeywordGrant
     /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
     /// `hasKeyword<text>` can match, and nothing else runs them.
     QStringList hiddenKeywords;
-    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
+    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack or graveyard grant; not conditional for a plain
     /// one.
     StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
@@ -164,8 +164,7 @@ struct ZoneKeywordGrant
     {
         return present && unsupported.isEmpty() && (!keywords.isEmpty() || !hiddenKeywords.isEmpty());
     }
-    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
-    /// refused.
+    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand grant stays refused.
     static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 

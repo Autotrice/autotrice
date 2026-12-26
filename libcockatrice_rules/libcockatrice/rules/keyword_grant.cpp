@@ -723,11 +723,11 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !(result.stack && StaticCondition::isGateKey(param.first, ability))) {
+            !((result.stack || result.graveyard) && StaticCondition::isGateKey(param.first, ability))) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
-    if (result.stack) {
+    if (result.stack || result.graveyard) {
         result.condition = StaticCondition::parse(ability);
         if (result.condition.conditional) {
             result.unsupported.append(result.condition.reasons);
