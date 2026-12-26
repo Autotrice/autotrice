@@ -103,6 +103,20 @@ const char *kScripts[][2] = {
                "SVar:DBLand:DB$ ChangeZone | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | "
                "ChangeNum$ 1 | "
                "Destination$ Battlefield | Tapped$ True\n"},
+    {"averna2", "Name:Test Averna Twin\nManaCost:G U R\nTypes:Legendary Creature Elemental Shaman\nPT:4/2\n"
+                "R:Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ DBLand | "
+                "ReplacementResult$ Updated\n"
+                "SVar:DBLand:DB$ ChangeZone | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | "
+                "ChangeNum$ 1 | "
+                "Destination$ Battlefield | Tapped$ True\n"},
+    {"untapper", "Name:Test Untapper\nManaCost:2 G\nTypes:Enchantment\n"
+                 "R:Event$ Moved | ValidCard$ Land.YouCtrl | Destination$ Battlefield | ReplaceWith$ ETBUntapped | "
+                 "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                 "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"priest", "Name:Test Priest\nManaCost:1 W\nTypes:Creature Cleric\nPT:2/2\n"
+               "R:Event$ Moved | ValidCard$ Land | Destination$ Battlefield | ReplaceWith$ DBExile | "
+               "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+               "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:4 G G\nTypes:Creature Wurm\nPT:6/6\n"},
@@ -114,7 +128,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cascader", "Test Double Cascader", "Test Cast Watcher", "Test Averna"}) {
+    for (const char *name : {"Test Cascader", "Test Double Cascader", "Test Cast Watcher", "Test Averna",
+                             "Test Averna Twin", "Test Untapper", "Test Priest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -486,4 +501,71 @@ TEST_F(CascadeLandTest, WithoutAvernaThereIsNoLandQuestion)
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_TRUE(ask.has_prompt());
     EXPECT_EQ(ask.prompt().options(0).label(), "Cast it without paying its mana cost");
+}
+
+TEST_F(CascadeLandTest, AnEntersUntappedLineDoesNotKeepTheCascadeLandFromEndingTapped)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(placeOnTable(p, "Test Averna"), nullptr);
+    ASSERT_NE(placeOnTable(p, "Test Untapper"), nullptr);
+    arrange(p, {"Test Forest", "Test Cheap"});
+    ASSERT_NE(cast(p, "Test Cascader"), nullptr);
+    const QList<int> before = library(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
+    const Event_PromptRequest landAsk = requestOf(ges);
+    ASSERT_TRUE(landAsk.has_prompt());
+    GameEventStorage second;
+    ASSERT_EQ(answer(p, landAsk.prompt().prompt_id(), {0}, second), Response::RespOk);
+    const Event_PromptRequest castAsk = requestOf(second);
+    ASSERT_TRUE(castAsk.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, castAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
+    Server_Card *land = p->getZones().value(ZoneNames::TABLE)->getCard(before[0]);
+    ASSERT_NE(land, nullptr);
+    EXPECT_TRUE(land->getTapped()) << "the cascade taps it after it entered";
+}
+
+TEST_F(CascadeLandTest, AReplacementOfTheLandEnteringKeepsTheCascadeManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(placeOnTable(p, "Test Averna"), nullptr);
+    ASSERT_NE(placeOnTable(p, "Test Priest"), nullptr);
+    arrange(p, {"Test Forest", "Test Cheap"});
+    ASSERT_NE(cast(p, "Test Cascader"), nullptr);
+    const QList<int> before = library(p);
+    GameEventStorage ges;
+    resolve(p, offers(p)[0], ges);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(library(p), before) << "nothing was exiled";
+}
+
+TEST_F(CascadeLandTest, TwoLandLinesEachOfferALand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(placeOnTable(p, "Test Averna"), nullptr);
+    ASSERT_NE(placeOnTable(p, "Test Averna Twin"), nullptr);
+    arrange(p, {"Test Forest", "Test Forest", "Test Cheap"});
+    ASSERT_NE(cast(p, "Test Cascader"), nullptr);
+    const QList<int> before = library(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_TRUE(first.has_prompt());
+    GameEventStorage second;
+    ASSERT_EQ(answer(p, first.prompt().prompt_id(), {0}, second), Response::RespOk);
+    const Event_PromptRequest again = requestOf(second);
+    ASSERT_TRUE(again.has_prompt());
+    EXPECT_EQ(again.prompt().options_size(), 2) << "the other forest and 'no land'";
+    GameEventStorage third;
+    ASSERT_EQ(answer(p, again.prompt().prompt_id(), {0}, third), Response::RespOk);
+    const Event_PromptRequest castAsk = requestOf(third);
+    ASSERT_TRUE(castAsk.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, castAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_NE(p->getZones().value(ZoneNames::TABLE)->getCard(before[0]), nullptr);
+    EXPECT_NE(p->getZones().value(ZoneNames::TABLE)->getCard(before[1]), nullptr);
 }
