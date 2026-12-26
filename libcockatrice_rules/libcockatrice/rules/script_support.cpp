@@ -6581,11 +6581,29 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("WitherDamage") && rules::isWitherDamageStatic(ability)) {
+        return; // the server reads it with the source's keywords (serverrules::witherDamageActive)
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
     statics::checkContinuous(face, ability, reasons);
+}
+
+bool witherDamageLineOk(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("WitherDamage")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {"Mode", "Description", "Secondary"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key) && !isIgnoredParam(key)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
@@ -7101,6 +7119,11 @@ void checkTrigger(const CardFace &face,
 }
 
 } // namespace
+
+bool isWitherDamageStatic(const ScriptAbility &ability)
+{
+    return witherDamageLineOk(ability);
+}
 
 bool linkPlansRememberedCards(const ScriptAbility &ability)
 {

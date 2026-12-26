@@ -277,6 +277,10 @@ const QSet<QString> &playerDefinedApis();
 /// hosting zone) is not read; @p reasons (when given) gets why.
 bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
 
+/// T8-848: a `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
+/// wither. A line with a `ValidSource$`, a gate or any other key is not read, so it stays manual.
+bool isWitherDamageStatic(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
