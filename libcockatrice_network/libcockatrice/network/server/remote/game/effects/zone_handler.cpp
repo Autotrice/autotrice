@@ -4542,7 +4542,8 @@ private:
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
         const QStringList each = rules::eachChangeTypes(valid);
         if (!each.isEmpty() &&
-            (fromHand || origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
+            ((fromHand && destination != QLatin1String(ZoneNames::TABLE)) || fromSideboard ||
+             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
              spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
