@@ -116,7 +116,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Rampage)", K::Read);
     add(R"(Hideaway)", K::Read);
     add(R"(Embalm)", K::Read);
-    add(R"(Cipher)", K::Manual, R"(encode it on a creature, copy and cast it on combat damage)");
+    add(R"(Cipher)", K::Read);
     add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
     add(R"(Unleash)", K::Read);
     add(R"(Transmute)", K::Read);

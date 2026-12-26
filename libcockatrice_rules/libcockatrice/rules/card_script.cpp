@@ -2758,6 +2758,37 @@ CardScript CardScript::parse(const QString &text)
                     .arg(svar)));
         }
     }
+    // KW-CIPHER (CR 702.99): a bare `K:Cipher` on an instant or sorcery. After the spell resolves into the graveyard
+    // its controller may exile it encoded on a creature they control (the Haunt link: the exiled card is linked to the
+    // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
+    // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
+    // ValidTgts$: the controller picks a creature at resolution, or declines); the cast offer goes to the encoded
+    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen.
+    for (CardFace &face : script.faces) {
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (!spell || !face.keywords.contains(QLatin1String("Cipher")) ||
+            face.svars.contains(QStringLiteral("CipherExile"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("CipherExile"),
+                          QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | "
+                                         "Destination$ Exile | Haunting$ True | Optional$ True"));
+        face.svars.insert(QStringLiteral("CipherCast"),
+                          QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
+                                         "Optional$ True"));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
+            "Graveyard | "
+            "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
+            "creature you control.)")));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ DamageDone | ValidSource$ Creature.HauntedBy | ValidTarget$ Player | CombatDamage$ True | "
+            "TriggerZones$ Exile | OptionalDecider$ TriggeredSourceController | Execute$ CipherCast | "
+            "TriggerDescription$ Whenever the encoded creature deals "
+            "combat damage to a player, its controller may cast a copy of the encoded card without paying its mana "
+            "cost.")));
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.

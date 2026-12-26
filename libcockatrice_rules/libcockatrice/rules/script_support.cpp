@@ -8760,8 +8760,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
                Cost::parse(parts[1]).isSupported();
     }
-    if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Cipher") || family == QLatin1String("Decayed") ||
+        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
@@ -9794,6 +9794,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Rebound")) {
                 entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+            }
+        } else if (entry.family == QLatin1String("Cipher")) {
+            // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution
+            // encode trigger and the combat-damage trigger the exiled card runs. Any other shape stays manual.
+            entry.recognised = true;
+            const bool spell =
+                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+            if (line.trimmed() != QLatin1String("Cipher") || !spell) {
+                entry.reasons.append(QStringLiteral("keyword:Cipher.shape"));
             }
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
