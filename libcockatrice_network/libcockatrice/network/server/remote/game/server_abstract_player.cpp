@@ -981,7 +981,11 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
-            const int resolvedY = resolveTableRow(game, card, targetzone, yCoord);
+            // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.
+            const bool hidesType = yCoord == kAutoTableRow && targetzone->hasCoords() &&
+                                   shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone);
+            const int resolvedY = hidesType ? rules::tableGridRow({QStringLiteral("Creature")})
+                                            : resolveTableRow(game, card, targetzone, yCoord);
             if (violatesAttachmentRules(card, startzone, targetzone, xCoord, resolvedY)) {
                 continue;
             }
