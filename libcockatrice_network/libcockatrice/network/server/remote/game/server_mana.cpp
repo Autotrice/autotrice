@@ -373,6 +373,26 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
     return {};
 }
 
+/// The ways a `GainsAbilitiesOf$` static of @p grantor lets mana be spent on the abilities it gives (`ManaConversion$`).
+rules::ManaConversion grantedAbilityConversion(const rules::CardScriptLibrary &library, const Server_Card *grantor)
+{
+    rules::ManaConversion conversion;
+    const rules::CardFace *face =
+        grantor && !grantor->getFaceDown() && serverrules::exists(grantor) ? serverrules::faceOf(library, grantor) : nullptr;
+    if (!face) {
+        return conversion;
+    }
+    for (const rules::ScriptAbility &line : liveStaticsOf(grantor, *face)) {
+        const rules::GainedAbilities gains = rules::GainedAbilities::parse(line, *face);
+        if (gains.supported() && !gains.manaConversion.isEmpty()) {
+            if (const auto parsed = rules::ManaConversion::parse(gains.manaConversion)) {
+                conversion.merge(*parsed);
+            }
+        }
+    }
+    return conversion;
+}
+
 /// MANA-CONVERT: every way @p payer may spend mana "as though it were" another kind for @p purpose, from the
 /// `ManaConvert` statics on the battlefield. @p subject is the spell, or the permanent whose ability it is.
 /// @p unread names the permanents whose line may matter here but can't be worked out; @p restricts is set when one
@@ -7693,6 +7713,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             boardSpendConversion(game, *library, player, purpose, subject, &unreadConversions, &result.costMayChange);
         if (purpose.kind == rules::SpendPurpose::Spell) {
             conversion.merge(serverrules::castSpendConversion(game, player->getPlayerId(), spell));
+        }
+        // `ManaConversion$` on a GainsAbilitiesOf static (Drana and Linvala): the ability it gave is paid with it.
+        if (spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+            conversion.merge(grantedAbilityConversion(*library, spell->getOriginalHost()));
         }
     }
     rules::RestrictedMana ledger = player->restrictedMana(); // a copy: a preview changes nothing
