@@ -156,3 +156,18 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
                                                                "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"));
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceAfterALaterShuffleInAShuffleHeadedChainStaysManual)
+{
+    // Only the link that opens the chain is exempt; a second Shuffle after a plain link is refused when it resolves.
+    const QStringList r =
+        reasonsOf("Shuffle | Defined$ You | SubAbility$ DBGain",
+                  QStringLiteral("SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBShuf\n"
+                                 "SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBChoose\n"
+                                 "SVar:DBChoose:DB$ GenericChoice | Choices$ DBRepeat,DBLose | Defined$ You\n") +
+                      kLosePass +
+                      QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+                                     "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All"
+                                     " | DestinationZone$ Exile\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
+}
