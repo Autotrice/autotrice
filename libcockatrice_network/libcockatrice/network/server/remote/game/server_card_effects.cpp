@@ -7166,9 +7166,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         PromptSpec which;
                         which.kind = PromptSpec::PickMode;
                         which.responderId = caster->getPlayerId();
-                        which.text = QStringLiteral("Forage: sacrifice a Food, or exile three cards from your graveyard?");
-                        which.options = {{QStringLiteral("food"), QStringLiteral("Sacrifice a Food")},
-                                         {QStringLiteral("exile"), QStringLiteral("Exile three cards from your graveyard")}};
+                        which.text =
+                            QStringLiteral("Forage: sacrifice a Food, or exile three cards from your graveyard?");
+                        which.options = {
+                            {QStringLiteral("food"), QStringLiteral("Sacrifice a Food")},
+                            {QStringLiteral("exile"), QStringLiteral("Exile three cards from your graveyard")}};
                         QStringList picked;
                         if (!ask(which, picked)) {
                             return;

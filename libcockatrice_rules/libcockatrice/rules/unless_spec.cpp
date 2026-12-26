@@ -161,7 +161,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return false;
     }
     if (part.kind == QLatin1String("Forage")) {
-        // t8-838: forage is sacrifice a Food or exile three cards from your graveyard (CR 701.61); it takes no arguments.
+        // t8-838: forage is sacrifice a Food or exile three cards from your graveyard (CR 701.61); it takes no
+        // arguments.
         return part.selector.isEmpty() && part.description.isEmpty();
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
@@ -776,8 +777,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // t8-838: forage is paid only as the controller's own trigger cost, where the server asks which payment.
     const bool foragesCost = std::any_of(everyPart.cbegin(), everyPart.cend(),
                                          [](const CostPart &each) { return each.kind == QLatin1String("Forage"); });
-    if (foragesCost && (!link.has(QStringLiteral("UnlessTriggerCost")) || payer != QLatin1String("You") ||
-                        everyPart.size() != 1)) {
+    if (foragesCost &&
+        (!link.has(QStringLiteral("UnlessTriggerCost")) || payer != QLatin1String("You") || everyPart.size() != 1)) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
     if (payer == QLatin1String("You")) {
@@ -1132,7 +1133,8 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId, ForageChoice forage) 
     const QString who =
         payerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(payerId) : payerText;
     for (const CostPart &written : allParts()) {
-        // t8-838: forage is one of its two payments, the payer's pick: sacrifice a Food, or exile three graveyard cards.
+        // t8-838: forage is one of its two payments, the payer's pick: sacrifice a Food, or exile three graveyard
+        // cards.
         CostPart each = written;
         if (written.kind == QLatin1String("Forage")) {
             const bool exile = forage == ForageChoice::ExileThree;

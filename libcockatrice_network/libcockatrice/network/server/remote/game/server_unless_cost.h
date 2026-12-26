@@ -493,9 +493,8 @@ struct ForageOptions
     }
 };
 
-inline ForageOptions forageOptionsOf(const rules::CardScriptLibrary &library,
-                                     const Server_Player *payer,
-                                     const Server_Card *sourcePermanent)
+inline ForageOptions
+forageOptionsOf(const rules::CardScriptLibrary &library, const Server_Player *payer, const Server_Card *sourcePermanent)
 {
     rules::CostPart sacrifice;
     sacrifice.kind = QStringLiteral("Sac");
