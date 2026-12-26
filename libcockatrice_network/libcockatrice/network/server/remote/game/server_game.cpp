@@ -4310,6 +4310,8 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                 if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
+                // #3911: one view of the board per player.
+                const serverrules::BoardEvalScope evalScope(this, *library);
                 int story = 0;
                 bool unreadable = false;
                 for (const Server_Card *card : table->getCards()) {
@@ -5932,6 +5934,12 @@ void Server_Game::untapActivePlayer()
     serverUntapKeptTapped.clear();
     if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
         Response::RespOk) {
+        // #3911: everything has untapped by now and noting an event changes nothing on the board, so the facts of all
+        // of them are read from one view of it.
+        std::optional<serverrules::BoardEvalScope> evalScope;
+        if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(this, *library);
+        }
         for (Server_Card *card : candidates) {
             if (!card->getTapped()) {
                 noteCardEvent(rules::TriggerSpec::Event::Untaps, card);

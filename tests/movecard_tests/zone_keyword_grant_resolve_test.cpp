@@ -9,7 +9,9 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_trigger_offers.h"
@@ -119,13 +121,17 @@ const char *kScripts[][2] = {
              "AffectedZone$ Stack | AddKeyword$ Replicate:1 R | Description$ Spells you cast have replicate {1}{R}.\n"},
     {"spell", "Name:Test Draw Spell\nManaCost:1\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
+    {"beast", "Name:Test Beast Grant\nManaCost:2\nTypes:Creature Beast\nPT:2/2\nS:Mode$ Continuous | Affected$ "
+              "Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:1 | Description$ x\n"},
+    {"humility", "Name:Test Humility\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+                 "SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Plain", "Test Own Grant", "Test Type Grant", "Test Gated Grant", "Test Cycler",
-                             "Test Replicate Grant", "Test Draw Spell"}) {
+                             "Test Replicate Grant", "Test Draw Spell", "Test Beast Grant", "Test Humility"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -543,4 +549,38 @@ TEST_F(CyclingTest, ShortPoolLeavesGrantedCardInHand)
     EXPECT_EQ(cycle(card, ges, true), Response::RespContextError);
     EXPECT_EQ(totalPool(players[0]), 1);
     EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
+}
+
+/// #3911: the grant is read from one view of the board; without the cache each line works it out again. Both give the
+/// same answer: a creature that lost its abilities gives nothing, an enchantment still does.
+TEST_F(CyclingTest, AGrantReadsTheSameWithAndWithoutTheBoardCache)
+{
+    startGame();
+    Server_Card *plain = inHand(QStringLiteral("Test Plain"));
+    ASSERT_NE(plain, nullptr);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Beast Grant")), nullptr);
+
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    const auto expectBoth = [&](const QStringList &keywords, bool cycles) {
+        for (const bool cached : {true, false}) {
+            SCOPED_TRACE(cached ? "with the cache" : "without the cache");
+            serverrules::setEvalCacheEnabledForTest(cached);
+            const GrantedKeywords granted = grantedHandKeywordsOf(game, server.library, plain);
+            EXPECT_EQ(granted.keywords, keywords);
+            EXPECT_FALSE(granted.unknown);
+            EXPECT_EQ(checkCycling(server.library, plain, 0).reason.isEmpty(), cycles);
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+    };
+    expectBoth({QStringLiteral("Cycling:1")}, true);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Humility")), nullptr);
+    expectBoth({}, false);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Own Grant")), nullptr);
+    expectBoth({QStringLiteral("Cycling:2")}, true);
 }

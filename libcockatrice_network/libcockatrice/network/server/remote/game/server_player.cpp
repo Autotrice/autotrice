@@ -1827,6 +1827,7 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
     if (!library || !card) {
         return {};
     }
+    const serverrules::BoardEvalScope evalScope(game, *library); // #3911: only reads, so the board is worked out once
     // A split card in hand has no single face (CR 709.4), but a static can still give it miracle.
     const rules::CardFace *face = serverrules::faceOf(*library, card);
     for (const QString &line : face ? face->keywords : QStringList()) {
