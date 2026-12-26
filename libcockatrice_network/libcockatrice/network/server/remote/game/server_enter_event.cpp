@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -4487,6 +4488,11 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
+                    } else if (spec.coinFlip) {
+                        // Asks nothing: the coin is flipped once the card is there.
+                        plan.coinFlipPending = true;
+                    } else if (!spec.sacrificeAll.isEmpty()) {
+                        plan.sacrificeAllPending = true;
                     } else if (!spec.isReadable()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
@@ -4585,23 +4591,73 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.evenOddChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Odd") && keys.value(0) != QLatin1String("Even")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         if (spec.numberChoice) {
-                            int value = spec.number.min;
-                            if (spec.number.unbounded || spec.number.min != spec.number.max) {
+                            rules::EtbChooseSpec asked = spec;
+                            if (spec.payLife) {
+                                const std::optional<int> ceiling =
+                                    asEntersLifeCeiling(game, library, controller, item.card, *face, spec);
+                                if (!ceiling) {
+                                    plan.usedLines.insert(chooseKey);
+                                    plan.manualFallback = true;
+                                    plan.deferredNotices.append(
+                                        {QStringLiteral("the life that may be paid can't be read"),
+                                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                    break;
+                                }
+                                // Life another entry of this batch already pays is gone.
+                                asked.number.max =
+                                    qBound(0,
+                                           serverrules::payableLife(controller, rules::LifePayment::NotACost) -
+                                               lifeSpentByPlayer.value(controller->getPlayerId()),
+                                           *ceiling);
+                                asked.number.unbounded = asked.number.max > 0;
+                            }
+                            int value = asked.number.min;
+                            if (asked.number.random) {
+                                // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
+                                // The plan is rebuilt after each later answer, so the draw is kept on the card.
+                                if (item.card && item.card->getPendingEnterDraw()) {
+                                    value = *item.card->getPendingEnterDraw();
+                                } else {
+                                    value = static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                    if (item.card) {
+                                        item.card->setPendingEnterDraw(value);
+                                    }
+                                }
+                            } else if (asked.number.unbounded || asked.number.min != asked.number.max) {
                                 const PromptSpec pspec =
-                                    effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), cardLabel);
+                                    effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
                                 QStringList keys;
                                 if (!ask(pspec, keys)) {
                                     return false;
                                 }
                                 bool numeric = false;
                                 value = keys.value(0).toInt(&numeric);
-                                if (!numeric || value < spec.number.min || value > spec.number.max) {
+                                if (!numeric || value < asked.number.min || value > asked.number.max) {
                                     if (errorOut) {
                                         *errorOut = QStringLiteral("the choice is no longer on offer");
                                     }
                                     return false;
                                 }
+                            }
+                            if (spec.payLife) {
+                                plan.payLifeTotal += value;
+                                lifeSpentByPlayer[controller->getPlayerId()] += value;
                             }
                             plan.chosenNumber = value;
                             plan.chosenNumberSecret = spec.secretNumber;
@@ -4975,6 +5031,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
+        if (!plan.chosenParity.isEmpty()) {
+            effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
+        }
+        card->setPendingEnterDraw(std::nullopt);
         if (plan.chosenNumber) {
             effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
                                               undoSteps);
@@ -5102,6 +5162,22 @@ void EnterBatch::commitPreMove(Server_Game *game,
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
         if (const rules::CardFace *finalFace = serverrules::printedFaceOf(library, card)) {
             if (!rules::checkSupport(*finalFace).etbVetoed && !plan.manualFallback) {
+                const rules::EtbChooseSpec flip = rules::EtbChooseSpec::parse(*finalFace);
+                if (plan.sacrificeAllPending && !flip.sacrificeAll.isEmpty()) {
+                    ResolveRecord sacrifices;
+                    sacrificeAllAsEntering(game, library, flip, controller, card, sacrifices, ges);
+                    undoSteps.append(sacrifices.steps);
+                    if (recordOut) {
+                        for (int pid : sacrifices.citysBlessingGrantedTo) {
+                            if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
+                                recordOut->citysBlessingGrantedTo.append(pid);
+                            }
+                        }
+                    }
+                }
+                if (plan.coinFlipPending && flip.coinFlip) {
+                    enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
+                }
                 card->setEtbReplacementApplied(true);
             }
         }

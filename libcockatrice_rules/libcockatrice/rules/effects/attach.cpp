@@ -103,6 +103,17 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             }
             // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment
             // Alteration): the Attach handler judges the host-type reference; each selector part is checked here.
+            // ATTACH-CHOICES: `<sel>.sharesControllerWith Targeted` moves everything `Object$ Valid ... Targeted`
+            // names off the target onto a permanent with the target's controller (Glamer Spinners).
+            static const QString sharesControllerWithTarget = QStringLiteral(".sharesControllerWith Targeted");
+            if (choices.endsWith(sharesControllerWithTarget)) {
+                choices.chop(sharesControllerWithTarget.size());
+                if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+                    ability.param(QStringLiteral("Object")).trimmed() !=
+                        QLatin1String("Valid Aura.AttachedTo Targeted")) {
+                    reasons.append(QStringLiteral("attach:choices"));
+                }
+            }
             const QList<SharesTypeWithHostChoice> sameTypeAsHost = parseSharesTypeWithHostChoices(choices);
             if (!sameTypeAsHost.isEmpty()) {
                 for (const SharesTypeWithHostChoice &alt : sameTypeAsHost) {
@@ -132,11 +143,6 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
                 PlayerSpec::Kind::Unsupported) {
                 reasons.append(QStringLiteral("attach:player-choices"));
             }
-        }
-        // The object an earlier link targeted may be moved by that link (Aura Graft's GainControl moves the Aura to
-        // the caster's side): the planned attach then no longer finds it and silently does nothing. Not automated.
-        if (ability.param(QStringLiteral("Object")).trimmed() == QLatin1String("ParentTarget")) {
-            reasons.append(QStringLiteral("attach:choices-parent-target"));
         }
     }
     const QString valid = ability.param(QStringLiteral("ValidTgts")).trimmed();

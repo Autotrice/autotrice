@@ -102,10 +102,10 @@ struct CardFace
     /// `CopyFaceFrom:` names another card whose face this one reuses (some split cards). The
     /// face then has no Name: or abilities of its own.
     QString copyFaceFrom;
-    QStringList keywords;          ///< `K:` lines, verbatim.
-    QList<ScriptAbility> abilities; ///< `A:` lines.
-    QList<ScriptAbility> triggers;  ///< `T:` lines.
-    QList<ScriptAbility> statics;   ///< `S:` lines.
+    QStringList keywords;              ///< `K:` lines, verbatim.
+    QList<ScriptAbility> abilities;    ///< `A:` lines.
+    QList<ScriptAbility> triggers;     ///< `T:` lines.
+    QList<ScriptAbility> statics;      ///< `S:` lines.
     QList<ScriptAbility> replacements; ///< `R:` lines.
     /// `SVar:Name:Value`, value verbatim. Use ScriptAbility::parse on values that are abilities.
     QMap<QString, QString> svars;
@@ -131,6 +131,12 @@ bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
 /// KW-FIREBENDING: the amount of a `K:Firebending` line: `Firebending:<N>` (a plain positive integer), `Firebending:X`
 /// or `Firebending:X:, where X is ...` (the text is for the reader only). X counts only when @p svars define it as a
 /// count the server reads. Returns `N` or `X`, or an empty string when the amount can't be read.
+/// The ability line a graveyard token-copy keyword stands for (CR 702.128a Embalm): "<cost>, exile this card from your
+/// graveyard: create a token that's a copy of it, except it's <colour>, a <type> in addition, and has no mana cost.
+/// Activate only as a sorcery." @p family is `Embalm`; empty when @p family is not one, or @p cost is empty or has
+/// `| $ : <` (left manual).
+QString graveyardTokenCopyAbility(const QString &family, const QString &cost);
+
 QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 
 struct CardScript

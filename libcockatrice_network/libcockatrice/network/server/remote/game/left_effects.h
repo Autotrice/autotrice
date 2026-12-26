@@ -11,10 +11,7 @@
 /// back.
 struct LeftEffects
 {
-    int turn = -1; ///< the turn it was then, its number and player, and the phase
-    int activePlayer = -1;
-    int phase = -1;
-    int combatsBegun = 0;          ///< in that turn
+    int nextMoment = 0;            ///< Server_Game::nextMomentId then: what came later may have ended these
     int returnsBefore = 0;         ///< how many returns Server_Game::returnedAs held then: only later ones matter
     QList<EndOfTurnBuff> buffs;    ///< the temporary effects on it
     QList<EndOfTurnBuff> attacker; ///< the must-block effects that name it as the attacker

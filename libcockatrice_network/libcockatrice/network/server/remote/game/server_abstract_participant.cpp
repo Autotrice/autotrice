@@ -1177,9 +1177,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     if (response == Response::RespOk && !justPaused &&
-        ((type == GameCommand::SET_CARD_ATTR &&
-          command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
-         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER)) {
+        ((type == GameCommand::SET_CARD_ATTR && command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER ||
+         undoentries::keepsEntry(g))) {
         // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
         undoentries::closeSegment(g);
     }
@@ -1247,7 +1247,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
         undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
-                          getManaActionsRecorded() == manaBefore);
+                          (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);

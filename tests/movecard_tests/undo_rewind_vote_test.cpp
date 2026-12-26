@@ -449,24 +449,28 @@ TEST_F(UndoRewindVoteTest, TheTimeoutCancelsTheRequest)
 TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingCancelsTheRequestAndRewindsNothing)
 {
     const auto s = setup(true);
-    const int entriesNow = entries();
+    const Server_CardZone *table = s.a->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> onTable = table->getCards();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     ASSERT_EQ(game->undoState().rewind->actionCounts.size(), 2);
     ASSERT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespOk);
     ASSERT_TRUE(rewindvote::isPending(game));
     game->removeParticipant(s.c, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game)); // leaving is not an approval: the remaining approvals do not run it
-    EXPECT_EQ(entries(), entriesNow);
+    EXPECT_EQ(table->getCards(), onTable) << "nothing was taken back";
+    EXPECT_EQ(entries(), 0) << "a player who leaves ends what can be undone";
 }
 
 TEST_F(UndoRewindVoteTest, TheLastAskedPlayerLeavingCancelsInsteadOfRunning)
 {
     const auto s = setup();
-    const int entriesNow = entries();
+    const Server_CardZone *table = s.a->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> onTable = table->getCards();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     game->removeParticipant(s.b, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game));
-    EXPECT_EQ(entries(), entriesNow); // nothing was taken back
+    EXPECT_EQ(table->getCards(), onTable) << "nothing was taken back";
+    EXPECT_EQ(entries(), 0) << "a player who leaves ends what can be undone";
 }
 
 TEST_F(UndoRewindVoteTest, ANewEntryAfterTheRequestOpenedCancelsTheApprovedRewind)

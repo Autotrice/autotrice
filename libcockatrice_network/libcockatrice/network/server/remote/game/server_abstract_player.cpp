@@ -22,9 +22,9 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
-#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
@@ -41,6 +41,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QHash>
 #include <QList>
@@ -1822,6 +1823,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     if (game->dropTurnControlOf(playerId)) {
         game->markRewindResync();
     }
+    undoentries::forgetHistory(game);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
         // Mode$ LosesGame is offered now: the losing player's zones are gone by the end of the command.
@@ -1838,6 +1840,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->returnCardsFromPlayer(ges, this);
         clearZones();
     }
+    undoentries::forgetHistory(game); // what the steps above recorded
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);
@@ -1874,6 +1877,7 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
     }
 
     setConceded(false);
+    undoentries::forgetHistory(game);
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(false);

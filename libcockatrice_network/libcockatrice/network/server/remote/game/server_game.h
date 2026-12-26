@@ -85,6 +85,7 @@ struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
 struct LeftEffects;
+struct PassedMoment;
 struct PendingResolve;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
@@ -320,8 +321,11 @@ private:
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     void recordTurnHistory(const TriggerEvent &event);
     void registerTurnHooks();
-    /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
-    void runDuties(DutyMoment moment);
+    /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record. @p begins: the step begins now
+    /// (false: the phase was set to it once more). @p again: right after another such step (an extra end step).
+    void runDuties(DutyMoment moment, bool begins = true, bool again = false);
+    int dutyMomentPlayer(DutyMoment moment) const; ///< whose end step, combat or upkeep it is
+    void noteMoment(PassedMoment moment);
     static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
     static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
@@ -1150,6 +1154,21 @@ public:
     /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
     /// who left the game is dropped here, never run (CR 800.4a).
     QList<EndStepDuty> takeDueEndStepDuties(DutyMoment moment);
+    /// The number the next PassedMoment gets, and that of the last one (-1: none yet).
+    int nextMomentId() const;
+    int lastMomentId() const;
+    /// The first moment that can still end the Effects (the control changes) that run now. While the turn changes this
+    /// is one already noted: they end after creatures may have died from what ended before them.
+    int effectsNextMoment() const;
+    int controlNextMoment() const;
+    /// Whether @p effect, which ended or left when @p from was the next moment, would have ended by itself since. A
+    /// delayed trigger is armed by the end of a turn, as a running one is.
+    bool lapsedSince(EffectStatic &effect, int from) const;
+    /// The undo of what duties did at the moment numbered @p id. An end step's duties are then still to come, also when
+    /// the turn has ended since.
+    void takeDutyMomentBack(int id);
+    /// An undo took the game back to before the moments numbered @p from up to, not including, @p to.
+    void takeMomentsBack(int from, int to);
     /// The permanent @p duty is about to act on, wherever it is now (null: it left the battlefield, or came back as a
     /// new object) and, in @p controller, the player who controls it now.
     Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
@@ -1166,7 +1185,8 @@ public:
     /// #3012: puts back @p effects, noted before their subject left the battlefield, on @p card, the same permanent
     /// brought back by an undo. Ids, timestamps and durations stay as they were. Effects that last as long as their
     /// source stays (Sower of Temptation) follow a source that comes back in the same undo, whichever returns first.
-    void restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects);
+    /// What ended at a moment since number @p from stays over.
+    void restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects, int from);
     /// Syncs StaticAura ControlEffects from current board statics, preserving timestamps and effectIds.
     void syncStaticControlEffects(const QList<ControlEffect> &activeAuras);
     /// Removes all ControlEffects whose duration expired at any moment in @p moments; returns true if any removed.
@@ -1236,8 +1256,8 @@ public:
     void nameTokensAgain(const ResolveUndoStep &step);
     /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
-    /// Notes on @p record each of @p effects, what ran before it, that has ended with it and can run again.
-    void keepEndedEffects(ResolveRecord &record, const QList<EffectStatic> &effects);
+    /// Notes on @p record each effect of @p before, what ran before it, that has ended with it and can run again.
+    void keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
     /// actions after the command; settleEffectsOfDeal then keeps them in its record, or makes its undo refuse.
     void watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before);

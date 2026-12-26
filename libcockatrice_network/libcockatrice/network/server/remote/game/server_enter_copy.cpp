@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "resolve_pause.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -192,11 +194,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
-    if (spec.numberChoice) {
-        bool numeric = false;
-        const int value = keys.first().toInt(&numeric);
-        if (!numeric || value < spec.number.min || value > spec.number.max) {
+    if (spec.evenOddChoice) {
+        if (keys.isEmpty() || (keys.first() != QLatin1String("Odd") && keys.first() != QLatin1String("Even"))) {
             return Response::RespContextError;
         }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -210,6 +209,41 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters with a choice");
         record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenParity(card, controller, keys.first(), ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
+    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    if (spec.numberChoice) {
+        bool numeric = false;
+        const int value = keys.first().toInt(&numeric);
+        if (!numeric || value < spec.number.min || value > spec.number.max) {
+            return Response::RespContextError;
+        }
+        if (spec.payLife) {
+            const std::optional<int> ceiling =
+                library ? asEntersLifeCeiling(game, *library, controller, card, *face, spec) : std::nullopt;
+            if (!ceiling || value > *ceiling) {
+                return Response::RespContextError;
+            }
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        if (spec.payLife && value > 0 && controller->hasLifeCounter()) {
+            ResolveUndoStep lifeStep;
+            mutators::changeLife(controller, ges, -value, &lifeStep);
+            record.steps.append(lifeStep);
+        }
         effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
         game->pushResolveRecord(record);
         game->openDeferredEnterPrompt(ges);
@@ -1033,6 +1067,9 @@ void exileAsEntered(Server_Game *game,
         ->execute(ges, steps);
 }
 
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card);
+
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
                                        Server_Player *controller,
@@ -1041,6 +1078,13 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::EtbCopySpec &spec)
 {
     const rules::CountExpr gate = rules::CountExpr::parse(face.svars.value(spec.checkSvar), face.svars);
+    return gate.evaluate(entryBoard(game, library, controller, card));
+}
+
+/// The board an as-it-enters amount reads, from @p controller's side.
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
+{
     const QList<Server_Player *> all = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
     board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
@@ -1052,7 +1096,27 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
             board.opponentIds.append(other->getPlayerId());
         }
     }
-    return gate.evaluate(board);
+    return board;
+}
+
+std::optional<int> asEntersLifeCeiling(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbChooseSpec &spec)
+{
+    const int life =
+        controller->hasLifeCounter() ? qMax(0, serverrules::payableLife(controller, rules::LifePayment::NotACost)) : 0;
+    if (spec.payLifeMax.isEmpty()) {
+        return life;
+    }
+    const std::optional<int> cap = rules::CountExpr::parseAmount(spec.payLifeMax, face.svars)
+                                       .evaluate(entryBoard(game, library, controller, card));
+    if (!cap) {
+        return std::nullopt;
+    }
+    return qBound(0, *cap, life);
 }
 
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
@@ -1130,6 +1194,55 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     return pending;
 }
 
+/// Molten Sentry: flips the coin as @p card enters and gives it the form of that face, as its own undoable record.
+/// False when a branch can't be read, and nothing happened.
+bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardFace &face,
+                        const rules::EtbChooseSpec &spec,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        QList<ResolveUndoStep> &undoSteps,
+                        GameEventStorage &ges)
+{
+    const int side = static_cast<int>(rng->rand(1, 2));
+    rules::CopySpec form;
+    if (!rules::CopySpec::parse(rules::ScriptAbility::parse(face.svars.value(spec.branchSvars.value(side - 1))),
+                                face.svars, form)) {
+        return false;
+    }
+    effecthandlers::makeUncalledCoinFlipEffect(controller, side)->execute(ges, undoSteps);
+    effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, undoSteps, &form);
+    if (form.setsPower && form.setsToughness) {
+        // The face's own `*/*` is no base for the form's exception, so the form's P/T is written on the permanent.
+        undoSteps.last().data.insert(QStringLiteral("beforePt"), card->getPT());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrPT,
+                                      QStringLiteral("%1/%2").arg(form.setPower).arg(form.setToughness));
+    }
+    return true;
+}
+
+/// Sheltered Valley: sacrifices every other permanent matching @p spec's selector as @p card enters.
+void sacrificeAllAsEntering(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::EtbChooseSpec &spec,
+                            Server_Player *controller,
+                            Server_Card *card,
+                            ResolveRecord &record,
+                            GameEventStorage &ges)
+{
+    const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
+    QList<Server_Card *> others;
+    for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
+        if (other != card && selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes &&
+            serverrules::canSacrifice(other, false, controller)) {
+            others.append(other);
+        }
+    }
+    if (!others.isEmpty()) {
+        sacrificeChosen(game, library, controller, others, record, ges);
+    }
+}
+
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
@@ -1156,6 +1269,32 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
         settled = true;
         refused = true;
+        return std::nullopt;
+    }
+    if (spec.coinFlip) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a coin flip");
+        record.casterPlayerId = controller->getPlayerId();
+        if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
+            game->pushResolveRecord(record);
+        } else {
+            refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
+            refused = true;
+        }
+        return std::nullopt;
+    }
+    if (!spec.sacrificeAll.isEmpty()) {
+        settled = true;
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Sacrifices as it enters");
+        record.casterPlayerId = controller->getPlayerId();
+        sacrificeAllAsEntering(game, library, spec, controller, card, record, ges);
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+        }
         return std::nullopt;
     }
     // Living Lore: exile a card from your graveyard as this enters and remember it; ask only between several.
@@ -1246,20 +1385,50 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         }
         return pending;
     }
+    if (spec.evenOddChoice) {
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
+        return pending;
+    }
     if (spec.numberChoice) {
-        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+        // A random number is drawn by the game; one with a single legal value needs no question either.
+        if (spec.number.random || (!spec.number.unbounded && spec.number.min == spec.number.max)) {
             ResolveRecord record;
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            const int value =
+                spec.number.random ? static_cast<int>(rng->rand(spec.number.min, spec.number.max)) : spec.number.min;
+            effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
             game->pushResolveRecord(record);
             settled = true;
             return std::nullopt;
         }
+        rules::EtbChooseSpec asked = spec;
+        if (spec.payLife) {
+            const std::optional<int> ceiling = asEntersLifeCeiling(game, library, controller, card, *face, spec);
+            if (!ceiling) {
+                refuse(game, controller, card, QStringLiteral("the life that may be paid can't be read"), ges, what);
+                settled = true;
+                refused = true;
+                return std::nullopt;
+            }
+            asked.number.max = *ceiling;
+            if (*ceiling == 0) { // nothing to pay
+                ResolveRecord record;
+                record.noSpell = true;
+                record.spellName = QStringLiteral("Enters with a choice");
+                record.casterPlayerId = controller->getPlayerId();
+                effecthandlers::applyChosenNumber(card, controller, 0, false, ges, record.steps);
+                game->pushResolveRecord(record);
+                settled = true;
+                return std::nullopt;
+            }
+        }
         PendingResolve pending = questionFor(controller, card);
         pending.enterChoice = true;
-        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
+        pending.spec = effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();

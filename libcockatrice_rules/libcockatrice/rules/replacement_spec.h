@@ -125,6 +125,11 @@ struct ReplacementSpec
         /// Ignore | VarValue$ ReplaceCount$Ignore/Plus.1>>` (Grant an Advantage): the holder's roll of dice rolls one
         /// more die and ignores the lowest. The server applies it where it rolls a RollDice link.
         RollDiceAdvantageLine,
+        /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ <SVar: DB$
+        /// ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self>` (Vedalken Squirrel-Whacker):
+        /// the holder's roller may exchange one six-sided result with the holder's base power or base toughness. The
+        /// server offers it where it rolls a RollDice link.
+        RollDicePtExchangeLine,
         DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
         /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
@@ -329,6 +334,9 @@ struct ReplacementSpec
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
         bool optional = false;
+        /// `ValidCause$ SpellAbility.OppCtrl`: only when an opponent of the line's controller causes the discard
+        bool opponentCauseOnly = false;
+        bool reveal = false; ///< the card is revealed as it is redirected
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
@@ -838,9 +846,13 @@ struct ReplacementSpec
             Choice,
             ChoosePlayer,
             PayBefore,
+            PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
+        /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
+        QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
+        bool coinFlip = false;
         QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
         QString sacrificeSelector;
@@ -848,6 +860,8 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayLife: the SVar capping the life paid (XMax$); empty when only the life total caps it.
+        QString payLifeMax;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
@@ -1214,13 +1228,13 @@ struct ReplacementSpec
                kind == TurnFaceUpPromptLine || kind == DamagePrevention || kind == TokenAmountLine ||
                kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
                kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
-               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine || kind == ConniveDrawLine ||
-               kind == CopySpellAmountLine || kind == ScryAmountLine;
+               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == RollDicePtExchangeLine ||
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
+               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

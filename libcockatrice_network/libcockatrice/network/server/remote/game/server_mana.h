@@ -297,6 +297,7 @@ struct ManaRecord
     int unearthTurnEpoch = -1;
     int unearthZoneChanges = -1;
     EndOfTurnBuff unearthHaste;
+    int serial = 0; ///< set by recordManaAction: a later action of this player has a higher one
 };
 
 /// GRANTED-COST: why @p source, on @p player's battlefield, can't pay the `Q` and `SubCounter<N/TYPE>` parts of a
