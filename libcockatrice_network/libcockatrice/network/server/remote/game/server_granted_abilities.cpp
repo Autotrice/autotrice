@@ -5,13 +5,19 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <QMap>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -823,6 +829,38 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
     return result;
 }
 
+namespace
+{
+const QString kGrantedKeywordFacePrefix = QStringLiteral("grantedKw:");
+const QString kGrantedKeywordSvar = QStringLiteral("Ability");
+
+/// The face a granted graveyard keyword (`Embalm:<cost>`, `Encore:<cost>`) stands for: its ability line, and for
+/// Encore the SVar its sub-ability names, written by the same helper the printed keyword uses. Named
+/// `grantedKw:<keyword>` so the token can find it again; kept for the life of the process, so the pointer is stable.
+const rules::CardFace *grantedKeywordFace(const QString &keyword)
+{
+    static std::mutex lock;
+    static std::map<QString, std::unique_ptr<rules::CardFace>> faces;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (auto it = faces.find(keyword); it != faces.end()) {
+        return it->second.get();
+    }
+    const int colon = keyword.indexOf(QLatin1Char(':'));
+    QMap<QString, QString> svars;
+    const QString line =
+        colon > 0 ? rules::graveyardKeywordAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed(), &svars)
+                  : QString();
+    if (line.isEmpty()) {
+        return nullptr;
+    }
+    auto face = std::make_unique<rules::CardFace>();
+    face->name = kGrantedKeywordFacePrefix + keyword;
+    face->svars = svars;
+    face->svars.insert(kGrantedKeywordSvar, line);
+    return faces.emplace(keyword, std::move(face)).first->second.get();
+}
+} // namespace
+
 QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -908,6 +946,18 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             }
         }
     }
+    // GRAVEYARD-KEYWORDS: a Pump that gave this graveyard card Embalm or Encore. The ability it stands for has no face
+    // of its own, so a synthesized one carries it; each keyword (so each cost) is its own offer.
+    if (loss.kind == AbilityLossKind::None) {
+        for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
+            const rules::CardFace *face = grantedKeywordFace(keyword);
+            if (!face) {
+                continue;
+            }
+            result.append({card, face, kGrantedKeywordSvar, QStringLiteral("K:%1").arg(keyword),
+                           rules::grantedAbilityLine(*face, kGrantedKeywordSvar)});
+        }
+    }
     // EFFECT-ABILITIES: an Effect's `Abilities$`, carried by the emblem card it made. The key names the effect, so
     // two Effects of one card do not share a count, and it is gone with the entry.
     for (const serverrules::EffectAbilitySource &carried : serverrules::effectAbilitiesOf(game, library, card)) {
@@ -941,6 +991,17 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
     GrantedAbilityLine result;
     const QStringList parts = token->getOfferedTriggerSvar().split(QChar(0x1f));
     if (parts.size() != 2) {
+        return result;
+    }
+    if (parts[0].startsWith(kGrantedKeywordFacePrefix)) {
+        const rules::CardFace *keywordFace = grantedKeywordFace(parts[0].mid(kGrantedKeywordFacePrefix.size()));
+        const rules::ScriptAbility keywordLine =
+            keywordFace ? rules::grantedAbilityLine(*keywordFace, parts[1]) : rules::ScriptAbility();
+        if (keywordLine.isValid()) {
+            result.face = keywordFace;
+            result.svar = parts[1];
+            result.line = keywordLine;
+        }
         return result;
     }
     const auto lookup = library.find(parts[0]);

@@ -520,6 +520,10 @@ bool graveyardKeywordPump(const ScriptAbility &ability)
     if (text == QLatin1String("Harmonize")) {
         text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
     }
+    if (const int colon = text.indexOf(QLatin1Char(':')); colon > 0 &&
+        !graveyardKeywordAbility(text.left(colon), text.mid(colon + 1).trimmed()).isEmpty()) {
+        return true; // Embalm / Encore: offered as the ability they stand for (grantedGraveyardKeywordAbilities)
+    }
     const AltCastSpec spec = AltCastSpec::parse(text);
     return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth ||
             spec.kind == AltCastSpec::Harmonize || spec.kind == AltCastSpec::JumpStart) &&

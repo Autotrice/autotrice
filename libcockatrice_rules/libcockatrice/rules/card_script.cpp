@@ -650,6 +650,26 @@ QString graveyardTokenCopyAbility(const QString &family, const QString &cost)
         .arg(cost, family);
 }
 
+QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap<QString, QString> *svars)
+{
+    if (family == QLatin1String("Embalm")) {
+        return graveyardTokenCopyAbility(family, cost);
+    }
+    if (family != QLatin1String("Encore") || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+        cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+        return {};
+    }
+    if (svars) {
+        svars->insert(QStringLiteral("DBEncoreCopy"),
+                      QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                     "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+    }
+    return QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                          "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                          "PrecostDesc$ Encore")
+        .arg(cost);
+}
+
 namespace
 {
 
@@ -1631,14 +1651,15 @@ CardScript CardScript::parse(const QString &text)
             if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
                 continue; // a second line would share the first one's SVars; leave it for checkKeywords
             }
-            face.svars.insert(QStringLiteral("DBEncoreCopy"),
-                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
-                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
-            face.abilities.append(ScriptAbility::parse(
-                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
-                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
-                               "PrecostDesc$ Encore")
-                    .arg(cost)));
+            QMap<QString, QString> encoreSvars;
+            const QString line = graveyardKeywordAbility(QStringLiteral("Encore"), cost, &encoreSvars);
+            if (line.isEmpty()) {
+                continue;
+            }
+            for (auto it = encoreSvars.cbegin(); it != encoreSvars.cend(); ++it) {
+                face.svars.insert(it.key(), it.value());
+            }
+            face.abilities.append(ScriptAbility::parse(line));
             break;
         }
     }
