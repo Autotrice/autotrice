@@ -149,6 +149,7 @@ struct TokenPlan
     bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     bool addTriggersFromExiled = false; ///< AddTriggersFrom$ ExiledCards
+    bool rememberExiled = false;        ///< TokenRemembered$ ExiledCards
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
     QString counterType;
