@@ -351,6 +351,12 @@ bool checkStop(const ScriptAbility &repeat,
                 break;
             }
         }
+        // #4002: the question of a pass is asked while it is planned, before the look has been shown, and a later look
+        // reads the library as it was before the earlier passes (Lim-Dul's Vault).
+        if (std::any_of(pass.cbegin(), pass.cend(),
+                        [](const ScriptAbility &link) { return link.api == QLatin1String("PeekAndReveal"); })) {
+            reasons << QStringLiteral("repeat:late-pass:PeekAndReveal");
+        }
     }
     bool setCheck = false;
     if (!svarKey.isEmpty() && (!defined.isEmpty() || !present.isEmpty())) {

@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -156,6 +157,19 @@ const char *kScripts[][2] = {
                   "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd2\n"
                   "SVar:DBEnd2:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"
                   "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
+    // Lim-Dul's Vault's shape (#4002): look at two, then as often as you like pay 1 life, put them on the bottom and
+    // look at the next two.
+    {"vault", "Name:Test Vault\nManaCost:B\nTypes:Instant\n"
+              "A:SP$ PeekAndReveal | PeekAmount$ 2 | NoReveal$ True | RememberPeeked$ True | SubAbility$ DBRepeat\n"
+              "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBAsk | RepeatCheckSVar$ LifePaid | "
+              "RepeatSVarCompare$ EQ0\n"
+              "SVar:DBAsk:DB$ StoreSVar | SVar$ LifePaid | Type$ Number | Expression$ 1 | UnlessPayer$ You | "
+              "UnlessCost$ PayLife<1> | UnlessResolveSubs$ WhenPaid | SubAbility$ DBForget\n"
+              "SVar:DBForget:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBBottom\n"
+              "SVar:DBBottom:DB$ Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Library | LibraryPosition$ -1 | "
+              "NoLooking$ True | SubAbility$ DBLook\n"
+              "SVar:DBLook:DB$ PeekAndReveal | PeekAmount$ 2 | NoReveal$ True | RememberPeeked$ True\n"
+              "SVar:LifePaid:Number$0\n"},
     // RepeatDefined$ with a stray RepeatSVarCompare$ EQ0: Forge reads only RepeatCompare$ (default GE1) there, so a
     // pass that remembers no land stops the loop.
     {"scales0",
@@ -171,7 +185,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0",
-                             "Test Payer", "Test Flipper", "Test Headsflip", "Test Dieroller"}) {
+                             "Test Payer", "Test Flipper", "Test Headsflip", "Test Dieroller", "Test Vault"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -500,6 +514,63 @@ TEST_F(T818cFixture, PayingInsideADieResultBranchRepeatsThePassAndUndoes)
     EXPECT_EQ(int(p->getCounters().value(manaId)->getCount()), 3);
 }
 
+/// The options of the prompt in @p ges as its responder gets it, or as everyone else does with @p toOthers; -1 without
+/// one.
+int optionsShown(const GameEventStorage &ges, bool toOthers)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext).prompt().options_size();
+        }
+    }
+    return -1;
+}
+
+// #4002: the payment was asked before the first look, and every later look showed the same cards. Now the first look
+// runs and the loop is left to the players: nothing is asked, paid or moved by it.
+TEST_F(T818cFixture, ALookBetweenPaymentsIsLeftToThePlayerAfterTheFirstLook)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Vault", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> library = zone(p, ZoneNames::DECK)->getCards();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const PendingResolve *look = game->getPendingResolve();
+    ASSERT_NE(look, nullptr);
+    EXPECT_EQ(look->spec.kind, PromptSpec::PickCards); // the look itself, not "pay 1 life?"
+    EXPECT_EQ(look->spec.max, 0);
+    EXPECT_EQ(optionsShown(ges, false), 2);
+    EXPECT_LE(optionsShown(ges, true), 0); // nobody else sees a card
+
+    Command_PromptResponse seen;
+    seen.set_prompt_id(look->promptId);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(p->cmdPromptResponse(seen, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    int partial = 0;
+    for (const auto *item : done.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        partial +=
+            event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED;
+    }
+    EXPECT_EQ(partial, 1); // "finish by hand"
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards(), library);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards(), library);
+}
+
 QStringList reasonsOf(const char *text)
 {
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(text)).faces[0]);
@@ -520,6 +591,17 @@ TEST(T818cLatePassSupport, UnlessOrOptionalLinkInACoinPassRaisesNoSplicedPassRea
                   "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | UnlessCost$ 3 | UnlessPayer$ You | "
                   "UnlessResolveSubs$ WhenNotPaid\n");
     EXPECT_FALSE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
+}
+
+/// The reason that keeps the loop of Lim-Dul's Vault by hand; the loops without a look are not refused for it.
+TEST(T818cLatePassSupport, ALookInAPassThatAsksIsRefused)
+{
+    const QString look = QStringLiteral("repeat:late-pass:PeekAndReveal");
+    for (const auto &[path, text] : kScripts) {
+        const QStringList r = reasonsOf(text);
+        EXPECT_EQ(r.contains(look), QLatin1String(path) == QLatin1String("vault"))
+            << path << ": " << r.join(',').toStdString();
+    }
 }
 
 TEST(T818cLatePassSupport, TargetCardsRaiseNothingAboutTheLatePass)
