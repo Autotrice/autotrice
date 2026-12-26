@@ -7757,6 +7757,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     int convokeCount = 0;
+    QList<RememberedObject> convokedObjects; // the creatures tapped to convoke, for `Defined$ Convoked`
     QString convokeNeeds; // coloured pips the cost still needs after the pool (one letter each), for the server's pick
     if (hasConvoke && costProblems.isEmpty()) {
         const rules::ManaPool &have = sure;
@@ -7809,6 +7810,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
                 if (checked.status == ManaTapResult::Done) {
                     ++convokeCount;
+                    convokedObjects.append(recordObject(source));
                     conversion.literal.at(rules::ManaPool::indexOf(checked.produced.at(0))) +=
                         1; // a creature, not mana
                     const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
@@ -8463,7 +8465,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
-        spell->setConvoked(convokeCount); // Count: `Convoked$Amount`
+        spell->setConvoked(convokeCount, convokedObjects); // Count: `Convoked$Amount`
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B

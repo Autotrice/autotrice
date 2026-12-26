@@ -784,6 +784,22 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::Convoked: {
+            // The creatures tapped to convoke the spell, recorded as objects on the spell and kept by the permanent it
+            // became. Only the same object is read (CR 400.7): a creature that left since is not touched.
+            Server_Card *spellCard = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            if (!spellCard || spellCard->getConvoked() < 0) {
+                return QStringLiteral("what convoked this is not known; resolve it by hand");
+            }
+            for (const RememberedObject &object : spellCard->getConvokedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.

@@ -3193,7 +3193,8 @@ void checkParams(const ScriptAbility &ability,
             // checkChain wants the earlier link that supplies them.
             const bool resolverForm =
                 (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter")) &&
-                (named == DefinedSpec::Targeted || named == DefinedSpec::Remembered);
+                (named == DefinedSpec::Targeted || named == DefinedSpec::Remembered ||
+                 (named == DefinedSpec::Convoked && ability.api == QLatin1String("PutCounter")));
             // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
             const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
                                     ability.has(QStringLiteral("Choices"));
