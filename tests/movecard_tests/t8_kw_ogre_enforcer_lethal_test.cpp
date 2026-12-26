@@ -115,12 +115,11 @@ const char *kScripts[][2] = {
      "Name:Test Sweep Two\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
     {"sweep4",
      "Name:Test Sweep Four\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
-    {"branch",
-     "Name:Test Branch Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ X | "
-     "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBBig | FalseSubAbility$ DBSmall\n"
-     "SVar:X:Count$Valid Creature.YouCtrl\n"
-     "SVar:DBBig:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"
-     "SVar:DBSmall:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
+    {"branch", "Name:Test Branch Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ X | "
+               "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBBig | FalseSubAbility$ DBSmall\n"
+               "SVar:X:Count$Valid Creature.YouCtrl\n"
+               "SVar:DBBig:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"
+               "SVar:DBSmall:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
