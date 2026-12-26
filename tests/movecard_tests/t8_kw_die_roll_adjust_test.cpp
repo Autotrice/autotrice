@@ -483,8 +483,8 @@ TEST_F(DieRollAdjustTest, AdjustingAFiveToASixFiresTheRolledSixTrigger)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, trig), Response::RespOk);
     trig.sendToGame(game);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2); // the Night Shift and a Zombie Employee
-    undo(); // the token
-    undo(); // the roll
+    undo();                                                              // the token
+    undo();                                                              // the roll
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
