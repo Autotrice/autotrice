@@ -8904,11 +8904,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessRememberDamaged =
                 unlessRememberDamaged ||
                 withUnless.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
-            if (withUnless.has(QStringLiteral("ValidTgts"))) {
+            if (withUnless.has(QStringLiteral("ValidTgts")) && withUnless.api != QLatin1String("StoreSVar")) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
-                // A link with no target of its own is skipped by making it an explicit no-op.
-                const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                // A link with no target of its own is skipped by making it an explicit no-op. A StoreSVar keeps its
+                // target on the no-op: it only writes an SVar, and its sub-link (`Defined$ Targeted`) still reads the
+                // arrow (Rhystic Lightning pays {2} and takes 2, not 0).
+                const rules::ScriptAbility none =
+                    rules::ScriptAbility::parse(withUnless.has(QStringLiteral("ValidTgts"))
+                                                    ? QStringLiteral("DB$ Nothing | ValidTgts$ %1")
+                                                          .arg(withUnless.param(QStringLiteral("ValidTgts")))
+                                                    : QStringLiteral("DB$ Nothing"));
                 supportedLinks[index] = none;
                 linkGates[index] = none;
             }
