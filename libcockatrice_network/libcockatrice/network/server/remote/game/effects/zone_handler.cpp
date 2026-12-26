@@ -4275,6 +4275,7 @@ private:
         const bool destinationOk =
             oppExilePick || graveExilePick ||
             (fromHand && destination == QLatin1String(ZoneNames::GRAVE) && spec.origins.size() == 1) ||
+            (fromHand && destination == QLatin1String(ZoneNames::COMMAND) && spec.origins.size() == 1) ||
             destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
             destination == QLatin1String(ZoneNames::EXILE) ||
             (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));

@@ -926,8 +926,12 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     // moves a card out of the caster's hand, which the server plans like the battlefield or library pick.
     const bool handToGraveyard =
         destination == QLatin1String("Graveyard") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
+    // Join the Group: "put a legendary creature card from your hand into the command zone" (the card is picked from
+    // the caster's own hand; the AlterAttribute link after it makes it the commander).
+    const bool handToCommand =
+        destination == QLatin1String("Command") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile") && !handToGraveyard &&
+        destination != QLatin1String("Exile") && !handToGraveyard && !handToCommand &&
         !(fromSideboard && destination == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
