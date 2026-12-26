@@ -3687,7 +3687,8 @@ bool selectorNeedsCombatFacts(const QString &arg)
                                         QStringLiteral("blockedByThisTurn"),
                                         QStringLiteral("gotBlockedThisTurn"),
                                         QStringLiteral("attackedYouThisTurn"),
-                                        QStringLiteral("attackedBattleThisTurn")};
+                                        QStringLiteral("attackedBattleThisTurn"),
+                                        QStringLiteral("attackingBattle")};
     const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
     static const QRegularExpression separators(QStringLiteral("[,.+]"));
     const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
