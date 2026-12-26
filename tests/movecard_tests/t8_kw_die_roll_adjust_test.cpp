@@ -92,13 +92,18 @@ public:
 };
 
 const char *const kXeno =
-    "Name:Test Xeno\nManaCost:1 B\nTypes:Creature Alien Squirrel\nPT:0/0\n"
+    "Name:Test Xeno\nManaCost:1 B\nTypes:Creature Alien Squirrel\nPT:0/0\nK:etbCounter:P1P1:2\n"
     "S:Mode$ RollDiceIncrement | Cost$ SubCounter<1/P1P1> | ValidPlayer$ You | Description$ After you roll a die, "
-    "you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.\n";
+    "you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.\n"
+    "AI:RemoveDeck:All\n";
 const char *const kNight =
     "Name:Test Night\nManaCost:3 B\nTypes:Enchantment\n"
+    "T:Mode$ RolledDie | TriggerZones$ Battlefield | Execute$ TrigToken | ValidPlayer$ You | ValidResult$ EQ6 | "
+    "TriggerDescription$ Whenever you roll a 6, create a 2/2 black Zombie Employee creature token.\n"
+    "SVar:TrigToken:DB$ Token | TokenScript$ b_2_2_zombie_employee\n"
     "S:Mode$ RollDiceIncrement | ModsLimit$ 1 | Cost$ PayLife<1> | ValidPlayer$ You | Description$ After you roll a "
-    "die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\n";
+    "die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\n"
+    "DeckHas:Ability$Token\nAI:RemoveDeck:All\n";
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -153,6 +158,9 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("b_2_2_zombie_employee", "Name:Zombie Employee Token\nManaCost:no cost\n"
+                                                               "Colors:black\nTypes:Creature Zombie Employee\n"
+                                                               "PT:2/2\nOracle:\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -447,6 +455,53 @@ TEST_F(DieRollAdjustTest, AResultOfZeroCannotBeLoweredFurtherAndNeverWraps)
         EXPECT_FALSE(roll.endsWith(QStringLiteral("4294967295"))) << roll.toStdString();
     }
     EXPECT_EQ(counters(card), 2);
+}
+
+TEST_F(DieRollAdjustTest, AdjustingAFiveToASixFiresTheRolledSixTrigger)
+{
+    startGame();
+    put(players[0], "Test Night");
+    const auto offered = [&]() {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {5}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 5 + 1 = 6
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - 1 + 6);
+    ASSERT_EQ(offered().size(), 1); // "Whenever you roll a 6" saw the adjusted result
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offered().first()->getId());
+    ResponseContainer rc(0);
+    GameEventStorage trig;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, trig), Response::RespOk);
+    trig.sendToGame(game);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2); // the Night Shift and a Zombie Employee
+    undo(); // the token
+    undo(); // the roll
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DieRollAdjustTest, RemovingTheLastCounterFromAZeroZeroUndoRestoresIt)
+{
+    startGame();
+    Server_Card *card = xeno();
+    card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges);
+    EXPECT_EQ(players[0]->getLifeTotal(), 44);
+    EXPECT_EQ(counters(card), 0); // the 0/0 is then left to the state-based pass, as for any counter removal
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(counters(card), 1);
 }
 
 TEST_F(DieRollAdjustTest, SeveralCountersMayAdjustTheSameRollAndUndoRestoresThem)
