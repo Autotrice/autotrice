@@ -573,6 +573,22 @@ QStringList checkDiceWithSvars(const ScriptAbility &ability, bool, const QMap<QS
     return DiceSpec::parse(ability, svars).reasons;
 }
 
+/// RollPlanarDice is a logged no-op in Commander: only the shared ability keys (and SorcerySpeed) are read.
+QStringList checkPlanarDice(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"SubAbility", "Cost",         "SpellDescription", "StackDescription",
+                                          "AILogic",    "PrecostDesc",  "SorcerySpeed",     "InstantSpeed",
+                                          "LockInText", "Planeswalker", "Ultimate"};
+    QStringList reasons;
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:RollPlanarDice.%1").arg(key));
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerDiceChecks(EffectRegistry &registry)
@@ -582,6 +598,9 @@ void registerDiceChecks(EffectRegistry &registry)
     check.checkWithSvars = checkDiceWithSvars;
     registry.add(QStringLiteral("RollDice"), check);
     registry.add(QStringLiteral("FlipCoin"), check);
+    EffectCheck planar;
+    planar.check = checkPlanarDice;
+    registry.add(QStringLiteral("RollPlanarDice"), planar);
 }
 
 } // namespace rules

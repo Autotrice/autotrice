@@ -25,6 +25,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantList>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
@@ -220,6 +221,25 @@ private:
     QStringList adjusts;            ///< `playerId:cardId:C|L:once` entries of RollDiceIncrement costs
 };
 
+/// Planar dice are not used in Commander: a plain table line, no roll and no RolledDie trigger.
+class PlanarDiceNotice : public PlannedEffect
+{
+public:
+    PlanarDiceNotice(int _playerId, QString _message) : playerId(_playerId), message(std::move(_message))
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        Event_GameSay event;
+        event.set_message(message.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
+
+private:
+    int playerId;
+    QString message;
+};
+
 class DiceHandler : public EffectHandler
 {
 public:
@@ -229,11 +249,21 @@ public:
     }
     [[nodiscard]] QStringList apis() const override
     {
-        return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin")};
+        return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("RollPlanarDice")) {
+            if (!ctx.caster) {
+                return QStringLiteral("this planar die roll has no player; resolve it by hand");
+            }
+            out.effects.append(std::make_shared<PlanarDiceNotice>(
+                ctx.caster->getPlayerId(),
+                QStringLiteral("%1: the planar die is not used in Commander; nothing happens")
+                    .arg(ctx.spell ? ctx.spell->getName() : QStringLiteral("The planar die"))));
+            return {};
+        }
         bool ok = false;
         const int value = link.param(rules::rolledParam()).toInt(&ok);
         if (!ok || !ctx.caster) {
