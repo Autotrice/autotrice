@@ -145,8 +145,8 @@ private:
     PhaseSkipSpan span;
 };
 
-/// BEGINPHASE-OPTIONAL: the player accepted "you may skip your draw step" as the step began, so the step ends now and the
-/// game goes on to the first main phase (the same redirect a standing skip makes). Only the player's own draw step
+/// BEGINPHASE-OPTIONAL: the player accepted "you may skip your draw step" as the step began, so the step ends now and
+/// the game goes on to the first main phase (the same redirect a standing skip makes). Only the player's own draw step
 /// that is under way is left; anything else (the step is over, or it is someone else's turn) does nothing.
 class SkipCurrentStepEffect : public PlannedEffect
 {
