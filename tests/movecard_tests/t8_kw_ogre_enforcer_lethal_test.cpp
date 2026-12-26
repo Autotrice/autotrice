@@ -106,13 +106,15 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
-    {"ogre", "Name:Test Ogre\nManaCost:3 R R\nTypes:Creature Ogre\nPT:4/4\n"
-             "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on "
-             "it.\n"},
-    {"sweep2", "Name:Test Sweep Two\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
-    {"sweep4", "Name:Test Sweep Four\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
+    {"ogre",
+     "Name:Test Ogre\nManaCost:3 R R\nTypes:Creature Ogre\nPT:4/4\n"
+     "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on "
+     "it.\n"},
+    {"sweep2",
+     "Name:Test Sweep Two\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
+    {"sweep4",
+     "Name:Test Sweep Four\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -388,7 +390,6 @@ protected:
 };
 
 } // namespace
-
 
 TEST_F(LethalTest, DamageBelowToughnessFromOneSourceLeavesIt)
 {

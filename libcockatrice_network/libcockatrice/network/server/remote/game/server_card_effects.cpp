@@ -10702,7 +10702,8 @@ QString runResolveSegment(SegmentContext &seg,
         return applyPlayerDamage({redirect.player}, amount);
     };
     // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    const auto markPlannedDamage = [&plannedDamage, &plannedMaxSingle, &damageOrder, &damageController](Server_Card *c, int amount) {
+    const auto markPlannedDamage = [&plannedDamage, &plannedMaxSingle, &damageOrder, &damageController](Server_Card *c,
+                                                                                                        int amount) {
         if (!plannedDamage.contains(c)) {
             if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
                 damageOrder.append(c);
