@@ -2729,9 +2729,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     if (reflectsSourceController) {
         out.reflectsToSourceController = true;
     }
-    const bool onlyCard =
-        out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent && !out.targetEnchantedPlayer &&
-        !out.targetChosenPlayer && !out.targetChosenCtrl;
+    const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent &&
+                          !out.targetEnchantedPlayer && !out.targetChosenPlayer && !out.targetChosenCtrl;
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
@@ -3686,9 +3685,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         out.filter.condition = gate;
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
-    const bool hasVictim =
-        f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.targetChosenPlayer ||
-        f.targetChosenCtrl || f.hasTargetCard;
+    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer ||
+                           f.targetChosenPlayer || f.targetChosenCtrl || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
     if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
         (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||
@@ -4174,9 +4172,8 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
         return false;
     }
     // A player or a card can be the damaged victim (a creature is a card).
-    if (!f.permanentSupported() ||
-        !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.targetChosenPlayer ||
-          f.targetChosenCtrl || f.hasTargetCard)) {
+    if (!f.permanentSupported() || !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer ||
+                                     f.targetChosenPlayer || f.targetChosenCtrl || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;

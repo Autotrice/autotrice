@@ -9,8 +9,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -26,13 +26,13 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -41,7 +41,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -100,12 +99,11 @@ const char *kScripts[][2] = {
     {"anybolt", "Name:Test Any Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Sawhorn Nemesis' damage line verbatim; the ETB choice is set directly on the card by the tests.
-    {"sawhornnemesis",
-     "Name:Sawhorn Nemesis\nManaCost:3 R\nTypes:Creature Dinosaur\nPT:2/4\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | "
-     "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen | ReplaceWith$ DmgTwice\n"
-     "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"sawhornnemesis", "Name:Sawhorn Nemesis\nManaCost:3 R\nTypes:Creature Dinosaur\nPT:2/4\n"
+                       "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | "
+                       "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen | ReplaceWith$ DmgTwice\n"
+                       "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                       "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
 };
 
 std::string makeDeck()

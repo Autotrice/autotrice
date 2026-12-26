@@ -36,8 +36,9 @@ TEST(DamageAmountChosenPlayerVictim, SawhornNemesisLineIsSupportedAsDouble)
 
 TEST(DamageAmountChosenPlayerVictim, EitherHalfAloneIsSupported)
 {
-    const ReplacementSpec player = parseLine("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.Chosen | "
-                                             "ReplaceWith$ DmgTwice");
+    const ReplacementSpec player =
+        parseLine("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.Chosen | "
+                  "ReplaceWith$ DmgTwice");
     ASSERT_EQ(player.kind, ReplacementSpec::DamageAmountLine);
     EXPECT_TRUE(player.damageAmount.filter.targetChosenPlayer);
     EXPECT_FALSE(player.damageAmount.filter.targetChosenCtrl);

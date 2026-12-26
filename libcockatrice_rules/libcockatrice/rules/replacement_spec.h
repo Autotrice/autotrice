@@ -656,8 +656,8 @@ struct ReplacementSpec
         bool targetPlayer = false;   ///< `Player`: any player
         bool targetOpponent = false; ///< `Opponent`
         bool targetEnchantedPlayer = false; ///< `Player.EnchantedBy`: the player the holder enchants
-        bool targetChosenPlayer = false; ///< `Player.Chosen`: the player the holder chose
-        bool targetChosenCtrl = false;   ///< `Permanent.ChosenCtrl`: a permanent the holder's chosen player controls
+        bool targetChosenPlayer = false;    ///< `Player.Chosen`: the player the holder chose
+        bool targetChosenCtrl = false;      ///< `Permanent.ChosenCtrl`: a permanent the holder's chosen player controls
         bool hasTargetCard = false;
         ValidSelector targetCard; ///< the card alternatives of ValidTarget$
         QStringList reasons;      ///< why the server can't apply it as an Effect's line; empty when supported
