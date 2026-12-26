@@ -13,6 +13,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -581,6 +582,67 @@ QString undoEntry(Server_Game *game, const ResolveRecord &entry)
             "a card has moved since without an entry of its own; if it was used for mana, undo the mana first");
     }
     return {};
+}
+
+QString undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, GameEventStorage &ges)
+{
+    QMap<Server_Player *, QList<Server_Card *>> paid;
+    if (entry.delta) {
+        for (auto it = entry.delta->zones.constBegin(); it != entry.delta->zones.constEnd(); ++it) {
+            auto *holder = qobject_cast<Server_Player *>(game->getPlayers().value(it.key().first, nullptr));
+            const Server_CardZone *stack = holder ? holder->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+            if (it.key().second != ZoneNames::STACK || !stack) {
+                continue;
+            }
+            QSet<int> stays;
+            for (const Server_Card *card : it.value().cards) {
+                stays.insert(card->getId());
+            }
+            for (Server_Card *card : stack->getCards()) {
+                if (!stays.contains(card->getId()) && holder->isPaidFor(card)) {
+                    paid[holder].append(card);
+                }
+            }
+        }
+    }
+    if (paid.isEmpty()) {
+        return undoEntry(game, entry);
+    }
+    // Named now: an ability is gone after the undo, and a face-down spell shows its face in the hand.
+    QMap<int, QString> names;
+    for (auto it = paid.constBegin(); it != paid.constEnd(); ++it) {
+        const Server_Card *only = it.value().size() == 1 ? it.value().first() : nullptr;
+        names.insert(it.key()->getPlayerId(), only && !only->getFaceDown() ? only->getName() : QString());
+    }
+    // Whether the entry can be undone shows only once the payment is back: a cost can have moved cards that it names.
+    // So the game is kept as it is now, and put back when anything is refused. What the payment's undo would send is
+    // dropped either way: after a refusal nothing has changed, and else the players get the whole table again.
+    const auto before = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    game->snapshotRegistry().hold(before.get(), before->referencedCards());
+    QString reason;
+    {
+        GameEventStorage dropped;
+        for (auto it = paid.constBegin(); it != paid.constEnd() && reason.isEmpty(); ++it) {
+            reason = it.key()->takeBackPaymentsFor(it.value(), dropped);
+        }
+    }
+    if (reason.isEmpty()) {
+        reason = undoEntry(game, entry);
+    }
+    if (!reason.isEmpty() && !before->restore(game)) {
+        qWarning() << "undoEntryWithPayments: the game could not be put back after a refused undo";
+        game->markRewindResync();
+    }
+    game->snapshotRegistry().release(before.get());
+    if (reason.isEmpty()) {
+        for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::MANA_UNDONE);
+            event.set_card_name(it.value().toStdString());
+            ges.enqueueGameEvent(event, it.key());
+        }
+    }
+    return reason;
 }
 
 } // namespace undoentries

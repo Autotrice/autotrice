@@ -3684,7 +3684,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
         QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
-                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
+                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntryWithPayments(game, record, ges)
                          : combatDamage                           ? CombatResolver::undo(game, record, ges)
                                                                   : CardEffectResolver::undo(game, record, ges);
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
@@ -5197,6 +5197,48 @@ bool Server_Player::hasPaymentFor(int spellId) const
     return std::any_of(manaHistory.cbegin(), manaHistory.cend(), [spellId](const ManaRecord &record) {
         return record.kind == ManaRecord::PayCost && record.cardId == spellId;
     });
+}
+
+/// A card's id can come back after an undo, so the payment must also be for this stay on the stack. An ability has only
+/// the one, and an undo that makes its token again doesn't keep the count.
+static bool isPaymentFor(const ManaRecord &record, const Server_Card *spell)
+{
+    return record.kind == ManaRecord::PayCost && record.cardId == spell->getId() &&
+           (record.cardZoneChanges < 0 || record.cardZoneChanges == spell->getZoneChanges() ||
+            spell->getDestroyOnZoneChange());
+}
+
+bool Server_Player::isPaidFor(const Server_Card *spell) const
+{
+    return std::any_of(manaHistory.cbegin(), manaHistory.cend(),
+                       [spell](const ManaRecord &record) { return isPaymentFor(record, spell); });
+}
+
+QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, GameEventStorage &ges)
+{
+    // Looked up first: the undo of a Crew payment takes the ability off the stack.
+    QSet<int> payments;
+    for (const ManaRecord &record : std::as_const(manaHistory)) {
+        if (std::any_of(spells.cbegin(), spells.cend(),
+                        [&record](const Server_Card *spell) { return isPaymentFor(record, spell); })) {
+            payments.insert(record.serial);
+        }
+    }
+    while (!payments.isEmpty()) {
+        const ManaRecord record = manaHistory.last();
+        if (!payments.contains(record.serial)) {
+            return QStringLiteral("mana was made or spent after %1 was paid for; undo that mana first")
+                .arg(spells.size() == 1 && !spells.first()->getFaceDown() ? spells.first()->getName()
+                                                                          : QStringLiteral("it"));
+        }
+        const QString problem = ManaTapper::undo(game, this, record, ges);
+        if (!problem.isEmpty()) {
+            return QStringLiteral("its payment can't be taken back: %1").arg(problem);
+        }
+        manaHistory.removeLast();
+        payments.remove(record.serial);
+    }
+    return {};
 }
 
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)

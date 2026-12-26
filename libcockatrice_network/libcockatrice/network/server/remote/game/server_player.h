@@ -347,6 +347,12 @@ public:
     [[nodiscard]] bool canUndoManaSince(int serial);
     /// Whether a payment for the spell or ability @p spellId is in the mana history.
     [[nodiscard]] bool hasPaymentFor(int spellId) const;
+    /// Whether a payment for @p spell itself, as it is on the stack now, is in the mana history.
+    [[nodiscard]] bool isPaidFor(const Server_Card *spell) const;
+    /// Takes back every payment for @p spells, which are on this player's stack. Only the newest mana action can be
+    /// taken back. Empty on success, else why not: some payments may be taken back already, so the caller has to
+    /// restore the game then.
+    QString takeBackPaymentsFor(const QList<Server_Card *> &spells, GameEventStorage &ges);
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;

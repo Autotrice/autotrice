@@ -20,6 +20,7 @@
 
 class Server_Game;
 class GameCommand;
+class GameEventStorage;
 struct ResolveRecord;
 
 namespace undoentries
@@ -197,6 +198,10 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
 
 /// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
 QString undoEntry(Server_Game *game, const ResolveRecord &entry);
+
+/// #3746: undoEntry, and with it the payments for the spells and abilities it takes off the stack: a payment makes no
+/// entry, so it would be left behind and block Undo mana. When either is refused, nothing has changed.
+QString undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, GameEventStorage &ges);
 
 } // namespace undoentries
 
