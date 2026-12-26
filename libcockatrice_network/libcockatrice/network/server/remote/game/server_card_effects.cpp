@@ -10558,7 +10558,8 @@ QString runResolveSegment(SegmentContext &seg,
             step.dealtByController = effectDamageSourceController;
         }
     };
-    QList<std::tuple<Server_Card *, int, QString>> effectPrevented;
+    // The victim player's id is set when the damage was to a player (Mode$ DamagePreventedOnce), else -1.
+    QList<std::tuple<Server_Card *, int, QString, int>> effectPrevented;
     // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
     QList<int> retiredEffects;
@@ -10618,7 +10619,7 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(gain);
             }
         }
-        effectPrevented.append({victimCard, amount, by});
+        effectPrevented.append({victimCard, amount, by, victimCard ? -1 : victim->getPlayerId()});
         return true;
     };
     // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines and the
@@ -10673,7 +10674,7 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(prevent);
         }
         if (stopped > 0) {
-            effectPrevented.append({victimCard, stopped, by});
+            effectPrevented.append({victimCard, stopped, by, victimCard ? -1 : victim->getPlayerId()});
         }
         if (counters > 0 && victimCard) {
             // "Put that many counters on it instead": the victim's own line turns the damage into counters.
@@ -10780,7 +10781,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (amount > 0 && !damageUnpreventable &&
                 !effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
                                                       false, permanent)) {
-                effectPrevented.append({permanent, amount, permanent->getName()});
+                effectPrevented.append({permanent, amount, permanent->getName(), -1});
                 amount = 0;
             }
             if (removal.removed > 0) {
@@ -17213,8 +17214,11 @@ QString runResolveSegment(SegmentContext &seg,
             game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
         }
     };
-    for (const auto &[preventedCard, preventedAmount, preventedBy] : effectPrevented) {
+    for (const auto &[preventedCard, preventedAmount, preventedBy, preventedPlayer] : effectPrevented) {
         effectsupport::noticeEffectPrevented(ges, caster->getPlayerId(), preventedCard, preventedAmount, preventedBy);
+        if (preventedPlayer >= 0) {
+            game->notePlayerDamagePrevented(preventedPlayer, preventedAmount); // Mode$ DamagePreventedOnce
+        }
     }
     const int stepsBefore = record.steps.size(); // TOKEN-ETB: the tokens this resolve creates are noted below
     QHash<int, QList<Server_Card *>> tokenGroupCards = seg.tokenGroupCards;

@@ -4169,6 +4169,9 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (tokens.controller) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(),
                                                      tokens.effectName);
+                if (!victimCard) {
+                    game->notePlayerDamagePrevented(victim->getPlayerId(), a.amount()); // Mode$ DamagePreventedOnce
+                }
                 preventedTotal += a.amount();
                 tokensOwed[{tokens.controller->getPlayerId(), tokens.tokenScript}] += a.amount();
                 if (tokens.effectId >= 0) {
@@ -4194,6 +4197,9 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (fogged && !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true,
                                                                 victimCard)) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), fogBy);
+                if (!victimCard) {
+                    game->notePlayerDamagePrevented(victim->getPlayerId(), a.amount()); // Mode$ DamagePreventedOnce
+                }
                 preventedTotal += a.amount();
                 continue;
             }
@@ -4218,6 +4224,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
+                if (!victimCard) {
+                    game->notePlayerDamagePrevented(victim->getPlayerId(), a.amount()); // Mode$ DamagePreventedOnce
+                }
                 preventedTotal += a.amount();
                 continue;
             }
@@ -4281,6 +4290,9 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             if (stoppedByLines > 0) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, stoppedByLines, linesBy);
+                if (!victimCard) {
+                    game->notePlayerDamagePrevented(victim->getPlayerId(), stoppedByLines); // Mode$ DamagePreventedOnce
+                }
                 preventedTotal += stoppedByLines;
             }
             if (amount <= 0) {
