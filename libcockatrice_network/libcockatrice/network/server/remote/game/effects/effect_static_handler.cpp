@@ -203,6 +203,12 @@ public:
         mayPlay = _mayPlay;
     }
 
+    /// T8-917: `ImprintOnHost$ True`: the stored permissions are the imprint of @p host.
+    void setImprintHost(Server_Card *host)
+    {
+        imprintHost = host;
+    }
+
     /// DRAFT-REMEMBER: the effect remembers the card @p source conjures; it does not exist until that effect has run.
     void setLateCards(const PlannedEffect *source)
     {
@@ -488,6 +494,10 @@ private:
                 g.cardZoneChanges = card->getZoneChanges();
                 g.effectHost = const_cast<Server_Card *>(source);
                 g.faceDownCard = card->getFaceDown();
+                if (imprintHost) {
+                    g.imprintHost = imprintHost;
+                    g.imprintHostChanges = imprintHost->getZoneChanges();
+                }
                 out.append(g);
             }
         }
@@ -496,6 +506,7 @@ private:
 
     Server_Game *game;
     EffectStatic entry;
+    Server_Card *imprintHost = nullptr; ///< `ImprintOnHost$ True`: the host the permissions are imprinted on
     QList<Server_Card *> cards;
     QList<Server_Card *> imprinted;
     QStringList watchedZones;
@@ -1352,7 +1363,13 @@ public:
             moved = QStringLiteral("Battlefield");
         }
         const QStringList zones = zoneNamesOf(moved);
+        if (spec.imprintOnHost && !ctx.sourcePermanent) {
+            return QStringLiteral("the host of this effect has left; apply it by hand");
+        }
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
+        if (spec.imprintOnHost) {
+            effect->setImprintHost(ctx.sourcePermanent);
+        }
         effect->setStackable(spec.stackable);
         armEndStep(effect);
         effect->setImprinted(imprintCards);
