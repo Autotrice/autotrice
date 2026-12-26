@@ -2779,7 +2779,7 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind,
     // One dilemma per chooser: a choice's plan may be rebuilt (after its own prompt answer) without facing it twice.
     if (kind == rules::TriggerSpec::Event::FacesDilemma) {
         for (const TriggerEvent &pending : pendingTriggerEvents) {
-            if (pending.kind == kind && pending.controllerId == playerId) {
+            if (pending.kind == kind && pending.controllerId == playerId && pending.eventAmount == amount) {
                 return;
             }
         }
