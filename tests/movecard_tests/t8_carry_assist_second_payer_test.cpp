@@ -92,6 +92,9 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"assist", "Name:Test Choice Cost\nManaCost:2 B\nTypes:Sorcery\nK:Assist\n"
                "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Select target creature\n"},
+    {"zeroassist", "Name:Test Zero Assist\nManaCost:B\nTypes:Sorcery\nK:Assist\nA:SP$ Draw | NumCards$ 1\n"},
+    {"medallion", "Name:Test Medallion\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1\n"},
     // The same printed cost without the keyword: the server prices it and pays it by itself.
     {"plain", "Name:Test Plain Cost\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
 };
@@ -99,7 +102,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Choice Cost", "Test Plain Cost"}) {
+    for (const char *name : {"Test Choice Cost", "Test Plain Cost", "Test Zero Assist", "Test Medallion"}) {
         for (int i = 0; i < 5; ++i) {
             deck.addCard(name, "main");
         }
@@ -401,4 +404,54 @@ TEST_F(AssistAutoPayTest, NoOneIsAskedWhenNobodyElseHasMana)
     ASSERT_EQ(paid.code, Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(pool(caster, "b"), 0) << "paid in full by the caster";
+}
+
+TEST_F(AssistAutoPayTest, ASpellWithNoGenericCostIsPaidWithoutAPromptEvenIfSomeoneCouldHelp)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *spell = put(caster, "Test Zero Assist", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(players[1], "r", 3);
+
+    GameEventStorage ges;
+    const Paid paid = pay(caster, spell, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no generic mana, so nobody is asked";
+    EXPECT_EQ(pool(caster, "b"), 0) << "paid by itself";
+    EXPECT_EQ(pool(players[1], "r"), 3);
+}
+
+TEST_F(AssistAutoPayTest, TheHelperMayOnlyPayWhatIsLeftOfTheGenericCostAfterAReduction)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    ASSERT_NE(put(caster, "Test Medallion"), nullptr);
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
+
+    GameEventStorage ges;
+    ASSERT_EQ(pay(caster, spell, ges).code, Response::RespOk);
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr);
+    int helperIndex = -1;
+    for (int i = 0; i < first->spec.options.size(); ++i) {
+        if (first->spec.options[i].key == QStringLiteral("p%1").arg(helper->getPlayerId())) {
+            helperIndex = i;
+        }
+    }
+    ASSERT_GE(helperIndex, 0);
+    Command_PromptResponse named;
+    named.set_prompt_id(first->promptId);
+    named.add_option(helperIndex);
+    ResponseContainer rc1(0);
+    ASSERT_EQ(caster->cmdPromptResponse(named, rc1, ges), Response::RespOk);
+
+    const PendingResolve *second = game->getPendingResolve();
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->spec.options.size(), 2) << "the cost is {1}{B} after the reduction: 0..1";
 }

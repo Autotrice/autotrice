@@ -4112,6 +4112,8 @@ struct CostChanges
     QList<rules::CostModifier> modifiers; ///< applicable and fully understood: planPayment applies them
     QList<CostAdjustment> adjustments;    ///< the cards they came from, in the same order
     QString vetoer;                       ///< first card whose change the server can't compute (auto-pay stays off)
+    int assistIndex = -1;    ///< index in modifiers of the answered Assist share (it pays after every other change)
+    bool assistOpen = false; ///< the cost stays open only because an Assist helper might still pay part of it
 };
 
 /// Forge's zone word for one of our zone names.
@@ -5074,6 +5076,9 @@ CostChanges costChanges(Server_Game *game,
                 assist.validCardText = QStringLiteral("Card.Self");
                 assist.validCard = rules::ValidSelector::parse(assist.validCardText);
                 assist.amount = assistAmount;
+                // CR 702.132a / 601.2f: the helper pays toward the total cost, after reductions and minimums.
+                assist.paysGeneric = true;
+                out.assistIndex = int(out.modifiers.size());
                 out.modifiers.append(assist);
                 out.adjustments.append({spell->getId(), spell->getName(), false});
                 continue;
@@ -5085,6 +5090,7 @@ CostChanges costChanges(Server_Game *game,
             if (assistAmount >= 0 || !someoneCanHelp) {
                 continue;
             }
+            out.assistOpen = true;
         }
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
@@ -8181,6 +8187,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    int assistGeneric = 0; ///< generic mana of the cost after the other changes, before an Assist helper pays
     // COST-ROLL-X: only an activated ability's own cost rolls a die (a spell, an unless cost or two dice stay manual).
     const bool allowRoll = spell->isOfferedAbility() && !request.hasCost;
     // The plan, from the pool after those taps.
@@ -8189,6 +8196,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!changes.modifiers.isEmpty()) {
             result.adjustments = changes.adjustments;
             result.baseCost = rules::planPayment(cost, sure, result.commanderTax).effectiveCost;
+        }
+        // KW-ASSIST: the generic mana the spell costs once every other change is applied, before the helper pays.
+        QList<rules::CostModifier> withoutAssist = changes.modifiers;
+        if (changes.assistIndex >= 0 && changes.assistIndex < withoutAssist.size()) {
+            withoutAssist.removeAt(changes.assistIndex);
+        }
+        assistGeneric = rules::planPayment(cost, sure, result.commanderTax, withoutAssist, conversion, allowRoll)
+                            .effectiveCost.mana.genericAmount();
+        if (changes.assistOpen && assistGeneric == 0 && changes.vetoer == spell->getName()) {
+            // Nothing generic is left for a helper to pay, so no prompt will open: the cost is not open after all.
+            const QString warning = QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            if (result.issues.removeAll(warning) > 0) {
+                result.costMayChange = false;
+            }
         }
     } else {
         result.plan.status = rules::PaymentPlan::Unsupported;
@@ -8507,7 +8528,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (hasAssist && !request.assistAnswered && !request.preview && !request.hasPayment && !altNeeded.needed &&
         !altPickSpec && !behold && costProblems.isEmpty() && library && !result.altPick.needed) {
-        const int generic = cost.mana.genericAmount();
+        const int generic = assistGeneric;
         CostPayResult::AltPickNeeded assistNeeded;
         assistNeeded.players = true;
         assistNeeded.count = 1;
@@ -8545,7 +8566,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (request.assistAnswered && request.assistAmount > 0) {
         auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
         if (!helper || helper == player || CostPayer::poolOf(helper).total() < request.assistAmount ||
-            request.assistAmount > cost.mana.genericAmount()) {
+            request.assistAmount > assistGeneric) {
             gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                               QStringLiteral("the assisting player can no longer pay that much"),
                               QStringLiteral("cast"));
