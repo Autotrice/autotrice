@@ -3708,8 +3708,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             }
         }
         // A card victim is the damaging creature itself, so it is only read behind the creature gate.
+        // The server deals it from the replacing Effect's card, so the link has to say so.
         if (who == QLatin1String("ReplacedSource") &&
-            link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card.Creature")) {
+            (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card.Creature") ||
+             damageSource != QLatin1String("EffectSource"))) {
             return false;
         }
         return onlyKeys(link, keys) && forms.contains(who) &&

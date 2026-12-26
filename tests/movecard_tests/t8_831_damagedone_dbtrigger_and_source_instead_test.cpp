@@ -141,6 +141,7 @@ std::string unsupportedReasons(const char *text)
 }
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/5\n"},
+    {"brute", "Name:Test Brute\nManaCost:1 R\nTypes:Creature Ogre\nPT:3/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"comeuppance", kComeuppance},
     {"channel", kChannel},
@@ -152,6 +153,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
+        deck.addCard("Test Brute", "main");
         deck.addCard("Test Bolt", "main");
         deck.addCard("Comeuppance", "main");
     }
@@ -387,6 +389,16 @@ TEST(T8831, ComeuppanceGateOnTheSourceStillRefusesWhatItCannotRead)
     EXPECT_NE(unsupportedReasons(text.c_str()), std::string());
 }
 
+TEST(T8831, ComeuppanceCreatureLinkNeedsTheEffectAsDamageSource)
+{
+    std::string text = kComeuppance;
+    const std::string link = "Defined$ ReplacedSource | DamageSource$ EffectSource";
+    const size_t at = text.find(link);
+    ASSERT_NE(at, std::string::npos);
+    text.replace(at, link.size(), "Defined$ ReplacedSource");
+    EXPECT_NE(unsupportedReasons(text.c_str()), std::string());
+}
+
 TEST(T8831, ChannelHarmAndJudgmentStayManualWithTheirReasons)
 {
     EXPECT_NE(unsupportedReasons(kChannel), std::string());
@@ -423,4 +435,22 @@ TEST_F(T8831Test, ComeuppanceDealsACreatureSourcesDamageToThatCreature)
     EXPECT_EQ(life(players[0]), mine) << "the combat damage is prevented";
     EXPECT_EQ(life(players[1]), theirs) << "a creature source's controller is not hit";
     EXPECT_EQ(bear->getDamage(), 2) << "the creature takes the damage it dealt";
+}
+
+TEST_F(T8831Test, ComeuppanceDestroysACreatureSourceThatTakesLethalDamage)
+{
+    startGame();
+    game->setActivePlayer(players[1]->getPlayerId());
+    Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    Server_Card *brute = put(players[1], "Test Brute");
+    ASSERT_NE(brute, nullptr);
+    const int brutId = brute->getId();
+    attack(1, brute, 0);
+    bool onTable = false;
+    for (const Server_Card *each : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        onTable = onTable || each->getId() == brutId;
+    }
+    EXPECT_FALSE(onTable) << "the attacker took lethal damage from its own prevented damage";
 }

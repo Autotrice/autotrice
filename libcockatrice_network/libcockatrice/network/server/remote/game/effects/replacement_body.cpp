@@ -977,9 +977,15 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return facts.typesKnown && facts.types.contains(QStringLiteral("Creature"));
         }();
         if (!present.isEmpty()) {
-            if (request.replacedSourceCard && !request.outer.library) {
-                return QStringLiteral("this damage reads its source's types, which the server can't read; deal it by "
-                                      "hand");
+            if (request.replacedSourceCard) {
+                const rules::CardFacts sourceFacts =
+                    request.outer.library
+                        ? serverrules::factsOf(*request.outer.library, request.replacedSourceCard, true)
+                        : rules::CardFacts();
+                if (!request.outer.library || !sourceFacts.typesKnown) {
+                    return QStringLiteral("this damage reads its source's types, which the server can't read; deal it "
+                                          "by hand");
+                }
             }
             if ((present == QLatin1String("Card.Creature")) != sourceIsCreature) {
                 return {}; // the gate is closed: this link deals nothing
@@ -1001,6 +1007,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             if (request.outer.library) {
                 const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, request.source);
                 sourceKeywords = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+            }
+            // The creature joins the resolve's lethal-damage pass, planned before this effect runs.
+            if (request.outer.markDamaged) {
+                request.outer.markDamaged(victimCard, cardAmount);
             }
             out.append(std::make_shared<BodyEffect>(
                 request.outer.game,
