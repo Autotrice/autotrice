@@ -1122,8 +1122,7 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
         }
     };
     // CR 613.7: a graveyard removal (Yixlid Jailer) takes away the grants that are older than it.
-    const AbilityLoss loss =
-        inGrave ? abilityLossOf(game, library, card) : graveyardCastLossOf(game, library, card);
+    const AbilityLoss loss = inGrave ? abilityLossOf(game, library, card) : graveyardCastLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);

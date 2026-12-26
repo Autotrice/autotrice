@@ -408,9 +408,9 @@ TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardCardCastFromThereKeepsThe
     CardToMove move;
     move.set_card_id(phoenix->getId());
     GameEventStorage ges;
-    ASSERT_EQ(
-        players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK), 0, 0),
-        Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK),
+                                   0, 0),
+              Response::RespOk);
     Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
     spell->setCastInfo(ZoneNames::GRAVE, 0);
     EXPECT_EQ(graveyardCastLossOf(game, server.library, spell).kind, AbilityLossKind::Lost);
