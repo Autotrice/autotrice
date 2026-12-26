@@ -120,6 +120,7 @@ void Server_Card::resetState(bool keepAnnotations)
 {
     counters.clear();
     counterTypes.clear();
+    stickers.clear();
     setTapped(false);
     setAttacking(false);
     setPT(QString());
