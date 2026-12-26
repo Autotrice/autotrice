@@ -1237,8 +1237,6 @@ void Server_Game::flushRewindResync(GameEventStorage &ges)
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
-    rules->enterPrompts.clear(); // none carries over into a new game
-    rules->manualTappedOnMove.clear();
     QMutexLocker locker(&gameMutex);
 
     // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
@@ -1305,6 +1303,9 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         player->setReadyStart(false);
     }
 
+    // Before the replay snapshot and the state broadcast below, so neither carries the last game's turn or stack.
+    resetRulesForNewGame();
+
     if (firstGameStarted) {
         currentReplay->set_duration_seconds(secondsElapsed - startTimeOfThisGame);
         replayList.append(currentReplay);
@@ -1329,7 +1330,6 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
 
     sendGameStateToPlayers();
 
-    resetRulesForNewGame();
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
     if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
@@ -1368,8 +1368,36 @@ void Server_Game::resetRulesForNewGame()
     // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
     // order, the cast choices, the per-turn spell lists and cast offers, the effect statics and their kept spell
     // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
+    // Also reset: the enter prompts and manual-tap marks, the play permission book (grants, cast keywords, allowances
+    // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
+    // untap and held-hop holds, combat advance, stack bookkeeping, resolve depths, effect offers, saga bookkeeping,
+    // the token batch and the command journal.
     // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
-    // nextResolveRecordId), the gap recorder, play permissions and the replay bookkeeping.
+    // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    rules->enterPrompts.clear();
+    rules->manualTappedOnMove.clear();
+    rules->playBook = serverrules::PlayPermissionBook();
+    turnOrderReversed = false;
+    staticOfferQueue.clear();
+    rules->sentEffectLines.clear();
+    rules->sbaState = SbaState();
+    rules->stateTriggerLatches.clear();
+    rules->stateTriggerResolvesSeen = 0;
+    rules->untapHolds.clear();
+    rules->heldHopPhase = -1;
+    rules->heldHopEpoch = -1;
+    rules->combatAdvance.reset();
+    rules->stackDirty = false;
+    rules->hasLastRemovedStack = false;
+    rules->resolveDepth = 0;
+    rules->commandResolveDepth = 0;
+    rules->resolvesRecorded = 0;
+    rules->resolveEntered = false;
+    rules->effectOffers.clear();
+    rules->sagaReadAhead.clear();
+    rules->sagaLoreWatchOpen = false;
+    rules->tokenBatch = 1;
+    journal.clear();
     activePlayer = -1;
     turnNumber = 0;
     dayTime = DayTime::Neither;

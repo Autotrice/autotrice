@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -193,4 +194,17 @@ TEST_F(BeginNewGameTest, ResetClearsLingeringRulesState)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_FALSE(game->hasPendingTriggerEvents());
     EXPECT_EQ(game->spellsCastThisGame(0), 0);
+}
+
+TEST_F(BeginNewGameTest, ResetClearsTurnDirectionAndPlayPermissions)
+{
+    game->reverseTurnOrder();
+    game->getPlayBook().addCastKeyword(serverrules::CastKeyword{});
+    ASSERT_TRUE(game->isTurnOrderReversed());
+    ASSERT_FALSE(game->getPlayBook().allCastKeywords().isEmpty());
+
+    game->beginNewGame(nullptr);
+
+    EXPECT_FALSE(game->isTurnOrderReversed());
+    EXPECT_TRUE(game->getPlayBook().allCastKeywords().isEmpty());
 }
