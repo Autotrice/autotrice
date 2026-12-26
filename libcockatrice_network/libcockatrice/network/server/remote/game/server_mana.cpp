@@ -3766,6 +3766,16 @@ QString ManaTapper::undo(Server_Game *game,
             return QStringLiteral("its extra effect has shown you cards; finish resolving it first");
         }
     }
+    // Riders are undone one after the other: a rider that is known to refuse is found now, so a refusal never comes
+    // after another rider has already been undone.
+    for (const ManaRecord::BonusRider &rider : record.bonusRiders) {
+        if (rider.record && !rider.record->undoBlockedBy.isEmpty()) {
+            return rider.record->undoBlockedBy;
+        }
+    }
+    if (record.riderRecord && !record.riderRecord->undoBlockedBy.isEmpty()) {
+        return record.riderRecord->undoBlockedBy;
+    }
     if (checkOnly) {
         return {}; // everything above is a check; nothing below runs until undo proper
     }
