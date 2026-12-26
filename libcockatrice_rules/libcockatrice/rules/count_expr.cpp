@@ -206,6 +206,8 @@ struct CountExpr::Node
         TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
+        TriggeredPlayerAttackedYou, ///< PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 when
+                                    ///< that player attacked you (not a permanent of yours) this turn, else 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
@@ -2763,6 +2765,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggeredPlayerStat:
             value = node.listProp == QLatin1String("Life") ? board.triggeredPlayerLife : board.triggeredPlayerHand;
             break;
+        case Node::TriggeredPlayerAttackedYou:
+            if (board.triggeredPlayerId && board.turnHistory && board.viewerId >= 0) {
+                const auto byDefender = board.turnHistory->attackedDirectlyByPlayer.constFind(*board.triggeredPlayerId);
+                value = byDefender != board.turnHistory->attackedDirectlyByPlayer.constEnd() &&
+                                !byDefender->value(board.viewerId).isEmpty()
+                            ? 1
+                            : 0;
+            }
+            break;
         case Node::TriggeredPlayerLifeStarted:
             if (board.triggeredPlayerId && board.turnHistory) {
                 const auto life = board.turnHistory->lifeStarted.constFind(*board.triggeredPlayerId);
@@ -4790,6 +4801,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (const auto lost = lostLifeForm.match(head); lost.hasMatch()) {
         node->kind = Node::PlayersLostLife;
         node->listName = lost.captured(1);
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn")) {
+        node->kind = Node::TriggeredPlayerAttackedYou;
         return node;
     }
     static const QRegularExpression attackedYouForm{
@@ -7181,6 +7196,7 @@ bool CountExpr::usesTriggeredPlayerNamed() const
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
                       node.kind == Node::TriggeredPlayerDamageToOpps || node.kind == Node::TriggeredPlayerLifeStarted ||
+                      node.kind == Node::TriggeredPlayerAttackedYou ||
                       node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });
