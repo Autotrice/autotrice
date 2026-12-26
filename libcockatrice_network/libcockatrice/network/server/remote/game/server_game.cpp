@@ -9009,7 +9009,7 @@ int Server_Game::getCommandResolveDepth() const
     return rules->resolveDepth > rules->commandResolveDepth ? rules->resolveDepth : 0;
 }
 
-void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
+bool Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
 {
     // Record number N is the (resolveDepth - N)th record back from the newest; Snapshot entries between don't count.
     int index = int(rules->resolveHistory.size()) - 1;
@@ -9025,7 +9025,9 @@ void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers,
     if (number > 0 && index >= 0 && index < rules->resolveHistory.size()) {
         rules->resolveHistory[index].offeredTokens.append(offers);
         rules->resolveHistory[index].steps.append(steps);
+        return true;
     }
+    return false;
 }
 
 bool Server_Game::hasResolveHistory() const
