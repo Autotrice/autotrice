@@ -1497,6 +1497,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    scope.hasAttackedLifeComparison = (spec.event == TriggerSpec::Event::AttackersDeclared ||
+                                       spec.event == TriggerSpec::Event::AttackersDeclaredOneTarget) &&
+                                      spec.attacks.declaredBatch && !spec.attacks.attacked.lifeProps().isEmpty() &&
+                                      spec.attacks.unsupported.isEmpty();
     // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
@@ -5488,12 +5492,13 @@ void checkChain(const CardFace &face,
             // `PlayerCountDefinedTriggeredAttackedTarget$HasPropertylife<op>X` (Breena): the attacked player is fixed
             // by the trigger event, but the answer is re-read live at resolution (intervening-if), so it is only
             // stable when no earlier link writes life; a change made in response is covered by that live re-read.
-            const auto attackedLifeStable = [&flow](const QString &text) {
+            const auto attackedLifeStable = [&flow, &triggerScope](const QString &text) {
                 static const QRegularExpression form(QStringLiteral(
-                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(EQ|NE|GE|GT|LE|LT)\\S+$"));
+                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(GE|GT|LE|LT)[A-Za-z_]\\w*$"));
                 linkfacts::Reads lifeRead;
                 lifeRead.facts.bits = linkfacts::Life;
-                return form.match(text.trimmed()).hasMatch() && !linkfacts::conflicts(lifeRead, flow.writes);
+                return triggerScope.hasAttackedLifeComparison && form.match(text.trimmed()).hasMatch() &&
+                       !linkfacts::conflicts(lifeRead, flow.writes);
             };
             const auto stable = [&](const QString &text) {
                 return onlyLooksEarlier || text.isEmpty() || isInteger(text) ||

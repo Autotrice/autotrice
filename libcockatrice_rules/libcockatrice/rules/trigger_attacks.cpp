@@ -45,7 +45,7 @@ bool AttackTargets::accepts(const Facts &facts) const
 
 bool AttackTargets::isLifeProp(const QString &prop)
 {
-    static const QRegularExpression form(QStringLiteral("^life(EQ|NE|GE|GT|LE|LT).+$"));
+    static const QRegularExpression form(QStringLiteral("^life(GE|GT|LE|LT)[A-Za-z_][A-Za-z0-9_]*$"));
     return form.match(prop).hasMatch();
 }
 
@@ -254,7 +254,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     // factsOf fill (server_combat.cpp), after the goad buff or static is in place.
     eventparams::appendSelectorReasons(spec.attackers, spec.unsupported, true);
 
-    if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
+    if (!parseTargets(trigger.param(targetKey), spec.attacked) ||
+        (!spec.declaredBatch && !spec.attacked.lifeProps().isEmpty())) {
+        // a life comparison is read only for the AttackersDeclared batch events, never for Mode$ Attacks
         spec.unsupported.append(prefix + targetKey);
     }
     if (spec.declaredBatch) {

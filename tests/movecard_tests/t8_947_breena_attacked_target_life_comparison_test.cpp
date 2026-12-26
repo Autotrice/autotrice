@@ -514,13 +514,44 @@ TEST_F(T8947BreenaTest, AnUnsupportedOperandStaysRefused)
     EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
 }
 
-// A live-read condition on any other trigger mode stays refused: only the AttackersDeclared form is allowed.
-TEST_F(T8947BreenaTest, TheSameConditionOnAnotherTriggerModeStaysRefused)
+// The same live-read condition under Mode$ Attacks (its life link is Attacked$) stays refused.
+TEST_F(T8947BreenaTest, TheConditionUnderModeAttacksStaysRefused)
 {
     QString text = QString::fromLatin1(kBreena);
     text.replace(QStringLiteral("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX"),
-                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"));
+                 QStringLiteral("Mode$ Attacks | ValidCard$ Creature | Attacked$ Opponent"));
     EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// Mode$ Attacks with a life comparison in Attacked$ is refused too: that filter is AttackersDeclared only.
+TEST_F(T8947BreenaTest, ALifeComparisonInAttackedUnderModeAttacksStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX"),
+                 QStringLiteral("Mode$ Attacks | ValidCard$ Creature | Attacked$ Opponent.lifeGTX"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// AttackersDeclared whose AttackedTarget carries no life comparison does not earn the live read.
+TEST_F(T8947BreenaTest, TheConditionWithANonLifeAttackedTargetStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("AttackedTarget$ Opponent.lifeGTX"), QStringLiteral("AttackedTarget$ Player"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+    text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("AttackedTarget$ Opponent.lifeGTX"), QStringLiteral("AttackedTarget$ Opponent"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+// A numeric operand and the EQ / NE operators are not part of the supported life comparison.
+TEST_F(T8947BreenaTest, NumericOperandsAndEqualityOperatorsStayRefused)
+{
+    for (const char *form : {"Opponent.lifeGT3", "Opponent.lifeEQX", "Opponent.lifeNEX", "You.lifeLE3"}) {
+        QString text = QString::fromLatin1(kBreena);
+        text.replace(QStringLiteral("AttackedTarget$ Opponent.lifeGTX"),
+                     QStringLiteral("AttackedTarget$ ") + QString::fromLatin1(form));
+        EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0]))) << form;
+    }
 }
 
 // A live-read condition that is not the attacked-player life comparison stays refused after an earlier link.
@@ -559,6 +590,7 @@ TEST_F(T8947BreenaTest, BreenaLeavingPlayInResponseStillResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
     EXPECT_EQ(static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size()), handBefore + 1);
+    EXPECT_EQ(counters(other), 2) << "the counters go on the remaining creature";
 }
 
 // Two attackers on the same player make one trigger (one attacked target): one draw, not two.
@@ -576,5 +608,10 @@ TEST_F(T8947BreenaTest, TwoAttackersOnOnePlayerMakeOneOffer)
         EXPECT_EQ(declare(players[2], attacker, players[1]->getPlayerId()), Response::RespOk);
     }
     EXPECT_EQ(confirmAttackers(players[2]), Response::RespOk);
-    EXPECT_EQ(static_cast<int>(offers(players[0]).size()), 1);
+    const QList<Server_Card *> found = offers(players[0]);
+    ASSERT_EQ(static_cast<int>(found.size()), 1);
+    const int handBefore = static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(static_cast<int>(zone(players[2], ZoneNames::HAND)->getCards().size()), handBefore + 1);
 }
