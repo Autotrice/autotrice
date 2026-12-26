@@ -124,6 +124,8 @@ struct Step
     /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
     QString tokenChosenType;
     QString tokenChosenColor;
+    /// CreateTokens: AddTriggersFrom: {card name, "#T<n>"} of the triggered abilities each token is made with.
+    QList<QPair<QString, QString>> tokenGainedTriggers = {};
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;

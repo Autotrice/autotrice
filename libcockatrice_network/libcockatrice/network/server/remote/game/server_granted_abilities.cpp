@@ -604,7 +604,8 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         const Server_CardZone *own = card->getZone();
         const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
         const bool ringGrant = card->isRingBearer() && owner && serverrules::ringLevelOf(owner) >= 2;
-        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant) {
+        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant &&
+            card->getGainedTriggers().isEmpty()) {
             return result;
         }
     }
@@ -642,6 +643,15 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
             continue;
         }
         result.lines.append({gained.grantor, gained.face, {gained.svar}, true, gained.printedOn});
+    }
+    // AddTriggersFrom: printed triggers of another card the token was made with; lost with its abilities.
+    if (loss.kind == AbilityLossKind::None) {
+        for (const auto &[name, svar] : card->getGainedTriggers()) {
+            const auto lookup = library.find(name); // the library keeps the script alive
+            if (lookup.script && lookup.face >= 0 && lookup.face < lookup.script->faces.size()) {
+                result.lines.append({card, &lookup.script->faces.at(lookup.face), {svar}, true, nullptr});
+            }
+        }
     }
     return result;
 }

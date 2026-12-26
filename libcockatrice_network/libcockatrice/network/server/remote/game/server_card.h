@@ -346,6 +346,7 @@ struct CardRulesState
     /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
     /// annotation names the bearer); U: yes (whole-struct snapshot; the RingTempts undo step restores it by hand).
     bool ringBearer = false;
+    QList<QPair<QString, QString>> gainedTriggers; ///< AddTriggersFrom (tokens only)
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
@@ -1765,6 +1766,15 @@ public:
     const QList<RememberedObject> &getPaidDiscardedObjects() const
     {
         return rules.paidDiscardedObjects;
+    }
+    /// AddTriggersFrom: triggered abilities a token was made with, as {card name, "#T<n>"}.
+    const QList<QPair<QString, QString>> &getGainedTriggers() const
+    {
+        return rules.gainedTriggers;
+    }
+    void setGainedTriggers(const QList<QPair<QString, QString>> &triggers)
+    {
+        rules.gainedTriggers = triggers;
     }
     const QList<RememberedObject> &getPaidExiledObjects() const
     {

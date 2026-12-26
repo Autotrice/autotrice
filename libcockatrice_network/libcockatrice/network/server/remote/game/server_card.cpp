@@ -179,6 +179,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     enteredWith.clear();
     monstrous = false;
     ringBearer = false;
+    gainedTriggers.clear();
     phasedOut = false;
     phasedOutIndirectly = false;
     exerted = false;

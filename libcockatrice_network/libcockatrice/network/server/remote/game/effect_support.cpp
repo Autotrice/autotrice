@@ -346,6 +346,10 @@ QString planTokens(const rules::CardScriptLibrary &library,
     }
     plan.chosenType = effect.chosenType;
     plan.chosenColor = effect.chosenColor;
+    if (effect.addTriggersFromExiled && !countersHandled) {
+        return QStringLiteral("Token with another card's triggers is not resolved by this action yet");
+    }
+    plan.addTriggersFromExiled = effect.addTriggersFromExiled;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
