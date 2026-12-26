@@ -1,6 +1,6 @@
-/** @file t8_108_must_be_blocked_by_test.cpp
- *  @brief t8-108: `MustBeBlockedBy <valid>` (printed or granted) is enforced in combat: one able matching creature
- *         must block the attacker. Made-up cards.
+/** @file t8_kw_block_requirements_test.cpp
+ *  @brief "Must be blocked by two or more / exactly one creature if able": the block count is checked, including a
+ *         declaration of no blockers while enough creatures could block (CR 509.1c). Made-up cards.
  *  @ingroup Tests
  */
 
@@ -283,7 +283,24 @@ TEST_F(RestrictionTest, MustBeBlockedByTwoOrMoreFlagsASingleBlockWhenTwoCouldBlo
     Server_Card *bear2 = put(players[1], "Test Bear");
     EXPECT_TRUE(anyIssueContains(issues({attack(gorm, 0, 1, {{1, bear1}})}, true), "needs at least 2"));
     EXPECT_TRUE(issues({attack(gorm, 0, 1, {{1, bear1}, {1, bear2}})}, true).isEmpty());
+    EXPECT_TRUE(anyIssueContains(issues({attack(gorm, 0, 1)}, true), "needs at least 2"));
+}
+
+TEST_F(RestrictionTest, MustBeBlockedByTwoOrMoreAllowsNoBlockWhenOnlyOneCouldBlock)
+{
+    startGame();
+    Server_Card *gorm = put(players[0], "Test Gorm");
+    put(players[1], "Test Bear");
     EXPECT_TRUE(issues({attack(gorm, 0, 1)}, true).isEmpty());
+}
+
+TEST_F(RestrictionTest, MustBeBlockedByExactlyOneFlagsNoBlockWhenACreatureCouldBlock)
+{
+    startGame();
+    Server_Card *cat = put(players[0], "Test Cat");
+    put(players[1], "Test Bear");
+    EXPECT_FALSE(issues({attack(cat, 0, 1)}, true).isEmpty());
+    EXPECT_TRUE(issues({attack(cat, 0, 1)}, false).isEmpty());
 }
 
 TEST_F(RestrictionTest, MustBeBlockedByTwoOrMoreIsMetWhenOnlyOneCreatureCanBlock)
