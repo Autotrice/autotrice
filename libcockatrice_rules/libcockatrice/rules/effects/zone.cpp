@@ -880,7 +880,34 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "Foretold",
                                           "ForetoldCost",
                                           "Unimprint"};
-    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // T8-308-S3: a sideboard pick with no Destination$ only reveals and remembers the cards (Extrapolate the
+    // Impossible); the server asks for exactly ChangeNum$ cards with different names and keeps them for the next link.
+    const bool revealPick = fromSideboard && !ability.has(QStringLiteral("Destination"));
+    QSet<QString> readable = allowed;
+    if (revealPick) {
+        readable.insert(QStringLiteral("Exactly"));
+        readable.insert(QStringLiteral("DifferentNames"));
+    }
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, readable), playerChosen);
+    if (revealPick) {
+        bool numeric = false;
+        const int num = ability.param(QStringLiteral("ChangeNum")).trimmed().toInt(&numeric);
+        const bool plain = ability.param(QStringLiteral("Exactly")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("DifferentNames")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True") &&
+                           numeric && num >= 2 && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        static const QSet<QString> readKeys = {"Origin",    "ChangeNum",     "ChangeType",      "Exactly",
+                                               "Hidden",    "Reveal",        "RememberChanged", "DifferentNames",
+                                               "SubAbility", "ChangeTypeDesc", "SelectPrompt"};
+        bool otherKey = false;
+        for (const auto &param : ability.params) {
+            otherKey = otherKey || (!readKeys.contains(param.first) && !isIgnoredParam(param.first));
+        }
+        if (!plain || otherKey) {
+            reasons.append(QStringLiteral("param:ChangeZone.Exactly"));
+        }
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
@@ -938,7 +965,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         destination == QLatin1String("Command") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
         destination != QLatin1String("Exile") && !handToGraveyard && !handToCommand &&
-        !(fromSideboard && destination == QLatin1String("Hand"))) {
+        !(fromSideboard && destination == QLatin1String("Hand")) && !revealPick) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
