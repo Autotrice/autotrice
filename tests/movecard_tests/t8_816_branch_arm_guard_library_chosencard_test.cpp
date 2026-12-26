@@ -52,3 +52,14 @@ TEST(BranchArmLibrary, ALibrarySearchArmStaysManual)
                        "SVar:Hand:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | "
                        "Destination$ Hand\n")));
 }
+
+TEST(BranchArmLibrary, AnOrderedLibraryPlacementArmStaysManual)
+{
+    // Ordering the cards asks the owner while the arm is planned, before the Branch condition is read.
+    EXPECT_FALSE(
+        supported(QStringLiteral("GE9"),
+                  QStringLiteral("SVar:Bottom:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | "
+                                 "Destination$ Library | LibraryPosition$ -1\n"
+                                 "SVar:Hand:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | "
+                                 "Destination$ Hand\n")));
+}

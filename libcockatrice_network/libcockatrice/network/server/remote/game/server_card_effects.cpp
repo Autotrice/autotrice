@@ -12520,7 +12520,15 @@ QString runResolveSegment(SegmentContext &seg,
                     return false;
                 };
                 quiet.askRevealingDraw = quiet.ask;
+                // An arm expected to be skipped must not mark its library cards as moved: the mutually exclusive
+                // arm planned next would skip them all.
+                const auto movedFromLibraryBefore = handlerContext.remembered
+                                                        ? handlerContext.remembered->movedFromLibrary
+                                                        : decltype(handlerContext.remembered->movedFromLibrary)();
                 planReason = handler->plan(link, quiet, plan);
+                if (handlerContext.remembered) {
+                    handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
+                }
             } else {
                 planReason = handler->plan(link, handlerContext, plan);
             }

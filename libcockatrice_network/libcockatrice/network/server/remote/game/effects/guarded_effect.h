@@ -215,7 +215,12 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
         // Branch arm can send the remembered cards to hand or the library bottom
         if (link.api == QLatin1String("ChangeZoneAll") &&
             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
-            return !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+            // Ordered library placement asks the owner to order the cards while planning: only a random or shuffled
+            // one asks nobody.
+            const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
+            const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
+                                   link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
         }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
