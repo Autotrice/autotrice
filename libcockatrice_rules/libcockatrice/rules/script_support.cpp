@@ -1436,12 +1436,6 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
     }
-    // ZONE-CHANGE-ENTERED: a zone move whose only destination is the battlefield (a return from the graveyard) is an
-    // entry: the card that moved is on the battlefield and is the triggered card, as for Entered.
-    if (spec.event == TriggerSpec::Event::ZoneChanged &&
-        spec.destinationZones == QStringList{QStringLiteral("table")}) {
-        scope.hasTriggeredCard = true;
-    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&

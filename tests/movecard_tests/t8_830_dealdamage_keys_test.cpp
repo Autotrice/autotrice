@@ -40,44 +40,6 @@
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
-/** @file attached_damage_source_test.cpp
- *  @brief Tests for DamageSource$ Enchanted and a link's own Targeted: the named permanent deals the damage.
- *  @ingroup Tests
- */
-
-#include "game/effect_handler.h"
-#include "game/game_config.h"
-#include "game/server_arrow.h"
-#include "game/server_card.h"
-#include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_player.h"
-#include "server_abstractuserinterface.h"
-#include "server_response_containers.h"
-#include "server_room.h"
-#include "server_test_helpers.h"
-
-#include <QFile>
-#include <QProcessEnvironment>
-#include <gtest/gtest.h>
-#include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-
 namespace
 {
 
@@ -371,17 +333,17 @@ TEST_F(T8830Fixture, ThisTargetedCardWithoutOwnTargetStaysManual)
     EXPECT_TRUE(refusesDamageSource(QStringLiteral("A:SP$ DealDamage | NumDmg$ 2 | DamageSource$ ThisTargetedCard\n")));
 }
 
-TEST_F(T8830Fixture, ReturnFromGraveyardTriggerReadsTheEnteredCard)
+// A zone-change record is taken before the move, so the entered card is not named on the offer: a return from the
+// graveyard stays manual (it would pass the support check and then always refuse at resolve).
+TEST_F(T8830Fixture, ReturnFromGraveyardTriggerStaysManual)
 {
-    EXPECT_FALSE(refusesDamageSource(QStringLiteral(
-        "T:Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Creature.YouOwn | "
-        "TriggerZones$ Battlefield | Execute$ Dmg\nSVar:Dmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | "
-        "DamageSource$ TriggeredCardLKICopy\n")));
-    // A move to the graveyard is not an entry: the card is gone, so the source stays manual.
-    EXPECT_TRUE(refusesDamageSource(QStringLiteral(
-        "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouOwn | "
-        "TriggerZones$ Battlefield | Execute$ Dmg\nSVar:Dmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | "
-        "DamageSource$ TriggeredCardLKICopy\n")));
+    for (const char *destination : {"Battlefield", "Graveyard"}) {
+        EXPECT_TRUE(refusesDamageSource(QStringLiteral(
+            "T:Mode$ ChangesZone | Origin$ Graveyard | Destination$ %1 | ValidCard$ Creature.YouOwn | "
+            "TriggerZones$ Battlefield | Execute$ Dmg\nSVar:Dmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | "
+            "DamageSource$ TriggeredCardLKICopy\n").arg(QLatin1String(destination))))
+            << destination;
+    }
 }
 
 TEST_F(T8830Fixture, DelayTriggerRememberedSourceReadsTheCarriedCard)
@@ -396,9 +358,13 @@ TEST_F(T8830Fixture, DelayTriggerRememberedSourceReadsTheCarriedCard)
         "SVar:X:TriggerRemembered$CardPower\n")));
 }
 
-TEST(T8830, FlayerOfTheHatebound)
+TEST(T8830, FlayerOfTheHateboundStaysRefused)
 {
-    expectNoReason("f/flayer_of_the_hatebound.txt", "DamageSource");
+    const QString text = realScript(QStringLiteral("f/flayer_of_the_hatebound.txt"));
+    if (text.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    EXPECT_TRUE(reasonsOfText(text).join(QLatin1Char(' ')).contains(QLatin1String("DamageSource")));
 }
 TEST(T8830, PrimitiveJustice)
 {
