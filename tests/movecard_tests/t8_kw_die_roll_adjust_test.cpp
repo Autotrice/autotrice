@@ -1,0 +1,396 @@
+/** @file t8_kw_die_roll_adjust_test.cpp
+ *  @brief `S:Mode$ RollDiceIncrement` (Xenosquirrels, Night Shift of the Living Dead): after its holder's controller
+ *  rolls a die they may pay the line's cost (remove a +1/+1 counter, pay 1 life) to change the result by 1. Support
+ *  check, prompt, effect, the once-each-turn limit and undo.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+/// Returns the queued values in order, then the lowest.
+class SeqRng : public RNG_Abstract
+{
+public:
+    QList<int> queue;
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(queue.isEmpty() ? min : queue.takeFirst());
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *const kXeno =
+    "Name:Test Xeno\nManaCost:1 B\nTypes:Creature Alien Squirrel\nPT:0/0\n"
+    "S:Mode$ RollDiceIncrement | Cost$ SubCounter<1/P1P1> | ValidPlayer$ You | Description$ After you roll a die, "
+    "you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.\n";
+const char *const kNight =
+    "Name:Test Night\nManaCost:3 B\nTypes:Enchantment\n"
+    "S:Mode$ RollDiceIncrement | ModsLimit$ 1 | Cost$ PayLife<1> | ValidPlayer$ You | Description$ After you roll a "
+    "die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\n";
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"xeno", kXeno},
+    {"night", kNight},
+    {"plain", "Name:Test Plain Roll\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ RollDice | Sides$ 6 | ResultSVar$ R | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | LifeAmount$ R\n"},
+    {"two", "Name:Test Two\nManaCost:R\nTypes:Sorcery\n"
+            "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ R | SubAbility$ DBGain\n"
+            "SVar:DBGain:DB$ GainLife | LifeAmount$ R\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Xeno", "Test Night", "Test Plain Roll", "Test Plain Roll", "Test Plain Roll",
+                             "Test Plain Roll", "Test Two"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QStringList staticReasons(const char *script)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(script)).faces[0]);
+    QStringList out = s.vetoReasons;
+    for (const auto &a : s.abilities) {
+        out += a.reasons;
+    }
+    return out;
+}
+
+class DieRollAdjustTest : public ::testing::Test
+{
+protected:
+    SeqRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// A Test Xeno on the battlefield with two +1/+1 counters.
+    Server_Card *xeno()
+    {
+        Server_Card *card = put(players[0], "Test Xeno");
+        if (card) {
+            card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 2);
+        }
+        return card;
+    }
+
+    static int counters(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
+    }
+
+    void answerPrompt(int option, GameEventStorage &ges)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->add_option(option);
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    Response::ResponseCode cast(const char *name, const QList<int> &rolls, GameEventStorage &ges)
+    {
+        testRng.queue = rolls;
+        Command_ResolveCard cmd;
+        cmd.set_card_id(put(players[0], name, ZoneNames::STACK)->getId());
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdResolveCard(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    void undo()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdUndoResolve(cmd, rc, ges), Response::RespOk);
+        game->recomputeStatics(ges);
+    }
+};
+
+QStringList rollsIn(const GameEventStorage &ges)
+{
+    QStringList rolls;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_RollDie::ext)) {
+            const Event_RollDie &roll = event.GetExtension(Event_RollDie::ext);
+            rolls.append(QStringLiteral("%1:%2").arg(roll.sides()).arg(roll.value()));
+        }
+    }
+    return rolls;
+}
+
+} // namespace
+
+TEST(DieRollAdjustSupport, TheTwoCardsAreReadAndOtherCostsAreNot)
+{
+    EXPECT_EQ(staticReasons(kXeno), QStringList{});
+    EXPECT_EQ(staticReasons(kNight), QStringList{});
+    EXPECT_FALSE(staticReasons("Name:X\nManaCost:1\nTypes:Enchantment\n"
+                               "S:Mode$ RollDiceIncrement | Cost$ Discard<1/Card> | ValidPlayer$ You\n")
+                     .isEmpty());
+    EXPECT_FALSE(staticReasons("Name:X\nManaCost:1\nTypes:Enchantment\n"
+                               "S:Mode$ RollDiceIncrement | Cost$ PayLife<1> | ValidPlayer$ Opponent\n")
+                     .isEmpty());
+}
+
+TEST_F(DieRollAdjustTest, RemovingACounterRaisesTheResultAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *card = xeno();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 3 + 1
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:4"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 44);
+    EXPECT_EQ(counters(card), 1);
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(counters(card), 2);
+}
+
+TEST_F(DieRollAdjustTest, TheResultMayBeLowered)
+{
+    startGame();
+    Server_Card *card = xeno();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(2, ges); // 3 - 1
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(counters(card), 1);
+}
+
+TEST_F(DieRollAdjustTest, DecliningChangesNothing)
+{
+    startGame();
+    Server_Card *card = xeno();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(0, ges);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
+    EXPECT_EQ(counters(card), 2);
+}
+
+TEST_F(DieRollAdjustTest, WithoutACounterThereIsNoWindow)
+{
+    startGame();
+    Server_Card *card = xeno();
+    card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+TEST_F(DieRollAdjustTest, PayingLifeAdjustsOncePerTurn)
+{
+    startGame();
+    put(players[0], "Test Night");
+    GameEventStorage first;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, first), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, first);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - 1 + 4);
+    // The second roll the same turn is not offered an adjustment.
+    GameEventStorage second;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, second), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - 1 + 4 + 3);
+    undo(); // the second roll
+    // Undoing the first brings back the life and the turn's use.
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    GameEventStorage again;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, again), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(DieRollAdjustTest, ARollOfSeveralDiceStaysRefused)
+{
+    startGame();
+    Server_Card *card = xeno();
+    GameEventStorage ges;
+    cast("Test Two", {3, 4}, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40); // nothing resolved
+    EXPECT_EQ(counters(card), 2);
+}

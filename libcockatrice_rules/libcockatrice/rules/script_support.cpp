@@ -6649,6 +6649,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
         statics::checkLandPlays(face, ability, reasons) || statics::checkUntapOther(face, ability, reasons) ||
+        statics::checkRollAdjust(face, ability, reasons) ||
         statics::checkPanharmonicon(face, ability, reasons) || statics::checkCostModifier(face, ability, reasons) ||
         statics::checkAlternativeCost(face, ability, reasons) || statics::checkSpendRules(face, ability, reasons) ||
         statics::checkMayPlay(face, ability, reasons) || statics::checkMayLookAt(face, ability, reasons) ||

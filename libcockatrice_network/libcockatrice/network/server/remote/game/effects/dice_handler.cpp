@@ -15,6 +15,7 @@
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
@@ -25,6 +26,7 @@
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
+#include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -45,15 +47,17 @@ public:
                int _hostPlayerId = -1,
                int _hostCardId = -1,
                bool _storeAll = false,
-               QList<QPair<int, int>> _rerolls = {})
+               QList<QPair<int, int>> _rerolls = {},
+               QStringList _adjusts = {})
         : roller(_roller), sides(_sides), value(_value), highest(_highest), isDie(_isDie), dice(std::move(_dice)),
           kept(std::move(_kept)), called(_called), basePt(std::move(_basePt)), hostPlayerId(_hostPlayerId),
-          hostCardId(_hostCardId), storeAll(_storeAll), rerolls(std::move(_rerolls))
+          hostCardId(_hostCardId), storeAll(_storeAll), rerolls(std::move(_rerolls)), adjusts(std::move(_adjusts))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undo) override
     {
+        payAdjustments(ges, undo);
         Event_RollDie event;
         event.set_sides(static_cast<uint32_t>(sides));
         event.set_value(static_cast<uint32_t>(value));
@@ -139,6 +143,50 @@ private:
         game->noteTriggerEvent(event);
     }
 
+    /// Mode$ RollDiceIncrement: the costs paid to move the result (a +1/+1 counter off the holder, 1 life), each with
+    /// its own undo step; a once-each-turn line also counts its use on the holder, which undo takes back.
+    void payAdjustments(GameEventStorage &ges, QList<ResolveUndoStep> &undo)
+    {
+        Server_Game *game = roller->getGame();
+        for (const QString &entry : std::as_const(adjusts)) {
+            const QStringList parts = entry.split(':');
+            Server_AbstractPlayer *owner = game && parts.size() == 4 ? game->getPlayer(parts.at(0).toInt()) : nullptr;
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *holder = table ? table->getCard(parts.at(1).toInt(), nullptr) : nullptr;
+            if (!holder) {
+                continue;
+            }
+            if (parts.at(2) == QLatin1String("C")) {
+                const QString type = QStringLiteral("P1P1");
+                const int counterId = holder->counterIdForType(type);
+                const int before = holder->getCounter(counterId);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::CardCounter;
+                if (before > 0 && mutators::setCardCounter(ges, owner->getPlayerId(), table, holder, counterId,
+                                                           Server_Card::normalizeCounterType(type), before - 1,
+                                                           &step)) {
+                    step.playerId = owner->getPlayerId();
+                    undo.append(step);
+                }
+            } else {
+                ResolveUndoStep step;
+                mutators::changeLife(roller, ges, -1, &step);
+                undo.append(step);
+            }
+            if (parts.at(3) == QLatin1String("1")) {
+                const int epoch = game->getTurnEpoch();
+                holder->addActivation(rules::rollAdjustActivationKey(), epoch, 1);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = QStringLiteral("Dice");
+                step.playerId = owner->getPlayerId();
+                step.cardId = holder->getId();
+                step.data.insert(QStringLiteral("adjustEpoch"), epoch);
+                undo.append(step);
+            }
+        }
+    }
+
     Server_Player *roller;
     int sides;
     int value;
@@ -152,6 +200,7 @@ private:
     int hostCardId;
     bool storeAll;
     QList<QPair<int, int>> rerolls; ///< (stored index, new value) a reroll replaces
+    QStringList adjusts;            ///< `playerId:cardId:C|L:once` entries of RollDiceIncrement costs
 };
 
 class DiceHandler : public EffectHandler
@@ -222,10 +271,15 @@ public:
         bool hasHighest = false;
         const int highest = link.param(rules::rolledHighestParam()).toInt(&hasHighest);
         QList<EndOfTurnBuff> basePt;
+        QStringList adjusts;
         for (const QString &entry : link.param(rules::rolledBasePtParam()).split(',', Qt::SkipEmptyParts)) {
             const QStringList parts = entry.split(':');
             if (parts.size() != 4) {
                 return QStringLiteral("this roll's exchange can't be read; resolve it by hand");
+            }
+            if (parts.at(2) == QLatin1String("C") || parts.at(2) == QLatin1String("L")) {
+                adjusts.append(entry); // Mode$ RollDiceIncrement: a cost paid to move the result
+                continue;
             }
             const bool power = parts.at(2) == QLatin1String("P");
             EndOfTurnBuff buff;
@@ -257,7 +311,8 @@ public:
         out.effects.append(std::make_shared<RollEffect>(
             ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
             link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
-            hostPlayerId, hostCardId, dice.storeResults, rerolls));
+            hostPlayerId, hostCardId, dice.storeResults, rerolls,
+            adjusts));
         return {};
     }
 
@@ -268,6 +323,14 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEotBuffs(step.addedBuffs);
+        if (step.data.contains(QStringLiteral("adjustEpoch"))) {
+            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *holder = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+                holder->addActivation(rules::rollAdjustActivationKey(),
+                                      step.data.value(QStringLiteral("adjustEpoch")).toInt(), -1);
+            }
+        }
         if (step.data.contains(QStringLiteral("storedBefore"))) {
             Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
