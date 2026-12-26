@@ -4250,6 +4250,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &retireOfferedEffect = state.retireOfferedEffect;
     bool &expandedHasTarget = state.expandedHasTarget;
     bool &choiceResolvedToNoOp = state.choiceResolvedToNoOp;
+    int &noOpPlayerTargets = state.noOpPlayerTargets;
     bool &optionalRememberCards = state.optionalRememberCards;
     bool &optionalRememberAmount = state.optionalRememberAmount;
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
@@ -6496,8 +6497,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 link.api == QLatin1String("CopySpellAbility") &&
                 (controllerParam == QLatin1String("TargetedController") ||
                  controllerParam == QLatin1String("TargetedPlayer") || controllerParam == QLatin1String("Targeted"));
+            // t8-800: "target player searches their library ...: you may" (Auditore Ambush): the targeted player
+            // is the searcher, so the "may" is theirs too.
+            const QString searchChooser = link.param(QStringLiteral("Chooser")).trimmed();
+            const bool targetSearchDecides =
+                link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                (searchChooser == QLatin1String("Targeted") || searchChooser == QLatin1String("TargetedPlayer"));
             const bool forTargetCtrl =
-                targetControllerDecides || copyTargetCtrl ||
+                targetControllerDecides || copyTargetCtrl || targetSearchDecides ||
                 link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
             if (link.api == QLatin1String("CopySpellAbility") && !controllerParam.isEmpty() &&
@@ -6528,7 +6536,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (forTargetCtrl) {
                 Server_Player *responder = nullptr;
                 bool nobodyTargeted = false; // an "up to one target" with no target
-                for (const rules::ScriptAbility &prev : chain) {
+                // The searching link names its own player target (it is not in the chain yet).
+                const QList<rules::ScriptAbility> targetLinks =
+                    targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                for (const rules::ScriptAbility &prev : targetLinks) {
                     if (!prev.has(QStringLiteral("ValidTgts"))) {
                         continue;
                     }
@@ -6536,7 +6547,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     int earlyMin = 1;
                     int earlyMax = 1;
                     targetRange(prev, earlyMin, earlyMax);
-                    const QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    if (targetSearchDecides) {
+                        // A Charm with both modes also has the other mode's arrow: only the player one is this link's.
+                        earlyArrows.erase(std::remove_if(earlyArrows.begin(), earlyArrows.end(),
+                                                         [](const Server_Arrow *arrow) {
+                                                             return !dynamic_cast<const Server_Player *>(
+                                                                 arrow->getTargetItem());
+                                                         }),
+                                          earlyArrows.end());
+                    }
                     if (earlyArrows.isEmpty() && (card->isOfferedTrigger() || charmModeChosen)) {
                         // An offered trigger or chosen Charm mode has its targets picked at resolve, after this
                         // prompt is built, so nobody can be named to decide yet (and "up to one" must not be read
@@ -6564,7 +6584,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     if (earlyTargets.size() == 1) {
                         responder = earlyTargets.first().controller;
-                        if (!responder && copyTargetCtrl) {
+                        if (!responder && (copyTargetCtrl || targetSearchDecides)) {
                             responder = earlyTargets.first().player;
                         }
                     }
@@ -6584,6 +6604,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (responder->getConceded()) {
                     run = false;
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 } else {
                     spec.responderId = responder->getPlayerId();
                 }
@@ -6671,6 +6692,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 run = keys.first() == QLatin1String("yes");
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 }
             }
         }
@@ -8307,6 +8329,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+            // A targeted search the player declined (or who conceded) is out of the chain, but its drawn player
+            // arrow was part of the cast: it goes with it, so the other mode's arrow count still matches.
+            for (int spent = 0; spent < expansion.noOpPlayerTargets; ++spent) {
+                const auto playerArrow = std::find_if(arrows.begin(), arrows.end(), [](const Server_Arrow *arrow) {
+                    return dynamic_cast<const Server_Player *>(arrow->getTargetItem()) != nullptr;
+                });
+                if (playerArrow == arrows.end()) {
+                    break;
+                }
+                arrows.erase(playerArrow);
+            }
             bool hasStackTargetLink = false; // a Counter link's targets are spells, which a pick doesn't list
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
