@@ -714,6 +714,11 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
             // `Player.Opponent+!IsRemembered`: the source permanent's stored memory names the remembered players.
             return true;
         case PlayerSpec::Kind::OpponentOf:
+            // `Player.OpponentOf Remembered`: the opponents of the player a RepeatEach pass is on.
+            if (scope.hasRememberedPlayer &&
+                (spec.innerForm.trimmed() == QLatin1String("Remembered") || isRememberedPlayer(spec.innerForm))) {
+                return true;
+            }
             return choosePlayerChoicesSupported(spec.innerForm, scope);
         // The trigger's own players are known when the prompt is asked inside a trigger.
         case PlayerSpec::Kind::TriggeredPlayer:
@@ -2734,7 +2739,9 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("ChoosePlayer")) {
-            if (value.trimmed() != QLatin1String("You")) {
+            // The chooser may be the player a RepeatEach pass is on: the prompt goes to that player.
+            if (value.trimmed() != QLatin1String("You") &&
+                !(triggerScope.hasRememberedPlayer && isRememberedPlayer(value.trimmed()))) {
                 reasons.append(QStringLiteral("defined:ChoosePlayer.") + value.trimmed());
             }
             continue;
@@ -2977,7 +2984,13 @@ void checkParams(const ScriptAbility &ability,
             // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
             // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            const bool iterationPlayer = isRememberedPlayer(v);
+            // `Chooser$ ChosenPlayer`: the player an earlier ChoosePlayer link of the chain picked. Not inside a
+            // RepeatEach pass: the server keeps one chosen player for the whole resolve, so each pass's pick would be
+            // overwritten by the next before the piles are chosen (and the separations must all happen first, CR
+            // 101.4). A pass's TwoPiles stays manual.
+            const bool iterationPlayer =
+                isRememberedPlayer(v) ||
+                (playerChosen && !triggerScope.hasRememberedPlayer && v == QLatin1String("ChosenPlayer"));
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
             // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
             const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
