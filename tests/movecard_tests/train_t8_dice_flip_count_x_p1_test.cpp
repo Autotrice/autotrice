@@ -240,6 +240,15 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// Flips with the given results (1 heads, 2 tails), resolves the spell, returns the life change.
+    int flipLife(Server_Player *player, const char *spell, const std::deque<int> &results)
+    {
+        testRng.results = results;
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(player, put(player, spell, ZoneNames::STACK), ges), Response::RespOk);
+        return player->getLifeTotal() - 40;
+    }
 };
 
 } // namespace
@@ -258,20 +267,11 @@ QStringList rollsIn(const GameEventStorage &ges)
     return rolls;
 }
 
-/// Flips with the given results (1 heads, 2 tails), resolves the spell, returns the life change.
-#define FLIP_LIFE(player, spell, ...)                                                                                  \
-    [&] {                                                                                                              \
-        testRng.results = {__VA_ARGS__};                                                                               \
-        GameEventStorage ges;                                                                                          \
-        EXPECT_EQ(resolve(player, put(player, spell, ZoneNames::STACK), ges), Response::RespOk);                       \
-        return player->getLifeTotal() - 40;                                                                            \
-    }()
-
 TEST_F(DiceFlipCountXTest, HeadsBranchRunsOnceWithHeadsCount)
 {
     startGame();
     // H T H H T: heads run once with X=3 (+3), tails once with X=2 (-2).
-    EXPECT_EQ(FLIP_LIFE(players[0], "Test Ral Spell", 1, 2, 1, 1, 2), 1);
+    EXPECT_EQ(flipLife(players[0], "Test Ral Spell", {1, 2, 1, 1, 2}), 1);
 }
 
 TEST_F(DiceFlipCountXTest, AllFlipsAnnouncedAndZeroCountBranchSkipped)
@@ -287,15 +287,15 @@ TEST_F(DiceFlipCountXTest, AllFlipsAnnouncedAndZeroCountBranchSkipped)
 TEST_F(DiceFlipCountXTest, TwoHeadedGiantEachBranchReadsItsOwnCount)
 {
     startGame();
-    EXPECT_EQ(FLIP_LIFE(players[0], "Test Giant Spell", 1, 1), 7);
-    EXPECT_EQ(FLIP_LIFE(players[1], "Test Giant Spell", 2, 2), -3);
-    EXPECT_EQ(FLIP_LIFE(players[2], "Test Giant Spell", 1, 2), 0);
+    EXPECT_EQ(flipLife(players[0], "Test Giant Spell", {1, 1}), 7);
+    EXPECT_EQ(flipLife(players[1], "Test Giant Spell", {2, 2}), -3);
+    EXPECT_EQ(flipLife(players[2], "Test Giant Spell", {1, 2}), 0);
 }
 
 TEST_F(DiceFlipCountXTest, BranchThatDoesNotReadXStillRunsPerFlip)
 {
     startGame();
-    EXPECT_EQ(FLIP_LIFE(players[0], "Test Urza Spell", 1, 2, 1, 1, 2), 3);
+    EXPECT_EQ(flipLife(players[0], "Test Urza Spell", {1, 2, 1, 1, 2}), 3);
 }
 
 TEST_F(DiceFlipCountXTest, SupportCheckAcceptsTheCountAsX)
