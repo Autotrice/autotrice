@@ -251,12 +251,13 @@ protected:
         return nullptr;
     }
 
-    void addShield(int playerId, int cardId, int amount)
+    void addShield(int playerId, int cardId, int amount, bool combatOnly = false)
     {
         EndOfTurnBuff shield;
         shield.targetPlayerId = playerId;
         shield.targetCardId = cardId;
         shield.preventAmount = amount;
+        shield.preventCombatOnly = combatOnly;
         shield.sourceName = "Test Ward";
         game->addEotBuffs({shield});
     }
@@ -736,4 +737,41 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewCountsAShieldOnceAndUsesNothingUp)
     GameEventStorage dealt;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
+}
+
+TEST_F(DamageAmountFormsTest, TheCombatPreviewCountsAShieldThatStopsOnlyCombatDamage)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "5/5");
+    addShield(1, -1, 2, true);
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
+    EXPECT_EQ(previewedLife(1), -3);
+    EXPECT_FALSE(game->inCombatDamageStep()); // looking doesn't leave the game in the damage step
+    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    // A spell isn't stopped by it, also after a preview.
+    ASSERT_EQ(boltTo(players[0], "Test Bolt One", players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(previewedLife(1), -3); // nothing was used up
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 36);
+}
+
+TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsFog)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "5/5");
+    EndOfTurnBuff fog;
+    fog.combatFog = true;
+    fog.sourceName = "Test Fog";
+    game->addEotBuffs({fog});
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
+    EXPECT_EQ(previewedLife(1), 0);
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
 }

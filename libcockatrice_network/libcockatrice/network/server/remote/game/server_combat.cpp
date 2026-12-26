@@ -2375,6 +2375,22 @@ bool stoppedOutright(Server_Game *game,
                      Server_Card *victimCard,
                      int amount);
 
+/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
+/// precedes the deal is re-checked, or the preview works out what a deal would do). Puts back what it found.
+struct CombatStepGuard
+{
+    Server_Game *g;
+    bool before;
+    explicit CombatStepGuard(Server_Game *_g) : g(_g), before(_g->inCombatDamageStep())
+    {
+        g->setCombatDamageStep(true);
+    }
+    ~CombatStepGuard()
+    {
+        g->setCombatDamageStep(before);
+    }
+};
+
 /// What each assignment of @p plan deals once the permanents' damage lines (Gisela, Furnace of Rath), Effects and
 /// shields have changed it, in the order deal() applies them. For the preview only: nothing is used up, and the
 /// assignments keep their own amounts because they are what a deal is sent. A redirect or a replaced body is not worked
@@ -2382,6 +2398,7 @@ bool stoppedOutright(Server_Game *game,
 QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &library, const Plan &plan)
 {
     const gaplog::QuietProbe quiet;
+    const CombatStepGuard combatStepGuard(game); // shields that stop only combat damage count too
     QList<int> out;
     QMap<QPair<int, int>, int> shieldTaken; // (player id, card id or -1) -> shield earlier assignments took
     for (const CombatAssignment &a : plan.assignment()) {
@@ -3720,24 +3737,6 @@ QString CombatResolver::askFreeDivision(int responderId,
     chosen = amounts;
     return {};
 }
-
-namespace
-{
-/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
-/// precedes the deal is re-checked).
-struct CombatStepGuard
-{
-    Server_Game *g;
-    explicit CombatStepGuard(Server_Game *_g) : g(_g)
-    {
-        g->setCombatDamageStep(true);
-    }
-    ~CombatStepGuard()
-    {
-        g->setCombatDamageStep(false);
-    }
-};
-} // namespace
 
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
