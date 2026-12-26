@@ -11,6 +11,7 @@
 #include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_life_statics.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -127,7 +128,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper",
-                             "Test Banner", "Test Humility", "Test Martyr"}) {
+                             "Test Banner", "Test Humility", "Test Martyr", "Test Warden"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -168,6 +169,8 @@ protected:
                                  "Name:Test Goyf\nManaCost:1 G\nTypes:Creature Lhurgoyf\nPT:*/1+*\n"
                                  "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 3 | SetToughness$ 4 | "
                                  "Description$ x\n");
+        server.library.addScript("warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
+                                           "S:Mode$ CantGainLife | ValidPlayer$ Player | Description$ x\n");
         server.library.addScript("exchange", kExchangeOfWords);
         server.library.addScript("swapper", kExchangeWhileBoth);
         server.library.addScript("banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
@@ -472,6 +475,31 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_chained_exchange_uses_current_text
     EXPECT_TRUE(hasKeyword(face(bear), "Trample")) << "the Bear gets the Flier's current text box, the Brute's";
     EXPECT_FALSE(hasKeyword(face(bear), "Flying"));
     EXPECT_FALSE(hasKeyword(face(flier), "Trample"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_chained_exchange_stores_the_received_printed_face)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    exchange("Test Exchange", {flier, brute});
+    exchange("Test Exchange", {flier, bear});
+
+    ASSERT_EQ(game->textBoxSwaps().size(), 2);
+    const TextBoxSwap &second = game->textBoxSwaps().last();
+    const rules::CardFace *forBear = second.objectA == bear ? second.facesForA : second.facesForB;
+    ASSERT_NE(forBear, nullptr);
+    EXPECT_EQ(forBear->name, QStringLiteral("Test Brute")) << "the Bear's triggers are looked up under the Brute";
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_received_static_applies_to_a_vanilla_creature)
+{
+    startGame();
+    Server_Card *warden = put(players[0], "Test Warden", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    exchange("Test Exchange", {warden, bear});
+    EXPECT_FALSE(canGainLife(players[0])) << "the Bear holds the Warden's static";
 }
 
 TEST_F(ExchangeTextBoxTest, exchange_of_words_ends_when_enchantment_leaves)

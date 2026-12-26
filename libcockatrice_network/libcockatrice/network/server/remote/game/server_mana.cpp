@@ -297,7 +297,7 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
             if (card->getFaceDown() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -340,7 +340,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             if (card->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }

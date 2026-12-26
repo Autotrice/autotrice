@@ -940,12 +940,17 @@ const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, const Ser
         if (!isA && !isB) {
             continue;
         }
-        if (swap.sourceObject && swap.sourceObject != card &&
-            !tableObjectLive(game, swap.sourceObject, swap.sourceZoneChanges)) {
+        // The source or partner may have left in the same event as the card (they die together): one that departed at
+        // exactly the count its swap saw still counted when the card left.
+        const auto stillThere = [&](const Server_Card *object, int zoneChanges) {
+            return tableObjectLive(game, object, zoneChanges) ||
+                   (object && object->departedZoneChangesOf() == zoneChanges);
+        };
+        if (swap.sourceObject && swap.sourceObject != card && !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
             continue;
         }
         if (swap.endsWithEither &&
-            !tableObjectLive(game, isA ? swap.objectB : swap.objectA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
+            !stillThere(isA ? swap.objectB : swap.objectA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
             continue;
         }
         return isA ? swap.facesForA : swap.facesForB;

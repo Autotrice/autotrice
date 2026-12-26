@@ -4769,7 +4769,7 @@ int loseManaConvertFor(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }
@@ -5939,7 +5939,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
             if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty()) {
                 continue;
             }

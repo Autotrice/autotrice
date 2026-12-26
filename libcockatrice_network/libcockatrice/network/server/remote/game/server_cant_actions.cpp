@@ -47,7 +47,7 @@ bool anyStatic(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(library, card);
+            const rules::CardFace *printed = textBoxFaceOf(library, card);
             if (!printed || printed->statics.isEmpty()) {
                 continue;
             }

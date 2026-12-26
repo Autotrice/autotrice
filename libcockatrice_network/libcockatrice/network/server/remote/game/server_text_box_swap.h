@@ -30,6 +30,8 @@ struct TextBoxSwap
     bool endsWithEither = false;
     const rules::CardFace *facesForA = nullptr; ///< the text box A reads: B's printed face
     const rules::CardFace *facesForB = nullptr; ///< the text box B reads: A's printed face
+
+    bool operator==(const TextBoxSwap &) const = default;
 };
 
 #endif

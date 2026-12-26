@@ -85,7 +85,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 for (Server_Player *player : serverrules::livePlayers(game)) {
                     for (Server_Card *source : serverrules::permanentsOf(player)) {
                         const rules::CardFace *face =
-                            source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                            source->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, source);
                         if (face) {
                             visitCard(player, source, face);
                         }

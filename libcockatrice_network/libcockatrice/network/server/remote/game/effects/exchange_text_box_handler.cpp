@@ -124,8 +124,14 @@ public:
             return refuse(QStringLiteral("a chosen creature is face down; exchange the text boxes by hand"));
         }
         // Layer 3: each creature gives the text box it has now (an earlier exchange applied), not the Layer 6 result.
-        const rules::CardFace *faceA = serverrules::textBoxFaceOf(*ctx.library, legal[0]);
-        const rules::CardFace *faceB = serverrules::textBoxFaceOf(*ctx.library, legal[1]);
+        // Stored is the text box a creature reads (its swapped one, else its printed one), never the merged face of
+        // textBoxFaceOf: that keeps the creature's own name and lives in a thread-local cache.
+        const auto boxOf = [&](Server_Card *card) {
+            const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(ctx.game, card);
+            return swapped ? swapped : serverrules::printedFaceOf(*ctx.library, card);
+        };
+        const rules::CardFace *faceA = boxOf(legal[0]);
+        const rules::CardFace *faceB = boxOf(legal[1]);
         if (!faceA || !faceB) {
             return refuse(QStringLiteral("a chosen creature has no script; exchange the text boxes by hand"));
         }
