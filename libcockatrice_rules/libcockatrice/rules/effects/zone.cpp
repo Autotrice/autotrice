@@ -2288,7 +2288,9 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
                                           "RememberChanged",       "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
-    if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+    // RememberChanged$ is optional: a bare "exile CARDNAME" (Midnight Clock's last link) remembers nothing.
+    if (ability.has(QStringLiteral("RememberChanged")) &&
+        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
     // Q2d: the permanent is exiled with counters on it (Hex, Kellan's Companion).

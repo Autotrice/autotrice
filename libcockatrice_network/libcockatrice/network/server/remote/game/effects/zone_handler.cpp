@@ -4257,7 +4257,7 @@ private:
     static QString planSelfExile(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
     {
         Server_Card *card = ctx.sourcePermanent;
-        if (!spec.rememberChanged || !ctx.remembered) {
+        if (spec.rememberChanged && !ctx.remembered) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
@@ -4267,9 +4267,11 @@ private:
         if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
-        forgetOthers(spec, ctx);
-        ctx.remembered->cards.append(card);
-        ctx.remembered->produced = true;
+        if (spec.rememberChanged) {
+            forgetOthers(spec, ctx);
+            ctx.remembered->cards.append(card);
+            ctx.remembered->produced = true;
+        }
         int counterAmount = 0;
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
