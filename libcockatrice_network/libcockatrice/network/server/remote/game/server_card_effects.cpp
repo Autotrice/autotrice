@@ -5710,8 +5710,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
                 const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
                 if (!modeCost.isEmpty()) {
-                    label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
-                                              : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
+                    label = precost.isEmpty() ? QStringLiteral("+%1 â€” %2").arg(modeCost, label)
+                                              : QStringLiteral("%1 (+%2) â€” %3").arg(precost, modeCost, label);
                 }
                 PromptOption option;
                 option.key = key;

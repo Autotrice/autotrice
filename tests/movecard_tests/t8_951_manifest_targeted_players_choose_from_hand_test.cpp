@@ -14,6 +14,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -409,6 +412,27 @@ TEST_F(HandPlayersTest, CoverageNoLongerReportsChoiceZone)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
     EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:Manifest.ChoiceZone")));
     EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:Manifest.Choices")));
+}
+
+// Regression: an encoding slip once replaced the em-dash in the modal ModeCost prompt labels with U+0097.
+TEST(T8_951_ManifestTargetedHandSource, ModeCostLabelsKeepEmDash)
+{
+    QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir();
+    QString path;
+    for (int i = 0; i < 4 && path.isEmpty(); ++i) {
+        const QString cand = dir.absoluteFilePath(QStringLiteral(
+            "libcockatrice_network/libcockatrice/network/server/remote/game/server_card_effects.cpp"));
+        if (QFile::exists(cand)) {
+            path = cand;
+        }
+        dir.cdUp();
+    }
+    ASSERT_FALSE(path.isEmpty());
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    const QByteArray bytes = f.readAll();
+    EXPECT_FALSE(bytes.contains('\x97')); // lone cp1252 em-dash byte
+    EXPECT_FALSE(bytes.contains("\xEF\xBF\xBD"));
 }
 
 } // namespace
