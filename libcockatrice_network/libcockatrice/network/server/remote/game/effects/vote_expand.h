@@ -35,6 +35,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../server_vote_extra.h"
 
 #include <QHash>
 #include <QList>
@@ -322,27 +323,36 @@ bool splice(const rules::ScriptAbility &link,
     QStringList cast;      // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
     QStringList castKeys;
+    const rules::CardScriptLibrary *extraLibrary =
+        caster->getGame() && caster->getGame()->getRoom()
+            ? caster->getGame()->getRoom()->getServer()->getCardScriptLibrary()
+            : nullptr;
     for (Server_Player *voter : voters) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
-        spec.responderId = voteResponderId(caster, voter);
-        spec.text =
-            voteVoterPrefix(spec.responderId, voter) + (message.isEmpty() ? QStringLiteral("Vote for one") : message);
-        if (!secret && !cast.isEmpty()) {
-            spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
-        }
-        spec.options = options;
-        if (!ask(spec, keys)) {
-            return true;
-        }
-        for (int i = 0; i < options.size(); ++i) {
-            if (options.at(i).key == keys.value(0)) {
-                ++votes[i];
-                votersOf[i].append(voter);
-                castVoters.append(voter->getPlayerId());
-                castKeys.append(options.at(i).key);
-                cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
-                                                         options.at(i).label));
+        // ADDITIONAL-VOTE: a voter with extra votes casts them all in a row, during their own turn to vote.
+        const int castCount =
+            1 + (extraLibrary ? serverrules::extraVotesFor(caster->getGame(), *extraLibrary, voter) : 0);
+        for (int turn = 0; turn < castCount; ++turn) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = voteResponderId(caster, voter);
+            spec.text = voteVoterPrefix(spec.responderId, voter) +
+                        (message.isEmpty() ? QStringLiteral("Vote for one") : message);
+            if (!secret && !cast.isEmpty()) {
+                spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
+            }
+            spec.options = options;
+            if (!ask(spec, keys)) {
+                return true;
+            }
+            for (int i = 0; i < options.size(); ++i) {
+                if (options.at(i).key == keys.value(0)) {
+                    ++votes[i];
+                    votersOf[i].append(voter);
+                    castVoters.append(voter->getPlayerId());
+                    castKeys.append(options.at(i).key);
+                    cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
+                                                             options.at(i).label));
+                }
             }
         }
     }

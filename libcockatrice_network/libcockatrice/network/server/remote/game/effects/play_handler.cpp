@@ -982,6 +982,9 @@ public:
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
              link.has(QStringLiteral("RememberPlayed")) ||
              link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary") || otherController ||
+             // `Controller$` names who may cast it (a RepeatEach pass's player can be the caster): the resolver left
+             // the "may" to this handler for any Controller$ but You, so it is asked here for the caster's own too.
+             (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) ||
              (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;

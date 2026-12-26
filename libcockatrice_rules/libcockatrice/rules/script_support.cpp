@@ -1658,7 +1658,8 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
             const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
             const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
                                    link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) &&
+                   !link.has(QStringLiteral("Defined"));
         }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
@@ -4062,8 +4063,11 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
             // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason.
             const bool read = !family.readsDefined || family.readsDefined(ability, what);
+            // ControlPlayer reads `Player.Chosen` only after a ChoosePlayer link of the chain.
+            const bool chosenPlayer = ability.api == QLatin1String("ControlPlayer") &&
+                                      PlayerSpec::parse(what).kind == PlayerSpec::Kind::ChosenPlayer && playerChosen;
             if (!cardForm && read) {
-                settled = supplied || definedPlayerSupported(what, triggerScope) ||
+                settled = supplied || chosenPlayer || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }

@@ -2367,6 +2367,14 @@ public:
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand) {
             unsupported.removeAll(QStringLiteral("zone-param:NoReveal"));
         }
+        // t8-308-s2: `TargetingPlayer$ TriggeredPlayer` is read where the targets are picked (the trigger's player
+        // chooses them), beside the triggered player's own library search (triggeredOwnSearch below).
+        if (ctx.targeted &&
+            link.param(QStringLiteral("TargetingPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer")) {
+            unsupported.removeAll(QStringLiteral("zone-param:TargetingPlayer"));
+        }
         // W13-CHOOSER: a link that targets a player picks cards from that player's zone; the cards are not targets.
         bool playerPick = false;
         // M2-1: `Origin$ Hand,Graveyard` on a target player: one pick across both of that player's zones, to exile.
@@ -2665,7 +2673,13 @@ public:
             (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer") ||
              (spec.chooser == QLatin1String("You") && destination == QLatin1String(ZoneNames::EXILE) &&
               !spec.rememberChanged)); // t8-813: the caster looks at the target's hand and exiles from it
-        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
+        // t8-308-s2: `Chooser$ TriggeredPlayer | DefinedPlayer$ TriggeredPlayer` on a targeted library search: the
+        // trigger's player searches their own library and the target (chosen by them) only gates the search.
+        const bool triggeredOwnSearch = ctx.targeted && playerPick && origin == QLatin1String(ZoneNames::DECK) &&
+                                        spec.chooser == QLatin1String("TriggeredPlayer") &&
+                                        pickOwner == QLatin1String("TriggeredPlayer");
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch &&
+             !triggeredOwnSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
             // the caster searches for and remembers in place (Knowledge Exploitation).
@@ -4369,7 +4383,8 @@ private:
         if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
             return manual;
         }
-        if (hasCmcLimit && !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
+        if (hasCmcLimit &&
+            !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
             return manual; // an EACH pick asks once per type: the limit is on all of them together
         }
         Server_Player *caster =

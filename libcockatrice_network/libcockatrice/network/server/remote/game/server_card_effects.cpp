@@ -3041,6 +3041,40 @@ int tokenCopyPassLinks(const rules::CardFace &face,
     return taken;
 }
 
+/// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
+/// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
+/// (plainBeforePause), so the pause a later marker makes comes after all of them (Guff Rewrites History's dig per
+/// owner). Returns how many links they take, 0 when there are none.
+int playerPassLinks(const rules::CardFace &face,
+                    const rules::ScriptAbility &loop,
+                    const QList<rules::ScriptAbility> &links,
+                    int at)
+{
+    if (!loop.has(QStringLiteral("RepeatPlayers"))) {
+        return 0;
+    }
+    QStringList body;
+    for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+        const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || body.size() >= links.size()) {
+            return 0;
+        }
+        body.append(inPass.api);
+        key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    int taken = 0;
+    const int length = int(body.size());
+    while (length > 0 && at + taken + length <= links.size()) {
+        for (int i = 0; i < length; ++i) {
+            if (links.at(at + taken + i).api != body.at(i)) {
+                return taken;
+            }
+        }
+        taken += length;
+    }
+    return taken;
+}
+
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
@@ -3123,9 +3157,11 @@ bool pausableChain(const rules::CardFace &face,
             if (i >= links.size() || links.at(i).api != QLatin1String("Repeat")) {
                 return false;
             }
-        } else if (const int passes = step.isValid() && step.api == QLatin1String("RepeatEach")
-                                          ? tokenCopyPassLinks(face, step, links, i)
-                                          : 0;
+        } else if (const int passes =
+                       step.isValid() && step.api == QLatin1String("RepeatEach")
+                           ? (tokenCopyPassLinks(face, step, links, i) > 0 ? tokenCopyPassLinks(face, step, links, i)
+                                                                           : playerPassLinks(face, step, links, i))
+                           : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||
@@ -6898,6 +6934,35 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     noOpPlayerTargets += targetSearchDecides ? 1 : 0;
                 } else {
                     spec.responderId = responder->getPlayerId();
+                }
+            } else if (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                       link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                       link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+                       link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer")) {
+                // t8-308-s2 (Oath of Lieges): the trigger's player is the searcher, so the "may" is theirs, not the
+                // caster's. It is asked only when a target is legal: with none, the trigger does nothing (CR 603.3d).
+                const QList<Server_Player *> searchers = definedPlayers(QStringLiteral("TriggeredPlayer"));
+                if (searchers.size() != 1 || !searchers.first() || searchers.first()->getConceded()) {
+                    run = false;
+                    choiceResolvedToNoOp = true;
+                } else {
+                    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+                    const rules::TargetSpec tgtSpec = rules::TargetSpec::parse(valid, true);
+                    bool anyTarget = false;
+                    for (Server_Player *each : players) {
+                        QString why;
+                        if (playerTargetLegality(tgtSpec, valid, caster, each, why, &library, card) !=
+                            Legality::Illegal) {
+                            anyTarget = true;
+                            break;
+                        }
+                    }
+                    if (!anyTarget) {
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else {
+                        spec.responderId = searchers.first()->getPlayerId();
+                    }
                 }
             } else if (link.api == QLatin1String("AddOrRemoveCounter") && link.has(QStringLiteral("DefinedPlayer"))) {
                 // T8-632: the DefinedPlayer$ (the triggered player) decides, so the "may" goes to them too.

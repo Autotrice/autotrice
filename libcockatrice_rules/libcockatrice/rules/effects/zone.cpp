@@ -2535,8 +2535,13 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
             const bool eachTargetSearches =
                 (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
-            const bool ownSearch =
-                who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
+            // t8-308-s2: `DefinedPlayer$ TriggeredPlayer | Chooser$ TriggeredPlayer`: the trigger's player searches
+            // their own library and the target only gates the search (Oath of Lieges); the server reads the pair in
+            // planLibrarySearch.
+            const bool triggeredSearch =
+                owner == QLatin1String("TriggeredPlayer") && who == QLatin1String("TriggeredPlayer");
+            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                                   eachTargetSearches || triggeredSearch;
             // Q2d: the caster searches the target's library and puts the found card onto their own battlefield under
             // their control (Acquire, Bribery: GainControl$ True).
             const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
@@ -2567,7 +2572,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
-                 !(namesTarget && !who.isEmpty())) ||
+                 !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
                 // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
                 // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
                 (ability.has(QStringLiteral("OriginAlternative")) &&
