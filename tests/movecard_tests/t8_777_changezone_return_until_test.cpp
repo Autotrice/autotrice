@@ -12,6 +12,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -24,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -298,6 +300,38 @@ protected:
         return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
     }
 
+    /// Resolves Lagrella's trigger with no arrow, so its controller is asked to pick, and answers the prompt with the
+    /// options naming @p picks. Returns false when no prompt was opened.
+    bool resolveByPrompt(const QList<const Server_Card *> &picks)
+    {
+        Server_Card *offer = offerOn(players[0]);
+        EXPECT_NE(offer, nullptr);
+        if (!offer) {
+            return false;
+        }
+        EXPECT_EQ(resolve(players[0], offer), Response::RespOk);
+        const PendingResolve *prompt = game->getPendingResolve();
+        EXPECT_NE(prompt, nullptr);
+        if (!prompt) {
+            return false;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        for (const Server_Card *pick : picks) {
+            for (int i = 0; i < prompt->spec.options.size(); ++i) {
+                if (prompt->spec.options.at(i).cardId == pick->getId() &&
+                    prompt->spec.options.at(i).playerId == pick->getZone()->getPlayer()->getPlayerId()) {
+                    cmd.add_option(i);
+                }
+            }
+        }
+        EXPECT_EQ(cmd.option_size(), picks.size());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        players[0]->cmdPromptResponse(cmd, rc, ges);
+        return true;
+    }
+
     /// Enters Lagrella and exiles the given creatures with its trigger.
     Server_Card *exileWithLagrella(const QList<Server_Card *> &targets)
     {
@@ -455,4 +489,32 @@ TEST_F(ChangeZoneReturnUntilTest, OnlyAnOpponentsCardReturningRaisesNothing)
     ASSERT_EQ(zoneCards(players[1], ZoneNames::TABLE).size(), 1);
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_EQ(offers(players[1]), 0);
+}
+
+TEST_F(ChangeZoneReturnUntilTest, PromptPickOfTwoTargetsWithOneControllerIsRefused)
+{
+    startGame();
+    if (lagrellaScript.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER";
+    }
+    Server_Card *first = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
+    enter(players[0], "Lagrella, the Magpie");
+    ASSERT_TRUE(resolveByPrompt({first, second}));
+    EXPECT_EQ(zoneCards(players[1], ZoneNames::TABLE).size(), 2);
+    EXPECT_EQ(zoneCards(players[1], ZoneNames::EXILE).size(), 0);
+}
+
+TEST_F(ChangeZoneReturnUntilTest, PromptPickOfTargetsWithDifferentControllersIsAccepted)
+{
+    startGame();
+    if (lagrellaScript.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER";
+    }
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    enter(players[0], "Lagrella, the Magpie");
+    ASSERT_TRUE(resolveByPrompt({mine, theirs}));
+    EXPECT_EQ(zoneCards(players[0], ZoneNames::EXILE).size(), 1);
+    EXPECT_EQ(zoneCards(players[1], ZoneNames::EXILE).size(), 1);
 }
