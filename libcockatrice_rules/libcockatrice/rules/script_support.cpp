@@ -5655,6 +5655,7 @@ void checkChain(const CardFace &face,
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
     const bool movedBefore = flow.targetMoved; // by the links before this one
+    bool plainBeforeLink = flow.plain;    // the chain ran straight up to this link
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
@@ -5775,7 +5776,10 @@ void checkChain(const CardFace &face,
         // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
         const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
-        flow.plain = flow.plain && (headCharm || plainBeforePause(api));
+        // t8-1034: a Shuffle that opens the chain keeps it plain, like pausableChain's head-Shuffle exemption.
+        const bool headShuffle = api == QLatin1String("Shuffle") && flow.earlier == QLatin1String("shuffle");
+        plainBeforeLink = flow.plain;
+        flow.plain = flow.plain && (headCharm || headShuffle || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -6123,7 +6127,7 @@ void checkChain(const CardFace &face,
                 // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
                 // Play) finds an empty set there when the branch with the loop was not picked.
                 if (isOptionalRepeat(modeLink)) {
-                    modeFlow.plain = true;
+                    modeFlow.plain = plainBeforeLink;
                 } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
                     for (const QString &other : modes) {
                         if (other.trimmed() != name && chainProducesRemembered(other, face.svars) &&
