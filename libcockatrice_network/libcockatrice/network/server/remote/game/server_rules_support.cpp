@@ -5266,6 +5266,24 @@ QString colorName(QChar letter)
 
 } // namespace
 
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    if (!card || !facts.cmcKnown || card->getCopyMods().noManaCost || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+    if (!printed.valid || printed.xCount() <= 0) {
+        return;
+    }
+    if (card->getXPaid() >= 0) {
+        facts.cmc += printed.xCount() * card->getXPaid();
+    } else {
+        facts.cmcKnown = false;
+    }
+}
+
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
 {
     rules::SpellFacts spell;
@@ -6223,6 +6241,9 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.triggeredCard = factsOf(library, triggeredCard,
                                       cardController && cardController->getPlayerId() == controller->getPlayerId(),
                                       triggeredCard == source);
+        if (board.triggeredCard) {
+            addPaidXToManaValue(library, triggeredCard, *board.triggeredCard);
+        } // a spell cast with X (CR 202.3e)
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server

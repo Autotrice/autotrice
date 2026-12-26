@@ -130,6 +130,36 @@ const char *kScripts[][2] = {
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    // t8-925: Banner of Kinship's own text, and the same with the counter amount made up.
+    {"banner", "Name:Test Banner\nManaCost:5\nTypes:Artifact\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+               "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
+               "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature | AILogic$ MostProminentInComputerDeck | "
+               "SubAbility$ DBCounters\n"
+               "SVar:DBCounters:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ FELLOWSHIP | CounterNum$ X\n"
+               "SVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"},
+    {"banneropp", "Name:Test Banner Opp\nManaCost:5\nTypes:Artifact\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                  "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
+                  "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBCounters\n"
+                  "SVar:DBCounters:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ FELLOWSHIP | "
+                  "CounterNum$ X\n"
+                  "SVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"
+                  "SVar:DBMore:DB$ Draw | NumCards$ 1\n"},
+    {"bannerbadtype", "Name:Test Banner Bad Type\nManaCost:5\nTypes:Artifact\n"
+                      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                      "ReplacementResult$ Updated | Description$ As this enters, choose a type.\n"
+                      "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Enchantment\n"},
+    {"banneropponent", "Name:Test Banner Opponent\nManaCost:5\nTypes:Artifact\n"
+                       "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                       "ReplacementResult$ Updated | Description$ As this enters, an opponent chooses a type.\n"
+                       "SVar:ChooseCT:DB$ ChooseType | Defined$ Opponent | Type$ Creature\n"},
+    {"bannerlife", "Name:Test Banner Draw\nManaCost:5\nTypes:Artifact\n"
+                   "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
+                   "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
+                   "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"palisade", "Name:Test Palisade\nManaCost:2\nTypes:Sorcery\n"
                  "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
                  "SVar:DBNext:DB$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | "
@@ -194,7 +224,8 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Bear", "Test Elf", "Test Shifter", "Test Forest"}) {
+        for (const char *name : {"Test Bear", "Test Elf", "Test Shifter", "Test Forest", "Test Goblin", "Test Banner",
+                                 "Test Banner Draw"}) {
             deck.addCard(name, "main");
         }
     }
@@ -779,3 +810,123 @@ TEST_F(ChooseTypeSpellTest, PactOfTheSerpentCountsTheTargetPlayersCreatures)
 }
 
 } // namespace
+
+// t8-925: `R:Event$ Moved ... ReplaceWith$ <ChooseType | SubAbility$ PutCounter>` (Banner of Kinship).
+namespace
+{
+/// Puts a card in hand and moves it to the battlefield with a client's move, so the enter replacements run.
+Server_Card *enter(Server_Player *player, const QString &name)
+{
+    Server_Card *inHand = nullptr;
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size() && !inHand; ++i) {
+        if (cards[i]->getName() == name) {
+            CardToMove one;
+            one.set_card_id(i);
+            const QList<Server_Card *> before = player->getZones().value(ZoneNames::HAND)->getCards();
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&one}, player->getZones().value(ZoneNames::HAND), 0, 0),
+                      Response::RespOk);
+            for (Server_Card *card : player->getZones().value(ZoneNames::HAND)->getCards()) {
+                inHand = before.contains(card) ? inHand : card;
+            }
+        }
+    }
+    if (!inHand) {
+        return nullptr;
+    }
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(player->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(player->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    return inHand;
+}
+
+int fellowship(Server_Card *card)
+{
+    return card->getCounter(card->counterIdForType(QStringLiteral("FELLOWSHIP")));
+}
+} // namespace
+
+TEST_F(ChooseTypeSpellTest, ABannerOfKinshipLineParsesAsAnEnterChoice)
+{
+    const auto found = server.library.find(QStringLiteral("Test Banner"));
+    ASSERT_TRUE(found);
+    const rules::CardFace &face = found.script->faces.first();
+    const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(face);
+    EXPECT_TRUE(spec.isReadable()) << spec.unsupported.join(' ').toStdString();
+    const rules::FaceSupport support = rules::checkSupport(face);
+    EXPECT_FALSE(support.etbVetoed) << support.vetoReasons.join(' ').toStdString();
+}
+
+TEST_F(ChooseTypeSpellTest, AFollowUpThatIsNotACounterStaysManual)
+{
+    const auto found = server.library.find(QStringLiteral("Test Banner Draw"));
+    ASSERT_TRUE(found);
+    EXPECT_FALSE(rules::EtbChooseSpec::parse(found.script->faces.first()).isReadable());
+}
+
+TEST_F(ChooseTypeSpellTest, AChoiceOfAnUnsupportedTypeOrAnotherPlayerStaysManual)
+{
+    for (const char *name : {"Test Banner Bad Type", "Test Banner Opponent"}) {
+        const auto found = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(found) << name;
+        const rules::CardFace &face = found.script->faces.first();
+        EXPECT_FALSE(rules::EtbChooseSpec::parse(face).isReadable()) << name;
+        EXPECT_TRUE(rules::checkSupport(face).etbVetoed) << name;
+    }
+}
+
+TEST_F(ChooseTypeSpellTest, BannerEntersWithACounterForEachCreatureOfTheChosenType)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Elf", ZoneNames::TABLE);
+    }
+    put(players[0], "Test Goblin", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE); // not yours: not counted
+    Server_Card *banner = enter(players[0], "Test Banner");
+    ASSERT_NE(banner, nullptr);
+    ASSERT_NE(pendingId(), 0u) << "the type is asked for as it enters";
+    GameEventStorage ges;
+    ASSERT_EQ(choose(QStringLiteral("Elf"), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(banner->getChosenType(), QStringLiteral("Elf"));
+    EXPECT_EQ(fellowship(banner), 3);
+}
+
+TEST_F(ChooseTypeSpellTest, BannerChoosingATypeNobodyHasGetsNoCounters)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    Server_Card *banner = enter(players[0], "Test Banner");
+    ASSERT_NE(banner, nullptr);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage ges;
+    ASSERT_EQ(choose(QStringLiteral("Goblin"), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(banner->getChosenType(), QStringLiteral("Goblin"));
+    EXPECT_EQ(fellowship(banner), 0);
+}
+
+TEST_F(ChooseTypeSpellTest, TheRealBannerOfKinshipIsFullyAutomated)
+{
+    const QString text = realScript("b/banner_of_kinship.txt");
+    if (text.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("b/banner_of_kinship.txt", text);
+    const auto found = server.library.find(QStringLiteral("Banner of Kinship"));
+    ASSERT_TRUE(found);
+    const rules::CardFace &face = found.script->faces.first();
+    EXPECT_TRUE(rules::EtbChooseSpec::parse(face).isReadable());
+    const rules::FaceSupport support = rules::checkSupport(face);
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(' ').toStdString();
+}

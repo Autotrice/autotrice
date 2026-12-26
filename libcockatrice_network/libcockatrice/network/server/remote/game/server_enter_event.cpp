@@ -16,6 +16,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_life_statics.h"
 #include "server_lost_abilities.h"
@@ -4015,7 +4016,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
         // A permanent's own `ActiveZones$ Battlefield` line about the other cards entering is one more source here.
         QList<serverrules::EffectReplacementSource> enterSources = serverrules::effectReplacementSources(game, library);
-        QSet<const Server_Card *> permanentHolders;
+        const int effectSourceCount = enterSources.size();
+        // t8-996: the grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
+        QHash<int, QPair<const Server_Card *, QString>> grantedOrigin;
         for (Server_Player *holderPlayer : live) {
             Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
@@ -4055,11 +4058,66 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 held.face = holderFace;
                 held.lines = holderFace->replacements;
                 enterSources.append(held);
-                permanentHolders.insert(holder);
             }
         }
-        for (const serverrules::EffectReplacementSource &source : enterSources) {
-            const bool heldByPermanent = permanentHolders.contains(source.card);
+        // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
+        // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
+        const StaticGrants grants(game, library, false, false, false, false, true);
+        {
+            if (!grants.empty()) {
+                for (Server_Player *holderPlayer : live) {
+                    Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
+                    for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
+                        if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                            holder->getFaceDown() || holder->isOfferedTrigger()) {
+                            continue;
+                        }
+                        for (const GrantedStatic &granted : grants.of(holder)) {
+                            if (!granted.face || !granted.ability.isValid() ||
+                                (granted.grantor && enteringSet.contains(granted.grantor))) {
+                                continue; // a grantor entering together with this card is not there yet (CR 614.12)
+                            }
+                            const rules::ReplacementSpec &grantedSpec =
+                                rules::cachedReplacementSpec(*granted.face, granted.ability);
+                            if (grantedSpec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
+                                !grantedSpec.rememberedCounters.battlefieldHeld) {
+                                continue;
+                            }
+                            if (!grantedSpec.rememberedCounters.needsRemembered) {
+                                // A line that cannot apply to this card needs no ability-loss answer.
+                                const rules::CardFacts judged =
+                                    holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
+                                if (grantedSpec.rememberedCounters.validCard.matches(judged) == rules::Match::No) {
+                                    continue;
+                                }
+                            }
+                            const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, enteringSet);
+                            if (granted.uncertain || holderLoss.kind != AbilityLossKind::None ||
+                                holderLoss.losesIntrinsic || holderLoss.intrinsicUncertain) {
+                                // Whether the grant outlives a loss of abilities (CR 613.7) is not worked out here.
+                                plan.manualFallback = true;
+                                emitPreMoveRefusal(game, controller, card,
+                                                   {QStringLiteral("whether a granted enters-with-counters line "
+                                                                   "still applies is not known"),
+                                                    QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                                   ges);
+                                continue;
+                            }
+                            serverrules::EffectReplacementSource held;
+                            held.controller = holderPlayer;
+                            held.card = holder;
+                            held.face = granted.face;
+                            held.lines = {granted.ability};
+                            grantedOrigin.insert(enterSources.size(), {granted.grantor, granted.svar});
+                            enterSources.append(held);
+                        }
+                    }
+                }
+            }
+        }
+        for (int sourceIdx = 0; sourceIdx < enterSources.size(); ++sourceIdx) {
+            const serverrules::EffectReplacementSource &source = enterSources.at(sourceIdx);
+            const bool heldByPermanent = sourceIdx >= effectSourceCount;
             for (int rIdx = 0; rIdx < source.lines.size(); ++rIdx) {
                 const rules::ScriptAbility &r = source.lines.at(rIdx);
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
@@ -4132,12 +4190,18 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    const QString key =
+                    QString key =
                         QStringLiteral("rememberedCounters:%1:%2:%3")
                             .arg(reinterpret_cast<quintptr>(heldByPermanent ? static_cast<const void *>(source.card)
                                                                             : static_cast<const void *>(source.face)))
                             .arg(rIdx)
                             .arg(counterType);
+                    if (grantedOrigin.contains(sourceIdx)) {
+                        const auto &origin = grantedOrigin.value(sourceIdx);
+                        key += QStringLiteral(":granted:%1:%2")
+                                   .arg(reinterpret_cast<quintptr>(origin.first))
+                                   .arg(origin.second);
+                    }
                     if (plan.usedLines.contains(key)) {
                         continue;
                     }
@@ -4209,6 +4273,54 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
 
         // A card's own enter-with-counters body (and the modifiers it chains: a conditional tap, decided above with
         // the other tap lines, and a permanent Animate).
+        // One SelfEntersWithCounters line, read from @p lineFace's SVars: the entering card's own, or one a battlefield
+        // static granted to it (CR 614.12: judged before the card is on the battlefield).
+        const auto applySelfCounters = [&](const rules::ReplacementSpec &spec, const rules::CardFace &lineFace) {
+            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
+            if (read.selfProps) {
+                // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
+                rules::CardFacts selfFacts = lookahead.facts;
+                selfFacts.isSource = true;
+                const rules::Match own = read.validCard.matches(selfFacts);
+                if (own == rules::Match::No) {
+                    return;
+                }
+                if (own == rules::Match::Unknown) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("a condition on the entering card is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+            }
+            int baseAmount = read.counterNum;
+            if (!read.counterExpr.isEmpty()) {
+                EffectPlanContext ctx;
+                ctx.game = game;
+                ctx.caster = controller;
+                ctx.library = &library;
+                ctx.spell = card;
+                ctx.sourcePermanent = card;
+                ctx.svars = &lineFace.svars;
+                ctx.players = live;
+                ctx.excludeFromBoard = enteringSet;
+                if (!effectsupport::evalAmount(read.counterExpr, ctx, &baseAmount)) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("a counter amount is not readable"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+            }
+            for (const QString &counterType : read.counterTypes) {
+                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
+                                                                       baseAmount, controller, enteringSet);
+                addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+            }
+            applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
+        };
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
             if (spec.kind != rules::ReplacementSpec::SelfEntersWithCounters) {
@@ -4230,50 +4342,40 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     ges);
                 continue;
             }
-            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
-            if (read.selfProps) {
-                // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
-                rules::CardFacts selfFacts = lookahead.facts;
-                selfFacts.isSource = true;
-                const rules::Match own = read.validCard.matches(selfFacts);
-                if (own == rules::Match::No) {
+            applySelfCounters(spec, *face);
+        }
+        // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
+        // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
+        {
+            for (const GrantedStatic &granted :
+                 grants.ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
+                if (!granted.face || !granted.ability.isValid()) {
                     continue;
                 }
-                if (own == rules::Match::Unknown) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*granted.face, granted.ability);
+                if (spec.kind != rules::ReplacementSpec::SelfEntersWithCounters) {
+                    continue;
+                }
+                const QString key = QStringLiteral("grantedSelfCounters:%1:%2:%3")
+                                        .arg(prof)
+                                        .arg(reinterpret_cast<quintptr>(granted.grantor))
+                                        .arg(granted.svar);
+                if (plan.usedLines.contains(key)) {
+                    continue;
+                }
+                plan.usedLines.insert(key);
+                if (granted.uncertain || ownAbilitiesLost || ownAbilitiesUncertain) {
+                    // Whether the grant outlives a loss of abilities (CR 613.7) is not worked out here.
                     plan.manualFallback = true;
                     emitPreMoveRefusal(game, controller, card,
-                                       {QStringLiteral("a condition on the entering card is not known"),
+                                       {QStringLiteral("whether a granted enters-with-counters line applies is not "
+                                                       "known"),
                                         QStringLiteral("enters with counters"), QStringLiteral("enter")},
                                        ges);
                     continue;
                 }
+                applySelfCounters(spec, *granted.face);
             }
-            int baseAmount = read.counterNum;
-            if (!read.counterExpr.isEmpty()) {
-                EffectPlanContext ctx;
-                ctx.game = game;
-                ctx.caster = controller;
-                ctx.library = &library;
-                ctx.spell = card;
-                ctx.sourcePermanent = card;
-                ctx.svars = &face->svars;
-                ctx.players = live;
-                ctx.excludeFromBoard = enteringSet;
-                if (!effectsupport::evalAmount(read.counterExpr, ctx, &baseAmount)) {
-                    plan.manualFallback = true;
-                    emitPreMoveRefusal(game, controller, card,
-                                       {QStringLiteral("a counter amount is not readable"),
-                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
-                                       ges);
-                    continue;
-                }
-            }
-            for (const QString &counterType : read.counterTypes) {
-                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                       baseAmount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
-            }
-            applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
         }
 
         // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730). `K:Daybound` is

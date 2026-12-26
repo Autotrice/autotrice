@@ -1359,6 +1359,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.youControl =
                 ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
             facts.isSource = false;
+            // The cast-time snapshot was taken before X was paid: a spell still on the stack counts it now (CR 202.3e).
+            serverrules::addPaidXToManaValue(library, entered ? entered : ctx.spell->getOfferedEventSpell(), facts);
             board.triggeredCard = facts;
         }
     }
