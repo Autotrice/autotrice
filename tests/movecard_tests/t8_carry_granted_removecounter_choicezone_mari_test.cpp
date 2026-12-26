@@ -447,4 +447,9 @@ TEST_F(T8CarryMariRuntime, GrantedCombatTriggerRemovesHitDrawsAndMakesTreasures)
     ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
     EXPECT_EQ(exiled->getCounter(hit), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    int treasuresAfter = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        treasuresAfter += c->getName() == "Treasure Token" ? 1 : 0;
+    }
+    EXPECT_EQ(treasuresAfter, 0);
 }
