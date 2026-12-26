@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -102,6 +103,11 @@ const char *kScripts[][2] = {
              "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"},
     {"mask", "Name:Test Mask\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | ValidTgts$ Creature | "
              "Keywords$ Flying | Duration$ UntilAnimatedFaceup\n"},
+    {"cloak", "Name:Test Cloak\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBAnimate\n"
+              "SVar:DBAnimate:DB$ Animate | Defined$ Remembered | Keywords$ Flying | Duration$ UntilAnimatedFaceup | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"net", "Name:Test Net\nManaCost:2 U\nTypes:Artifact\n"
             "A:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DBEffect\n"
             "SVar:DBEffect:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ CantActivate | "
@@ -120,6 +126,7 @@ std::string makeDeck()
         deck.addCard("Test Truce", "main");
         deck.addCard("Test Mask", "main");
         deck.addCard("Test Net", "main");
+        deck.addCard("Test Cloak", "main");
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
@@ -219,30 +226,33 @@ protected:
     }
 
     /// Activates @p source's first ability and resolves it.
-    void activate(Server_Card *source, Server_Card *target = nullptr)
+    void activate(Server_Card *source, Server_Card *target = nullptr, Server_Player *by = nullptr)
     {
+        if (!by) {
+            by = players[0];
+        }
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
         cmd.set_ability_index(0);
         ResponseContainer rc(0);
         GameEventStorage activated;
-        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
-        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        ASSERT_EQ(by->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        Server_Card *ability = by->getZones().value(ZoneNames::STACK)->getCards().last();
         if (target) {
             Command_CreateArrow arrow;
-            arrow.set_start_player_id(0);
+            arrow.set_start_player_id(by->getPlayerId());
             arrow.set_start_zone(ZoneNames::STACK);
             arrow.set_start_card_id(ability->getId());
             arrow.set_target_player_id(0);
             arrow.set_target_zone(ZoneNames::TABLE);
             arrow.set_target_card_id(target->getId());
             GameEventStorage arrowEvents;
-            ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+            ASSERT_EQ(by->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
         }
         Command_ResolveCard resolve;
         resolve.set_card_id(ability->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+        ASSERT_EQ(by->cmdResolveCard(resolve, rc, ges), Response::RespOk);
     }
 
     Response::ResponseCode undoResolve()
@@ -419,4 +429,98 @@ TEST_F(DurationWordsTest, TappedTargetEffectUndoesWithItsResolve)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(DurationWordsTest, RememberedAnimateLastsWhileFaceDownAndEndsWhenTurnedUp)
+{
+    startGame();
+    Server_Card *cloak = put(players[0], "Test Cloak");
+    Server_Card *down = put(players[0], "Test Bear", true);
+    activate(cloak, down);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().first().whileFaceDown);
+    advance(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
+    Command_FlipCard flip;
+    flip.set_zone(ZoneNames::TABLE);
+    flip.set_card_id(down->getId());
+    flip.set_face_down(false);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdFlipCard(flip, rc, ges), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationWordsTest, RememberedAnimateFaceDownUndoesAndSkipsAFaceUpPermanent)
+{
+    startGame();
+    Server_Card *cloak = put(players[0], "Test Cloak");
+    Server_Card *down = put(players[0], "Test Bear", true);
+    activate(cloak, down);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+
+    Server_Card *up = put(players[0], "Test Bear");
+    activate(cloak, up);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "already face up: nothing to last";
+}
+
+TEST_F(DurationWordsTest, TappedTargetEffectEndsWhenTheTargetLeavesTheBattlefield)
+{
+    startGame();
+    Server_Card *net = put(players[0], "Test Net");
+    Server_Card *bear = put(players[0], "Test Bear");
+    activate(net, bear);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
+    game->nextTurn();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "nothing left to hold: the effect must not linger";
+}
+
+TEST_F(DurationWordsTest, TwoTurnEffectIsNotCutShortByAConcededSeat)
+{
+    startGame();
+    Server_Card *truce = put(players[0], "Test Truce");
+    activate(truce);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Command_Concede concede;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdConcede(concede, rc, ges), Response::RespOk);
+    if (game->getActivePlayer() != 0) {
+        GTEST_SKIP() << "conceding moved the turn";
+    }
+    advance(1); // the end of this turn: the conceded seat's turn is passed over, not played
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the next real turn has not happened yet";
+    advance(1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationWordsTest, AnimateUpkeepFollowsTheAbilitysControllerNotTheOwner)
+{
+    startGame();
+    Server_Card *dusk = put(players[0], "Test Dusk");
+    Server_CardZone *from = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *to = players[1]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(dusk->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, to, 0, 0), Response::RespOk);
+    Server_Card *stolen = to->getCards().last();
+    activate(stolen, nullptr, players[1]);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().duration.playerId, 1);
+    advance(1); // the controller's turn
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->setActivePhase(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    game->setActivePhase(2);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

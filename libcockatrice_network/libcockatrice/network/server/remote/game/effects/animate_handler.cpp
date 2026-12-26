@@ -328,6 +328,11 @@ public:
             if (!aimAtCard(one, card, holder)) {
                 continue; // a face-down exiled card has no abilities to grant
             }
+            // UntilAnimatedFaceup: read as the effect runs (a cloaked card is only face down by now); one that is
+            // face up has nothing left to last.
+            if (one.whileFaceDown && !card->getFaceDown()) {
+                continue;
+            }
             buffs.append(one);
             if (note) {
                 undoNotes.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
@@ -665,10 +670,12 @@ public:
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
-            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
+            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
+                // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
+                buff.duration =
+                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+            } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
                 buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
-            } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
-                buff.duration = serverrules::Duration::untilUpkeepEndOf(yourId, ctx.game->getTurnNumber());
             } else {
                 buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
             }
@@ -778,6 +785,7 @@ public:
             }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
+            buff.whileFaceDown = spec.duration == rules::AnimateSpec::UntilAnimatedFaceup;
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
                 readsPermanent ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,

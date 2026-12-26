@@ -3494,6 +3494,8 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 continue;
             }
             if (entry.forgetOnMoved) {
+                // UntilTargetedUntaps: a card that left can no longer untap, so the effect ends with its last one.
+                endsWhenEmpty = endsWhenEmpty || entry.forgetUntapped;
                 drop(r);
             }
         }
@@ -10230,7 +10232,7 @@ QList<serverrules::DurationMoment> Server_Game::turnEndMoments() const
     QList<serverrules::DurationMoment> moments{
         {serverrules::DurationMoment::TurnEnd, rules->turnChange.outgoingPlayer, rules->turnChange.outgoingTurn}};
     for (int seat : rules->turnChange.skippedSeats) {
-        moments.append({serverrules::DurationMoment::TurnEnd, seat, turnNumber});
+        moments.append({serverrules::DurationMoment::TurnEnd, seat, turnNumber, true});
     }
     return moments;
 }

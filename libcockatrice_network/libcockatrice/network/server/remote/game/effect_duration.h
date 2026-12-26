@@ -37,6 +37,9 @@ struct DurationMoment
     /// when no turn-bound duration is asked about.
     int activePlayer = -1;
     int turn = -1; ///< TurnEnd: the number of the turn that is ending
+    /// TurnEnd: the seat's turn was passed over (a player who left): it would have begun but is not a turn taken, so a
+    /// duration counting real turns does not count it.
+    bool skippedSeat = false;
 };
 
 struct Duration
@@ -194,7 +197,8 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
                    ((duration.kind == Duration::Kind::UntilEndOfPlayerTurn ||
                      duration.kind == Duration::Kind::UntilUpkeep || duration.kind == Duration::Kind::UntilUpkeepEnd) &&
                     duration.playerId == moment.activePlayer && moment.turn > duration.sinceTurn) ||
-                   (duration.kind == Duration::Kind::ThisAndNextTurn && moment.turn > duration.sinceTurn);
+                   (duration.kind == Duration::Kind::ThisAndNextTurn && !moment.skippedSeat &&
+                    moment.turn > duration.sinceTurn);
         case DurationMoment::TurnStart:
             return duration.kind == Duration::Kind::UntilPlayerTurn && duration.playerId == moment.activePlayer;
         case DurationMoment::EndOfCombat:
