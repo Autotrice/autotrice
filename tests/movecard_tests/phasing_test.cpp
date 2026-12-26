@@ -124,7 +124,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Test Mirror", "Slip Out the Back", "Teferi's Protection"}) {
+    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Test Mirror",
+                             "Slip Out the Back", "Teferi's Protection"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -618,7 +619,8 @@ TEST_F(PhasingTest, RealTeferisProtectionPhasesOutYourPermanentsAndExilesItself)
     EXPECT_FALSE(mine->getPhasedOut());
 }
 
-// An ability still on the stack whose source phased out does nothing that needs the source (CR 702.26: it doesn't exist).
+// An ability still on the stack whose source phased out does nothing that needs the source (CR 702.26: it doesn't
+// exist).
 TEST_F(PhasingTest, ExchangePowerDoesNothingWhenItsSourcePhasedOut)
 {
     startGame();
