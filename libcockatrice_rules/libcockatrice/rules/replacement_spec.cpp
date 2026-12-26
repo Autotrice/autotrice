@@ -1886,7 +1886,7 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
 }
 
 /// The `TokenScript$ a,b` of a `Type$ ReplaceToken` body. False when it names none, or `Chosen` (Mirrormind Crown,
-/// Esix: a copy of a chosen permanent, which stays manual).
+/// Esix: a copy of a chosen permanent, read by the copy branch).
 bool parseReplaceScripts(const ScriptAbility &replace, QStringList &out)
 {
     for (const QString &raw :
@@ -1933,12 +1933,19 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
                                            "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent",
-                                           "Layer",       "CheckSVar",   "SVarCompare"};
+                                           "Layer",       "CheckSVar",   "SVarCompare", "PlayerTurn"};
     // t8-438a: an Effect's line (Crafty Cutpurse) lives in the Command zone; only a controller change is read there.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool commandZone = zones == QLatin1String("Command");
     if (!onlyKeys(r, lineKeys) || (zones != QLatin1String("Battlefield") && !commandZone)) {
         return false;
+    }
+    if (r.has(QStringLiteral("PlayerTurn"))) {
+        // "during your turn": the holder's controller is the active player.
+        if (r.param(QStringLiteral("PlayerTurn")).trimmed() != QLatin1String("True") || commandZone) {
+            return false;
+        }
+        out.playerTurn = true;
     }
     if (r.has(QStringLiteral("Optional"))) {
         if (r.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
@@ -2002,16 +2009,24 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     // t8-438b: `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` is a copy of the one permanent the
-    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick stays manual.
+    // holder is attached to (a single candidate, so only the "you may" is asked). Esix's pick among creatures is read too
+    // (t8-438c: the server asks which one).
     const QString validChoices = replace.param(QStringLiteral("ValidChoices")).trimmed();
     const bool copyChosen = !choice && type == QLatin1String("ReplaceToken") &&
                             replace.param(QStringLiteral("TokenScript")).trimmed() == QLatin1String("Chosen");
     if (copyChosen) {
         if (!out.optional || !out.playerYou || out.holderSolved || commandZone || r.has(QStringLiteral("ValidToken")) ||
             r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Copy") ||
-            !r.has(QStringLiteral("CheckSVar")) ||
-            (validChoices != QLatin1String("Card.EquippedBy") && validChoices != QLatin1String("Card.EnchantedBy"))) {
+            !r.has(QStringLiteral("CheckSVar")) || validChoices.isEmpty()) {
             return false;
+        }
+        if (validChoices != QLatin1String("Card.EquippedBy") && validChoices != QLatin1String("Card.EnchantedBy")) {
+            // t8-438c: Esix's pick among the matching permanents.
+            out.copyPick = ValidSelector::parse(validChoices);
+            if (!out.copyPick.isSupported()) {
+                return false;
+            }
+            out.copyPicked = true;
         }
         out.copyOfAttached = true;
     } else if (!validChoices.isEmpty() || out.holderAttached || out.oncePerTurn) {
@@ -2053,7 +2068,8 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.addAmount = n;
     } else if (type == QLatin1String("ReplaceToken")) {
         // "instead create one of each": every matching token becomes one of these scripts (Divine Visitation, Academy
-        // Manufactor). A chosen script (Mirrormind Crown, Esix) needs the player's choice, so it stays manual.
+        // Manufactor). A chosen script (Mirrormind Crown) needs the player's choice, so it stays manual; Esix's pick is asked
+        // (t8-438c).
         if (!amount.isEmpty()) {
             return false;
         }
