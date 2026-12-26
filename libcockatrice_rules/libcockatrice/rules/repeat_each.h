@@ -183,6 +183,9 @@ struct RepeatEachPlan
     /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
     /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.
     bool fromChosen = false;
+    /// `RepeatPlayers$ Player.NotedFor<name>`: the players the chain's Bookkeeping links noted. Those links are
+    /// planned before the marker, so the resolver splices one pass per noted player where it reaches the marker.
+    bool fromNoted = false;
     /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
     /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
     /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.

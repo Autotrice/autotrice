@@ -126,8 +126,8 @@ namespace
 /// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
 /// this turn, players holding a counted hand, and `HasCardsInHand_Card_LTX` where the face's X is the highest hand
 /// size (the players holding fewer cards than the most). The targeted forms (`Targeted`, `TargetedAndYou`,
-/// `TargetedController`) name the earlier link's targets. `NotedFor<name>` is not one: the players are noted by
-/// Bookkeeping links earlier in the same chain, which have not run when the loop is expanded, so it stays manual.
+/// `TargetedController`) name the earlier link's targets. `NotedFor<name>` is one: the players are noted by
+/// Bookkeeping links earlier in the same chain, so the loop stays a marker until the resolver has planned them.
 QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
 {
     if (players == QLatin1String("Player.HasCardsInHand_Card_LTX")) {
@@ -142,6 +142,7 @@ QString playersFilterForm(const QString &players, const QMap<QString, QString> &
         case PlayerSpec::Kind::TargetedPlayer:
         case PlayerSpec::Kind::TargetedAndYou:
         case PlayerSpec::Kind::TargetedController:
+        case PlayerSpec::Kind::NotedFor:
             return players;
         default:
             return {};
@@ -1379,6 +1380,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // marker and is spliced once the arrows are read (as a loop over the targeted cards).
                 plan.deferred = true;
                 break;
+            case PlayerSpec::Kind::NotedFor:
+                // The players are the ones earlier links of this chain noted: spliced once those are planned.
+                plan.deferred = true;
+                plan.fromNoted = true;
+                break;
             default:
                 break;
         }
@@ -1388,8 +1394,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
         (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
-         plan.over != Over::Players || link.kind == QLatin1String("DB") ||
-         (players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
+         plan.over != Over::Players || (link.kind == QLatin1String("DB") && !plan.fromNoted) ||
+         (!plan.fromNoted && players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
           players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
         // A pass over players frames its own player as the remembered one, so clearing the set first changes
         // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
