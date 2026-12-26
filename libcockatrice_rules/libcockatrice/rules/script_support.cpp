@@ -1425,7 +1425,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::AbilityActivated:
-            scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            scope.hasTriggeredSourceSA = true;    // the activated ability on the stack
             scope.hasTriggeredTappedCards = true; // its tapXType cost's cards, read off the token
             // The activator is the event's controller, and only a permanent's controller may activate
             // its ability, so the source card's controller is that player too.
@@ -9592,7 +9592,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("StickerSheet")) {
             // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
-            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API (effects/put_sticker.cpp).
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API
+            // (effects/put_sticker.cpp).
             entry.recognised = true;
             if (parseStickerSheet(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
@@ -9628,6 +9629,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
             // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
             // `S:` and `T:` checks judge.
+            entry.recognised = true;
+        } else if (line.trimmed() ==
+                       QLatin1String("You may assign CARDNAME's combat damage divided as you choose among defending "
+                                     "player and/or any number of creatures they control.") ||
+                   line.trimmed() == QLatin1String("If CARDNAME is unblocked, you may have it assign its combat damage "
+                                                   "to a creature defending player controls.")) {
+            // KW-COMBAT-DIVISION: the combat damage step asks the attacker's controller how it divides (the keyword
+            // text is read from the card's keywords there).
             entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the

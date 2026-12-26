@@ -224,6 +224,7 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Gravestorm",
         "Haunt:TestSvar",
         "Hideaway:4",
+        "If CARDNAME is unblocked, you may have it assign its combat damage to a creature defending player controls.",
         "Impending:4:2 W",
         "Infect",
         "Level up:1",
@@ -255,6 +256,8 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Warp:1 R",
         "Web-slinging:1 W",
         "Wither",
+        "You may assign CARDNAME's combat damage divided as you choose among defending player and/or any number of "
+        "creatures they control.",
         "You may choose not to untap CARDNAME during your untap step.",
     };
     for (const char *line : lines) {
