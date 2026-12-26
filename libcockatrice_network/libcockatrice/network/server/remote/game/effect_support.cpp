@@ -3942,9 +3942,19 @@ int usePreventShields(Server_Game *game,
                       GameEventStorage &ges,
                       int noticePlayerId,
                       const Server_Card *damageSource,
-                      const rules::CardScriptLibrary *library)
+                      const rules::CardScriptLibrary *library,
+                      bool combat,
+                      bool forceUnpreventable)
 {
     const int playerId = controller->getPlayerId();
+    // CANT-PREVENT (CR 615.12): damage that can't be prevented is not stopped by a prevention shield, but a redirection
+    // shield (Reflect Damage, CR 614.9) still sends it back.
+    const Server_AbstractPlayer *sourceController =
+        damageSource && damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
+    const bool unpreventable =
+        forceUnpreventable ||
+        (library && damageCantBePrevented(game, *library, damageSource,
+                                          sourceController ? sourceController->getPlayerId() : -1, combat, card));
     const int cardId = card ? card->getId() : -1; // no card: a shield on the player
     int remaining = amount;
     QStringList sources;
@@ -3959,6 +3969,9 @@ int usePreventShields(Server_Game *game,
         // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
         if (buff.preventAmount <= 0 || (buff.preventCombatOnly && !game->inCombatDamageStep()) ||
             (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
+            continue;
+        }
+        if (unpreventable && !buff.preventReflect) {
             continue;
         }
         // CHOOSESOURCE-PREVENT: a shield tied to a chosen source stops only that source's damage.
@@ -4000,17 +4013,31 @@ int usePreventShields(Server_Game *game,
         // that names damage (Worship) limits it. A shield on that player is not drawn from here, so one in play is
         // reported instead of applied silently.
         if (buff.preventReflect && taken > 0 && damageSource && damageSource->getZone()) {
-            if (auto *reflected = qobject_cast<Server_Player *>(damageSource->getZone()->getPlayer())) {
+            auto *reflected = qobject_cast<Server_Player *>(damageSource->getZone()->getPlayer());
+            if (reflected && !reflected->getConceded() && reflected->hasLifeCounter()) {
                 int dealt = taken;
                 bool unreadShield = false;
+                bool sourceKeywordsUnread = false;
                 if (library) {
-                    const int controllerId = controller->getPlayerId();
-                    if (effectPreventsDamage(game, *library, nullptr, controllerId, reflected, nullptr, dealt, false,
-                                             nullptr)) {
+                    // The chosen source still deals this damage (CR 614.9 redirects it), so its controller and whether
+                    // it was combat damage carry over to the prevention and amount lines the reflected damage meets.
+                    const int controllerId = reflected->getPlayerId();
+                    if (effectPreventsDamage(game, *library, damageSource, controllerId, reflected, nullptr, dealt,
+                                             combat, nullptr)) {
                         dealt = 0;
                     } else {
-                        dealt = replacedDamageAmount(game, *library, nullptr, controllerId, reflected, nullptr, dealt,
-                                                     false);
+                        dealt = replacedDamageAmount(game, *library, damageSource, controllerId, reflected, nullptr,
+                                                     dealt, combat);
+                    }
+                    // Lifelink, infect, wither, toxic and "whenever it deals damage" triggers of the source change what
+                    // its damage does; the server only takes the life, so say so.
+                    const rules::CardFacts facts = serverrules::factsOf(*library, damageSource, false, false);
+                    sourceKeywordsUnread = !facts.keywordsKnown;
+                    for (const QString &keyword : facts.keywords) {
+                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+                        sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Lifelink") ||
+                                               name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
+                                               name == QLatin1String("Toxic");
                     }
                 }
                 for (const EndOfTurnBuff &other : game->getEotBuffs()) {
@@ -4022,15 +4049,20 @@ int usePreventShields(Server_Game *game,
                                     other.targetCardId < 0) ||
                                    (other.preventAmount > 0 && other.preventAnyVictim);
                 }
-                if (unreadShield) {
+                if (unreadShield || sourceKeywordsUnread) {
+                    const QString reason =
+                        unreadShield ? QStringLiteral("a prevention shield may change the reflected damage")
+                                     : QStringLiteral("the source's damage keywords change the reflected damage");
                     gaplog::recordGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
-                                      QStringLiteral("PreventDamage"),
-                                      QStringLiteral("a prevention shield may change the reflected damage"),
-                                      QStringLiteral("usePreventShields"));
+                                      QStringLiteral("PreventDamage"), reason, QStringLiteral("usePreventShields"));
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                     notice.set_card_name(buff.sourceName.toStdString());
-                    notice.set_reason(QStringLiteral("a shield may prevent the damage dealt to %1; adjust life by hand")
+                    notice.set_reason((unreadShield ? QStringLiteral("a shield may prevent the damage dealt to %1; "
+                                                                     "adjust life by hand")
+                                                    : QStringLiteral("the source's keywords (lifelink, infect, wither, "
+                                                                     "toxic) may change the damage dealt to %1; "
+                                                                     "adjust by hand"))
                                           .arg(reflected->getPlayerName())
                                           .toStdString());
                     ges.enqueueGameEvent(notice, noticePlayerId);
@@ -4726,7 +4758,9 @@ int replacedDamageAmount(Server_Game *game,
     const bool unpreventable =
         forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard);
     if (unpreventable) {
-        shield = 0;
+        // A redirecting shield (Reflect Damage, CR 614.9) is not prevention: it still applies (CR 615.12).
+        shield = qMin(shield, game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
+                                                    source, true));
     }
     // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below.
     enum StepKind

@@ -125,6 +125,7 @@ const char *kScripts[][2] = {
                    "SVar:SelflessDmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                    "VarType$ Player | SubAbility$ ExileEffect\n"
                    "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
     {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
                 "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
                 "IsDamage$ True | ReplaceWith$ ReduceLoss | Description$ Damage can't reduce you below 1.\n"
@@ -151,6 +152,7 @@ std::string makeDeck()
     deck.addCard("Test Reflector", "main");
     deck.addCard("Test Redirector", "main");
     deck.addCard("Test Worship", "main");
+    deck.addCard("Test Torment", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -358,4 +360,23 @@ TEST_F(T8831Test, RedirectShieldIsUsedUpByTheFirstDamageEvent)
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
     EXPECT_EQ(game->preventShieldOf(0, -1, bolt), 0);
+}
+
+// CR 615.12: Reflect Damage redirects, it does not prevent, so damage that can't be prevented is still redirected.
+TEST_F(T8831Test, RedirectShieldStillRedirectsDamageThatCantBePrevented)
+{
+    startGame();
+    ASSERT_NE(put(players[2], "Test Torment", ZoneNames::TABLE), nullptr);
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *redirector = put(players[0], "Test Redirector", ZoneNames::STACK);
+    ASSERT_TRUE(bolt && redirector);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], redirector, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
+    ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 37);
 }
