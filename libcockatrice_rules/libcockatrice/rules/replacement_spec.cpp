@@ -1634,8 +1634,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
         out.reasons.append(QStringLiteral("valid:MayPlaySource")); // the redirect never reads a cast's permission
     }
     if (out.enterBattlefield != out.activeInHand ||
-        (out.enterBattlefield && (!out.selfOnly || !out.effectDiscardOnly || !out.opponentCauseOnly || out.optional ||
-                                  out.reveal))) {
+        (out.enterBattlefield &&
+         (!out.selfOnly || !out.effectDiscardOnly || !out.opponentCauseOnly || out.optional || out.reveal))) {
         out.reasons.append(QStringLiteral("destination.Battlefield")); // only the card's own hand line is read
     }
     return out;

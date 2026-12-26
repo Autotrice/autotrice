@@ -3796,8 +3796,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // DISCARD-BATTLEFIELD (Dodecapod): "if a spell or ability an opponent controls causes you to discard CARDNAME, put it
-    // onto the battlefield instead". Only an effect discard by the card's opponent replaces; a cost, a cleanup or
+    // DISCARD-BATTLEFIELD (Dodecapod): "if a spell or ability an opponent controls causes you to discard CARDNAME, put
+    // it onto the battlefield instead". Only an effect discard by the card's opponent replaces; a cost, a cleanup or
     // cycling discard, or the owner's own effect, does not. The server can't enter the card from a discard step yet,
     // so a discard that does match is refused (by hand) rather than sent to the graveyard.
     if (toGraveyard && affected && origin == QLatin1String("Hand") && !affected->getFaceDown() &&
