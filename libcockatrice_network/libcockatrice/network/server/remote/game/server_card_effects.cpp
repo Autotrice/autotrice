@@ -11,6 +11,7 @@
 #include "effects/entering_amount.h"
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
+#include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
 #include "effects/minigame_expand.h"
@@ -35,6 +36,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_life_statics.h"
 #include "server_lost_abilities.h"
 #include "server_mana.h"
 #include "server_mutators.h"
@@ -121,6 +123,59 @@ using serverrules::livePlayers;
 
 namespace
 {
+
+/// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
+/// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
+QString selectorWithoutControllers(const QString &selector)
+{
+    QStringList alts;
+    for (const QString &alt : selector.split(QLatin1Char(','))) {
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot < 0) {
+            alts.append(alt.trimmed());
+            continue;
+        }
+        QStringList props;
+        for (const QString &prop : alt.mid(dot + 1).split(QLatin1Char('+'))) {
+            if (!prop.endsWith(QLatin1String("Ctrl")) && !prop.endsWith(QLatin1String("Own"))) {
+                props.append(prop);
+            }
+        }
+        alts.append(alt.left(dot).trimmed() + (props.isEmpty() ? QString() : QLatin1Char('.') + props.join('+')));
+    }
+    return alts.join(QLatin1Char(','));
+}
+
+/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield
+/// (rules::linkfacts::basicLandsMoved) include a card @p selector (a Sacrifice's SacValid$ or a count's selector)
+/// matches or might match. The parser let the link by because the selector asks for a colour or another land type; a
+/// land that is that colour, or has both types, is read here from the board as it stands, and a selector the server
+/// can't judge counts as matching.
+bool basicLandMoveTouches(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Player *caster,
+                          const rules::ScriptAbility &move,
+                          const QString &selector)
+{
+    const rules::ValidSelector moved = rules::ValidSelector::parse(move.param(QStringLiteral("ChangeType")));
+    const rules::ValidSelector read = rules::ValidSelector::parse(selectorWithoutControllers(selector));
+    if (!moved.isSupported() || !read.isSupported()) {
+        return true;
+    }
+    for (Server_Player *player : livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, player == caster);
+            if (moved.matches(facts) != rules::Match::No && read.matches(facts) != rules::Match::No) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 /// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
 bool linkTouchesLibrary(const rules::ScriptAbility &other)
@@ -4927,7 +4982,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 disturbing.append(each);
             }
-            if (plan.countsDisturbedBy(disturbing)) {
+            // T8-816: countsDisturbedBy() lets a return of basic lands by when the count asks for another colour
+            // or land type; one of the lands actually on the board may still be what it counts.
+            bool landReturnTouchesCount = false;
+            for (const rules::ScriptAbility &earlier : std::as_const(disturbing)) {
+                if (rules::linkfacts::basicLandsMoved(earlier).isEmpty()) {
+                    continue;
+                }
+                for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
+                    landReturnTouchesCount =
+                        landReturnTouchesCount ||
+                        (amount.count && basicLandMoveTouches(
+                                             game, library, caster, earlier,
+                                             amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0)));
+                }
+            }
+            if (landReturnTouchesCount || plan.countsDisturbedBy(disturbing)) {
                 halted = true;
                 prompts.refusal =
                     QStringLiteral("this counts cards an earlier part of the effect may change; resolve it by hand");
@@ -6381,8 +6451,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
               (link.has(QStringLiteral("Controller")) &&
                link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
             rules::movesRememberedFromLibraryIf(link) || rules::asksRememberedExileMove(link) ||
+            // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
+            rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
-            rules::scryAsksEachPlayer(link);
+            rules::scryAsksEachPlayer(link) ||
+            // An Optional$ TgtChoose Discard's "may" is each discarding player's own up-to-N pick (the Discard arm).
+            rules::optionalDiscardPick(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
         if (linkCheck.isEmpty() &&
@@ -6396,6 +6470,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // drop the rest.
             !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
               link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
+            // A copy of the triggering ability gated by ConditionPresent$ that an earlier link of the chain can change
+            // (Firebender Ascension: its own counter) is judged after that link, so asking "you may copy" up front
+            // would ask when the gate is closed. Left to the players until the question can wait for the gate.
+            if (link.api == QLatin1String("CopySpellAbility") &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
+                link.has(QStringLiteral("ConditionPresent")) && !chain.isEmpty()) {
+                const QString gateWhy = QStringLiteral(
+                    "the copy's condition depends on an earlier step, so whether to ask can't be told up front; "
+                    "do it by hand");
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api, gateWhy,
+                                  QStringLiteral("resolve"));
+                halted = true;
+                prompts.refusal = gateWhy;
+                return;
+            }
             PromptSpec spec;
             const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
             spec.kind = PromptSpec::Confirm;
@@ -7433,6 +7522,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     delayedPlayers = card->getRememberedPlayers();
                     delayedChosen = card->getChosenCards();
                 }
+            }
+            if (card->getOfferedEventCard()) {
+                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
+                // chain reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
+                triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::TapsForMana);
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
             // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.
@@ -10191,6 +10285,9 @@ QString runResolveSegment(SegmentContext &seg,
     // have already committed).
     QString handChangedBy;
     QString boardChangedBy;
+    // T8-816: earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
+    // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
+    QList<rules::ScriptAbility> landMoves;
     EffectPlanContext handlerContext;
     handlerContext.game = game;
     handlerContext.caster = caster;
@@ -12241,12 +12338,27 @@ QString runResolveSegment(SegmentContext &seg,
                                         : seg.repeatPassPlayers.value(passHere->first).value(passHere->second, nullptr);
         const bool handBlocked = api == QLatin1String("Discard") && handChangedByOther &&
                                  (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
-        const bool boardBlocked = api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty() &&
-                                  (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()));
+        QString landMoveBlockedBy;
+        if (api == QLatin1String("Sacrifice") && boardChangedBy.isEmpty()) {
+            const QString sacValid = link.param(QStringLiteral("SacValid"));
+            for (const rules::ScriptAbility &moved : std::as_const(landMoves)) {
+                if (!rules::linkfacts::selectorSkipsBasicLands(sacValid, rules::linkfacts::basicLandsMoved(moved)) ||
+                    basicLandMoveTouches(game, library, caster, moved, sacValid)) {
+                    landMoveBlockedBy = moved.api.toLower();
+                    break;
+                }
+            }
+        }
+        const bool boardBlocked =
+            api == QLatin1String("Sacrifice") &&
+            ((!boardChangedBy.isEmpty() && (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()))) ||
+             !landMoveBlockedBy.isEmpty());
         if (handBlocked || boardBlocked) {
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
-                    .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+                    .arg(api, api == QLatin1String("Discard")
+                                  ? handChangedBy
+                                  : (boardChangedBy.isEmpty() ? landMoveBlockedBy : boardChangedBy));
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
             const bool randomLink =
@@ -12418,15 +12530,19 @@ QString runResolveSegment(SegmentContext &seg,
             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
             (registeredCheck && registeredCheck->changesBoard)) {
-            if (api == QLatin1String("Sacrifice")) {
-                // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
-                // by another changes its controller's board.
-                boardChangedPlayers.add(changedPlayerIds());
+            if (!rules::linkfacts::basicLandsMoved(link).isEmpty() && !guardCheckSvar && !guardGate) {
+                landMoves.append(link); // T8-816: judged against the Sacrifice that follows, not a board change
             } else {
-                boardChangedPlayers.addEveryone();
-            }
-            if (boardChangedBy.isEmpty()) {
-                boardChangedBy = api.toLower();
+                if (api == QLatin1String("Sacrifice")) {
+                    // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
+                    // by another changes its controller's board.
+                    boardChangedPlayers.add(changedPlayerIds());
+                } else {
+                    boardChangedPlayers.addEveryone();
+                }
+                if (boardChangedBy.isEmpty()) {
+                    boardChangedBy = api.toLower();
+                }
             }
         }
         const auto restoreChangedIfNoStep = [&]() {
@@ -12555,6 +12671,15 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
+            }
+            // T8-816: the chosen card this link really moves onto the battlefield (not a declined or guarded one):
+            // note it, so a later gate on it and a later sweep of the library read it as gone. The move itself is
+            // undone with the resolve by its own effect.
+            if (rules::isRecordedChosenMove(link) && !plan.effects.isEmpty() && !guardCheckSvar && !guardGate &&
+                remembered.chosenProduced) {
+                for (const Server_Card *moved : std::as_const(remembered.chosen)) {
+                    remembered.movedFromLibrary.insert(moved);
+                }
             }
             if (api == QLatin1String("Effect") && !guardCheckSvar && !guardGate && handlerContext.svars &&
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
@@ -13091,8 +13216,21 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             int amount = 0;
+            // `Count$AFLifeLost`: the life the chain's earlier LoseLife link took (Extort's gain), recorded when that
+            // link was planned. With no such link the amount stays manual.
+            bool readsLifeLost = false;
+            if (handlerContext.svars &&
+                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
+                    QLatin1String("Count$AFLifeLost")) {
+                if (!remembered.lifeLost) {
+                    return QStringLiteral("this gains the life an earlier link took, which wasn't planned; resolve it "
+                                          "by hand");
+                }
+                amount = *remembered.lifeLost;
+                readsLifeLost = true;
+            }
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+            if (!readsLifeLost && !readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
                                                             QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
@@ -13102,6 +13240,36 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("%1 has no life counter")
                         .arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
+            }
+            if (sign < 0 && !readsOwnDamage) {
+                // `Count$AFLifeLost`: the life this link takes, for a later link of the chain (Extort's gain). A
+                // player a lock stops from losing life lost none.
+                // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
+                // prevention), so the gain reads what each player really loses.
+                const rules::CardScriptLibrary *lossLibrary =
+                    game && game->getRoom() && game->getRoom()->getServer()
+                        ? game->getRoom()->getServer()->getCardScriptLibrary()
+                        : nullptr;
+                QList<Server_Player *> everyone;
+                if (lossLibrary && game->getAutomateCardEffects()) {
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        if (auto *real = qobject_cast<Server_Player *>(other)) {
+                            everyone.append(real);
+                        }
+                    }
+                }
+                int taken = 0;
+                for (const Server_Player *p : affected) {
+                    if (!serverrules::canLoseLife(p)) {
+                        continue;
+                    }
+                    const Server_Card *unreadable = nullptr;
+                    taken += lossLibrary && game->getAutomateCardEffects() && amount > 0
+                                 ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false,
+                                                                   &unreadable)
+                                 : amount;
+                }
+                remembered.lifeLost = taken;
             }
             steps.append({Step::Life, affected, sign * amount});
             steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
@@ -16527,7 +16695,9 @@ QString runResolveSegment(SegmentContext &seg,
         resume->supportedEffects = supportedEffects;
         resume->handChangedByOther = handChangedByOther;
         resume->handChangedBy = handChangedBy;
-        resume->boardChangedBy = boardChangedBy;
+        // T8-816: the lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
+        resume->boardChangedBy =
+            boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall") : boardChangedBy;
         resume->nonDrawStepPlanned = nonDrawStepPlanned;
         resume->nextTokenGroup = nextTokenGroup;
         resume->spellSelfExile = spellSelfExile;

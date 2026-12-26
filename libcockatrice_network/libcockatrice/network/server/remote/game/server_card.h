@@ -933,6 +933,7 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
+    int riderActivationIndex = -1;
     bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
@@ -1576,6 +1577,10 @@ public:
     bool isExhausted(const QString &key) const
     {
         return rules.exhausted.contains(key);
+    }
+    const QSet<QString> &getExhaustedKeys() const
+    {
+        return rules.exhausted;
     }
     /// EXHAUST-MANA: a mana ability has no ability token; its ManaRecord keeps what an undo needs.
     void exhaust(const QString &key)
@@ -2411,6 +2416,16 @@ public:
     bool isOfferedAbility() const
     {
         return offeredAbility >= 0;
+    }
+    /// The `A:` index of the mana ability whose rider this synthetic trigger token runs (-1: none), so a rider's
+    /// `ConditionActivationLimit$` reads that ability's activations although the token is not an offered ability.
+    int getRiderActivationIndex() const
+    {
+        return riderActivationIndex;
+    }
+    void setRiderActivationIndex(int index)
+    {
+        riderActivationIndex = index;
     }
     int getOfferedAbility() const
     {

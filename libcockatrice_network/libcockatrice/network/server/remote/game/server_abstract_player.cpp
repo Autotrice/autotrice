@@ -1261,6 +1261,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
             if (!countered) {
                 card->getOfferedTriggerSource()->unexhaust(card);
+                game->forgetActivation(card);
             }
         }
         // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a

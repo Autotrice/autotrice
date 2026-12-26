@@ -50,9 +50,9 @@ TEST(T8132Branch, ForetoldCountFollowsTheSpellsFlag)
     EXPECT_EQ(expr.evaluate(board), 0);
 }
 
-TEST(T8132Branch, FaramirsAttackedYouCountIsRead)
+TEST(T8132Branch, FaramirIsRead)
 {
-    // The count reads the attacks on the player alone, not those on their planeswalkers and battles (CR 508.1k).
+    // The triggered-player attacked-you count is read (supported since t8-679-s1).
     const CountExpr expr =
         CountExpr::parseAmount("PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn", {});
     EXPECT_TRUE(expr.isSupported());
@@ -92,7 +92,7 @@ TEST(T8132Branch, ExploredThisTurnIsRead)
     EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }
 
-TEST(T8132Branch, TargetAttackingBattleStaysUnsupported)
+TEST(T8132Branch, TargetAttackingBattleIsSupported)
 {
     const QString script =
         "Name:R\nManaCost:B\nTypes:Instant\n"
@@ -101,6 +101,6 @@ TEST(T8132Branch, TargetAttackingBattleStaysUnsupported)
         "SVar:PutCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1\n"
         "SVar:Pump:DB$ Pump | Defined$ Targeted | NumAtt$ +1 | NumDef$ +1\n"
         "SVar:X:Targeted$Valid Card.attackingBattle\n";
-    // attackingBattle needs server combat-target type tracking; must remain flagged.
-    EXPECT_TRUE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+    // attackingBattle is read from the server's combat facts.
+    EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }

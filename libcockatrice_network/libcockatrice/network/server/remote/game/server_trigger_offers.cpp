@@ -298,16 +298,19 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
-    } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
+    } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated ||
+               event.kind == rules::TriggerSpec::Event::AbilityTriggered) {
         record.spell = qobject_cast<Server_Card *>(event.abilityToken.data());
     }
     if (scope.hasTriggeredSourceSA) {
         // STACK-OBJECTS: the source spell ability of the event (Defined$ TriggeredSourceSA). A BecomesTarget event
         // names the targeting spell or ability, an activated-ability event the ability token, the rest the subject.
-        record.sourceSa = qobject_cast<Server_Card *>(
-            event.kind == rules::TriggerSpec::Event::BecomesTarget      ? event.sourceCard.data()
-            : event.kind == rules::TriggerSpec::Event::AbilityActivated ? event.abilityToken.data()
-                                                                        : event.subject.data());
+        record.sourceSa =
+            qobject_cast<Server_Card *>(event.kind == rules::TriggerSpec::Event::BecomesTarget ? event.sourceCard.data()
+                                        : event.kind == rules::TriggerSpec::Event::AbilityActivated ||
+                                                event.kind == rules::TriggerSpec::Event::AbilityTriggered
+                                            ? event.abilityToken.data()
+                                            : event.subject.data());
     }
     if (scope.hasTriggeredCards) {
         for (int idx : matchedBatch) {
@@ -1163,9 +1166,8 @@ void offerTriggers(Server_Game *game,
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
                 }
-                if (const rules::CardFace *swapped =
-                        serverrules::departedSwappedTextBoxFaceOf(game, quintptr(left), event.subjectZoneChanges,
-                                                                  leaversTogether)) {
+                if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
+                        game, quintptr(left), event.subjectZoneChanges, leaversTogether)) {
                     leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
@@ -3026,15 +3028,28 @@ void offerTriggers(Server_Game *game,
         if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
             spellCard && !event.spellPaidEvent && !event.faceDown && spellCard->getZone() &&
             spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
-            for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
-                const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
-                if (!granter.face || !granter.face->svars.contains(QString::fromLatin1(rules::kStackCascadeTrigger))) {
+            const GrantedKeywords stackGrants = grantedStackKeywordsOf(game, *library, spellCard);
+            for (int g = 0; g < stackGrants.cascadeGrantors.size(); ++g) {
+                const Server_Card *grantor = stackGrants.cascadeGrantors[g];
+                // The granting line's own face holds the trigger SVar; the grantor's active face does not when an
+                // Effect (Bigger on the Inside) grants it to another permanent's spell.
+                const rules::CardFace *grantFace = stackGrants.cascadeFaces.value(g, nullptr);
+                if (!grantFace) {
+                    grantFace = prepare(grantor->getName(), grantor->getActiveFace()).face;
+                }
+                if (!grantFace || !grantFace->svars.contains(QString::fromLatin1(rules::kStackCascadeTrigger))) {
                     continue;
                 }
+                struct
+                {
+                    const rules::CardFace *face;
+                } granter{grantFace};
                 Watcher watcher{nullptr, -1, event.name, event.providerId, event.activeFace, caster};
                 watcher.granted = true;
                 watcher.grantSvars = {QString::fromLatin1(rules::kStackCascadeTrigger)};
-                watcher.grantName = grantor->getName();
+                // The offer token is named for the card whose script holds the grant (resolve looks its SVars up by
+                // name).
+                watcher.grantName = grantFace->name.isEmpty() ? grantor->getName() : grantFace->name;
                 watcher.grantProviderId = grantor->getProviderId();
                 watcher.effectPrep.face = granter.face;
                 const rules::ScriptAbility trigger =
@@ -3236,6 +3251,9 @@ void offerTriggers(Server_Game *game,
         QString name;
     };
     QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
+    // Mode$ AbilityTriggered: each own trigger put on a stack for an Entered or Attacks event, offered to the
+    // watchers once this loop is done (the token it names is on the stack by then).
+    QList<TriggerEvent> ownAbilityEvents;
     // #3103: a trigger its controller decides on creature by creature gets a token for each, so each can be told apart
     // and declined alone. A crowd entering together still groups: past this many for one watcher's trigger, or when
     // tokens for all of them could reach a flood cap (which would drop triggers a group keeps).
@@ -3522,6 +3540,26 @@ void offerTriggers(Server_Game *game,
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
         offerNotices.append({offer, controller, watcher.name});
+        // Only a trigger of the entering or attacking permanent itself is "its own": another permanent's trigger on
+        // the same event is not.
+        if (!fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
+            (event.kind == rules::TriggerSpec::Event::Entered || event.kind == rules::TriggerSpec::Event::Attacks)) {
+            TriggerEvent own;
+            own.kind = rules::TriggerSpec::Event::AbilityTriggered;
+            own.subject = watcher.card.data();
+            own.subjectZoneChanges = watcher.card->getZoneChanges();
+            own.name = watcher.card->getName();
+            own.activeFace = watcher.card->getActiveFace();
+            own.providerId = watcher.card->getProviderId();
+            own.token = watcher.card->getDestroyOnZoneChange();
+            own.controllerId = controller->getPlayerId();
+            own.turnPlayerId = game->getActivePlayer();
+            own.abilityToken = offer;
+            own.facts = serverrules::factsOf(*library, watcher.card.data(), true);
+            own.activationKinds = {event.kind == rules::TriggerSpec::Event::Entered ? QStringLiteral("ChangesZone")
+                                                                                    : QStringLiteral("Attacks")};
+            ownAbilityEvents.append(own);
+        }
         if (staticRun) {
             game->queueStaticOffer(controller->getPlayerId(), offer->getId());
             continue; // never opens or joins a group: it resolves alone
@@ -3557,6 +3595,9 @@ void offerTriggers(Server_Game *game,
         notice.set_reason(
             QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
         ges.enqueueGameEvent(notice, firstCapped->getPlayerId());
+    }
+    if (!ownAbilityEvents.isEmpty()) {
+        offerTriggers(game, ownAbilityEvents, ges, createdOut); // never raises more of them: no cycle
     }
 }
 

@@ -303,20 +303,31 @@ TEST_F(PutCounterRememberTest, BolsterWithNoCreatureStillProducesAnEmptyRemember
     EXPECT_EQ(card->getCounter(card->counterIdForType(QStringLiteral("+1/+1"))), 0);
 }
 
-// Declining an Optional$ RememberDiscarded$ Discard leaves the memory known and empty, so the Investigate for
-// RememberedController makes no Clues rather than being refused.
+// Taking none of an Optional$ TgtChoose RememberDiscarded$ Discard (an up-to-N pick the discarder is asked, not a caster
+// yes/no) leaves the memory known and empty, so the Investigate for RememberedController makes no Clues rather than
+// being refused.
 TEST_F(PutCounterRememberTest, DecliningTheOptionalDiscardMakesNoCluesForTheRememberedController)
 {
     startGame();
     Server_Card *card = put(players[0], QStringLiteral("Test Sleuth"));
+    {
+        // A card in hand to discard from (an empty hand is asked nothing).
+        CardToMove toHand;
+        toHand.set_card_id(0);
+        GameEventStorage moveEvents;
+        ASSERT_EQ(players[0]->moveCard(moveEvents, zone(players[0], ZoneNames::DECK), {&toHand},
+                                       zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_GT(zone(players[0], ZoneNames::HAND)->getCards().size(), 0) << "a hand to discard from";
     ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
     ASSERT_NE(stackTop(), nullptr);
     finish(stackTop());
     const PendingResolve *pending = game->getPendingResolve();
-    ASSERT_NE(pending, nullptr) << "the \"may\" question";
+    ASSERT_NE(pending, nullptr) << "the discarder's up-to-N pick";
     Command_PromptResponse answer;
     answer.set_prompt_id(pending->promptId);
-    answer.add_option(1); // No
+    // no options: discard nothing
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);

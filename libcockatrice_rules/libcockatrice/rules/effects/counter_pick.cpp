@@ -207,8 +207,14 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             counterType.contains(QLatin1Char(','))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
+        bool fixedNumber = false;
+        num.toInt(&fixedNumber);
+        const bool exileCountIsFixed = num.isEmpty() || fixedNumber;
         if (ability.has(QStringLiteral("ChoiceZone")) &&
-            ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield")) {
+            ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield") &&
+            // CHOICE-ZONE-EXILE: the server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
+            !(ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Exile") &&
+              counterType != QLatin1String("Any") && exileCountIsFixed)) {
             reasons.append(QStringLiteral("param:RemoveCounter.ChoiceZone"));
         }
         if (ability.has(QStringLiteral("ChoiceOptional")) &&

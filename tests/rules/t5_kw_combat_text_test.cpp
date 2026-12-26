@@ -198,17 +198,13 @@ TEST(KwCombatText, ContinuousRemovalTakesAReadableParameterisedKeyword)
     EXPECT_FALSE(refused.isEmpty());
 }
 
-// ISSUE-3154: "You may choose not to untap CARDNAME during your untap step." is recognised but flagged manual,
-// while the six "Prevent all damage..." sentences remain fully accepted (no reasons).
-TEST(KwCombatText, OptionalUntapSentenceIsManualButPreventAllDamageSentencesAreAccepted)
+// "You may choose not to untap CARDNAME during your untap step." is accepted (the server asks in the untap step),
+// like the six "Prevent all damage..." sentences (no reasons).
+TEST(KwCombatText, OptionalUntapSentenceAndPreventAllDamageSentencesAreAccepted)
 {
-    // The optional-untap sentence is recognised but carries a manual reason.
     const KeywordSupport untap = keywordOf("You may choose not to untap CARDNAME during your untap step.");
     EXPECT_TRUE(untap.recognised);
-    EXPECT_FALSE(untap.parsed);
-    EXPECT_TRUE(untap.reasons.contains(
-        QStringLiteral("keyword:You may choose not to untap CARDNAME during your untap step..manual")))
-        << untap.reasons.join(',').toStdString();
+    EXPECT_TRUE(untap.reasons.isEmpty()) << untap.reasons.join(',').toStdString();
 
     // All six "Prevent all damage..." sentences stay fully accepted (no reasons).
     for (const char *line :
