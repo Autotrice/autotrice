@@ -1655,6 +1655,40 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
     return spec;
 }
 
+bool ChooseNumberSpec::keptOnSource(const ScriptAbility &link, const QMap<QString, QString> *svars)
+{
+    if (!svars || link.kind != QLatin1String("DB") || !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+        link.has(QStringLiteral("Secretly")) || link.has(QStringLiteral("Random")) ||
+        link.has(QStringLiteral("RememberChosen")) || link.has(QStringLiteral("RememberHighest"))) {
+        return false;
+    }
+    const ChooseNumberSpec spec = parse(link, svars);
+    if (spec.group || spec.chooserRemembered || !spec.chooserDefined.isEmpty() || !spec.reasons.isEmpty()) {
+        return false;
+    }
+    // A link another SVar chains to (`SubAbility$ <name>`) belongs to an ability chain, not to a trigger's own
+    // execute: the number is read by a later link there, or its source need not be a permanent that keeps it.
+    QStringList names;
+    for (auto it = svars->cbegin(); it != svars->cend(); ++it) {
+        const ScriptAbility same = ScriptAbility::parse(it.value());
+        if (same.isValid() && same.kind == link.kind && same.api == link.api && same.params == link.params) {
+            names.append(it.key());
+        }
+    }
+    for (const QString &text : *svars) {
+        const ScriptAbility other = ScriptAbility::parse(text);
+        if (other.isValid() && names.contains(other.param(QStringLiteral("SubAbility")).trimmed())) {
+            return false;
+        }
+    }
+    for (const QString &text : *svars) {
+        if (text.contains(QLatin1String("Count$ChosenNumber"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number)
 {
     const QString count = QStringLiteral("Count$ChosenNumber");
@@ -1711,8 +1745,8 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it. A RepeatEach
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
-    bool read =
-        spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
+    bool read = spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+                iterationChooser(defined) || ChooseNumberSpec::keptOnSource(ability, svars);
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");

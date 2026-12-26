@@ -214,6 +214,8 @@ struct GainedAbility
     const Server_Card *printedOn = nullptr; ///< the card the ability is printed on (its provider id names the printing)
     /// `GainsAbilitiesLimitPerTurn$ N` on the granting static: N uses of this ability per turn (0: no limit).
     int limitPerTurn = 0;
+    /// `ManaConversion$ <words>` on the granting static: how mana may be spent to pay this ability (empty: none).
+    QString manaConversion;
 };
 
 /**

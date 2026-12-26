@@ -277,10 +277,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return ValidSelector::parse(own).isSupported();
     }
     if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
-        // t5b-cost-trigger: sacrifice the object the trigger event names. The plural form (`Card.TriggeredSources`, a
-        // damage batch) is one pick among several objects, which the Sacrifice link can't ask for: it stays manual
-        // (Descendants' Fury).
-        return part.amount == 1 && !isTriggeredSourceList(part.selector);
+        // A plural `TriggeredSources` is one pick among the sources (t8-763).
+        return part.amount == 1;
     }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards. t5b-cost-unless reads the player forms Forge
@@ -743,6 +741,14 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         spec.unsupported.append(QStringLiteral("unless:cost:") +
                                 costText); // only the source's controller sacrifices it
     }
+    // t8-763: the pick among several trigger sources is only run for a trigger's own cost.
+    const bool picksSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
+        return each.kind == QLatin1String("Sac") && isTriggeredSourceSelector(each.selector) &&
+               isTriggeredSourceList(each.selector);
+    });
+    if (picksSource && !link.has(QStringLiteral("UnlessTriggerCost"))) {
+        spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+    }
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
     } else if (payer == QLatin1String("TargetedController") || payer == QLatin1String("Targeted")) {
@@ -954,7 +960,9 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         if (defined.startsWith(QLatin1String("Card."))) {
             defined = defined.mid(5);
         }
-        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | SacValid$ Permanent").arg(defined);
+        // t8-763: `Amount$` beside a plural source list makes the Sacrifice arm ask which one is paid.
+        text = QStringLiteral("DB$ Sacrifice | Defined$ %1%2 | SacValid$ Permanent")
+                   .arg(defined, isTriggeredSourceList(part.selector) ? QStringLiteral(" | Amount$ 1") : QString());
     } else if (part.kind == QLatin1String("Sac")) {
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));

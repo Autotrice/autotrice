@@ -131,14 +131,13 @@ TEST(T8_273TriggerParametersStaticP3, AlwaysLibraryGateStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("zone:Library"))) << reasons.join(",").toStdString();
 }
 
-TEST(T8_273TriggerParametersStaticP3, AlwaysDefinedPlayerStaysManual)
+TEST(T8_273TriggerParametersStaticP3, AlwaysDefinedPlayerNeedsARememberedPlayer)
 {
-    // Miss Highwater: a state trigger, and CheckDefinedPlayer$ names a counter count, not a designation the server
-    // tracks.
+    // Miss Highwater: the counter count is read (t8-771), but only of a player the hosting Effect remembers.
     EXPECT_FALSE(runsStatic(kAlwaysDefined));
     const QStringList reasons = effectReasonsFor(kAlwaysDefined, kHighwaterChain, false);
     EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("Always")))) << reasons.join(",").toStdString();
-    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:Always.CheckDefinedPlayer")))
+    EXPECT_FALSE(reasons.contains(QStringLiteral("trigger-param:Always.CheckDefinedPlayer")))
         << reasons.join(",").toStdString();
 }
 

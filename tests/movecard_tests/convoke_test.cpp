@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -373,6 +374,29 @@ TEST_F(ConvokeTest, CreaturesPayGenericAndTheSpellIsPaid)
     for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
         EXPECT_EQ(pool(p, name), 0) << name;
     }
+}
+
+TEST_F(ConvokeTest, TheConvokingCreaturesAreRecordedAsObjectsAndUndoClearsThem)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Convoker", ZoneNames::STACK);
+    Server_Card *knight = put(p, "Test Knight");
+    Server_Card *bear1 = put(p, "Test Bear");
+    Server_Card *bear2 = put(p, "Test Bear");
+    ASSERT_TRUE(spell && knight && bear1 && bear2);
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, Pay{.convoke = {knight->getId(), bear1->getId(), bear2->getId()}});
+    ASSERT_TRUE(paid.response.paid());
+    ASSERT_EQ(spell->getConvokedObjects().size(), 3);
+    QSet<Server_Card *> read;
+    for (const RememberedObject &object : spell->getConvokedObjects()) {
+        read.insert(sameObject(object));
+    }
+    EXPECT_EQ(read, (QSet<Server_Card *>{knight, bear1, bear2}));
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_TRUE(spell->getConvokedObjects().isEmpty());
 }
 
 TEST_F(ConvokeTest, AColouredPipNeedsACreatureOfThatColour)

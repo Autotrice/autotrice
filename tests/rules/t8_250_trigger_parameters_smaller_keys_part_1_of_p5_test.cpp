@@ -95,15 +95,15 @@ TEST(T8250TriggerParameters, AttackedCountAndLifeFormsStayManual)
     EXPECT_EQ(life.attacks.unsupported, QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
 }
 
-// Miss Highwater: an Always state trigger gated on a remembered player's counters (plus Static$ True and an
-// Effect-hosted chain) is not something the state trigger can judge yet; the (none) tag is only a symptom.
-TEST(T8250TriggerParameters, AlwaysRememberedPlayerGateStaysManual)
+// Miss Highwater: an Always state trigger gated on a remembered player's counters. The gate is read (t8-771);
+// whether the line may run is judged with the Effect that hosts it, not by the parser.
+TEST(T8250TriggerParameters, AlwaysRememberedPlayerGateIsRead)
 {
     const TriggerSpec spec = parseTrigger(
         "Mode$ Always | TriggerZones$ Battlefield | CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | "
         "Execute$ RemoveEffect | Static$ True");
-    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("(none)"))) << joined(spec.unsupported).toStdString();
-    EXPECT_FALSE(spec.supported());
+    EXPECT_EQ(spec.designation, TriggerSpec::DesignationCondition::RememberedPlayerCounters);
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("(none)"))) << joined(spec.unsupported).toStdString();
 }
 
 // Desert Were-Worm: the gate is the shared CheckSVar reader, but its count multiplies by an SVar the card stores

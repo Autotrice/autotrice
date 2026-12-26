@@ -606,8 +606,8 @@ TEST_F(CounterDefinedTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
                      .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
     // A Defined$ form the resolver doesn't know still stays manual.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Convoked | CounterType$ P1P1"))
-                    .contains(QStringLiteral("defined:PutCounter.Convoked")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ NoSuchForm | CounterType$ P1P1"))
+                    .contains(QStringLiteral("defined:PutCounter.NoSuchForm")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ 1 | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Adapt-with-CounterType")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ N"))
