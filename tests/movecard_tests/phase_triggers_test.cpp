@@ -1324,8 +1324,8 @@ TEST(PhaseTriggerParse, EnchantedControllerDeciderIsTheTurnPlayerWhenValidPlayer
 
 TEST(PhaseTriggerParse, EnchantedControllerDeciderWithOtherValidPlayerKeepsItsReason)
 {
-    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
-        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-        "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(
+        rules::ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                    "OptionalDecider$ EnchantedController | Execute$ TrigUntap"));
     EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:Phase.OptionalDecider")));
 }
