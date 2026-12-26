@@ -44,7 +44,28 @@ bool parseStrippedCdaSide(const QString &side, int &value)
 
 } // namespace
 
+namespace
+{
+
+LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard);
+
+} // namespace
+
 LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    return parseLoseAbilities(ability, svars, false);
+}
+
+LoseAbilitiesStatic LoseAbilitiesStatic::parseGraveyard(const ScriptAbility &ability,
+                                                        const QMap<QString, QString> &svars)
+{
+    return parseLoseAbilities(ability, svars, true);
+}
+
+namespace
+{
+
+LoseAbilitiesStatic parseLoseAbilities(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool graveyard)
 {
     LoseAbilitiesStatic result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -52,11 +73,14 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         return result;
     }
     // A static that works on cards in another zone does not change what is on the battlefield.
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    const QString zoneWord =
+        ability.has(QStringLiteral("AffectedZone")) ? ability.param(QStringLiteral("AffectedZone")).trimmed() : QString();
+    if (graveyard ? zoneWord != QLatin1String("Graveyard")
+                  : (!zoneWord.isEmpty() && zoneWord != QLatin1String("Battlefield"))) {
         return result;
     }
     result.present = true;
+    result.graveyard = graveyard;
 
     if (ability.param(QStringLiteral("RemoveAllAbilities")).trimmed() != QLatin1String("True")) {
         result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
@@ -67,6 +91,7 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
     }
 
+    static const QSet<QString> graveyardAllowed = {"Affected", "RemoveAllAbilities", "AffectedZone", "EffectZone"};
     static const QSet<QString> allowed = {
         "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone", "AddPower", "AddToughness",
         "SetPower", "SetToughness", "Secondary",
@@ -93,7 +118,7 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
             continue; // NAME-STATIC: the layer 3 name, read by nameInEffect
         }
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+        if (!isIgnoredParam(param.first) && !(graveyard ? graveyardAllowed : allowed).contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
             hasDisallowedParam = true;
             break;
@@ -103,8 +128,9 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
     }
 
-    if (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
-        ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness"))) {
+    if (!graveyard &&
+        (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
+        ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")))) {
         // Strip RemoveAllAbilities so PtStatic::parse does not recurse back into LoseAbilitiesStatic::parse.
         ScriptAbility rest = ability;
         rest.params.clear();
@@ -138,6 +164,8 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
     result.unsupported.removeDuplicates();
     return result;
 }
+
+} // namespace
 
 bool parseStrippedCdaPt(const QString &pt, int &power, int &toughness)
 {

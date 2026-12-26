@@ -28,6 +28,8 @@ namespace rules
 struct LoseAbilitiesStatic
 {
     bool present = false;
+    /// `AffectedZone$ Graveyard`: the line removes abilities from cards in graveyards, not from permanents.
+    bool graveyard = false;
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported;
@@ -37,7 +39,13 @@ struct LoseAbilitiesStatic
         return present && unsupported.isEmpty();
     }
 
+    /// The battlefield form. A line whose `AffectedZone$` names another zone is not present here.
     static LoseAbilitiesStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+
+    /// The `AffectedZone$ Graveyard` form (Yixlid Jailer): present only for exactly that zone, and only with the
+    /// selector and gate keys (nothing layered beside it). Kept apart from `parse` so the battlefield readers never
+    /// treat a graveyard line as removing abilities from a permanent.
+    static LoseAbilitiesStatic parseGraveyard(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 /// CR 208.5: parses a printed `PT:` string when a layer 7a `*/*` CDA was stripped by a removal in layer 6:

@@ -97,8 +97,8 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
     EXPECT_FALSE(reasonsFor(badZone).isEmpty());
 
     const QString otherAffectedZone =
-        QStringLiteral("Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Card | RemoveAllAbilities$ True");
-    EXPECT_TRUE(reasonsFor(otherAffectedZone).contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")));
+        QStringLiteral("Mode$ Continuous | AffectedZone$ Exile | Affected$ Card | RemoveAllAbilities$ True");
+    EXPECT_TRUE(reasonsFor(otherAffectedZone).contains(QStringLiteral("zone:Continuous.AffectedZone.Exile")));
 
     const QString withTypeRemoval =
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "

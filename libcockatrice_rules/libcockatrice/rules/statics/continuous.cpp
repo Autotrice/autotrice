@@ -225,7 +225,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         }
     }
     // LOSE-ABILITIES: `RemoveAllAbilities$ True` removes abilities in layer 6.
-    const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars);
+    // `AffectedZone$ Graveyard` is the same removal on cards in graveyards (Yixlid Jailer): the server reads it.
+    LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars);
+    if (!loseAbilities.present) {
+        loseAbilities = LoseAbilitiesStatic::parseGraveyard(ability, face.svars);
+    }
     if (loseAbilities.present && !loseAbilities.supported()) {
         for (const QString &why : loseAbilities.unsupported) {
             if (!why.startsWith(QLatin1String("valid:")) &&
@@ -475,7 +479,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue;
         } else if (loseAbilities.supported() && !pt.defining &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
-                    key == QLatin1String("Secondary"))) {
+                    key == QLatin1String("Secondary") ||
+                    (loseAbilities.graveyard && key == QLatin1String("AffectedZone")))) {
             continue; // LoseAbilitiesStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)

@@ -129,6 +129,10 @@ rules::Match evalRemoverOn(const Remover &r,
     if (!targetController) {
         return rules::Match::No;
     }
+    // `AffectedZone$ Graveyard` lines reach cards in graveyards only; every other line reaches the battlefield only.
+    if (r.spec.graveyard != (targetZone->getName() == QLatin1String(ZoneNames::GRAVE))) {
+        return rules::Match::No;
+    }
     if (r.spec.supported() && !r.effect && r.source) {
         // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
         const QString defined = r.ability->param(QStringLiteral("AffectedDefined")).trimmed();
@@ -205,7 +209,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         return result;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
+    // A removal reaches the battlefield, and (`AffectedZone$ Graveyard`) cards in graveyards.
+    if (!zone || (zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) ||
+        !serverrules::exists(card)) {
         return result;
     }
 
@@ -237,6 +243,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     continue; // hosted elsewhere (EffectZone$ Command): read from that zone, below
                 }
                 rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
+                if (!spec.present) {
+                    spec = rules::LoseAbilitiesStatic::parseGraveyard(ability, face->svars);
+                }
                 if (spec.present) {
                     removers.append(
                         {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});
