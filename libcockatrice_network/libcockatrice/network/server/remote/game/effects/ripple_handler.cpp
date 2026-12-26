@@ -3,12 +3,13 @@
 // asked (PICK_MODE) whether to reveal the top N cards of their library; if so they are revealed (a DIG_UNTIL notice
 // names them), and for each revealed card with the same name as the rippling spell the caster is asked whether to cast
 // it without paying its mana cost, which puts it on their stack (its own cast triggers, Ripple included, are raised).
-// The rest go to the bottom of the library in a random order.
+// The rest go to the bottom of the library in the order the caster picks (OrderCards prompt, CR 702.60a).
 //
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. One undo record puts every card back on top in its first order. A
 // replacement that changes where the cards go, a card the server can't read and a reveal over kMaxRevealed cards stay
-// manual. The order of the bottomed cards is random rather than the player's choice (still manual).
+// manual. The cast spells are all put on the stack first and only then are their cast triggers raised, so every
+// Ripple trigger sits above every cast spell (CR 603.3).
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -25,7 +26,6 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
@@ -124,6 +124,7 @@ struct RippleResult
     QStringList revealedNames; ///< their names, for the public notice
     QList<int> castIds;        ///< the same-name cards cast for free
     QStringList castNames;
+    QList<int> restOrder; ///< the cards that are not cast, in the order they go to the bottom (first is highest)
 };
 
 class RippleEffect : public PlannedEffect
@@ -181,11 +182,24 @@ public:
             card->setConvoked(0);
             if (Server_Game *game = player->getGame()) {
                 game->noteSpellCostPaid(card, &ges);
-                castOffers.append(game->offerCastTriggers(ges, card->getId()));
             }
         }
-        for (int i = 0; i < rest.size() - 1; ++i) {
-            rest.swapItemsAt(i, int(rng->rand(i, rest.size() - 1)));
+        // CR 603.3: every cast spell is on the stack before any of their triggers is put there.
+        if (Server_Game *game = player->getGame()) {
+            for (int id : cast) {
+                castOffers.append(game->offerCastTriggers(ges, id));
+            }
+        }
+        if (result.restOrder.size() == rest.size()) {
+            QList<int> ordered;
+            for (int id : result.restOrder) {
+                if (rest.contains(id)) {
+                    ordered.append(id);
+                }
+            }
+            if (ordered.size() == rest.size()) {
+                rest = ordered;
+            }
         }
         QList<int> placed;
         for (int id : rest) {
@@ -331,6 +345,50 @@ public:
             if (keys.value(0) == kCastKey) {
                 result.castIds.append(card->getId());
                 result.castNames.append(card->getName());
+            }
+        }
+        for (const Server_Card *card : revealed) {
+            if (!result.castIds.contains(card->getId())) {
+                continue;
+            }
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                    QStringLiteral("Library"), QStringLiteral("Stack"))) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+        }
+        QList<const Server_Card *> rest;
+        for (const Server_Card *card : revealed) {
+            if (!result.castIds.contains(card->getId())) {
+                rest.append(card);
+            }
+        }
+        if (rest.size() > 1) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.responderId = player->getPlayerId();
+            spec.min = rest.size();
+            spec.max = rest.size();
+            spec.text =
+                QStringLiteral("Put the revealed cards on the bottom of your library in any order (first is highest)");
+            for (const Server_Card *c : rest) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(c->getId());
+                o.label = c->getName();
+                o.playerId = player->getPlayerId();
+                o.zoneName = ZoneNames::DECK;
+                o.cardId = positionOf(deck, c->getId());
+                spec.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+            for (const QString &key : keys) {
+                result.restOrder.append(key.mid(1).toInt());
+            }
+            if (result.restOrder.size() != rest.size()) {
+                return QStringLiteral("the order given doesn't cover the revealed cards; resolve it by hand");
             }
         }
         out.effects.append(std::make_shared<RippleEffect>(ctx.caster, result, nameOf(ctx.spell)));

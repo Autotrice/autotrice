@@ -410,8 +410,13 @@ TEST_F(RippleTest, RevealCastsEachSameNameCardFreeAndBottomsTheRest)
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, step3), Response::RespOk); // cast
     ask = requestOf(step3);
     ASSERT_TRUE(ask.has_prompt()) << "second same-name card";
+    GameEventStorage order;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, order), Response::RespOk); // decline
+    ask = requestOf(order);
+    ASSERT_TRUE(ask.has_prompt()) << "the order of the bottomed cards is the player's choice";
+    EXPECT_EQ(ask.prompt().options_size(), 3);
     GameEventStorage done;
-    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, done), Response::RespOk); // decline
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {2, 0, 1}, done), Response::RespOk);
     const auto notices = noticesOf(done, Event_GameLogNotice::DIG_UNTIL);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].revealed_cards_size(), 4);
@@ -428,10 +433,7 @@ TEST_F(RippleTest, RevealCastsEachSameNameCardFreeAndBottomsTheRest)
     }
     QList<int> lib = library(p);
     EXPECT_EQ(lib.mid(0, lib.size() - 3), before.mid(4));
-    QList<int> bottom = lib.mid(lib.size() - 3), want{before[1], before[2], before[3]};
-    std::sort(bottom.begin(), bottom.end());
-    std::sort(want.begin(), want.end());
-    EXPECT_EQ(bottom, want);
+    EXPECT_EQ(lib.mid(lib.size() - 3), (QList<int>{before[3], before[1], before[2]})) << "the chosen order";
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), before);
     EXPECT_EQ(stack->getCard(before[0]), nullptr);
@@ -471,4 +473,44 @@ TEST_F(RippleTest, RealSurgingSentinelsRipples)
     Server_Player *p = players[0];
     cast(p, "Surging Sentinels");
     EXPECT_EQ(offers(p).size(), 1);
+}
+
+TEST_F(RippleTest, EveryCastSpellIsOnTheStackBeforeAnyRippleTrigger)
+{
+    startGame();
+    Server_Player *p = players[0];
+    arrange(p, {"Test Rippler", "Test Rippler", "Test Rippler", "Test Other", "Test Other"});
+    cast(p, "Test Rippler");
+    const QList<int> before = library(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
+    Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage s2;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, s2), Response::RespOk); // reveal
+    ask = requestOf(s2);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage s3;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, s3), Response::RespOk); // cast the first
+    ask = requestOf(s3);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage s4;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, s4), Response::RespOk); // cast the second
+    ask = requestOf(s4);
+    ASSERT_TRUE(ask.has_prompt()) << "order the two bottomed cards";
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    const QList<Server_Card *> stack = p->getZones().value(ZoneNames::STACK)->getCards();
+    int lastSpell = -1, firstTrigger = int(stack.size());
+    for (int i = 0; i < stack.size(); ++i) {
+        if (stack[i]->isOfferedTrigger()) {
+            firstTrigger = qMin(firstTrigger, i);
+        } else if (stack[i]->getId() == before[0] || stack[i]->getId() == before[1]) {
+            lastSpell = i;
+        }
+    }
+    EXPECT_GE(lastSpell, 0);
+    EXPECT_LT(lastSpell, firstTrigger) << "CR 603.3: the triggers go on above both cast spells";
+    EXPECT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(library(p), before);
 }
