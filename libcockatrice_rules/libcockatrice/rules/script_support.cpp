@@ -5655,7 +5655,7 @@ void checkChain(const CardFace &face,
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
     const bool movedBefore = flow.targetMoved; // by the links before this one
-    bool plainBeforeLink = flow.plain;    // the chain ran straight up to this link
+    bool plainBeforeLink = flow.plain;         // the chain ran straight up to this link
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
