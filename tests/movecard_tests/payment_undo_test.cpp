@@ -614,9 +614,17 @@ TEST_F(PaymentUndoTest, AGraveyardCardIdAsATapSourceForANonDelveSpellIsRefused)
     tap.abilityIndex = 0;
     request.taps.append(tap);
 
+    const auto poolTotal = [p]() {
+        const rules::ManaPool &m = p->getPersistentMana();
+        return m.w + m.u + m.b + m.r + m.g + m.c;
+    };
+    const int poolBefore = poolTotal();
+
     GameEventStorage ges;
     const CostPayResult result = CostPayer(game, p, &server.library).pay(spell, request, {}, &ges);
     EXPECT_EQ(result.outcome, CostPayResult::Refused);
+    EXPECT_EQ(spell->getZone(), zone(p, ZoneNames::STACK)) << "the spell stays on the stack";
+    EXPECT_EQ(poolTotal(), poolBefore) << "the refusal leaves the mana pool unchanged";
     EXPECT_TRUE(result.reason.contains(QStringLiteral("graveyard"))) << result.reason.toStdString();
     EXPECT_EQ(buried->getZone(), zone(p, ZoneNames::GRAVE));
 }

@@ -8412,7 +8412,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             continue;
         }
         if (graveSource) {
-            // Only a delve pick may name a graveyard card; as a mana-ability tap source it is not a permanent.
+            // Only a delve pick may name a graveyard card; a mana ability's source must be a permanent on the battlefield (CR 110.1, 605.1a).
             return refusedPayment(
                 result, QStringLiteral("%1 is in your graveyard: it can't be tapped for mana").arg(pickedName));
         }
