@@ -1377,6 +1377,11 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         ges.sendToGame(this);
     }
     nextTurn();
+    if (keep && hasPendingTriggerEvents()) {
+        GameEventStorage ges; // the first untap step, which offers the kept cards' triggers, was skipped
+        offerTriggers(ges);
+        ges.sendToGame(this);
+    }
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
@@ -1450,6 +1455,7 @@ void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &ke
     applyEnterReplacements(ges);
     offerSagaEntry(this, enteredCards(), ges);
     sagaLore.offerChapters(ges);
+    openDeferredEnterPrompt(ges);
     ges.sendToGame(this);
 }
 

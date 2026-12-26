@@ -134,6 +134,9 @@ protected:
         server.library.addScript("spirit", "Name:Spirit\nManaCost:2 W\nTypes:Creature Spirit\nPT:2/2\n"
                                            "K:ETBReplacement:Other:ChooseColor\n"
                                            "SVar:ChooseColor:DB$ ChooseColor | Defined$ You\n");
+        server.library.addScript("freeze", "Name:Freeze\nManaCost:1 U\nTypes:Enchantment\n"
+                                           "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | "
+                                           "Skip$ True\n");
         for (const char *from : {"Exile", "Hand"}) {
             server.library.addScript(QStringLiteral("from%1").arg(from),
                                      QStringLiteral("Name:From %1\nManaCost:2\nTypes:Artifact\n"
@@ -427,7 +430,7 @@ TEST_F(RestartKeepTest, KeptCardsEnterWithTheirLoyaltyAndCounters)
     ASSERT_NE(hydra, nullptr);
     EXPECT_EQ(counterOn(walker, QStringLiteral("loyalty")), 4);
     EXPECT_EQ(counterOn(hydra, QStringLiteral("P1P1")), 3);
-    EXPECT_EQ(cardsIn(players[1], "exile"), 0);
+    EXPECT_EQ(cardsIn(players[1], "rfg"), 0);
     EXPECT_EQ(cardsIn(players[1], "hand") + cardsIn(players[1], "deck"), 30);
     EXPECT_FALSE(game->hasResolveHistory()) << "a restart can't be undone";
 }
@@ -452,6 +455,28 @@ TEST_F(RestartKeepTest, TheActivatorMakesTheChoiceOfAKeptCard)
     const Server_Card *spirit = onTable(players[0], "Spirit");
     ASSERT_NE(spirit, nullptr);
     EXPECT_FALSE(spirit->getChosenColor().isEmpty());
+}
+
+TEST_F(RestartKeepTest, AKeptCardThatAsksDoesNotHoldTheOthersBack)
+{
+    const RestartRequest request = keeping({"Spirit", "Hydra"});
+
+    game->beginNewGame(&request);
+
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    const Server_Card *hydra = onTable(players[0], "Hydra");
+    ASSERT_NE(hydra, nullptr);
+    EXPECT_EQ(counterOn(hydra, QStringLiteral("P1P1")), 3);
+}
+
+TEST_F(RestartKeepTest, ASkippedUntapStepStillOffersTheKeptCardsTriggers)
+{
+    const RestartRequest request = keeping({"Freeze", "From Exile"});
+
+    game->beginNewGame(&request);
+
+    EXPECT_EQ(game->getActivePhase(), 1) << "the untap step was skipped";
+    EXPECT_EQ(cardsIn(players[0], "stack"), 1);
 }
 
 TEST_F(RestartKeepTest, KeptCardsEnterFromExile)
