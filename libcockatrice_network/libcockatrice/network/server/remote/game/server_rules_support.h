@@ -55,6 +55,9 @@ QList<Server_Player *> livePlayers(Server_Game *game);
 /// enumerates the battlefield through permanentsOf.
 bool exists(const Server_Card *card);
 
+/// On the battlefield and not phased out: a phased-out permanent is treated as though it doesn't exist (CR 702.26).
+bool onBattlefield(const Server_Card *card);
+
 /// E5: the creature @p card is soulbond-paired with, or nullptr. A recorded pair still counts only while both are
 /// creatures on the same player's battlefield (CR 702.95e: the pair ends when either leaves, changes controller or
 /// stops being a creature). A partner whose creature-ness can't be told keeps the pair.

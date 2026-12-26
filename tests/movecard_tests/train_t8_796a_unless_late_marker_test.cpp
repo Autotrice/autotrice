@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -94,6 +95,27 @@ public:
     }
 };
 
+const char *kWell =
+    "Name:Well of Lost Dreams\nManaCost:4\nTypes:Artifact\n"
+    "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigStore | TriggerDescription$ "
+    "Whenever you gain life, you may pay {X}, where X is less than or equal to the amount of life you gained. If you "
+    "do, draw X cards.\n"
+    "SVar:TrigStore:DB$ ChooseNumber | Defined$ You | Min$ 0 | Max$ Y | ListTitle$ amount of mana to pay | AILogic$ "
+    "OptionalDraw | SubAbility$ DBDraw\n"
+    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ X | UnlessPayer$ You | UnlessSwitched$ True\n"
+    "SVar:Y:TriggerCount$LifeAmount\nSVar:X:Count$ChosenNumber\nAI:RemoveDeck:Random\n";
+
+const char *kGalvanic =
+    "Name:Galvanic Discharge\nManaCost:R\nTypes:Instant\n"
+    "A:SP$ PutCounter | Defined$ You | AILogic$ PayEnergy | CounterType$ ENERGY | CounterNum$ 3 | SubAbility$ "
+    "DBChooseNumber | SpellDescription$ x\n"
+    "SVar:DBChooseNumber:DB$ ChooseNumber | Max$ Max | ListTitle$ amount of energy to pay | SubAbility$ "
+    "DBDealDamage\n"
+    "SVar:DBDealDamage:DB$ DealDamage | ValidTgts$ Creature,Planeswalker | TgtPrompt$ Select target creature or "
+    "planeswalker | NumDmg$ X | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | UnlessSwitched$ True | StackDescription$ "
+    "CARDNAME deals that much damage to that permanent.\n"
+    "SVar:Max:Count$YourCountersEnergy\nSVar:X:Count$ChosenNumber\n";
+
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Well of Lost Dreams' shape: pick a number, then pay that much mana to get the effect.
@@ -108,6 +130,8 @@ const char *kScripts[][2] = {
                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ PayLife<X> | UnlessPayer$ You | "
                "UnlessSwitched$ True\n"
                "SVar:X:Count$ChosenNumber\n"},
+    // Well of Lost Dreams (the real script): the bound is the life the trigger event gained.
+    {"well", kWell},
 };
 
 // No number is picked before the unless reads it: nothing can say what is owed.
@@ -128,7 +152,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Study", "Test Plunge"}) {
+    for (const char *name : {"Test Study", "Test Plunge", "Well of Lost Dreams"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -341,6 +365,76 @@ TEST(T8796aParser, ABoundThatReadsTheGameStaysManual)
                           "UnlessPayer$ You | UnlessSwitched$ True\nSVar:X:Count$ChosenNumber\n"
                           "SVar:LifeX:Count$YourLifeTotal/LimitMin.0\n")
                     .contains(kReason));
+}
+
+TEST(T8796aParser, TheRealGalvanicDischargeAndWellNoLongerNeedTheHandPayment)
+{
+    EXPECT_FALSE(reasonsOf(kGalvanic).contains(kReason)) << reasonsOf(kGalvanic).join(", ").toStdString();
+    EXPECT_FALSE(reasonsOf(kWell).contains(kReason)) << reasonsOf(kWell).join(", ").toStdString();
+}
+
+// Any other SVar bound stays refused, even one that looks like the supported pair.
+TEST(T8796aParser, AnUnsupportedSVarBoundStaysManual)
+{
+    EXPECT_TRUE(reasonsOf("Name:Test Cap\nManaCost:1 U\nTypes:Sorcery\n"
+                          "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ Cap | SubAbility$ DBDraw\n"
+                          "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ X | UnlessPayer$ You | "
+                          "UnlessSwitched$ True\nSVar:X:Count$ChosenNumber\nSVar:Cap:Count$YourCountersPoison\n")
+                    .contains(kReason));
+}
+
+// TriggerCount$LifeAmount is only carried by LifeGained, LifeLost and PayLife triggers.
+TEST(T8796aParser, ALifeAmountBoundOnAnotherTriggerModeStaysManual)
+{
+    QString text = QString::fromUtf8(kWell);
+    text.replace(QStringLiteral("Mode$ LifeGained | ValidPlayer$ You"),
+                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"));
+    EXPECT_TRUE(reasonsOf(text.toUtf8().constData()).contains(kReason));
+}
+
+TEST_F(T8796aGame, WellOfLostDreamsOffersUpToTheLifeGained)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Well of Lost Dreams"), nullptr);
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    // Three life gained, as the life counter's own +3 does (the same event a gain spell sends).
+    GameCommand command;
+    auto *inc = command.MutableExtension(Command_IncCounter::ext);
+    inc->set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    inc->set_delta(3);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger() && card->getName() == QLatin1String("Well of Lost Dreams")) {
+            offer = card;
+        }
+    }
+    {
+        QStringList names;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            names << card->getName();
+        }
+        ASSERT_NE(offer, nullptr) << "stack: " << names.join(",").toStdString() << " life "
+                                  << players[0]->getLifeTotal() << " pending " << (game->getPendingResolve() != nullptr)
+                                  << " notice " << noticeText(ges).toStdString();
+    }
+    const int hand = handSize(players[0]);
+    GameEventStorage fired;
+    ASSERT_EQ(resolve(players[0], offer, fired), Response::RespOk) << noticeText(fired).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4); // 0 .. 3 life gained
+    GameEventStorage picked;
+    ASSERT_EQ(answer(2, picked), Response::RespOk) << noticeText(picked).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage paid;
+        ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
+    }
+    EXPECT_EQ(handSize(players[0]), hand + 2);
 }
 
 TEST_F(T8796aGame, PayingTheChosenAmountOfManaDrawsThatMany)

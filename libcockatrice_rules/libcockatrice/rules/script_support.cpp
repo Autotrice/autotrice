@@ -4565,8 +4565,11 @@ struct ChainFlow
     QString numberChooser;
     bool untalliedDamage = false; ///< an earlier link deals damage the resolver's own damage tally leaves out
     bool remembers = false;       ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false;    ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false;    ///< an earlier vote over players kept each player's vote count
+    /// ... and one of them remembers something besides players alone (a RememberDiscardingPlayers Discard sets
+    /// `remembers` too, but its set holds players only).
+    bool remembersCards = false;
+    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -4581,10 +4584,11 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
-    bool lostLifePlanned = false;      ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
-    bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
-    bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
+    bool lostLifePlanned = false;   ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
+    bool insideSpellCast = false;   ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool triggerLifeAmount = false; ///< the host trigger carries TriggerCount$LifeAmount (LifeGained/LifeLost/PayLife)
+    bool sacRecorded = false;       ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool returnRecorded = false;    ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool unlessSacrificed = false;     ///< an earlier link's switched `UnlessCost$ Sac<...>` records the card it paid
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
@@ -5020,10 +5024,22 @@ void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap
     const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
     // A bound that reads the game (Plunge into Darkness: Max$ the life total) may depend on an earlier link of the
     // chain (Entwine's life gain) that a late-unless chain, which is never paused at, has not applied when the
-    // number is asked (CR 608.2c), so only literal bounds are run late.
+    // number is asked (CR 608.2c), so only literal bounds are run late. Two computed bounds are safe: the energy
+    // count (the plan overlays the energy an earlier link gave, t8-796b) and the amount of the trigger event, which
+    // is fixed before any link runs. Any other SVar stays refused.
     static const QRegularExpression literal(QStringLiteral("^-?\\d+$"));
     for (const QString &key : {QStringLiteral("Min"), QStringLiteral("Max")}) {
-        if (ability.has(key) && !literal.match(ability.param(key).trimmed()).hasMatch()) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        const QString text = ability.param(key).trimmed();
+        if (literal.match(text).hasMatch()) {
+            continue;
+        }
+        const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
+        const bool energy = body == QLatin1String("Count$YourCountersEnergy");
+        const bool lifeAmount = body == QLatin1String("TriggerCount$LifeAmount") && flow.triggerLifeAmount;
+        if (!energy && !lifeAmount) {
             return;
         }
     }
@@ -5159,6 +5175,9 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("chain:too-deep"));
         return;
     }
+    // What the earlier links remembered, before this link's own Remember* keys are read below.
+    const bool earlierRemembersCards = flow.remembersCards || (flow.remembers && !flow.remembersPlayers);
+    const bool earlierRemembersPlayers = flow.remembersPlayers;
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
         return;
@@ -5836,6 +5855,7 @@ void checkChain(const CardFace &face,
             // (nothing when the other branch ran), as Whirlpool Whelm's `Remembered$Amount` does.
             if (clash && chainRemembers(face, subLink)) {
                 flow.remembers = true;
+                flow.remembersCards = true;
                 flow.rememberedPlanned = flow.rememberedPlanned || subFlow.rememberedPlanned;
                 flow.rememberedPending = flow.rememberedPending || subFlow.rememberedPending;
                 flow.remembersPlayers = flow.remembersPlayers || subFlow.remembersPlayers;
@@ -6111,6 +6131,19 @@ void checkChain(const CardFace &face,
                 }
                 modeLink = stripModeCost(modeLink); // also drops the mode's Pawprint$
             }
+            if (ability.api == QLatin1String("Charm") && modeLink.api == QLatin1String("RepeatEach")) {
+                // t8-990: a RepeatEach heading a mode starts with an empty remembered set unless a sibling mode
+                // (or its chain) remembers or imprints something.
+                bool siblingRemembers = false;
+                for (const QString &other : modes) {
+                    if (other.trimmed() != name && chainProducesRemembered(other, face.svars)) {
+                        siblingRemembers = true;
+                    }
+                }
+                if (!siblingRemembers) {
+                    modeLink.params.append({QString::fromLatin1(kCharmModeFirst), QStringLiteral("True")});
+                }
+            }
             checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
             flow.plain = flow.plain && modeFlow.plain;
             if (flow.hand.isEmpty()) {
@@ -6179,6 +6212,7 @@ void checkChain(const CardFace &face,
         // VOTE-COUNTS: the links after a card vote that kept every voted card read them as Remembered, and a
         // RepeatEach's AmountFromVotes$ reads their counts.
         flow.remembers = true;
+        flow.remembersCards = true;
         flow.votedObjects = true;
     }
     if (ability.api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("RepeatPlayers")) &&
@@ -6193,6 +6227,7 @@ void checkChain(const CardFace &face,
         const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(sub));
         if (subLink.isValid() && chainRemembers(face, subLink)) {
             flow.remembers = true;
+            flow.remembersCards = true;
             if (plansRememberedCards(subLink)) {
                 flow.rememberedPlanned = true;
             }
@@ -6552,6 +6587,15 @@ void checkChain(const CardFace &face,
             // produced by it, so a later card read stays without a producer.
             !(ability.api == QLatin1String("ChoosePlayer") && key == QLatin1String("RememberChosen"))) {
             flow.remembers = true;
+            // A key that names players alone (RememberDiscardingPlayers, RememberClasher, `RememberObjects$ You`)
+            // leaves a set of players, not cards.
+            const auto parts =
+                key == QLatin1String("RememberObjects") ? rememberObjectParts(value) : QList<RememberObjectPart>{};
+            const bool playersOnly =
+                key == QLatin1String("RememberDiscardingPlayers") || key == QLatin1String("RememberClasher") ||
+                (!parts.isEmpty() &&
+                 std::all_of(parts.cbegin(), parts.cend(), [](const auto &part) { return part.player; }));
+            flow.remembersCards = flow.remembersCards || !playersOnly;
             flow.lkiRecorded =
                 flow.lkiRecorded || (ability.api == QLatin1String("Destroy") && key == QLatin1String("RememberLKI"));
             if (key == QLatin1String("RememberObjects")) {
@@ -6651,9 +6695,19 @@ void checkChain(const CardFace &face,
         const PlayerSpec owner = PlayerSpec::parse(ability.param(QStringLiteral("EffectOwner")));
         const PlayerSpec named =
             owner.kind == PlayerSpec::Kind::OpponentOf ? PlayerSpec::parse(owner.innerForm) : owner;
+        // `RememberedOwner.Opponent` reads the players an earlier link remembered, and only when the set holds
+        // players alone: a cards-only or mixed set stays refused.
+        if (PlayerSpec::isRememberedOpponentWord(ability.param(QStringLiteral("EffectOwner"))) &&
+            (!earlierRemembersPlayers || earlierRemembersCards)) {
+            reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
         if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController ||
              named.kind == PlayerSpec::Kind::IsRemembered || named.kind == PlayerSpec::Kind::RememberedPlayers) &&
             !flow.remembers && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
+        if ((named.kind == PlayerSpec::Kind::ImprintedOwner || named.kind == PlayerSpec::Kind::ImprintedController) &&
+            !flow.imprints && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
         // The player forms name remembered players, not cards: a link that remembers only cards (a creature
@@ -7338,7 +7392,9 @@ bool staticLineRuns(const CardFace &face,
     bool playerChosen = enteredChoosing;
     ChainFlow flow;
     flow.remembers = remembers;
+    flow.remembersCards = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
@@ -7589,10 +7645,12 @@ void checkTrigger(const CardFace &face,
     bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
+    flow.remembersCards = remembers;
     // ... or a player, read by a player effect (Draw). The carried form isn't known here; the resolve reads it
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
     if (effectHosted) {
@@ -8734,6 +8792,7 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
     bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a host that keeps cards: the chain reads them as an earlier link's
+    flow.remembersCards = remembers;
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
     return attributedZoneReasons(reasons);
 }

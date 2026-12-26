@@ -446,6 +446,12 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
 }
 } // namespace
 
+bool PlayerSpec::isRememberedOpponentWord(const QString &value)
+{
+    const QString f = value.trimmed();
+    return f == QLatin1String("RememberedOwner.Opponent") || f == QLatin1String("RememberedController.Opponent");
+}
+
 PlayerSpec PlayerSpec::parse(const QString &value)
 {
     PlayerSpec spec;
@@ -609,6 +615,14 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         }
         spec.kind = K::OpponentOf;
         spec.innerForm = inner;
+    } else if (f.endsWith(QLatin1String(".Opponent")) &&
+               (f.startsWith(QLatin1String("ImprintedOwner")) || f.startsWith(QLatin1String("ImprintedController")))) {
+        // `ImprintedOwner.Opponent`: the opponents of the player that word names (read as `OpponentOf <word>`).
+        const QString inner = f.left(f.size() - 9);
+        if (inner == QLatin1String("ImprintedOwner") || inner == QLatin1String("ImprintedController")) {
+            spec.kind = K::OpponentOf;
+            spec.innerForm = inner;
+        }
     } else if (f == QLatin1String("Player.LostLifeThisTurn") || f == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
     }

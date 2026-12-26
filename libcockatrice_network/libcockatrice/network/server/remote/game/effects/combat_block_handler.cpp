@@ -25,6 +25,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -40,7 +41,7 @@ const QString kFamily = QStringLiteral("CombatBlock");
 
 bool onBattlefield(const Server_Card *card)
 {
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+    return serverrules::onBattlefield(card);
 }
 
 using AttackerKey = QPair<int, int>; // (player id, card id)
