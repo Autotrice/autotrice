@@ -106,17 +106,17 @@ const char *kScripts[][2] = {
              "Execute$ DBCleanup2\n"
              "SVar:DBCleanup2:DB$ Cleanup | ClearImprinted$ True\n"},
     {"amulet", "Name:Test Amulet\nManaCost:1 G\nTypes:Artifact\n"
-             "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Command | Destination$ Exile | "
-             "SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True | SubAbility$ DBExile\n"
-             "SVar:DBExile:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
-             "RememberChanged$ True | SubAbility$ DBEffect\n"
-             "SVar:DBEffect:DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play | Duration$ Permanent | "
-             "ForgetOnMoved$ Exile | ImprintOnHost$ True\n"
-             "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"
-             "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
-             "Execute$ DBCleanup2\n"
-             "SVar:DBCleanup2:DB$ Cleanup | ClearImprinted$ True\n"},
+               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Command | Destination$ Exile | "
+               "SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True | SubAbility$ DBExile\n"
+               "SVar:DBExile:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play | Duration$ Permanent | "
+               "ForgetOnMoved$ Exile | ImprintOnHost$ True\n"
+               "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"
+               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+               "Execute$ DBCleanup2\n"
+               "SVar:DBCleanup2:DB$ Cleanup | ClearImprinted$ True\n"},
 };
 
 std::string makeDeck()
