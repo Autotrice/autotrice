@@ -50,12 +50,12 @@ TEST(DoubleAgenda, NoNamesMatchNothingAndNoSourceStaysUnknown)
     EXPECT_EQ(sel.matches(noSource), Match::Unknown);
 }
 
-TEST(DoubleAgenda, TheKeywordRowIsRead)
+TEST(DoubleAgenda, TheKeywordRowIsPartly)
 {
     int seen = 0;
     for (const KeywordAutomation &row : keywordAutomationTable()) {
         if (row.family == QLatin1String("Double agenda")) {
-            EXPECT_EQ(row.kind, KeywordKind::Read);
+            EXPECT_EQ(row.kind, KeywordKind::Partly);
             ++seen;
         }
     }

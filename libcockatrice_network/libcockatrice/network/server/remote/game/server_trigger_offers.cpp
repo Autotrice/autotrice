@@ -952,6 +952,9 @@ void offerTriggers(Server_Game *game,
                 for (int f = 0; lookup && f < lookup.script->faces.size() && !names; ++f) {
                     for (const rules::ScriptAbility &trigger : lookup.script->faces[f].triggers) {
                         names = names || rules::triggerZoneNames(trigger).contains(forgeZone);
+                        // Forge: a Conspiracy's trigger naming no zone watches from the command zone (Summoner's Bond).
+                        names = names || (zoneName == ZoneNames::COMMAND && rules::triggerZoneNames(trigger).isEmpty() &&
+                                          lookup.script->faces[f].types.contains(QStringLiteral("Conspiracy")));
                     }
                 }
                 if (names) {
