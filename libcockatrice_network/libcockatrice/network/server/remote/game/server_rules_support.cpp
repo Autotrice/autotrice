@@ -4788,7 +4788,7 @@ storedMemoryCards(const rules::CardScriptLibrary &library, const Server_Card *so
             return std::nullopt;
         }
         const rules::MemoryUse use = rules::memoryUseOf(*face);
-        if (!use.persistsRemembered || use.writerUnsupported) {
+        if (!use.persistsRemembered || use.writerUnsupported || use.writesAsItEnters) {
             return std::nullopt;
         }
         return QList<Server_Card *>(); // nothing wrote it yet, and every writer is automated: it holds nothing

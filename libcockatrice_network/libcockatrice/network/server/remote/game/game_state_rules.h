@@ -339,8 +339,8 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
            a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap &&
-           a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour &&
-           a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
+           a.openingHand == b.openingHand && a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice &&
+           a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
            a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
            a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
            a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
@@ -563,12 +563,12 @@ struct RuleFields
         return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
-                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.extraTurnQueue, r.turnsToSkip,
-                        r.lastRegularTurnPlayer, r.startingExtraTurn, r.currentTurnIsExtra,
-                        r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId,
-                        r.extraPhasesDirty, r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips,
-                        r.nextPhaseSkipId, r.pendingTurnControls, r.nextTurnControlSerial, r.turnControlledId,
-                        r.turnControllerId, r.turnControlCombatOnly);
+                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.openingHandOffered, r.openingHandAsk,
+                        r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
+                        r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
+                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn,
+                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId, r.pendingTurnControls,
+                        r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId, r.turnControlCombatOnly);
     }
     static auto effects(auto &r)
     {

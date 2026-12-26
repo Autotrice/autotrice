@@ -139,9 +139,8 @@ public:
                     .arg(nameOf(replacer));
             }
         }
-        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> walkers;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
             if (card->getTokenScript() == script && !(ctx.isLeaving && ctx.isLeaving(card))) {
                 walkers.append(card);
             }

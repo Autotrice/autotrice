@@ -271,8 +271,7 @@ public:
                                                  "remembers; do it by hand"));
                 }
                 for (Server_Player *player : ctx.players) {
-                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(player)) {
                         if (ctx.isLeaving && ctx.isLeaving(permanent)) {
                             continue;
                         }

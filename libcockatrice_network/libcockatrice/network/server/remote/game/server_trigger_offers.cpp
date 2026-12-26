@@ -1827,7 +1827,7 @@ void offerTriggers(Server_Game *game,
                             qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId))) {
                         if (Server_CardZone *table = subjectPlayer->getZones().value(ZoneNames::TABLE)) {
                             for (Server_Card *card : table->getCards()) {
-                                if (card) {
+                                if (serverrules::exists(card)) {
                                     context.subjectControlled.append(serverrules::factsOf(*library, card, true));
                                 }
                             }

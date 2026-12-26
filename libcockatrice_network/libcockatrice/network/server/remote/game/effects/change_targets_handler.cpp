@@ -204,7 +204,9 @@ QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
     for (Server_Player *holder : serverrules::livePlayers(game)) {
         Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
         for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-            out.append({holder->getPlayerId(), current.zone, card->getId()});
+            if (serverrules::exists(card)) {
+                out.append({holder->getPlayerId(), current.zone, card->getId()});
+            }
         }
     }
     return out;

@@ -75,6 +75,8 @@ struct AltCastSpec
         Retrace,   ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart, ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                    ///< (CR 702.133)
+        BeamMeUp,  ///< `Beam me up:<cost>`: cast from the graveyard for the cost, returning a creature you control to
+                   ///< hand; the spell is exiled as it leaves the stack
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
         Fuse,      ///< `Fuse`: both halves of a split card may be cast together from hand (CR 702.102)
         Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
@@ -329,6 +331,7 @@ struct AltCostPick
 bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
 
 /// Retrace / Jump-start: the extra discard pick of the line (`Discard<1/Land>`, `Discard<1/Card>`) into @p out.
+/// Beam me up: the creature you control returned to hand (`Return<1/Creature.YouCtrl>`).
 /// False when the line is not one of those or the selector can't be read.
 bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out);
 

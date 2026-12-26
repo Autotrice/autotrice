@@ -80,6 +80,9 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
         const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
             if (batch.contains(card)) {
                 continue;
             }

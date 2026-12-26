@@ -856,8 +856,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 }
                 if (zoneName == QLatin1String("Battlefield")) {
                     for (Server_Player *player : ctx.players) {
-                        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
                             if (!tally(sel, permanent, false, into)) {
                                 return manual;
                             }
@@ -880,8 +879,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         } else if (gate.onBattlefield) {
             for (Server_Player *player : ctx.players) {
-                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
                     if (!tally(sel, permanent, false, into)) {
                         return manual;
                     }

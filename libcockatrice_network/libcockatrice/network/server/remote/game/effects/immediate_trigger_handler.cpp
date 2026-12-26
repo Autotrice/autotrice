@@ -435,6 +435,9 @@ public:
                         for (Server_Player *player : ctx.players) {
                             Server_CardZone *zone = player->getZones().value(zoneKey(zoneName));
                             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                                if (!serverrules::exists(card)) {
+                                    continue;
+                                }
                                 if (const QString why = tally(card, false); !why.isEmpty()) {
                                     *reason = why;
                                     return -1;

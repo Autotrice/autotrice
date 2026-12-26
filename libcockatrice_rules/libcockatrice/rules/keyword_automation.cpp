@@ -65,7 +65,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.)",
         K::Read);
     add(R"(Plot)", K::Read);
-    add(R"(MayEffectFromOpeningHand)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
+    add(R"(MayEffectFromOpeningHand)", K::Partly,
+        R"(only the begin-the-game-on-the-battlefield form (Leylines) runs; reveal it for an effect at the first upkeep (Chancellors) stays manual)");
     add(R"(Disturb)", K::Read);
     add(R"(Splice)", K::Read);
     add(R"(Horsemanship)", K::Read);
@@ -154,7 +155,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(MayFlashSac)", K::Manual, R"(work around the refusal; pay the extra mana or sacrifice at clean-up)");
     add(R"(Haunt)", K::Read);
     add(R"(Companion)", K::Read);
-    add(R"(Beam me up)", K::Manual, R"(cast from the graveyard with the extra cost (and exile it, except Retrace))");
+    add(R"(Beam me up)", K::Read);
     add(R"(Afterlife)", K::Read);
     add(R"(Afflict)", K::Read);
     add(R"(Ingest)", K::Read);

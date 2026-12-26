@@ -593,8 +593,7 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
     prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
     QMap<QString, EffectTarget> byKey;
     for (Server_Player *p : ctx.players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(p)) {
             if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
@@ -1148,8 +1147,7 @@ private:
         prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(p)) {
                 if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                     continue;
                 }
@@ -1349,8 +1347,7 @@ private:
         Server_Card *other = nullptr;
         bool controlledElsewhere = false;
         for (Server_Player *player : ctx.players) {
-            Server_CardZone *each = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : each ? each->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (card == source || folded(card->getName()) != folded(otherName)) {
                     continue;
                 }
