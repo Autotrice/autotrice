@@ -8,10 +8,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_restrictions.h"
-#include "game/server_keyword_statics.h"
-#include "game/server_rules_support.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -22,7 +22,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
