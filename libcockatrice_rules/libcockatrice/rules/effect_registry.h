@@ -221,6 +221,7 @@ void registerLibraryLookChecks(EffectRegistry &registry);
 void registerDigUntilChecks(EffectRegistry &registry);
 void registerDiscoverChecks(EffectRegistry &registry);
 void registerCascadeChecks(EffectRegistry &registry);
+void registerRippleChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerAirbendChecks(EffectRegistry &registry);
