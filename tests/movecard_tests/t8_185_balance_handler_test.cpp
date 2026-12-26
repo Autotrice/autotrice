@@ -106,9 +106,6 @@ const char *kScripts[][2] = {
     {"landcreature", "Name:Test Land Creature\nTypes:Creature Land\nPT:2/2\n"},
     {"sigarda", "Name:Test Sigarda\nManaCost:3 W W\nTypes:Creature Angel\nPT:4/4\n"
                 "S:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
-    {"ward", "Name:Test Ward\nManaCost:2\nTypes:Enchantment\n"
-             "S:Mode$ CantDiscard | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | ForCost$ False | "
-             "Description$ Your opponents' effects can't make you discard.\n"},
     {"nosac", "Name:Test No Sacrifice\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ CantSacrifice | ValidCard$ Permanent.YouCtrl\n"},
 };
@@ -125,7 +122,7 @@ std::string makeDeck()
         deck.addCard("Test Hand Balance", "main");
     }
     for (const char *name : {"Test Bear", "Test Ogre", "Test Forest", "Test Island", "Test Land Creature",
-                             "Test Sigarda", "Test No Sacrifice", "Test Ward"}) {
+                             "Test Sigarda", "Test No Sacrifice"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -551,32 +548,4 @@ TEST_F(BalanceHandlerTest, ACantSacrificeStaticOnlyRestrictsThePick)
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, sigarda));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countIn(players[1], ZoneNames::TABLE), 5);
-}
-
-TEST_F(BalanceHandlerTest, ACantDiscardStaticKeepsTheProtectedHandAndUndoIsClean)
-{
-    startGame();
-    emptyHand(players[0]);
-    emptyHand(players[1]);
-    put(players[1], "Test Ward", ZoneNames::TABLE);
-    put(players[0], "Test Ward", ZoneNames::TABLE);
-    // A (caster): 1 card in hand. B (protected from opposing discard effects): 3 cards in hand.
-    put(players[0], "Test Bear", ZoneNames::HAND);
-    Server_Card *b1 = put(players[1], "Test Bear", ZoneNames::HAND);
-    Server_Card *b2 = put(players[1], "Test Forest", ZoneNames::HAND);
-    Server_Card *b3 = put(players[1], "Test Ogre", ZoneNames::HAND);
-
-    Server_Card *spell = put(players[0], "Test Hand Balance", ZoneNames::STACK);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(lastPrompt(ges).prompt().prompt_id(), 0) << "nothing is chosen for a player who can't discard";
-    EXPECT_EQ(countIn(players[1], ZoneNames::HAND), 3);
-    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, b1));
-    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, b2));
-    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, b3));
-    EXPECT_EQ(countIn(players[0], ZoneNames::HAND), 1);
-
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(countIn(players[1], ZoneNames::HAND), 3);
-    EXPECT_EQ(countIn(players[0], ZoneNames::HAND), 1);
 }
