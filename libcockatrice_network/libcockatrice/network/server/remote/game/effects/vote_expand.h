@@ -365,6 +365,10 @@ bool splice(const rules::ScriptAbility &link,
     QStringList cast;      // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
     QStringList castKeys;
+    const rules::CardScriptLibrary *extraLibrary =
+        caster->getGame() && caster->getGame()->getRoom()
+            ? caster->getGame()->getRoom()->getServer()->getCardScriptLibrary()
+            : nullptr;
     for (Server_Player *voter : voters) {
         // ADDITIONAL-VOTE: a voter with extra votes casts them all in a row, during their own turn to vote.
         int castCount = 1;

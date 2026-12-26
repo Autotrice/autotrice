@@ -175,9 +175,9 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
     const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
     const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
     const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
-    const QString compareKey = (svarKey.isEmpty() && marker.has(QStringLiteral("RepeatCompare")))
-                                   ? QStringLiteral("RepeatCompare")
-                                   : QStringLiteral("RepeatSVarCompare");
+    // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar
+    const QString compareKey =
+        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
     rules::ConditionCompare cmp; // Forge default: GE 1
     if (marker.has(compareKey) && !rules::ConditionCompare::parse(marker.param(compareKey), cmp)) {
         *why = QStringLiteral("repeat:check:compare");
