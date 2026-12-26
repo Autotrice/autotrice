@@ -454,6 +454,8 @@ public:
     /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
     /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
+    /// Drops a request that has not run (undo of the effect that made it); does nothing once it has run.
+    void cancelRestart();
     bool hasPendingRestart() const;
     /// Whether the pending restart may run now: the stack is empty and no resolve waits.
     bool restartReady() const;
