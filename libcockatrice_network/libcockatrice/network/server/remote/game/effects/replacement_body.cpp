@@ -1006,7 +1006,15 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             effectsupport::KeywordDamage sourceKeywords;
             if (request.outer.library) {
                 const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, request.source);
-                sourceKeywords = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+                QStringList keywords = sourceFace ? sourceFace->keywords : QStringList();
+                if (serverrules::witherDamageActive(request.outer.game, *request.outer.library)) {
+                    keywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+                }
+                sourceKeywords = effectsupport::keywordDamageOf(keywords);
+            }
+            if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard);
+                !reason.isEmpty()) {
+                return reason;
             }
             // The creature joins the resolve's lethal-damage pass, planned before this effect runs.
             if (request.outer.markDamaged) {

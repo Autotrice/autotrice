@@ -19,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -143,6 +144,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/5\n"},
     {"brute", "Name:Test Brute\nManaCost:1 R\nTypes:Creature Ogre\nPT:3/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Ogre\nPT:3/2\n"
+               "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Planeswalker | NumDmg$ 3\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:5\n"},
     {"comeuppance", kComeuppance},
     {"channel", kChannel},
     {"judgment", kJudgment},
@@ -155,6 +159,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Brute", "main");
         deck.addCard("Test Bolt", "main");
+        deck.addCard("Test Pinger", "main");
+        deck.addCard("Test Walker", "main");
         deck.addCard("Comeuppance", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -453,4 +459,43 @@ TEST_F(T8831Test, ComeuppanceDestroysACreatureSourceThatTakesLethalDamage)
         onTable = onTable || each->getId() == brutId;
     }
     EXPECT_FALSE(onTable) << "the attacker took lethal damage from its own prevented damage";
+}
+
+TEST_F(T8831Test, ComeuppanceDestroysACreatureWhoseAbilityDamagedAPlaneswalker)
+{
+    startGame();
+    game->setActivePlayer(players[1]->getPlayerId());
+    Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    Server_Card *walker = put(players[0], "Test Walker");
+    GameEventStorage entered;
+    game->applyEnterReplacements(entered);
+    Server_Card *pinger = put(players[1], "Test Pinger");
+    ASSERT_NE(walker, nullptr);
+    ASSERT_NE(pinger, nullptr);
+    const int pingerId = pinger->getId();
+    const int loyaltyId = walker->counterIdForType(QStringLiteral("loyalty"));
+    ASSERT_GE(loyaltyId, 0);
+    Command_ActivateAbility activate;
+    activate.set_card_id(pinger->getId());
+    activate.set_ability_index(0);
+    activate.set_pay_cost(false);
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    }
+    Server_CardZone *stack = zone(players[1], ZoneNames::STACK);
+    ASSERT_FALSE(stack->getCards().isEmpty());
+    Server_Card *token = stack->getCards().last();
+    ASSERT_EQ(arrow(players[1], token, walker), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], token, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(walker->getCounter(loyaltyId), 5) << "the damage to the planeswalker is prevented";
+    bool onTable = false;
+    for (const Server_Card *each : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        onTable = onTable || each->getId() == pingerId;
+    }
+    EXPECT_FALSE(onTable) << "the creature took lethal damage from its own prevented damage";
 }

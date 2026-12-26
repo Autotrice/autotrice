@@ -10259,6 +10259,16 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return applyPlayerDamage({redirect.player}, amount);
     };
+    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
+    const auto markPlannedDamage = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
+        if (!plannedDamage.contains(c)) {
+            if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
+                damageOrder.append(c);
+                damageController.insert(c, battlefield);
+            }
+        }
+        plannedDamage[c] += amount;
+    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
             // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
@@ -10272,6 +10282,7 @@ QString runResolveSegment(SegmentContext &seg,
             bodyContext.spell = card;
             bodyContext.sourcePermanent = sourcePermanent;
             bodyContext.svars = &face.svars;
+            bodyContext.markDamaged = markPlannedDamage;
             effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                 game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
                 permanent, amount, false, effectDamageSource, linkRetired());
@@ -10355,16 +10366,7 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
-    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    handlerContext.markDamaged = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
-        if (!plannedDamage.contains(c)) {
-            if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
-                damageOrder.append(c);
-                damageController.insert(c, battlefield);
-            }
-        }
-        plannedDamage[c] += amount;
-    };
+    handlerContext.markDamaged = markPlannedDamage;
     bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (ask(spec, keys)) {
