@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_play_permissions.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -496,6 +497,25 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, EnterLoseLifeTakesTheWholeL
     EXPECT_EQ(moveCmd(p, lich, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_NE(find(p, ZoneNames::TABLE, "Test Lichlike"), nullptr);
     EXPECT_EQ(p->getLifeTotal(), 0);
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, StoredGrantEffectHostCountsAsTheCastSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Stripper", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Bare Spell", ZoneNames::GRAVE);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(spell, nullptr);
+    // A stored grant for a remembered card (Quintorius, Loremaster) has no source permanent, only the Effect's host.
+    game->getPlayBook().noteCastSources(spell, {}, {QPointer<QObject>(host)});
+    CardToMove cast;
+    cast.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::GRAVE), {&cast}, zone(p, ZoneNames::STACK), 0, 0), Response::RespOk);
+    const QList<const Server_Card *> sources = game->getPlayBook().castSourcesOf(spell);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first(), host);
 }
 
 } // namespace
