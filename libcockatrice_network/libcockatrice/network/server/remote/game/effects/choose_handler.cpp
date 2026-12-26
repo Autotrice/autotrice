@@ -470,6 +470,7 @@ public:
             if (!rank) {
                 rank = static_cast<int>(rng->rand(0, 1000000));
                 ctx.spell->setRolledResult(key, *rank);
+                // Kept on the spell: the getRolledResult(key) read above returns this same draw on a replan or undo.
             }
             value = spec.options.value(*rank % int(spec.options.size()));
         } else if (spec.open) {
