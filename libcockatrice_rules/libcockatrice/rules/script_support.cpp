@@ -9632,13 +9632,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
             // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their
-            // triggers and SVars, judged by the `T:` and effect checks. Extort is not expanded: its gain-life amount
-            // (AFLifeLost, the life the drain took) has no server reader, so it stays manual with that reason.
+            // triggers and SVars, judged by the `T:` and effect checks. Extort is expanded the same way (its gain
+            // reads AFLifeLost, which the LoseLife link records).
             entry.recognised = true;
             if (line.trimmed() != entry.family) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            } else if (entry.family == QLatin1String("Extort")) {
-                entry.reasons.append(QStringLiteral("keyword:Extort.aflifelost"));
             }
         } else if (entry.family == QLatin1String("Evolve") || entry.family == QLatin1String("Job select") ||
                    entry.family == QLatin1String("For Mirrodin")) {

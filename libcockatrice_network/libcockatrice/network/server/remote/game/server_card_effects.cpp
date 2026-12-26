@@ -35,6 +35,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_life_statics.h"
 #include "server_mana.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -12994,8 +12995,21 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             int amount = 0;
+            // `Count$AFLifeLost`: the life the chain's earlier LoseLife link took (Extort's gain), recorded when that
+            // link was planned. With no such link the amount stays manual.
+            bool readsLifeLost = false;
+            if (handlerContext.svars &&
+                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
+                    QLatin1String("Count$AFLifeLost")) {
+                if (!remembered.lifeLost) {
+                    return QStringLiteral("this gains the life an earlier link took, which wasn't planned; resolve it "
+                                          "by hand");
+                }
+                amount = *remembered.lifeLost;
+                readsLifeLost = true;
+            }
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+            if (!readsLifeLost && !readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
                                                             QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
@@ -13005,6 +13019,15 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("%1 has no life counter")
                         .arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
+            }
+            if (sign < 0 && !readsOwnDamage) {
+                // `Count$AFLifeLost`: the life this link takes, for a later link of the chain (Extort's gain). A
+                // player a lock stops from losing life lost none.
+                int taken = 0;
+                for (const Server_Player *p : affected) {
+                    taken += serverrules::canLoseLife(p) ? amount : 0;
+                }
+                remembered.lifeLost = taken;
             }
             steps.append({Step::Life, affected, sign * amount});
             steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;

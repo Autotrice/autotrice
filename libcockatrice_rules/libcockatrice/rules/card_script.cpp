@@ -2475,8 +2475,33 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
-    // KW-EXTORT: not expanded. The drain is a SpellCast trigger whose unless cost is {W/B}, but the matching gain
-    // reads AFLifeLost (the life the drain took), which no server reader fills; checkKeywords reports it.
+    // KW-EXTORT: each plain `K:Extort` line is the spell-cast trigger it stands for: whenever you cast a spell, you may
+    // pay {W/B}; if you do, each opponent loses 1 life and you gain that much life. The unless link is the payment
+    // (UnlessSwitched$: the drain only happens when it is paid); the gain reads `Count$AFLifeLost`, the life the drain
+    // actually took, which the LoseLife link records for the chain. Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Extort")) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+                               "Execute$ ExtortTrig%1 | TriggerDescription$ Extort (Whenever you cast a spell, you "
+                               "may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.)")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("ExtortTrig") + suffix,
+                              QStringLiteral("DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1 | UnlessCost$ "
+                                             "W/B | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
+                                             "WhenPaid | SubAbility$ ExtortGain") +
+                                  suffix);
+            face.svars.insert(QStringLiteral("ExtortGain") + suffix,
+                              QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ ExtortLost") + suffix);
+            face.svars.insert(QStringLiteral("ExtortLost") + suffix, QStringLiteral("Count$AFLifeLost"));
+            ++instance;
+        }
+    }
     // KW-INCREMENT: each plain `K:Increment` line is the spell-cast trigger it stands for: when you cast a spell that
     // cost more mana than this creature's power (the threshold capped at its toughness), put a +1/+1 counter on it.
     // Written the way Forge scripts it, so the generic SpellCast trigger path, the CheckSVar gate and PutCounter play
