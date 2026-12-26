@@ -670,6 +670,45 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             out.retiresEffect = true; // "the next time": the script has no self-exile tail that says so
         }
     }
+    // t8-902: "the next time a source of your choice would deal damage ..., that damage is dealt to X instead": a
+    // redirect body (`ReplaceEffect | VarName$ Affected`) on the chosen source. The chosen card is kept as the Effect's
+    // imprinted set, so the line is judged as one that reads `IsImprinted` sources.
+    if (out.line.api == QLatin1String("DamageDone") && !out.line.has(QStringLiteral("Prevent")) &&
+        !out.line.has(QStringLiteral("PreventionEffect")) && out.line.has(QStringLiteral("ReplaceWith")) &&
+        out.line.has(QStringLiteral("ValidSource"))) {
+        QStringList parts = out.line.param(QStringLiteral("ValidSource")).trimmed().split(QLatin1Char(','));
+        for (QString &part : parts) {
+            part = part.trimmed();
+        }
+        parts.sort();
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (parts == QStringList{QStringLiteral("Card.ChosenCardStrict"), QStringLiteral("Emblem.ChosenCard")} &&
+            body.isValid() && body.api == QLatin1String("ReplaceEffect") &&
+            body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("Affected")) {
+            out.line.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidSource"); });
+            out.sourceChosen = true;
+            out.sourceImprinted = true;
+            // "The next time": the body's self-exile tail only ends the Effect. Read the body without it, as the
+            // inline form the damage-body reader takes, and retire the Effect once it replaced the damage.
+            const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
+            if (!tail.isEmpty() && isSelfExileTail(svars.value(tail))) {
+                QString inlineBody = QStringLiteral("DB$ ReplaceEffect");
+                for (const auto &[key, value] : body.params) {
+                    if (key != QLatin1String("SubAbility")) {
+                        inlineBody += QStringLiteral(" | ") + key + QStringLiteral("$ ") + value;
+                    }
+                }
+                for (auto &[key, value] : out.line.params) {
+                    if (key == QLatin1String("ReplaceWith")) {
+                        value = inlineBody;
+                    }
+                }
+                out.retiresEffect = true;
+            }
+        }
+    }
     // "That player gains no life instead" held by an Effect (Flames of the Blood Hand): the line reads the remembered
     // players, so the filter is dropped here and the flag tells the server to check the gaining player against them.
     if (out.line.api == QLatin1String("GainLife") &&
@@ -1720,7 +1759,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             (imprintDefined.kind == DefinedSpec::Enchanted || imprintDefined.kind == DefinedSpec::OriginalHost ||
              imprintDefined.kind == DefinedSpec::AttachedBy || imprintDefined.kind == DefinedSpec::Remembered ||
              (imprintDefined.kind == DefinedSpec::Targeted && imprintDefined.parent) ||
-             imprintDefined.kind == DefinedSpec::ValidCards || imprintDefined.kind == DefinedSpec::TriggeredAttacker);
+             imprintDefined.kind == DefinedSpec::ValidCards || imprintDefined.kind == DefinedSpec::TriggeredAttacker ||
+             imprintDefined.kind == DefinedSpec::ChosenCard);
         if (!imprintForms.contains(spec.imprintObjects) && !imprintContextForm) {
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
         }
@@ -2442,6 +2482,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // CE5: a `Prevent$ True` line may read the imprinted cards as `IsImprinted` (stripped by
             // effectReplacementLine, like the remembered ones); any other mention of `Imprinted` (a redirect target,
             // a condition) keeps the line manual, as does reading a set the link doesn't keep.
+            if (read.sourceChosen) {
+                if (spec.imprintObjects.isEmpty() && !link.has(QStringLiteral("ImprintCards"))) {
+                    spec.imprintObjects = QStringLiteral("ChosenCard"); // the handler gathers the ChooseSource pick
+                } else {
+                    spec.reasons.append(QStringLiteral("replacement:chosen-source-imprint"));
+                }
+            }
             const bool readsImprinted = read.sourceImprinted || read.targetImprinted;
             const bool otherImprinted = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &pair) {
                 return pair.first != QLatin1String("Description") && pair.second.contains(QLatin1String("Imprinted"));
@@ -2883,10 +2930,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 condition = legend.condition;
             }
             if (unread.isEmpty() &&
-                (!condition.conditional ||
-                 gateReadsTableOnly(ability, condition, svars,
-                                    ability.api == QLatin1String("CantPhaseIn") ||
-                                        ability.api == QLatin1String("CantPhaseOut")))) {
+                (!condition.conditional || gateReadsTableOnly(ability, condition, svars,
+                                                              ability.api == QLatin1String("CantPhaseIn") ||
+                                                                  ability.api == QLatin1String("CantPhaseOut")))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
