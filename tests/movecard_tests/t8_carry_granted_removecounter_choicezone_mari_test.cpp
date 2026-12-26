@@ -84,8 +84,8 @@ public:
     }
 };
 
-// Luminous Broodmoth: "Whenever a creature you control without flying dies, return it to the battlefield under its
-// owner's control with a flying counter on it."
+// Mari, the Killing Quill (shape): exiles dying opposing creatures with HIT counters and grants a combat-damage
+// trigger that removes one from an exiled card owned by the damaged player.
 const char *kMari =
     "Name:Test Mari\nManaCost:1 B B\nTypes:Legendary Creature Vampire Assassin\nPT:3/2\n"
     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.OppCtrl | "
@@ -109,11 +109,15 @@ const char *kRemover =
     "Name:Test Remover\nManaCost:2\nTypes:Artifact\n"
     "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ HIT | CounterNum$ 1 | Choices$ Card.counters_GE1_HIT | "
     "ChoiceZone$ Exile\n";
+const char *kOwnerRemover =
+    "Name:Test Owner Remover\nManaCost:2\nTypes:Artifact\n"
+    "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ HIT | Choices$ Card.counters_GE1_HIT+OwnedBy Opponent | "
+    "ChoiceZone$ Exile\n";
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Remover"}) {
+    for (const char *name : {"Test Bear", "Test Remover", "Test Owner Remover"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -128,18 +132,19 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[1];
-    QuietUserInterface *uis[1] = {};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[1] = {};
+    Server_Player *players[2] = {};
 
     void SetUp() override
     {
         rng = &testRng;
         server.library.addScript("bear", kBear);
         server.library.addScript("remover", kRemover);
+        server.library.addScript("ownerremover", kOwnerRemover);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
-        for (int i = 0; i < 1; ++i) {
+        for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -161,7 +166,7 @@ protected:
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 1,
+                          .maxPlayers = 2,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -180,7 +185,7 @@ protected:
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 1; ++i) {
+        for (int i = 0; i < 2; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -219,61 +224,6 @@ protected:
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
-        return nullptr;
-    }
-
-    /// Puts @p name onto the battlefield, has it die and returns the offered dies trigger.
-    Server_Card *die(const QString &name)
-    {
-        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
-        if (!card) {
-            return nullptr;
-        }
-        CommandContainer container;
-        container.set_game_id(1);
-        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(players[0]->getPlayerId());
-        cmd->set_start_zone(ZoneNames::TABLE);
-        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        cmd->set_target_player_id(players[0]->getPlayerId());
-        cmd->set_target_zone(ZoneNames::GRAVE);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
-        ges.sendToGame(game);
-        for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
-            if (offer->isOfferedTrigger()) {
-                return offer;
-            }
-        }
-        ADD_FAILURE() << "no dies trigger offered";
-        return nullptr;
-    }
-
-    /// Puts @p name onto the battlefield by a move command (so its enters triggers are offered); returns the offer.
-    Server_Card *enter(const QString &name)
-    {
-        Server_Card *card = put(players[0], name, ZoneNames::HAND);
-        if (!card) {
-            return nullptr;
-        }
-        CommandContainer container;
-        container.set_game_id(1);
-        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(players[0]->getPlayerId());
-        cmd->set_start_zone(ZoneNames::HAND);
-        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        cmd->set_target_player_id(players[0]->getPlayerId());
-        cmd->set_target_zone(ZoneNames::TABLE);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
-        ges.sendToGame(game);
-        for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
-            if (offer->isOfferedTrigger()) {
-                return offer;
-            }
-        }
         return nullptr;
     }
 
@@ -336,6 +286,35 @@ TEST_F(T8CarryMariRuntime, RemovesAHitCounterFromExileAndUndoes)
     const int hit = exiled->counterIdForType(QStringLiteral("HIT"));
     ASSERT_TRUE(exiled->setCounterWithType(hit, QStringLiteral("HIT"), 2)); // named, as Mari's exile puts it
     Server_Card *remover = put(players[0], "Test Remover", ZoneNames::TABLE);
+    ASSERT_NE(remover, nullptr);
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(remover->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    ASSERT_EQ(resolve(players[0], stack.last()), Response::RespOk);
+    EXPECT_EQ(exiled->getCounter(hit), 1);
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(exiled->getCounter(hit), 2);
+}
+
+TEST_F(T8CarryMariRuntime, RemovesFromAnOpponentsExiledCardOwnedByThem)
+{
+    startGame();
+    Server_Card *exiled = put(players[1], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(exiled, nullptr);
+    const int hit = exiled->counterIdForType(QStringLiteral("HIT"));
+    ASSERT_TRUE(exiled->setCounterWithType(hit, QStringLiteral("HIT"), 2));
+    Server_Card *remover = put(players[0], "Test Owner Remover", ZoneNames::TABLE);
     ASSERT_NE(remover, nullptr);
     {
         Command_ActivateAbility cmd;

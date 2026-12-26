@@ -476,6 +476,10 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                if (inExile) {
+                    facts.offBattlefield = true; // `Permanent` must not match an exiled card
+                    facts.ownerKnown = true;     // an exile zone holds its owner's cards
+                }
                 // `OwnedBy TriggeredTarget`: the player a DamageDone trigger's damage went to.
                 if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                     const auto &event = ctx.spell->getOfferedEvent();
