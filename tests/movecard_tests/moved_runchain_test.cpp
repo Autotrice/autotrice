@@ -756,3 +756,65 @@ TEST_F(MovedRunchainTest, AFizzledSpellGoesToTheGraveyardNotTheRodsExile)
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Negate"), 1) << "a fizzled spell is not exiled by the Rod";
     EXPECT_EQ(count(players[2], ZoneNames::EXILE, "Test Negate"), 0);
 }
+
+// CR 616.1: a Rod's Effect and a global "exile instead" permanent both replace the spell leaving the stack for the
+// graveyard. They differ in what the move does besides the landing zone (the Rod's ExiledWith link and its retirement),
+// so they are two results, not one: the move is never decided silently in the permanent's favour.
+TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    (void)resolve(players[1], cantrip, ges);
+    // Nobody answered the choice: the Rod's link must not have been dropped while the spell went to exile anyway.
+    const bool inExile = count(players[1], ZoneNames::EXILE, "Test Cantrip") == 1;
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    if (inExile) {
+        EXPECT_EQ(links, 1) << "an exiled spell under the Rod keeps the Rod's ExiledWith link";
+    } else {
+        EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Cantrip"), 1) << "the undecided move is left to the player";
+        EXPECT_EQ(links, 0);
+    }
+}
+
+// CR 400.7, 607.2a: the link is to the host as the Effect found it, even if the host has changed zones since.
+TEST_F(MovedRunchainTest, TheExiledWithLinkKeepsTheHostsZoneChangesFromWhenTheEffectWasMade)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    int made = -2;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.sourceCardId == rod->getId() && !entry.exiledWith) {
+            made = entry.sourceZoneChanges;
+        }
+    }
+    ASSERT_GE(made, 0);
+    ASSERT_NE(rod->getZoneChanges(), made) << "the host has changed zones since the Effect was made";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    int checked = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId()) {
+            EXPECT_EQ(entry.sourceZoneChanges, made);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, 1);
+}
+

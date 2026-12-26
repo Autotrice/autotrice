@@ -912,6 +912,11 @@ public:
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
         }
+        if (source) {
+            // The source object as it is now: a later ExiledWith link to it is to this object, not to a new one the
+            // card becomes after leaving and returning (CR 400.7, 607.2a).
+            entry.sourceZoneChanges = source->getZoneChanges();
+        }
         // #3083: a copy of a spell stops existing once it has resolved, so its effect keeps what it reads of it.
         // #3403: so does the effect of a token's ability, unless it is tied to the token (CR 113.7a, 611.2).
         if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {

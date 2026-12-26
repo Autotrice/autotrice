@@ -3577,8 +3577,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                                           const MoveFollowUp &followUp = {}, int effectId = -1,
                                           bool retiresEffect = false, bool exiledWithEffect = false) {
         for (MoveChoice &have : results) {
+            // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
+            // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
-                have.shuffle == shuffle) {
+                have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
+                have.exiledWithEffect == exiledWithEffect) {
                 if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
@@ -3895,6 +3898,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                                                     : QStringLiteral("Put it on top of its owner's library");
             if (!each.followUp.svar.isEmpty()) {
                 each.label += QStringLiteral(" and run its extra effect");
+            }
+            if (each.exiledWithEffect && each.redirector) {
+                each.label += QStringLiteral(" (exiled with %1)").arg(each.redirector->getName());
             }
         }
         verdict.choices = results;

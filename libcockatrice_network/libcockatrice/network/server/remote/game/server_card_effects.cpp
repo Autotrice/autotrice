@@ -4189,7 +4189,15 @@ void moveSpellOffStack(Server_Game *game,
                 entry.sourceCardId = host->getId();
                 entry.sourceCard = host;
                 entry.exiledWith = true;
+                // The host as the Effect found it, not as it is now: a host that left and came back while the spell was
+                // on the stack is a new object that exiled nothing (CR 400.7, 607.2a).
                 entry.sourceZoneChanges = host->getZoneChanges();
+                for (const EffectStatic &held : game->getEffectStatics()) {
+                    if (held.id == spellVerdict.effectId) {
+                        entry.sourceZoneChanges = held.sourceZoneChanges;
+                        break;
+                    }
+                }
                 entry.duration = serverrules::Duration::permanent();
                 entry.remembered.append({exiled, exiled->getId(), ZoneNames::EXILE});
                 ResolveUndoStep linkStep;
