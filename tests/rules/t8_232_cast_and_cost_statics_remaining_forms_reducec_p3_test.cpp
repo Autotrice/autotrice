@@ -85,14 +85,18 @@ TEST(CostAmountP3, NonCombatDamageToOpponents)
     EXPECT_EQ(m.count.evaluate(board), std::optional<int>(13));
 }
 
-// Counted from the spell's own chosen targets: the price is taken before targets are chosen, so it stays manual
-// rather than pricing as if there were none.
-TEST(CostAmountP3, TargetsOfTheSpellStaysManual)
+// Counted from the spell's own chosen targets that match the selector; the server leaves the price to the payer while
+// no target is chosen.
+TEST(CostAmountP3, FilteredTargetsOfTheSpellAreRead)
 {
     const char *line = "Mode$ ReduceCost | ValidCard$ Instant.YouCtrl,Sorcery.YouCtrl | Relative$ True | Type$ Spell | "
                        "Amount$ ReduceCost | EffectZone$ All";
     const QMap<QString, QString> sv{{"ReduceCost", "TargetedObjectsDistinct$Valid Creature.inZoneBattlefield"}};
-    EXPECT_FALSE(coverageReasons(line, sv).isEmpty());
+    EXPECT_TRUE(coverageReasons(line, sv).isEmpty()) << coverageReasons(line, sv).join(",").toStdString();
+    const CostModifier m = mod(line, sv);
+    ASSERT_TRUE(m.isSupported());
+    EXPECT_EQ(m.tally, CostModifier::Tally::TargetedObjectsDistinct);
+    EXPECT_TRUE(m.tallyFiltered);
 }
 
 TEST(CostAmountP3, SacrificedPermanentTypes)

@@ -850,14 +850,18 @@ TEST(ReplacementRunChain, WinsGameBodyIsSupportedAndNotVetoed)
 
 TEST(ReplacementRunChain, OtherBodiesAndUnreadableWinsGameStayRefusedAndVeto)
 {
-    for (const char *body : {"DB$ MadeUpApi", "DB$ LosesGame | Defined$ You", "DB$ WinsGame | Defined$ MadeUpWord",
-                             "DB$ WinsGame | ValidTgts$ Player", "DB$ WinsGame | Defined$ You | SubAbility$ Next"}) {
+    for (const char *body : {"DB$ MadeUpApi", "DB$ WinsGame | Defined$ MadeUpWord", "DB$ WinsGame | ValidTgts$ Player",
+                             "DB$ WinsGame | Defined$ You | SubAbility$ Next"}) {
         CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
         f.svars.insert("Next", "DB$ MadeUpApi");
         const ReplacementSpec s = parse(f);
         EXPECT_FALSE(s.bodySupported(f)) << body;
         EXPECT_TRUE(checkSupport(f).vetoed) << body;
     }
+    // LosesGame is one of the links a draw body may run (Out of the Tombs).
+    const CardFace loses =
+        drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ LosesGame | Defined$ You");
+    EXPECT_TRUE(parse(loses).bodySupported(loses));
 }
 
 TEST(ReplacementRunChain, ReplacedPlayerIsOnlyReadableInsideABody)

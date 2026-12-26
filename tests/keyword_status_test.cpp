@@ -254,6 +254,7 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Warp:1 R",
         "Web-slinging:1 W",
         "Wither",
+        "You may choose not to untap CARDNAME during your untap step.",
     };
     for (const char *line : lines) {
         const rules::CardFace face = keywordFace(line);

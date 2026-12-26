@@ -291,9 +291,16 @@ TEST(T8077ActingPlayerReaderPayer, RealScriptPaymentLinksPassTheirSupportCheck)
                     UnlessSpec spec = UnlessSpec::parse(link, &face.svars);
                     if (spec.present && spec.hasPart && spec.isSupported() &&
                         checkAbilityLink(link, true, &face.svars, scope, target).isEmpty()) {
-                        spec.part.amount = qMax(1, spec.part.amount); // worked out by the server when it asks
+                        // Worked out by the server when it asks. A part priced from a card's mana cost keeps no
+                        // amount: it is paid as mana and has no payment link (#3759).
+                        const auto fillAmount = [](CostPart &part) {
+                            if (!definedCostSource(part.kind)) {
+                                part.amount = qMax(1, part.amount);
+                            }
+                        };
+                        fillAmount(spec.part);
                         for (CostPart &each : spec.extraParts) {
-                            each.amount = qMax(1, each.amount);
+                            fillAmount(each);
                         }
                         ++checked;
                         EXPECT_EQ(refusedPayments(spec, scope), std::string())
