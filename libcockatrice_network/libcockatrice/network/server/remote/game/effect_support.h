@@ -114,6 +114,10 @@ void undoTurnFaceUpCounters(GameEventStorage &ges,
                             Server_Card *card,
                             const QList<std::pair<QString, int>> &counters);
 
+/// Whether everyone can see @p card where it is. A question that names a card that isn't public sets
+/// PromptSpec::hidesAmounts, so only the player who answers it reads the name.
+bool isPublicCard(const Server_Card *card);
+
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
