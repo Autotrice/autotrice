@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -428,4 +429,15 @@ TEST(DiceCostRollXRules, OnlyAnActivatedAbilitysPaymentAcceptsTheRollPart)
     EXPECT_FALSE(rules::Cost::parse(QStringLiteral("RollDice<2/8/X>")).parts[0].isRollDice()) << "two dice";
     EXPECT_FALSE(rules::Cost::parse(QStringLiteral("RollDice<1/8/1X>")).parts[0].isRollDice()) << "bad name";
     EXPECT_FALSE(rules::Cost::parse(QStringLiteral("RollDice<1/1/X>")).parts[0].isRollDice()) << "a one-sided die";
+}
+
+TEST(DiceCostRollXRules, PlanningAcceptsTheRollPartOnlyWhenAllowedAndOnlyOnce)
+{
+    rules::ManaPool pool;
+    const rules::Cost one = rules::Cost::parse(QStringLiteral("RollDice<1/8/X>"));
+    EXPECT_EQ(rules::planPayment(one, pool, 0).status, rules::PaymentPlan::Unsupported) << "spell, unless, alt";
+    EXPECT_NE(rules::planPayment(one, pool, 0, {}, {}, true).status, rules::PaymentPlan::Unsupported);
+    const rules::Cost two = rules::Cost::parse(QStringLiteral("RollDice<1/8/X> RollDice<1/6/Y>"));
+    EXPECT_EQ(rules::planPayment(two, pool, 0, {}, {}, true).status, rules::PaymentPlan::Unsupported) << "two dice";
+    EXPECT_FALSE(rules::checkPayment(one, pool, {}).isEmpty());
 }
