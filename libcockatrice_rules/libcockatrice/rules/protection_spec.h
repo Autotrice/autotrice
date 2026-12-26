@@ -27,6 +27,9 @@ struct ProtectionHolder
     QStringList colors; ///< the holder's colours, full names ("White", ...)
     bool youColorsKnown = false;
     QStringList youColors; ///< the colours among the permanents "you" control
+    bool commanderColorsKnown = false;
+    bool noCommander = false; ///< no commander: the identity is undefined (CR 903.4f), so the quality gives nothing
+    QStringList commanderColors; ///< the colours in the holder's controller's commanders' identity, full names
 };
 
 struct ProtectionSpec
@@ -35,8 +38,9 @@ struct ProtectionSpec
     enum class Dynamic
     {
         None,
-        OwnColors,     ///< `Protection from cardColors`: from each colour the holder has
-        YouCtrlColors, ///< `Protection from colorsYouCtrl` / `Protection:Card.ColorsYouCtrl:...`
+        OwnColors,            ///< `Protection from cardColors`: from each colour the holder has
+        YouCtrlColors,        ///< `Protection from colorsYouCtrl` / `Protection:Card.ColorsYouCtrl:...`
+        NotCommanderIdentity, ///< `Protection from NotCommanderColorID`: each colour outside the commanders' identity
     };
     Dynamic dynamic = Dynamic::None;
 

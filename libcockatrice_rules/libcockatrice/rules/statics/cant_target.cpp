@@ -29,6 +29,10 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         for (const QString &reason : prevent.reasons) {
             reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
         }
+        if (prevent.affectedRemembered) {
+            // Only an Effect remembers cards; a printed line has no set to read.
+            reasons.append(QStringLiteral("static:CantPreventDamage:param:CantPreventDamage.Affected"));
+        }
         return true;
     }
     // IGNORE-PROTECTION: the server reads a printed line from the face-up permanent carrying it

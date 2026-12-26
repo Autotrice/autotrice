@@ -144,6 +144,54 @@ bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &key
            keyword.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("ChosenName");
 }
 
+namespace
+{
+const QLatin1String kChosenParity("cmcChosenEvenOdd");
+const QLatin1String kChosenNumber("cmcNEChosenNumber");
+} // namespace
+
+QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number)
+{
+    if (!keyword.startsWith(QLatin1String("Protection:"))) {
+        return {};
+    }
+    QString quality = keyword.section(QLatin1Char(':'), 1, 1);
+    const bool readsParity = quality.contains(kChosenParity);
+    const bool readsNumber = quality.contains(kChosenNumber);
+    if ((!readsParity && !readsNumber) || (readsParity && parity != QLatin1String("Odd") && parity != "Even") ||
+        (readsNumber && !number)) {
+        return {};
+    }
+    quality.replace(kChosenParity, QLatin1String("cmc") + parity);
+    if (number) {
+        quality.replace(kChosenNumber, QStringLiteral("cmcNE%1").arg(*number));
+    }
+    if (quality.contains(QLatin1String("Chosen")) ||
+        !ProtectionSpec::parse(QStringLiteral("Protection:") + quality).selector.isSupported()) {
+        return {};
+    }
+    // The trailing text describes the unresolved quality, so it is dropped.
+    return QStringLiteral("Protection:") + quality;
+}
+
+bool isOwnChosenValueProtection(const ScriptAbility &ability,
+                                const QString &keyword,
+                                const QMap<QString, QString> &svars)
+{
+    if (ability.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Self") ||
+        ability.has(QStringLiteral("Affected")) ||
+        resolveChosenValueProtection(keyword, QStringLiteral("Odd"), 0).isEmpty()) {
+        return false;
+    }
+    const auto chooses = [&svars](const char *api) {
+        const QString line = QStringLiteral("DB$ ") + QLatin1String(api);
+        return std::any_of(svars.cbegin(), svars.cend(),
+                           [&line](const QString &svar) { return svar.startsWith(line + QLatin1String(" |")); });
+    };
+    return (!keyword.contains(kChosenParity) || chooses("ChooseEvenOdd")) &&
+           (!keyword.contains(kChosenNumber) || chooses("ChooseNumber"));
+}
+
 QString playerProtectionKeyword(int playerId)
 {
     return QStringLiteral("Protection:Player.PlayerUID_%1:the chosen player").arg(playerId);
@@ -192,6 +240,10 @@ static bool isDamagePreventionSentence(const QString &keyword)
 
 bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
+    // A Saga that enters with it asks for the chapter (server_saga.cpp reads the grants as the Saga enters).
+    if (keyword == QLatin1String("Read ahead")) {
+        return true;
+    }
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
     // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual
@@ -386,6 +438,13 @@ SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
     return result;
 }
 
+bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword)
+{
+    const QString defined = ability.param(QStringLiteral("KeywordDefined")).trimmed();
+    return keyword == QLatin1String("Protection from EachCMCAmongDefined") && !defined.isEmpty() &&
+           ValidSelector::parse(defined).isSupported();
+}
+
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
@@ -421,6 +480,11 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           // TOP-CARD-GATE / SHARED-KEYWORDS: read below.
                                           "TopCardOfLibraryIs", "SharedKeywordsZone",
                                           "SharedRestrictions"}; // Goad$: GoadStatic's, SetColor$: ColorStatic's
+    // KEYWORD-DEFINED: `KeywordDefined$` is read only for the keyword it defines.
+    bool definedKeyword = false;
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        definedKeyword = definedKeyword || (battlefieldStatic && isDefinedManaValueProtection(ability, raw.trimmed()));
+    }
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
@@ -437,7 +501,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability) && !staticGrant && !typeRemoval && !allCreatureTypes &&
-            !marker && !loseAbilities) {
+            !marker && !loseAbilities &&
+            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) &&
+            !(param.first == QLatin1String("KeywordDefined") && definedKeyword)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
@@ -509,9 +575,11 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // from the granted keywords of the affected permanent.
         const bool readable =
             isDamagePreventionSentence(keyword) ||
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
-                                  isYourChosenNameProtection(ability, keyword) || isVariableWard(keyword, svars) ||
-                                  grantedCostKeywordReadable(keyword, svars));
+            battlefieldStatic &&
+                (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
+                 isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
+                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars) ||
+                 isDefinedManaValueProtection(ability, keyword));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
@@ -668,17 +736,20 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
         // GRAVE-HIDDEN-KW: a graveyard static may add a hidden keyword (`Pardic Firecat`), read into the card facts.
         allowed.insert(QStringLiteral("AddHiddenKeyword"));
     }
+    // A gate is read where the grant is collected. A graveyard grant's hidden keyword goes into the card facts
+    // without that read, so a gated line that adds one stays refused.
+    const bool gated = result.stack || (result.graveyard && !ability.has(QStringLiteral("AddHiddenKeyword")));
     for (const auto &param : ability.params) {
         // Secondary$ True only hides this line's text on a two-line card: it is not a rule.
         if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !(result.stack && StaticCondition::isGateKey(param.first, ability))) {
+            !(gated && StaticCondition::isGateKey(param.first, ability))) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
-    if (result.stack) {
+    if (result.stack || result.graveyard) {
         result.condition = StaticCondition::parse(ability);
         if (result.condition.conditional) {
             result.unsupported.append(result.condition.reasons);

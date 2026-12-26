@@ -81,9 +81,17 @@ struct RepeatEachPlan
     {
         Players,
         Opponents,
+        /// `RepeatPlayers$ You`: one pass, for the caster (a vote's per-player count read for just you).
+        You,
         /// `OppNonDefendingPlayer`: every opponent except the player the attacking creature is attacking (Myriad).
         /// The resolver knows the defending player from the trigger event; without one it refuses the loop.
         OpponentsExceptDefender,
+        /// `Player.Allies`: the caster's teammates. The engine has no teams (every player stands alone), so the loop
+        /// runs no pass.
+        Allies,
+        /// A player filter PlayerSpec reads (`playersForm`): `Opponent.LostLifeThisTurn`, `Player.NotedFor<name>`,
+        /// `Player.HasCardsInHand_Card_LTX`. The resolver names the players with definedresolver::resolvePlayers.
+        Spec,
     };
     /// A numeric parameter of a chain link whose value reads the iteration's player.
     struct Amount
@@ -117,6 +125,7 @@ struct RepeatEachPlan
     };
 
     Who who = Who::Players;
+    QString playersForm; ///< Who::Spec: the PlayerSpec form the resolver reads
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
     /// `DefinedCards$ Remembered.<type>`: the selector (`Card.<type>`) the remembered cards must match,

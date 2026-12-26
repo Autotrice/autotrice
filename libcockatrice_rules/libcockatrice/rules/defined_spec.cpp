@@ -295,6 +295,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Sacrificed;
     } else if (v == QLatin1String("Tapped")) {
         spec.kind = PaidTapped;
+    } else if (v == QLatin1String("Convoked")) {
+        spec.kind = Convoked;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
@@ -458,6 +460,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // shared resolver); another API stays manual.
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
+    if (kind == Convoked && api != QLatin1String("PutCounter")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only PutCounter reads the convoking creatures
+    }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
@@ -469,10 +474,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
     // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
     // the object refuses at resolve.
-    // TopOfLibrary is read by Play (the top card of the caster's library is cast); BottomOfLibrary by ChangeZone
-    // (the bottom card of the caster's library moves).
+    // TopOfLibrary is read by Play (the top card of the caster's library is cast) and Clone (the top card is copied);
+    // BottomOfLibrary by ChangeZone (the bottom card of the caster's library moves).
     if (kind == Unsupported || kind == ValidCards || kind == AllCards || kind == PlayerPart ||
-        (kind == TopOfLibrary && api != QLatin1String("Play")) ||
+        (kind == TopOfLibrary && api != QLatin1String("Play") && api != QLatin1String("Clone")) ||
         (kind == BottomOfLibrary && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }

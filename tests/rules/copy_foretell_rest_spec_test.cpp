@@ -18,7 +18,7 @@ bool supported(const char *ability, const char *extra = "")
 }
 } // namespace
 
-// W22-12: a Clone that lasts until end of turn is automated (it reverts at cleanup); other durations stay manual.
+// W22-12: a Clone that lasts until end of turn is automated (it reverts at cleanup).
 TEST(CopyForetellRestSpecTest, CloneUntilEndOfTurnIsSupported)
 {
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn"));
@@ -31,9 +31,11 @@ TEST(CopyForetellRestSpecTest, CloneWithoutDurationStaysPermanentAndSupported)
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ Permanent"));
 }
 
-TEST(CopyForetellRestSpecTest, LongerCloneDurationsStayManual)
+TEST(CopyForetellRestSpecTest, UnreadCloneDurationsStayManual)
 {
-    EXPECT_FALSE(supported("Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay"));
+    EXPECT_FALSE(supported("Clone | Choices$ Creature.Other | Duration$ UntilTargetedUntaps"));
+    // UntilHostLeavesPlay is supported since #3682: the copy is tied to its source.
+    EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay"));
     // Clone Duration$ UntilYourNextTurn is supported since J7 (#1550).
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilYourNextTurn"));
 }

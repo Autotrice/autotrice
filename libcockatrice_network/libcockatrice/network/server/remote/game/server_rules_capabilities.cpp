@@ -16,6 +16,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_automation.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -128,7 +129,11 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
-        entry->set_zone(ZoneNames::TABLE);
+        // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
+        const QString from = refusal.mana ? ability.param(QStringLiteral("ActivationZone")).trimmed() : QString();
+        entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
+                        : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                                             : ZoneNames::TABLE);
         entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);
@@ -297,9 +302,26 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     FaceVerdict combined;
     combined.status = Response_CardSupport::AUTOMATED;
     QSet<QString> seen;
+    // Keyword and note gaps lower an AUTOMATED face to PARTIAL here and only here: judge() and faceFullyAutomated
+    // feed SBA trust (ptUntrustedReason) and must stay as they are.
+    QList<rules::KeywordGap> allGaps;
+    bool judgeNotAutomated = false;
     for (int index : faces) {
         const rules::CardFace &face = script.faces[index];
-        const FaceVerdict v = judge(face);
+        FaceVerdict v = judge(face);
+        const rules::FaceSupport faceSupport = rules::checkSupport(face);
+        QList<rules::KeywordGap> gaps = rules::keywordGaps(face, faceSupport);
+        gaps += rules::knownProblemGaps(face, faceSupport);
+        judgeNotAutomated = judgeNotAutomated || v.status != Response_CardSupport::AUTOMATED;
+        if (!gaps.isEmpty()) {
+            if (v.status == Response_CardSupport::AUTOMATED) {
+                v.status = Response_CardSupport::PARTIAL;
+            }
+            for (const rules::KeywordGap &gap : gaps) {
+                v.reasons.append(gap.sentence);
+            }
+            allGaps += gaps;
+        }
         if (rank(v.status) > rank(combined.status)) {
             combined.status = v.status;
         }
@@ -371,7 +393,36 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                                           : QStringLiteral("all %1 abilities are automated").arg(combined.total);
             break;
         case Response_CardSupport::PARTIAL:
-            if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
+            if (!judgeNotAutomated && !allGaps.isEmpty()) {
+                // Every ability is automated; only keyword gaps and notes lowered the face.
+                QStringList byHand;
+                QStringList sentences;
+                QSet<QString> sentenceSeen;
+                for (const rules::KeywordGap &gap : allGaps) {
+                    if (gap.code == QLatin1String("manual:partly") || gap.code == QLatin1String("manual:note") ||
+                        gap.code == QLatin1String("manual:known") || gap.code == QLatin1String("manual:keyword")) {
+                        if (gap.code == QLatin1String("manual:keyword")) {
+                            if (!byHand.contains(gap.family)) {
+                                byHand.append(gap.family);
+                            }
+                        } else if (!sentenceSeen.contains(gap.sentence)) {
+                            sentenceSeen.insert(gap.sentence);
+                            sentences.append(gap.sentence);
+                        }
+                    } else if (!byHand.contains(gap.family)) {
+                        byHand.append(gap.family);
+                    }
+                }
+                QStringList parts;
+                parts.append(combined.total == 0
+                                 ? QStringLiteral("nothing else needs automating")
+                                 : QStringLiteral("all %1 abilities are automated").arg(combined.total));
+                if (!byHand.isEmpty()) {
+                    parts.append(QStringLiteral("play %1 by hand").arg(byHand.join(QStringLiteral(", "))));
+                }
+                parts += sentences;
+                summary = parts.join(QStringLiteral("; "));
+            } else if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
                 summary =
                     QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
                         .arg(combined.automated)

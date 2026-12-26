@@ -10,6 +10,7 @@
 
 #include <QMap>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -136,8 +137,9 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword);
  * play-permission reader's (PlayPermissionStatic); every other keyword (Embalm, a costed Flashback, bar the
  * GRANTED-INFO set), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
  *
- * STACK-GATE: a stack grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate StaticCondition reads; the
- * server measures it on every call (ContinuousWalk::gate), and a gate that fails grants nothing.
+ * STACK-GATE: a stack or graveyard grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate
+ * StaticCondition reads; the server measures it on every call (ContinuousWalk::gate), and a gate that fails grants
+ * nothing.
  *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
  * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
@@ -154,8 +156,8 @@ struct ZoneKeywordGrant
     /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
     /// `hasKeyword<text>` can match, and nothing else runs them.
     QStringList hiddenKeywords;
-    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
-    /// one.
+    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack or graveyard grant; not conditional
+    /// for a plain one.
     StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
 
@@ -163,8 +165,7 @@ struct ZoneKeywordGrant
     {
         return present && unsupported.isEmpty() && (!keywords.isEmpty() || !hiddenKeywords.isEmpty());
     }
-    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
-    /// refused.
+    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand grant stays refused.
     static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
@@ -211,6 +212,16 @@ bool isChosenPlayerProtection(const QString &keyword);
 /// for its controller. The same keyword on a permanent has no reader.
 bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword);
 
+/// `Protection:Card.cmcChosenEvenOdd,...[:text]` or `Protection:Card.cmcNEChosenNumber,...[:text]` on a permanent's own
+/// static, whose script makes that choice as it enters: grantedKeywordsOf puts the stored choice into the selector.
+bool isOwnChosenValueProtection(const ScriptAbility &ability,
+                                const QString &keyword,
+                                const QMap<QString, QString> &svars);
+
+/// @p keyword (see isOwnChosenValueProtection) with the permanent's choices put in: @p parity is "Odd", "Even" or
+/// empty. Empty when the choice it needs hasn't been made.
+QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number);
+
 /// Protection from the player with id @p playerId, as ProtectionSpec reads it.
 QString playerProtectionKeyword(int playerId);
 
@@ -223,6 +234,10 @@ bool isChosenTypeLandwalk(const QString &keyword);
 
 /// `Landwalk:YourBasic`: resolved to `Landwalk:<basic>` for each basic land type the grantor's controller controls.
 bool isYourBasicLandwalk(const QString &keyword);
+
+/// KEYWORD-DEFINED: whether @p keyword is `Protection from EachCMCAmongDefined` on a line whose `KeywordDefined$`
+/// selector is readable (Rebbec): the server grants protection from each mana value among the permanents it names.
+bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword);
 
 /// `Ward:<SVar>` where @p svars defines `<SVar>` as a measurable CountExpr.
 bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars, QString *varName = nullptr);

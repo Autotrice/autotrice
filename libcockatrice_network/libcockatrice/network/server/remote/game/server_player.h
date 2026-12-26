@@ -245,6 +245,8 @@ public:
     void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// `Command_ActivateAbility.ignore_effect`: pays a static's `IgnoreEffectCost$` (server_ignore_effect.cpp).
+    Response::ResponseCode payToIgnoreEffect(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
     /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
     Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);
@@ -341,6 +343,10 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// Whether the newest mana action came after number @p serial and Undo mana would take it back now.
+    [[nodiscard]] bool canUndoManaSince(int serial);
+    /// Whether a payment for the spell or ability @p spellId is in the mana history.
+    [[nodiscard]] bool hasPaymentFor(int spellId) const;
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;
@@ -402,6 +408,8 @@ public:
     Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
 
+    /// Records on the mana action whose waiting rider is @p tokenId whether that rider's question has been asked.
+    void markRiderAsked(int tokenId, bool asked);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
     Response::ResponseCode advanceResolve(Server_Card *card,
@@ -417,6 +425,10 @@ public:
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
+    bool castNumberUnanswered(const Server_Card *spell) const;
+    /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
+    bool openCastNumber(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
     Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);

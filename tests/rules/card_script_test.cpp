@@ -1418,9 +1418,19 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
         ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.owner.kind, PlayerSpec::Kind::TargetedPlayer);
-    // ValidTgts alone, with the tokens made for the caster, is still not read.
-    const TokenEffect stray =
+    // A players-only ValidTgts with no TokenOwner names the target as the owner ("target player creates a token").
+    const TokenEffect bare =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
+    EXPECT_TRUE(bare.unsupported.isEmpty());
+    EXPECT_EQ(bare.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // `TokenOwner$ Opponent` with a player target is the targeted opponent (Questing Phelddagrif).
+    const TokenEffect opp = TokenEffect::parse(
+        ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Opponent"));
+    EXPECT_TRUE(opp.unsupported.isEmpty());
+    EXPECT_EQ(opp.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // A card target that only the caster's token reads stays refused.
+    const TokenEffect stray =
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Creature | TokenScript$ c_1_1_spirit"));
     EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
@@ -2477,7 +2487,7 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     // Unsupported forms remain rejected.
     EXPECT_FALSE(
         HandSizeStatic::parse(
-            ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+            ScriptAbility::parse("Mode$ Continuous | Condition$ Bogus | Affected$ Opponent | SetMaxHandSize$ 4"))
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());

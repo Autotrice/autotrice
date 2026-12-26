@@ -84,7 +84,6 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                           "Protection:Creature.NotedType",
                           "Protection from cardColors",
                           "Protection from colorsYouCtrl",
-                          "Protection from NotCommanderColorID",
                           "Protection:Player.Opponent:opponents",
                           "Protection:Card.IsRingbearer:Ring-bearers",
                           "Landwalk:Land.nonBasic:Nonbasic land",
@@ -124,8 +123,9 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         EXPECT_EQ(s.vetoedByStatic, !readNow) << k;
     }
 
-    // Player-targeted protection static (e.g. Affected$ You,Creature.YouCtrl) stays refused.
-    EXPECT_TRUE(supportFor(QStringLiteral(
-                               "Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Protection:ChosenType"))
-                    .vetoedByStatic);
+    // Serra's Emissary: the player half reads the chosen type. It can't read a chosen colour, so that stays refused.
+    const QString mixed = QStringLiteral("Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ %1");
+    const FaceSupport chosenType = supportFor(mixed.arg(QStringLiteral("Protection:ChosenType")));
+    EXPECT_FALSE(chosenType.vetoedByStatic) << chosenType.vetoReasons.join(",").toStdString();
+    EXPECT_TRUE(supportFor(mixed.arg(QStringLiteral("Protection:Card.ChosenColor:chosenColor"))).vetoedByStatic);
 }

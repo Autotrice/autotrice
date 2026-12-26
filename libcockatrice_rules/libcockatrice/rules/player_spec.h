@@ -83,6 +83,11 @@ struct PlayerSpec
         /// `TriggeredTargets`: every player a DamageAll / DamageDoneOnce trigger's damage went to (the plural record
         /// list), e.g. Dig's "each of those opponents".
         TriggeredTargets,
+        /// `TriggeredOpponentVotedSame` / `TriggeredOpponentVotedDiff`: the trigger controller's opponents who voted
+        /// for a choice the controller also voted for (Same) or for none the controller voted for (Diff) in the vote a
+        /// Vote trigger is about. Several players (possibly none).
+        TriggeredOpponentVotedSame,
+        TriggeredOpponentVotedDiff,
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
@@ -113,6 +118,9 @@ struct PlayerSpec
         HighestLife,
         /// `Player.OpponentOf <player>`: every opponent of the player that form names (the resolver parses it).
         OpponentOf,
+        /// `Player.CardsInHandAtBeginningOfTurn` (negated: `!CardsInHandAtBeginningOfTurn`): the players who had a card
+        /// in hand (none, when negated) as this turn began, read from the turn history.
+        CardsInHandAtTurnStart,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
         /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
@@ -196,6 +204,11 @@ struct PlayerSpec
     /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
     /// matching permanents instead of the most. Every tied player is named.
     bool fewest = false;
+    /// MostCardsInHand: the `withFewerCardsInHandThanMost` spelling (`RepeatPlayers$ Player.HasCardsInHand_Card_LTX`
+    /// where X is the highest hand size): the players NOT tied for the most cards in hand.
+    bool belowMost = false;
+    /// HighestLife: the `withLowestLife` spelling, which names the players tied for the lowest life total instead.
+    bool lowestLife = false;
     /// LifeEquals: the life total compared with.
     int amount = -1;
     /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,

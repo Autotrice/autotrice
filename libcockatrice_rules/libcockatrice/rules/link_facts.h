@@ -44,15 +44,20 @@ enum Fact : quint32
     Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
     Game = 1u << 13,    ///< whether the game is over (a WinsGame); no condition reads it
     AllFacts = (1u << 14) - 1,
+    /// Card types and colours. Only a write: an effect the table can't narrow (it may turn a permanent into a copy,
+    /// animate it, change its face) sets it, and a read that tests types (Facts::types) is then disturbed. Outside
+    /// AllFacts, so a read of "everything" and the narrowed writes (Sacrifice, Mill ...) are as before.
+    Types = 1u << 14,
 };
 
 struct Facts
 {
     quint32 bits = 0;
     QStringList kinds; ///< counter kinds, for a read or write narrower than Counters
-    /// A read only: the selector tests card types or colours. Nothing writes this bit: an effect that alters types
-    /// writes everything. A static ability can tie types to state the table can't see (a counter count, a life
-    /// total), so the server, which sees the board, reads such a selector as reading everything when one is present.
+    /// A read only: the selector tests card types or colours. An effect that alters types writes the Types bit (the
+    /// fallback write of an effect the table doesn't know). A static ability can tie types to state the table can't see
+    /// (a counter count, a life total), so the server, which sees the board, reads such a selector as reading
+    /// everything when one is present.
     bool types = false;
 
     [[nodiscard]] bool isEmpty() const
@@ -82,6 +87,9 @@ struct Facts
 /// Whether something that reads @p reads is disturbed by something that writes @p writes.
 inline bool overlaps(const Facts &reads, const Facts &writes)
 {
+    if (reads.types && (writes.bits & Types) != 0) {
+        return true; // a type or colour test after an effect that may change them (Clone, Animate ...)
+    }
     if ((reads.bits & writes.bits & ~static_cast<quint32>(Counters)) != 0) {
         return true;
     }
@@ -424,6 +432,12 @@ struct Writes
             }
         } else {
             written = Facts::everything();
+            // Only an effect that can change what a permanent is: a copy, an animation, a type or colour change.
+            if (api == QLatin1String("Clone") || api == QLatin1String("Animate") ||
+                api == QLatin1String("AnimateAll") || api == QLatin1String("BecomesCreature") ||
+                api == QLatin1String("Morph") || api == QLatin1String("SetState")) {
+                written.bits |= Types;
+            }
             // A registered effect that says it leaves the battlefield alone doesn't change who is on it.
             const EffectCheck *registered = EffectRegistry::instance().find(api);
             if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&
@@ -497,6 +511,32 @@ struct Writes
                destination == QLatin1String("Graveyard") || destination == QLatin1String("Exile");
     }
 };
+
+/// #3576: @p link without the "you may" that was answered before its chain was planned, so its `ConditionCheckSVar$`
+/// can be read when the step is reached like that of a link nobody is asked about. A declined link is not in the chain
+/// at all. Unchanged when the link asks later on (a Sacrifice's own pick, a drawer's own "may") or has another gate.
+inline ScriptAbility withoutAnsweredMay(const ScriptAbility &link)
+{
+    if (!link.has(QStringLiteral("ConditionCheckSVar")) ||
+        (link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
+        return link;
+    }
+    const bool targetControllerDecides = dealDamageTargetControllerDecider(link);
+    ScriptAbility out = link;
+    out.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first.startsWith(QLatin1String("Condition")) && pair.first != QLatin1String("ConditionCheckSVar") &&
+            pair.first != QLatin1String("ConditionSVarCompare")) {
+            return link;
+        }
+        if ((pair.first == QLatin1String("Optional") && pair.second.trimmed() == QLatin1String("True")) ||
+            (pair.first == QLatin1String("OptionalDecider") && targetControllerDecides)) {
+            continue;
+        }
+        out.params.append(pair);
+    }
+    return out;
+}
 
 /// Whether the earlier links @p writes disturb what @p reads reads.
 inline bool conflicts(const Reads &reads, const Writes &writes)
@@ -589,9 +629,9 @@ inline bool selectorSurvivesMove(const QString &selector)
 /// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
-    static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
-                       "wasCastFromExile|Adamant)(\\b|[.])"));
+    static const QRegularExpression castFixed(QStringLiteral(
+        "^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|AnnouncedNumber|Foretold|"
+        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
@@ -625,6 +665,13 @@ inline bool svarReads(const QString &text, Reads &out)
     }
     out = Reads();
     if (castFixedCount(body)) {
+        return true;
+    }
+    // Dungeons completed only grow when a Venture resolves, which writes everything; no other link changes it. The
+    // read is the Game fact, which only a writer of everything (Venture, TakeInitiative, an unknown effect) or a
+    // WinsGame touches, so ordinary earlier links don't block it but those do.
+    if (body.startsWith(QLatin1String("DungeonsCompleted$"))) {
+        out.facts.bits = Game;
         return true;
     }
     if (body.startsWith(QLatin1String("Number$"))) {

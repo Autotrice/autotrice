@@ -125,6 +125,7 @@ struct TriggerSpec
         TurnBegin,         ///< a turn began (trigger_mode.cpp)
         Shuffled,          ///< a player shuffled their library (trigger_mode.cpp)
         DayTimeChanges,    ///< day became night or night became day (trigger_mode.cpp)
+        Vote,              ///< the players finished a vote; the offer records who voted with whom (trigger_mode.cpp)
         PhaseIn,           ///< a phased-out permanent phased in (server_phasing.cpp)
         PhaseOut,          ///< a permanent phased out (server_phasing.cpp)
         PhaseOutAll,       ///< one or more permanents phased out together, once per watcher (server_phasing.cpp)
@@ -327,11 +328,16 @@ struct TriggerSpec
         DefenderHasMostLife,
         /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
         /// opponent this declaration does not attack.
-        AttackerHasUnattackedOpponent
+        AttackerHasUnattackedOpponent,
+        /// `Player.IsRemembered+counters_<compare>_<type>` (an Effect's Always line): a player the Effect remembers
+        /// has that many `designationType` counters (designationCompare).
+        RememberedPlayerCounters
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
     QString designationType;
+    /// RememberedPlayerCounters: how many counters the remembered player must have.
+    ConditionCompare designationCompare;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
     /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
     bool revolt = false;
@@ -436,6 +442,9 @@ struct TriggerSpec
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
     bool needsCostFacts = false;
+    /// A spell's own cast trigger gated on `CheckSVar$ CastSA>Count$xPaid` ("if you do"): judged on the paid event
+    /// (needsCostFacts), offered only when the server recorded an X that passes, and the offer carries that X.
+    bool paidXGate = false;
     /// ChangesZone `ManaSpent$ <colour>` (CS3): the colour index (`WUBRG` = 0..4) of mana that must have been spent to
     /// cast the moved card; -1 when the trigger has none.
     int movedManaSpentColor = -1;

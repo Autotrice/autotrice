@@ -15,6 +15,7 @@
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
 #include "server_saga.h"
+#include "undo_entries.h"
 
 #include <QMap>
 #include <algorithm>
@@ -422,7 +423,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 }
                 // NAME-IN-EFFECT: an Animate's Name$ or a copy's NewName$ groups the permanent under that name (two
                 // legends that share only the new name clash); without one the face's name is the card's.
-                const QString effectName = serverrules::nameInEffect(card);
+                const QString effectName = serverrules::nameInEffect(library, card);
                 const QString name =
                     !effectName.isEmpty() ? effectName : (face->name.isEmpty() ? card->getName() : face->name);
                 if (!byName.contains(name)) {
@@ -617,7 +618,8 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
         }
     }
     if (faceReason.isEmpty()) {
-        const bool riotDone = card->getEtbReplacementApplied() && rules::EtbChooseSpec::parse(*face).isReadable();
+        const rules::EtbChooseSpec etbChoose = rules::EtbChooseSpec::parse(*face);
+        const bool riotDone = card->getEtbReplacementApplied() && etbChoose.isReadable();
         bool suspicious = false;
         for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
             if (etbCopyDone && it.key() == etbCopy.svar) {
@@ -625,6 +627,10 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
             }
             // RIOT: the haste branch (a permanent Animate granting only haste) the server applied on entering.
             if (riotDone && it.key() == QLatin1String("RiotHaste")) {
+                continue;
+            }
+            // A coin-flip form the server flipped for and applied as the card entered.
+            if (riotDone && etbChoose.coinFlip && etbChoose.branchSvars.contains(it.key())) {
                 continue;
             }
             suspicious = suspicious || mentionsUnmodelledPt(it.value());
@@ -963,6 +969,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                 : lethalController >= 0   ? lethalController
                                 : unbestowController >= 0 ? unbestowController
                                                           : cancelController;
+        // #2863: a state-based action belongs to the player whose command is open, not to whoever lost the permanent.
+        const undoentries::State &undo = game->undoState();
+        if (undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0) {
+            record.casterPlayerId = undo.outerActor;
+        }
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;

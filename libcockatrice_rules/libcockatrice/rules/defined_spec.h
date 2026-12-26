@@ -141,6 +141,9 @@ struct DefinedSpec
         /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
         /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
         PaidTapped,
+        /// `Convoked`: the creatures tapped to convoke the spell (Venerated Loxodon), as the objects they are. Only
+        /// PutCounter reads it.
+        Convoked,
         /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
         TriggeredCards,
         /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
@@ -375,6 +378,15 @@ inline QString playerCounterName(const QString &forgeType)
         return QStringLiteral("radiation"); // `CounterType$ RAD` is Forge's name for a rad counter
     }
     return {};
+}
+
+/// The one key a player counter called @p name is counted under, whether a script or the counter list names it:
+/// playerCounterName for the kinds the server knows (`RAD` and "Radiation" are both "radiation"), the lower-case name
+/// for any other counter. The boards the server fills and the counts that read them both use it.
+inline QString playerCounterKey(const QString &name)
+{
+    const QString known = playerCounterName(name);
+    return known.isEmpty() ? name.trimmed().toLower() : known;
 }
 
 /// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.

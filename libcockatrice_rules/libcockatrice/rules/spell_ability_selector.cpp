@@ -36,9 +36,9 @@ bool isCastModeProp(const QString &prop)
 /// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",       "Sneak",     "Miracle",
-                                        "Harmonize", "Madness",   "Mayhem",      "Flashback", "Buyback",
-                                        "Dash",      "Spectacle", "Web-slinging", "Warp"};
+    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",        "Sneak",       "Miracle",
+                                        "Harmonize", "Madness",   "Mayhem",       "Flashback",   "Buyback",
+                                        "Dash",      "Spectacle", "Web-slinging", "Freerunning", "Warp"};
     return modes.contains(mode);
 }
 
@@ -159,6 +159,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.morphUp = true;
                 } else if (p == QLatin1String("Foretelling")) {
                     term.foretell = true;
+                } else if (p == QLatin1String("Plotting")) {
+                    term.plotting = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -320,6 +322,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
                 result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
                                                                                                         : Match::No);
+            }
+            if (term.plotting) {
+                // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

@@ -48,6 +48,11 @@ struct CopySpec
         /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
         /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
         UntilFaceDown,
+        /// Clone `UntilUnattached`: the copy lasts while the ability's source (an Aura or Equipment) stays attached to
+        /// the permanent that became the copy; the server's sweep ends it (Server_Game::endSourceTempCopies).
+        UntilUnattached,
+        /// Clone `UntilHostLeavesPlay`: the copy lasts while the ability's source stays on the battlefield.
+        UntilHostLeavesPlay,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
@@ -138,8 +143,10 @@ struct CopySpec
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
-    QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
-    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
+    bool setsNoManaCost =
+        false;             ///< CopyPermanent `SetManaCost$ None`: "the token has no mana cost" (CR 707.9b, 702.128a)
+    QStringList setColors; ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors; ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -191,6 +198,13 @@ struct CopySpec
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
     /// battlefield)
     QString choiceZone;
+    /// Clone `CloneZone$ Battlefield`: only a permanent still on the battlefield becomes the copy; one that has left
+    /// is skipped and nothing is left to do by hand. Other zones stay manual.
+    bool cloneZoneBattlefield = false;
+    /// The `CloneZone$` form the server runs: `Defined$ Self` names the card copied and `CloneTarget$` names the
+    /// permanent that becomes it (`ParentTarget`, or the permanent a DamageDone trigger's damage went to), with no
+    /// target or `Choices$` pick of this link's own.
+    [[nodiscard]] bool clonesOntoNamedCard() const;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false;       ///< `Optional$ True`: "you may"
     /// Clone `ImprintRememberedNoCleanup$ True`: the card this copy was made from stays imprinted on the source, and
@@ -204,6 +218,12 @@ struct CopySpec
     /// the `SVar:<name>:<text>` lines of every `AddSVars$` name; the server adds the host's triggers that execute
     /// @ref grantedSelfSvar as `T:<text>` lines when it resolves (a host with none refuses).
     QString grantedSelfSvar;
+    /// CopyPermanent `DoesntHaveThisAbility$ True`: "except it doesn't have this ability". The SVar the line is stored
+    /// under; the server drops the host's trigger(s) and sub-ability links that run it from the copy's face.
+    QString withoutSelfSvar;
+    /// CopyPermanent `SetLoyalty$ N`: "its starting loyalty is N" (a planeswalker copy enters with N loyalty counters).
+    bool setsLoyalty = false;
+    int setLoyalty = 0;
     /// ETB Clone `AddSVars$ A,B`: the cloner's SVars the copy keeps so abilities it is given resolve. Only the
     /// ETBReplacement:Copy form fills it (EtbCopySpec::parse); a Clone ability line refuses AddSVars$.
     QStringList addSVars;

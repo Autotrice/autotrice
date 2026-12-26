@@ -171,7 +171,7 @@ public:
     static int idByName(const Server_Player *p, const QString &name)
     {
         for (const Server_Counter *counter : p->getCounters()) {
-            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
                 return counter->getId();
             }
         }
@@ -221,7 +221,7 @@ private:
             step.delta = change;
             undoSteps.append(step);
             if (Server_Game *game = p->getGame(); game && change < 0) {
-                game->notePlayerCountersRemoved(p->getPlayerId(), counter->getName().trimmed().toLower(), -change);
+                game->notePlayerCountersRemoved(p->getPlayerId(), rules::playerCounterKey(counter->getName()), -change);
             }
         }
     }
@@ -278,12 +278,21 @@ public:
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
     QString planPlayerRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        if (!ctx.targeted) {
+        const bool named = !link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("Defined"));
+        if (!named && !ctx.targeted) {
             return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
         }
         const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         QList<Server_Player *> who;
-        for (const EffectTarget &target : ctx.targets) {
+        if (named) {
+            // `Defined$ Opponent`: every opponent of the caster, resolved when the step runs.
+            if (const QString why = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, who);
+                !why.isEmpty()) {
+                return why;
+            }
+        }
+        for (const EffectTarget &target : named ? QList<EffectTarget>() : ctx.targets) {
             if (!target.player || target.card) {
                 return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
             }

@@ -55,6 +55,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeVoteDoneHandler());
     add(effecthandlers::makeChangeSpeedHandler());
     add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
@@ -96,6 +97,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
+    add(effecthandlers::makeControlPlayerHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());

@@ -225,6 +225,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::NonTargetedController;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
+    } else if (prop == QLatin1String("withLowestLife")) {
+        spec.kind = K::HighestLife; // the players tied for the least life: the same scan, read from the other end
+        spec.lowestLife = true;
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
         // `Player.Active` is Forge's short spelling of `Player.ActivePlayer` (Glyph of Reincarnation's `OwnedBy`).
         spec.kind = K::ActivePlayer;
@@ -272,6 +275,11 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     } else if (prop == QLatin1String("!IsRemembered")) {
         spec.kind = K::IsRemembered;
         spec.negated = true;
+    } else if (prop == QLatin1String("CardsInHandAtBeginningOfTurn")) {
+        spec.kind = K::CardsInHandAtTurnStart;
+    } else if (prop == QLatin1String("!CardsInHandAtBeginningOfTurn")) {
+        spec.kind = K::CardsInHandAtTurnStart;
+        spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
     } else if (prop == QLatin1String("TappedLandForManaThisTurn")) {
@@ -306,6 +314,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.selector = ValidSelector::parse(type);
     } else if (prop == QLatin1String("withMostCardsInHand")) {
         spec.kind = K::MostCardsInHand;
+    } else if (prop == QLatin1String("withFewerCardsInHandThanMost")) {
+        spec.kind = K::MostCardsInHand;
+        spec.belowMost = true;
     } else if (prop == QLatin1String("controlsEnchantment")) {
         // `Player.controlsEnchantment`: the player controls an Enchantment permanent.
         spec.kind = K::ControlsPermanent;
@@ -407,6 +418,8 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
         spec.fewest = parsed.fewest;
+        spec.belowMost = parsed.belowMost;
+        spec.lowestLife = parsed.lowestLife;
         spec.amount = parsed.amount;
         spec.countCompare = parsed.countCompare;
         spec.countAmount = parsed.countAmount;
@@ -539,6 +552,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TriggeredTargets")) {
         // The plural spelling: every damaged player of a batch trigger, not the one.
         spec.kind = K::TriggeredTargets;
+    } else if (f == QLatin1String("TriggeredOpponentVotedSame")) {
+        spec.kind = K::TriggeredOpponentVotedSame;
+    } else if (f == QLatin1String("TriggeredOpponentVotedDiff")) {
+        spec.kind = K::TriggeredOpponentVotedDiff;
     } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
                f == QLatin1String("TriggeredSourceSAController") ||
                f == QLatin1String("TriggeredSpellAbilityController")) {
@@ -623,7 +640,8 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
            kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
-           kind == Kind::TriggeredCauseController;
+           kind == Kind::TriggeredCauseController || kind == Kind::TriggeredOpponentVotedSame ||
+           kind == Kind::TriggeredOpponentVotedDiff;
 }
 
 bool PlayerSpec::namesOnePlayer() const
@@ -637,6 +655,8 @@ bool PlayerSpec::namesOnePlayer() const
         case Kind::Each:
         case Kind::Opponents:
         case Kind::OppNonTriggeredTarget:
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff:
             return false;
         default:
             return true;

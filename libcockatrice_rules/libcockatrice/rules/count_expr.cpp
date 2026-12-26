@@ -66,11 +66,13 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        Convoked,
         XColorPaid, ///< Count$xColorPaid <C>: the mana of colour C (`number`, index in `WUBRGC`) that paid for X
         CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
         TimesKicked,
         TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
+        AnnouncedNumber,   ///< Count$AnnouncedNumber.<i>: the i-th count announced while casting (`number`)
         TimesMutated,      ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
@@ -103,6 +105,7 @@ struct CountExpr::Node
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
+        TriggerVotedDiffCount,         ///< TriggeredPlayersOpponentVotedDiff$Amount (a Vote trigger)
         TriggerTargetPlayersCount,     ///< TriggeredPlayersTargets$Amount: the players a damage batch hit
         Compare,
         Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
@@ -134,6 +137,7 @@ struct CountExpr::Node
         HistorySearchedLibrary,     ///< Count$SearchedLibrary[.Opponent]: libraries searched this turn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
+        FinishedEndStepsThisTurn,   ///< Count$FinishedEndOfTurnsThisTurn: end steps finished this turn
         SourceRegeneratedThisTurn,  ///< Count$RegeneratedThisTurn: regenerations of the source card this turn
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
@@ -237,6 +241,7 @@ struct CountExpr::Node
     bool hand = false;    ///< `Valid...,Hand <selector>`: count the caster's own hand cards
     bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
     bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
+    bool sideboard = false; ///< `ValidSideboard`: count the controller's own sideboard cards
     bool oppHands = false;
     /// `ValidHand ...TargetedPlayer...`: count the targeted player's hand, which the board lists only when an
     /// earlier link of the resolve revealed it.
@@ -858,6 +863,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             !scan(board.ownedCommanders, true)) {
             return std::nullopt;
         }
+        if (node.sideboard && (!board.yourSideboard || !scan(*board.yourSideboard, true))) {
+            return std::nullopt; // the server didn't list the controller's sideboard
+        }
         if (node.command && !board.commandKnown) {
             return std::nullopt; // the server didn't list the command zones, so a count would be a guess
         }
@@ -1137,7 +1145,7 @@ std::optional<int> playerStat(const Node &node, const BoardView &board)
         } else if (node.listProp == QLatin1String("CardsInLibrary")) {
             value = player.library;
         } else {
-            value = player.counters.value(node.listProp.section(QLatin1Char('.'), 1).toLower(), 0);
+            value = player.counters.value(playerCounterKey(node.listProp.section(QLatin1Char('.'), 1)), 0);
         }
         if (!value) {
             return std::nullopt; // one unknown number makes the comparison unknown
@@ -1162,18 +1170,16 @@ std::optional<int> allPlayerCounters(const BoardView &board)
     if (board.playerStats.isEmpty()) {
         return std::nullopt;
     }
-    static const QSet<QString> known = {QStringLiteral("life"),   QStringLiteral("poison"),
-                                        QStringLiteral("energy"), QStringLiteral("experience"),
-                                        QStringLiteral("ticket"), QStringLiteral("rad")};
     int total = 0;
     for (const PlayerStats &player : board.playerStats) {
         for (auto it = player.counters.cbegin(); it != player.counters.cend(); ++it) {
-            if (!known.contains(it.key())) {
+            if (it.key() == QLatin1String("life")) {
+                continue;
+            }
+            if (playerCounterName(it.key()).isEmpty()) {
                 return std::nullopt;
             }
-            if (it.key() != QLatin1String("life")) {
-                total += it.value();
-            }
+            total += it.value();
         }
     }
     return total;
@@ -1488,7 +1494,7 @@ std::optional<int> playerNumber(const PlayerStats &player, const QString &prop, 
         return player.you ? board.yourRingLevel : std::nullopt;
     }
     if (prop.startsWith(QLatin1String("Counters."))) {
-        return player.counters.value(prop.mid(9), 0);
+        return player.counters.value(playerCounterKey(prop.mid(9)), 0);
     }
     return std::nullopt;
 }
@@ -1582,24 +1588,29 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
         if (!board.turnHistory) {
             return std::nullopt;
         }
+        // "Being attacked": the attackers of the combat going on, not of an earlier one this turn.
         for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId == id) {
+            if (attacker.combat == board.turnHistory->combatsBegun && attacker.defenderId == id) {
                 return true;
             }
         }
         return false;
     }
     if (test == QLatin1String("wasDealtCombatDamageThisTurnBy")) {
-        if (!board.turnHistory || !board.sourceKey || board.turnHistory->attackersTruncated) {
+        if (!board.turnHistory || !board.sourceKey || board.turnHistory->damageTruncated) {
             return std::nullopt;
         }
+        // Each source counts once, however often it hit.
         int hits = 0;
-        for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId != id) {
+        QSet<QPair<quintptr, int>> seen;
+        for (const TurnDamageEvent &damage : board.turnHistory->damageEvents) {
+            if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != id ||
+                seen.contains(damage.source)) {
                 continue;
             }
-            CardFacts facts = attacker.facts;
-            facts.isSource = attacker.card == *board.sourceKey;
+            seen.insert(damage.source);
+            CardFacts facts = damage.sourceFacts;
+            facts.isSource = damage.source == *board.sourceKey;
             const Match m = node.selector.matches(facts);
             if (m == Match::Unknown) {
                 return std::nullopt;
@@ -1983,8 +1994,12 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
     if (prop == QLatin1String("Graveyard")) {
         return view->graveyard;
     }
+    if (prop == QLatin1String("SpellsCastThisTurn")) {
+        // The spells that player cast this turn, the one being cast included (Rug of Smothering).
+        return playerHistoryStat(prop, view->id, board);
+    }
     if (prop.startsWith(QLatin1String("Counters."))) {
-        return view->counters.value(prop.mid(9), 0);
+        return view->counters.value(playerCounterKey(prop.mid(9)), 0);
     }
     return std::nullopt;
 }
@@ -2186,6 +2201,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = countDevotion(node, board);
             break;
         case Node::Hand: {
+            if (node.listName == QLatin1String("RememberedCards")) {
+                if (!board.rememberedPlayerIds || !board.rememberedHandOwnerIds) {
+                    break; // not named: the amount stays manual
+                }
+                int total = 0;
+                for (int id : *board.rememberedHandOwnerIds) {
+                    total += board.rememberedPlayerIds->contains(id) ? 1 : 0;
+                }
+                value = total;
+                break;
+            }
             if (node.listName == QLatin1String("Remembered")) {
                 // `ValidHand Card.OwnedBy Player.IsRemembered`: the hand sizes of the players an earlier link
                 // remembered, when the server named them and their numbers.
@@ -2643,7 +2669,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TargetHand:
             if (node.listProp.startsWith(QLatin1String("Counters."))) {
-                value = board.targetPlayerCounters.value(node.listProp.mid(9).toLower(), 0);
+                value = board.targetPlayerCounters.value(playerCounterKey(node.listProp.mid(9)), 0);
             } else if (node.listProp == QLatin1String("CommanderCasts")) {
                 value = board.targetPlayerCommanderCasts;
             } else {
@@ -2662,7 +2688,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.targetedControllerHand;
             } else if (node.listProp.startsWith(QLatin1String("Counters."))) {
                 // `TargetedController$Counters.Poison`: a counter kind the player doesn't have is 0.
-                value = board.targetedControllerCounters.value(node.listProp.mid(9).toLower(), 0);
+                value = board.targetedControllerCounters.value(playerCounterKey(node.listProp.mid(9)), 0);
             } else if (node.listProp == QLatin1String("Speed")) {
                 value = board.targetedControllerSpeed;
             } else if (node.listProp == QLatin1String("LandsInGraveyard")) {
@@ -2908,6 +2934,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     }
                 }
                 value = board.turnHistory->attackersTruncated ? std::nullopt : std::optional<int>(total);
+            }
+            break;
+        case Node::FinishedEndStepsThisTurn:
+            if (board.turnHistory) {
+                value = board.turnHistory->endStepsFinished;
             }
             break;
         case Node::SourceRegeneratedThisTurn:
@@ -3172,7 +3203,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistorySacrificed:
             if (board.turnHistory) {
-                value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+                value =
+                    board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope, board.sourceKey);
             }
             break;
         case Node::HistorySacrificedTypes:
@@ -3255,6 +3287,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::Convoked:
+            value = board.convoked;
+            break;
         case Node::CostCountersRemoved:
             value = board.costCountersRemoved;
             break;
@@ -3266,6 +3301,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TimesCostRepeated:
             value = board.timesCostRepeated;
+            break;
+        case Node::AnnouncedNumber:
+            if (node.number >= 0 && node.number < board.announcedCounts.size()) {
+                value = board.announcedCounts.at(node.number);
+            }
             break;
         case Node::TimesMutated:
             value = board.timesMutated;
@@ -3420,6 +3460,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
             break;
+        case Node::TriggerVotedDiffCount:
+            value = board.triggerVotedDiffCount;
+            break;
         case Node::TriggerTargetPlayersCount:
             value = board.triggerTargetPlayersCount;
             break;
@@ -3554,6 +3597,26 @@ bool selectorLimitedToCaster(const QString &arg)
         const QStringList parts = alternative.split(props, Qt::SkipEmptyParts);
         if (!parts.contains(QLatin1String("YouOwn")) && !parts.contains(QLatin1String("YouCtrl"))) {
             return false;
+        }
+    }
+    return !selector.isEmpty();
+}
+
+/// A selector the controller's own sideboard answers: every alternative narrows its cards only by name (`named...`)
+/// or `YouOwn`.
+bool selectorNamesOwnSideboard(const QString &arg)
+{
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression props{QStringLiteral("[.+]")};
+    for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = alternative.split(props, Qt::SkipEmptyParts).mid(1);
+        if (parts.isEmpty()) {
+            return false;
+        }
+        for (const QString &part : parts) {
+            if (part != QLatin1String("YouOwn") && !part.startsWith(QLatin1String("named"))) {
+                return false;
+            }
         }
     }
     return !selector.isEmpty();
@@ -4284,6 +4347,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Number;
         return node;
     }
+    if (head == QLatin1String("Convoked$Amount")) {
+        node->kind = Node::Convoked;
+        return node;
+    }
     if (head == QLatin1String("Targeted$CardPower")) {
         node->kind = Node::TargetPower;
         return node;
@@ -4652,6 +4719,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
+    if (head == QLatin1String("TriggeredPlayersOpponentVotedDiff$Amount")) {
+        // The opponents who voted for no choice the trigger's controller voted for (Erestor of the Council's X).
+        node->kind = Node::TriggerVotedDiffCount;
+        return node;
+    }
     if (head == QLatin1String("TriggeredPlayersTargets$Amount")) {
         // The distinct players a DamageAll / DamageDoneOnce trigger's damage went to (Hordewing Skaab's draw cost).
         node->kind = Node::TriggerTargetPlayersCount;
@@ -5016,13 +5088,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `...$OptionalGenericCostPaid.0.1`). The operand is the same count, evaluated with the cast spell's facts.
     if (head.startsWith(QLatin1String("CastSA>"))) {
         const QString inner = head.mid(7).trimmed();
-        if (inner == QLatin1String("Count$xPaid")) {
-            // #2307: the only card that reads it (Plumb the Forbidden) pays its X as `Sac<X/Creature>`, which the
-            // server never records, and no trigger-gate board fills the cast spell's X. Read as unknown, the gate
-            // failed open and offered the copy trigger when X was 0, so it stays manual.
-            reasons.append(QStringLiteral("count:CastSA>xPaid"));
-            return nullptr;
-        }
         if (inner.startsWith(QLatin1String("Count$"))) {
             return parseHead(inner, svars, depth, reasons);
         }
@@ -5234,6 +5299,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("TimesCostRepeated") && arg.isEmpty()) {
         node->kind = Node::TimesCostRepeated;
         return node;
+    }
+    if (keyword.startsWith(QLatin1String("AnnouncedNumber.")) && arg.isEmpty()) {
+        bool ok = false;
+        node->kind = Node::AnnouncedNumber;
+        node->number = keyword.mid(16).toInt(&ok);
+        if (ok && node->number >= 0) {
+            return node;
+        }
+        reasons.append(QStringLiteral("count:AnnouncedNumber"));
+        return nullptr;
     }
     if (keyword == QLatin1String("TimesMutated") && arg.isEmpty()) {
         node->kind = Node::TimesMutated;
@@ -5465,7 +5540,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::HistoryRemovedCounters;
-        node->listProp = parts.at(0).toUpper();
+        node->listProp = playerCounterKey(parts.at(0)).toUpper();
         node->listName = parts.at(1);
         return node;
     }
@@ -5713,6 +5788,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("CardNumAttacksThisTurn") && arg.isEmpty()) {
         // A per-affected-card amount (AffectedX): how often this card attacked this turn.
         node->kind = Node::SourceAttacksThisTurn;
+        return node;
+    }
+    if (keyword == QLatin1String("FinishedEndOfTurnsThisTurn") && arg.isEmpty()) {
+        // End steps already finished this turn (Y'shtola Rhul: "if it's the first end step of the turn").
+        node->kind = Node::FinishedEndStepsThisTurn;
         return node;
     }
     if (keyword == QLatin1String("RegeneratedThisTurn") && arg.isEmpty()) {
@@ -6186,6 +6266,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listName = QStringLiteral("Remembered");
             return node;
         }
+        // T8-610: the cards the remembered player(s) revealed from their hand (Kamahl's Summons): remembered cards
+        // only, so nothing hidden is read.
+        if (arg == QLatin1String("Card.IsRemembered+RememberedPlayerCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("RememberedCards");
+            node->readsRemembered = true;
+            return node;
+        }
         // A whole hand the server names by a player form: only its size is public, so no filter may look inside it.
         if (arg == QLatin1String("Card.RememberedPlayerCtrl")) {
             node->kind = Node::Hand;
@@ -6247,6 +6335,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool handZone = false;
     bool libraryZone = false;
     bool commandZone = false;
+    bool sideboardZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
     bool allZones = false;
@@ -6276,6 +6365,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             libraryZone = true;
         } else if (zone == QLatin1String("Command")) {
             commandZone = true;
+        } else if (zone == QLatin1String("Sideboard")) {
+            sideboardZone = true;
         } else if (zone == QLatin1String("All")) {
             // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
             // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
@@ -6283,7 +6374,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             allZones = true;
             battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
-            zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
+            zonesKnown = false; // a zone the board does not carry (SchemeDeck, ...)
         }
     }
     // GREATEST: a `$Greatest<stat>` suffix is read below; the hand/library guard judges the selector alone.
@@ -6296,7 +6387,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
     // manual (#1909).
-    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector))) {
+    // Only the controller's own sideboard is listed (another player's is hidden and not "yours"), so it is counted
+    // alone and only by name or ownership.
+    const bool otherZones =
+        battlefieldZone || graveyardZone || exileZone || stackZone || handZone || libraryZone || commandZone;
+    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector)) ||
+        (sideboardZone && (otherZones || !selectorNamesOwnSideboard(guardSelector)))) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
@@ -6311,8 +6407,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
         }
     }
-    const bool plain =
-        battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone;
+    const bool plain = battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone &&
+                       !commandZone && !sideboardZone;
     const bool grave = graveyardZone && !battlefieldZone;
     node->kind = Node::Cards;
     node->battlefield = battlefieldZone;
@@ -6322,6 +6418,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->hand = handZone;
     node->library = libraryZone;
     node->command = commandZone;
+    node->sideboard = sideboardZone;
     node->selfOnly = selfOnly;
     // COMMANDERS-ONLY: a selector limited to commanders you own is answered by the commanders list the static board
     // carries from every zone, so an unlisted hand or library is not a reason to stay unknown.
@@ -6592,6 +6689,12 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
         node.listProp = stats.value(prop);
         return true;
     }
+    if (!playerOnly && prop == QLatin1String("SpellsCastThisTurn")) {
+        node.kind = Node::TriggeredPlayerProp;
+        node.listName = object;
+        node.listProp = prop;
+        return true;
+    }
     if (!playerOnly && prop == QLatin1String("OpponentsAttackedThisTurn")) {
         node.kind = Node::TriggeredPlayerProp;
         node.listName = object;
@@ -6709,6 +6812,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerCountMax$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersOpponentVotedDiff$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
         trimmed.startsWith(QLatin1String("TriggeredExploited$")) ||
@@ -6846,6 +6950,10 @@ bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
 }
+bool nodeUsesTriggerVotedDiffCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerVotedDiffCount; });
+}
 bool nodeUsesTriggerTargetPlayersCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerTargetPlayersCount; });
@@ -6971,6 +7079,10 @@ bool CountExpr::usesTriggerOpponentsAttackedCount() const
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
 }
 
+bool CountExpr::usesTriggerVotedDiffCount() const
+{
+    return root && nodeUsesTriggerVotedDiffCount(*root);
+}
 bool CountExpr::usesTriggerTargetPlayersCount() const
 {
     return root && nodeUsesTriggerTargetPlayersCount(*root);

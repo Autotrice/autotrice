@@ -1,5 +1,5 @@
 # Single-file movecard tests linked into grouped executables (movecard_suite_0..7).
-# Keep test-list.cmake untouched; new tests added there build standalone with zero merge conflicts.
+# Leave this list alone for new tests: a new *_test.cpp builds standalone with no list edit (see CMakeLists.txt).
 set(MOVECARD_GROUPED_TESTS
     activation_once_boast_test
     activation_word_gate_test
@@ -168,7 +168,9 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
+    t8_dice_cost_roll_x_p2_test
     duration_order_test
     durations_pump_test
     earthbend_permanent_creature_test
@@ -316,6 +318,7 @@ set(MOVECARD_GROUPED_TESTS
     recruit_test
     reducecost_amount_test
     reducecost_relative_test
+    t8_506_effects_that_last_while_the_source_stays_test
     t8_593_remembered_and_noted_objects_test
     regenerate_test
     registered_condition_svar_test
@@ -370,16 +373,20 @@ set(MOVECARD_GROUPED_TESTS
     suspend_prereq_test
     suspend_test
     t8_779_changezone_allowlist_singletons_test
+    t8_839_trigger_valid_source_and_target_filters_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    t8_741_sel_cardfacts_predicates_test
     train_t8_712_cost_evidence_forage_test
     train_t8_758_animate_keys_test
+    t8_748_count_expr_set_forms_server_test
     t8_776_changezone_foretold_test
     train_t8_783_bid_life_test
+    train_t8_795_player_keyword_grants_test
     twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test
@@ -433,6 +440,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_undo_redo_test
     zero_amount_looks_test
     t8_672_replicating_terror_test
+    t8_677_coin_and_dice_effects_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test
@@ -618,4 +626,5 @@ set(MOVECARD_GROUPED_TESTS
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test
+    t8_841_static_cant_and_must_modes_test
 )

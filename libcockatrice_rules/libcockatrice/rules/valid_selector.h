@@ -271,6 +271,9 @@ struct CardFacts
     /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
     bool blockedThisTurnKnown = false;
+    /// `turnedFaceUpThisTurn`: the card was turned face up this turn, from the turn history's record.
+    bool turnedFaceUpKnown = false;
+    bool turnedFaceUp = false;
     bool blockedThisTurn = false;
     /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
     /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.
@@ -498,6 +501,10 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// KW-HAUNT `HauntedBy`: the card is haunted by the selector's source (an exiled card linked to it). Known only
+    /// where the server reads the haunt links for a trigger of the haunting card; elsewhere unanswerable.
+    bool hauntedBySourceKnown = false;
+    bool hauntedBySource = false;
     /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
     /// unless the server filled it from its per-card exiler record.
     bool exiledByYouKnown = false;
@@ -544,6 +551,13 @@ struct CardFacts
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
@@ -892,6 +906,10 @@ struct CardFacts
     /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
     /// board was read.
     BoardSummary boardSummary;
+    /// MostProminentCreatureTypeInLibrary: the creature subtypes tied for the most creature cards in the library being
+    /// searched, filled by the effect that searches it. Unknown (known false) anywhere else.
+    bool libraryCreatureTypesKnown = false;
+    QStringList libraryProminentCreatureTypes;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
@@ -1049,6 +1067,12 @@ public:
     [[nodiscard]] bool readsDamagedBy() const
     {
         return source.contains(QLatin1String("DamagedBy"));
+    }
+    /// KW-HAUNT: the selector reads the haunt link (`HauntedBy`), so the caller has to fill
+    /// CardFacts::hauntedBySource (the trigger offer reads the game's haunt links) before matching.
+    [[nodiscard]] bool readsHauntedBy() const
+    {
+        return source.contains(QLatin1String("HauntedBy"));
     }
     /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
     /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.

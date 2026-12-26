@@ -710,6 +710,12 @@ bool defenderMatches(Context &ctx,
         if (attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0) {
             return true;
         }
+        if ((restriction.defenderMask & R::CardOwner) != 0 && source) {
+            const int ownerId = source->getOwnerPlayerId() >= 0 ? source->getOwnerPlayerId() : controllerId;
+            if (attack.defenderPlayerId == ownerId) {
+                return true;
+            }
+        }
         if (!effect) {
             return false;
         }
@@ -1816,6 +1822,10 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         }
                     }
                     if (restriction.defenderMask == R::OtherPlayer && ability.has(QStringLiteral("Secondary"))) {
+                        continue;
+                    }
+                    // "attack you if able" asks nothing of your own creatures (Taunt aimed at yourself).
+                    if (restriction.defenderMask == R::ControllerPlayer && controllerId == activePlayer) {
                         continue;
                     }
                     for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {

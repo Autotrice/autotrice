@@ -14,7 +14,9 @@
 // EachVote$ True (council's dilemma, secret council) runs a choice once for each vote cast for it, with that vote's
 // voter as the remembered player (Forge's VoteEffect): the passes go in Choices$ order, each choice's votes in voting
 // order, and the caller plans each pass the way it plans a RepeatEach iteration over that one player.
-// VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
+// CONTROL-VOTE: an active `ControlVote$ True` effect makes its controller answer every voter's prompt
+// (voteResponderId). VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's
+// branches.
 //
 // CARD-VOTE: with `VoteCard$` the vote is over cards instead of Choices$ SVars: each voter picks one card from the
 // ValidSelector pool, judged as the effect's controller sees it ("you" is the controller, CR 701.38), the cards with
@@ -26,6 +28,9 @@
 // assigned to it, in turn order, with that player remembered (the same pass a vote's EachVote plans). No votes are
 // counted and nothing is stored: planning again reads the same answers.
 
+#include "../../server.h"
+#include "../../server_room.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
@@ -36,8 +41,10 @@
 #include <QString>
 #include <QStringList>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/repeat_each.h>
 
 namespace voteexpand
@@ -72,6 +79,42 @@ inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Serv
         voters.append(seated.at((start + i) % seated.size()));
     }
     return voters;
+}
+
+/// CONTROL-VOTE: who answers @p voter's vote prompt. Normally the voter; while an active Effect carries a
+/// `ControlVote$ True` static ("you choose how each player votes", Illusion of Choice) it is that effect's controller
+/// (the "you" of its `Affected$ You`). The voter still votes: only the answer comes from someone else.
+inline int voteResponderId(const Server_Player *caster, const Server_Player *voter)
+{
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    const Server_Room *room = game ? game->getRoom() : nullptr;
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        // The most recently resolved one (greatest timestamp) takes the votes; list order can't say (undo re-appends).
+        const serverrules::EffectStaticSource *best = nullptr;
+        const auto sources = serverrules::effectStaticSources(game, *library);
+        for (const serverrules::EffectStaticSource &source : sources) {
+            if (source.controller &&
+                source.ability.param(QStringLiteral("ControlVote")).trimmed() == QLatin1String("True") &&
+                source.ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                (!best || source.timestamp >= best->timestamp)) {
+                best = &source;
+            }
+        }
+        if (best) {
+            return best->controller->getPlayerId();
+        }
+    }
+    return voter->getPlayerId();
+}
+
+/// Names the voter in the prompt when someone else answers for them (ControlVote$), so the prompts can be told apart.
+inline QString voteVoterPrefix(int responderId, const Server_Player *voter)
+{
+    if (!voter || responderId == voter->getPlayerId()) {
+        return {};
+    }
+    return QStringLiteral("%1's vote: ").arg(QString::fromStdString(voter->getUserInfo()->name()));
 }
 
 /// The voters of a vote: every player from @p caster in turn order, narrowed by `Defined$` (Player: everyone,
@@ -137,6 +180,22 @@ inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
         }
     }
     return link;
+}
+
+/// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
+/// @p keys are parallel, in voting order) for Mode$ Vote triggers. A vote nobody cast a vote in plans none.
+inline void spliceVoteDone(const QList<int> &voters,
+                           const QStringList &keys,
+                           const std::function<void(const rules::ScriptAbility &)> &spliceLink)
+{
+    if (voters.isEmpty() || voters.size() != keys.size()) {
+        return;
+    }
+    QStringList parts;
+    for (int i = 0; i < voters.size(); ++i) {
+        parts.append(QStringLiteral("%1=%2").arg(voters.at(i)).arg(keys.at(i)));
+    }
+    spliceLink(rules::ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteResults$ %1").arg(parts.join(','))));
 }
 
 /// The RepeatEach a choice of an EachVote$ vote is planned as, once per vote: over the voter, who is the remembered
@@ -260,12 +319,15 @@ bool splice(const rules::ScriptAbility &link,
     }
     QList<int> votes(options.size(), 0);
     QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
-    QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
+    QStringList cast;      // "<player>: <choice>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
+    QStringList castKeys;
     for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
-        spec.responderId = voter->getPlayerId();
-        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
+        spec.responderId = voteResponderId(caster, voter);
+        spec.text =
+            voteVoterPrefix(spec.responderId, voter) + (message.isEmpty() ? QStringLiteral("Vote for one") : message);
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
@@ -277,6 +339,8 @@ bool splice(const rules::ScriptAbility &link,
             if (options.at(i).key == keys.value(0)) {
                 ++votes[i];
                 votersOf[i].append(voter);
+                castVoters.append(voter->getPlayerId());
+                castKeys.append(options.at(i).key);
                 cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                          options.at(i).label));
             }
@@ -327,6 +391,9 @@ bool splice(const rules::ScriptAbility &link,
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
+    }
     return true;
 }
 
@@ -359,7 +426,9 @@ bool cardVote(const rules::ScriptAbility &link,
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QList<Server_Card *> voted; // the cards that got a vote, in the order they were first voted for
     QHash<Server_Card *, int> votes;
-    QStringList cast; // "<player>: <card>", in voting order, shown to the later voters (open voting)
+    QStringList cast;      // "<player>: <card>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order (VOTE-DONE)
+    QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
         QList<Server_Card *> pool;
         if (!poolOf(voter, link, pool, refusal)) {
@@ -387,8 +456,9 @@ bool cardVote(const rules::ScriptAbility &link,
         }
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
-        spec.responderId = voter->getPlayerId();
-        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
+        spec.responderId = voteResponderId(caster, voter);
+        spec.text =
+            voteVoterPrefix(spec.responderId, voter) + (message.isEmpty() ? QStringLiteral("Vote for one") : message);
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
@@ -407,6 +477,8 @@ bool cardVote(const rules::ScriptAbility &link,
             voted.append(picked);
         }
         ++votes[picked];
+        castVoters.append(voter->getPlayerId());
+        castKeys.append(keys.value(0));
         cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                  effecthandlers::nameOf(picked)));
     }
@@ -433,6 +505,92 @@ bool cardVote(const rules::ScriptAbility &link,
     const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
+    }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
+    }
+    return true;
+}
+
+/// VOTE-PLAYER: a `VotePlayer$` vote. Each voter picks one player from @p players (`Player`: any player, `Other`:
+/// any player but the voter) through @p ask, in voting order. The vote's result record, how many votes each player got
+/// (player id -> count), goes to @p remember, which a RepeatEach over players with `AmountFromVotes$` reads as
+/// `Votes`; then the vote's `VoteSubAbility$` is spliced in. A voter with nobody to vote for casts no vote. Returns
+/// false (doing nothing) for any other link.
+template <typename Ask, typename Splice, typename Remember>
+bool playerVote(const rules::ScriptAbility &link,
+                const rules::CardFace &face,
+                Server_Player *caster,
+                const QList<Server_Player *> &players,
+                Ask &&ask,
+                Splice &&spliceLink,
+                Remember &&remember,
+                bool &halted,
+                QString &refusal)
+{
+    if (link.api != QLatin1String("Vote") || !link.has(QStringLiteral("VotePlayer"))) {
+        return false;
+    }
+    QList<Server_Player *> voters;
+    if (!voteVoters(link, face, caster, players, voters, halted, refusal)) {
+        return true;
+    }
+    const bool others = link.param(QStringLiteral("VotePlayer")).trimmed() == QLatin1String("Other");
+    const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
+    const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
+    QHash<int, int> votes;
+    QStringList cast;      // "<voter>: <player>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which player id, in voting order (VOTE-DONE)
+    QStringList castKeys;
+    for (Server_Player *voter : std::as_const(voters)) {
+        QList<PromptOption> options;
+        QHash<QString, Server_Player *> byKey;
+        for (Server_Player *each : players) {
+            if (others && each == voter) {
+                continue;
+            }
+            PromptOption option;
+            option.key = QStringLiteral("p%1").arg(each->getPlayerId());
+            option.label = QString::fromStdString(each->getUserInfo()->name());
+            option.playerId = each->getPlayerId();
+            options.append(option);
+            byKey.insert(option.key, each);
+        }
+        if (options.isEmpty()) {
+            continue; // nobody this player may vote for
+        }
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = voteResponderId(caster, voter);
+        spec.text = voteVoterPrefix(spec.responderId, voter) +
+                    (message.isEmpty() ? QStringLiteral("Vote for a player") : message);
+        if (!secret && !cast.isEmpty()) {
+            spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
+        }
+        spec.options = options;
+        QStringList keys;
+        if (!ask(spec, keys)) {
+            return true;
+        }
+        Server_Player *picked = byKey.value(keys.value(0), nullptr);
+        if (!picked) {
+            halted = true;
+            refusal = QStringLiteral("that vote can't be read; resolve it by hand");
+            return true;
+        }
+        ++votes[picked->getPlayerId()];
+        castVoters.append(voter->getPlayerId());
+        castKeys.append(keys.value(0));
+        cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
+                                                 QString::fromStdString(picked->getUserInfo()->name())));
+    }
+    remember(votes);
+    const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
+    if (!sub.isEmpty()) {
+        spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
+    }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
     }
     return true;
 }

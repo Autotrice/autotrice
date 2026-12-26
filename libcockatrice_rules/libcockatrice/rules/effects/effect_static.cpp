@@ -12,6 +12,7 @@
 
 #include "../ability_facts.h"
 #include "../ability_grant.h"
+#include "../alt_cast_spec.h"
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cant_action_static.h"
@@ -20,6 +21,7 @@
 #include "../cant_target.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
+#include "../control_static.h"
 #include "../cost_modifier.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
@@ -194,6 +196,8 @@ bool delayedOnlyKey(const QString &key)
                                        "ConditionPresent",
                                        "ConditionCompare",
                                        "ConditionZone",
+                                       "ConditionCheckSVar",
+                                       "ConditionSVarCompare",
                                        "Cost",
                                        "SubAbility",
                                        "SpellDescription",
@@ -327,6 +331,21 @@ bool stripHeldSets(QString &value, bool &remembered, bool &imprinted)
     return true;
 }
 
+/// t8-459: drops @p prop from a one-alternative selector @p value. False (value untouched) when it isn't there.
+bool stripProperty(QString &value, const QString &prop)
+{
+    const int dot = value.indexOf(QLatin1Char('.'));
+    if (dot <= 0 || value.contains(QLatin1Char(','))) {
+        return false;
+    }
+    QStringList props = value.mid(dot + 1).split(QLatin1Char('+'));
+    if (props.removeAll(prop) == 0) {
+        return false;
+    }
+    value = props.isEmpty() ? value.left(dot) : value.left(dot + 1) + props.join(QLatin1Char('+'));
+    return true;
+}
+
 /// EFFECT-REMEMBERED: whether @p value reads the remembered set only as the `IsRemembered` card property.
 bool onlyIsRemembered(const QString &value, const QString &word = QStringLiteral("Remembered"))
 {
@@ -383,6 +402,31 @@ bool chainReadsRememberedPlayer(const ScriptAbility &trigger, const QMap<QString
             for (const QString &next : pair.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 pending.append(next.trimmed());
             }
+        }
+    }
+    return false;
+}
+
+/// Whether a `DB$ Phases` step of the `Execute$` chain of @p trigger says `Tapped$ True` (what phases in does so
+/// tapped).
+bool chainPhasesInTapped(const ScriptAbility &trigger, const QMap<QString, QString> &svars)
+{
+    QStringList pending{trigger.param(QStringLiteral("Execute")).trimmed()};
+    QSet<QString> seen;
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeLast();
+        if (seen.contains(name) || !svars.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const ScriptAbility step = ScriptAbility::parse(svars.value(name));
+        if (step.api == QLatin1String("Phases") &&
+            step.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")) {
+            return true;
+        }
+        const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+        if (!next.isEmpty()) {
+            pending.append(next);
         }
     }
     return false;
@@ -571,6 +615,17 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             out.retiresEffect = true;
         }
     }
+    // "If that spell would be put into your graveyard, put it on the bottom of your library instead": the body's
+    // self-exile tail ends the Effect once its one remembered card has been replaced.
+    if (out.line.api == QLatin1String("Moved") && out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && body.api == QLatin1String("ChangeZone") &&
+            isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.retiresEffect = true;
+        }
+    }
     // t8-487: Soltari Guerrillas: "the next time CARDNAME would deal combat damage to an opponent, it deals that
     // damage to target creature instead". The line filters on the imprinted card and the body deals that damage to
     // the remembered card from the same imprinted source: read it as the Redirect Remembered body damageBody plans.
@@ -620,7 +675,19 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
     // meaning (a plain `Prevent$ True` line).
     if (out.line.api == QLatin1String("DamageDone")) {
+        const bool prevents = out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True");
         for (auto &[key, value] : out.line.params) {
+            // t8-459: only a plain prevention reads these; the server checks them against the held sets.
+            if (prevents && key == QLatin1String("ValidSource")) {
+                if (stripProperty(value, QStringLiteral("!IsRemembered"))) {
+                    out.sourceNotRemembered = true;
+                    continue;
+                }
+                if (stripProperty(value, QStringLiteral("ControlledBy Player.IsRemembered"))) {
+                    out.sourceControllerRemembered = true;
+                    continue;
+                }
+            }
             bool rem = false;
             bool imp = false;
             if (key == QLatin1String("ValidSource") && stripHeldSets(value, rem, imp)) {
@@ -826,6 +893,8 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
         }
         return trigger;
     }
+    // Nothing spends a one-shot mana trigger after its tap, so it keeps OneOff$ and the mana path refuses the line.
+    oneOffOk = oneOffOk && line.api != QLatin1String("TapsForMana");
     for (int i = line.params.size() - 1; i >= 0; --i) {
         if ((line.params[i].first == QLatin1String("TriggerZones") &&
              line.params[i].second.trimmed() == QLatin1String("Command")) ||
@@ -914,8 +983,10 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
     }
     // An Effect's triggers sit in the command zone in Forge; TriggerZones$ Command is only written when the
     // script says so, and effectTriggerLine() drops it (any other zone keeps the trigger manual there).
+    // A state trigger has no event card to be somewhere else, and Forge makes every Effect trigger active in the
+    // command zone whatever is written, so an `Always` line's zone is not read (effectEndsTriggerLine drops it).
     const QString zones = line.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+    if (line.api != QLatin1String("Always") && !zones.isEmpty() && zones != QLatin1String("Command")) {
         return false;
     }
     return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
@@ -969,7 +1040,8 @@ ScriptAbility effectEndsTriggerLine(const QString &svarValue)
 {
     ScriptAbility line = effectTriggerLine(svarValue, true);
     for (int i = line.params.size() - 1; i >= 0; --i) {
-        if (line.params[i].first == QLatin1String("Static")) {
+        if (line.params[i].first == QLatin1String("Static") ||
+            (line.api == QLatin1String("Always") && line.params[i].first == QLatin1String("TriggerZones"))) {
             line.params.removeAt(i);
         } else if (line.params[i].first == QLatin1String("Execute")) {
             line.params[i].second = QString::fromLatin1(kEndsEffectNoopSvar);
@@ -1355,6 +1427,12 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                 if (delayedTriggerAbilityKeys().contains(pair.first)) {
                     continue; // the ability's own target/cost/text, not the trigger's
                 }
+                // The link's own generic ConditionCheckSVar$ gate (Howl of the Horde's Raid copy): the resolver
+                // measures it before this link sets the trigger up, so the trigger line never sees it.
+                if (pair.first == QLatin1String("ConditionCheckSVar") ||
+                    pair.first == QLatin1String("ConditionSVarCompare")) {
+                    continue;
+                }
                 parts << pair.first + QStringLiteral("$ ") + pair.second;
             }
             return parts.join(QStringLiteral(" | "));
@@ -1388,37 +1466,36 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     return spec;
 }
 
+bool effectMonarchGateEnds(const QMap<QString, QString> &svars, const QString &name)
+{
+    const ScriptAbility line = effectTriggerLine(svars.value(name), true);
+    if (line.api != QLatin1String("Always") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("SVarCompare")).trimmed() != QLatin1String("EQ0") ||
+        !isRememberedMonarchCount(svars.value(line.param(QStringLiteral("CheckSVar")).trimmed())) ||
+        !effectTriggerEndsEffect(svars, name)) {
+        return false;
+    }
+    return std::all_of(line.params.cbegin(), line.params.cend(), [](const auto &param) {
+        const QString &key = param.first;
+        return key == QLatin1String("Mode") || key == QLatin1String("CheckSVar") ||
+               key == QLatin1String("SVarCompare") || key == QLatin1String("Execute") ||
+               key == QLatin1String("Static") || key == QLatin1String("TriggerZones") ||
+               key == QLatin1String("TriggerDescription");
+    });
+}
+
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities",
-                                          "Triggers",
-                                          "ReplacementEffects",
-                                          "IsCurse",
-                                          "Duration",
-                                          "Name",
-                                          "Defined",
-                                          "Image",
-                                          "RememberObjects",
-                                          "ExileOnMoved",
-                                          "ForgetOnMoved",
-                                          "ValidTgts",
-                                          "TargetMin",
-                                          "TargetMax",
-                                          "EffectOwner",
-                                          "Stackable",
-                                          "TgtZone",
-                                          "ImprintCards",
-                                          "ForgetOnCast",
-                                          "ForgetCounter",
-                                          "SetChosenNumber",
-                                          "Boon",
-                                          "Abilities",
-                                          "sVars",
-                                          "AddSVar",
-                                          "AtEOT",
-                                          "ExileOnLost",
-                                          "__StartsOnTurnOf"};
+    static const QSet<QString> allowed = {
+        "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",         "Duration",      "Name",
+        "Defined",         "Image",        "RememberObjects",    "ExileOnMoved",    "ForgetOnMoved", "ForgetOnPhasedIn",
+        "ValidTgts",       "TargetMin",    "TargetMax",          "EffectOwner",     "Stackable",     "TgtZone",
+        "ImprintCards",    "ForgetOnCast", "ForgetCounter",      "SetChosenNumber", "Boon",          "Abilities",
+        "sVars",
+        "SVars", // the SVars the Effect copies are read from the face itself
+        "AddSVar",         "AtEOT",        "ExileOnLost",        "__StartsOnTurnOf"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
     if (link.has(QStringLiteral("__StartsOnTurnOf"))) {
@@ -1609,6 +1686,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     const bool imprintsTargeted = spec.imprintObjects == QLatin1String("Targeted");
+    QStringList monarchGateEnds; // GARLAND: the Always triggers read as "the Effect drops when its gate fails"
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     // Zones an `ExileOnMoved` / `ForgetOnMoved` watch may name: the card is watched where it sits, a spell on the
     // Stack included (an effect that forgets itself once the spell it remembered resolves).
@@ -1639,9 +1717,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // `RememberObjects$ TriggeredTarget` names the damaged permanent, or the damaged player when a static of this
         // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
         bool staticsReadPlayer = false;
+        bool staticsReadPlayerCtrl = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
-            staticsReadPlayer =
-                staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
+            const QString line = svars.value(name.trimmed());
+            staticsReadPlayer = staticsReadPlayer || line.contains(QLatin1String("Player.IsRemembered"));
+            staticsReadPlayerCtrl = staticsReadPlayerCtrl || line.contains(QLatin1String("RememberedPlayerCtrl"));
         }
         // A `Targeted` card beside the target's owner/controller (Reflector Mage): the target has already moved (or
         // ceased to exist, for a token) when the Effect snapshots it, and the cast restriction reads only live
@@ -1660,6 +1740,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {
                 part.player = true;
             }
+            // T8-770: what a delayed trigger carried is the player when a static of this link reads it as one
+            // (Taunt). The resolver refuses if the trigger carried no player.
+            if ((part.form == QLatin1String("DelayTriggerRemembered") ||
+                 part.form == QLatin1String("DelayTriggerRememberedLKI")) &&
+                (staticsReadPlayer || staticsReadPlayerCtrl)) {
+                spec.remembersPlayer = true;
+                continue;
+            }
             if (part.player) {
                 // A `TargetedPlayer` part on a link whose own target can only be a card names no player: the
                 // resolver refuses a card target for it (DR2c), so the form stays manual.
@@ -1674,7 +1762,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const DefinedSpec remembered = DefinedSpec::parse(part.form);
-            if (!part.supported || remembered.kind == DefinedSpec::ValidGraveyard ||
+            // `TargetedSource` with a card target on this link was read as `Targeted` above; one left here has no
+            // target to take the source of.
+            if (!part.supported || remembered.targetedSource || remembered.kind == DefinedSpec::ValidGraveyard ||
                 remembered.kind == DefinedSpec::DiscardedCards) {
                 spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
             } else {
@@ -1858,6 +1948,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.ForgetCounter"));
         }
     }
+    if (link.has(QStringLiteral("ForgetOnPhasedIn"))) {
+        spec.forgetOnPhasedIn = link.param(QStringLiteral("ForgetOnPhasedIn")).trimmed() == QLatin1String("True");
+        if (!spec.forgetOnPhasedIn || !link.has(QStringLiteral("RememberObjects")) || spec.remembersPlayer) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnPhasedIn"));
+        }
+        // What the effect's own trigger phases in tapped, the phase-in it has to make when its source is gone does too.
+        if (link.has(QStringLiteral("Triggers"))) {
+            for (const QString &name :
+                 link.param(QStringLiteral("Triggers")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (chainPhasesInTapped(ScriptAbility::parse(svars.value(name.trimmed())), svars)) {
+                    spec.phaseInTapped = true;
+                }
+            }
+        }
+    }
     if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
     }
@@ -1955,7 +2060,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // A `Defined$ Remembered` in the ability reads the cards this link keeps. Only `RememberObjects$` is
             // mirrored onto the effect object's card (the imprinted set is not).
             const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
+            // GRANTED-COST: the command-zone object is no battlefield receiver for `Q` or own counters.
             if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
+                Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart() ||
                 !checkGrantedChain(scratch, line, keepsCards).isEmpty()) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;
@@ -2003,6 +2110,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 if (!svars.contains(triggerName)) {
                     spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
+                    continue;
+                }
+                // GARLAND: "exile this Effect once the remembered player is no longer the monarch" is the end of the
+                // monarch-gated GainControl below, not a trigger the server offers: the server drops the Effect when
+                // the gate fails. It is read only on a link that remembers a player and imprints its target.
+                if (spec.remembersPlayer && imprintsTargeted && effectMonarchGateEnds(svars, triggerName)) {
+                    monarchGateEnds.append(triggerName);
                     continue;
                 }
                 // CE6: "when the remembered / imprinted card leaves the battlefield, exile this Effect" is a lapse
@@ -2092,9 +2206,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const QStringList keys = rememberedKeys(trigger.api);
                 for (const QString &word : {QStringLiteral("Remembered"), QStringLiteral("Imprinted")}) {
                     const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
+                    // A state trigger that ends the Effect may count a remembered player's counters: the server
+                    // reads the Effect's players for it, so the link must keep them.
+                    const bool countsPlayers = endsEffect && word == QLatin1String("Remembered") &&
+                                               TriggerSpec::parse(trigger).designation ==
+                                                   TriggerSpec::DesignationCondition::RememberedPlayerCounters;
+                    refused = refused || (countsPlayers && !spec.remembersPlayer);
                     const bool named =
                         std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                            return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(word);
+                            return pair.first != QLatin1String("TriggerDescription") &&
+                                   !(countsPlayers && pair.first == QLatin1String("CheckDefinedPlayer")) &&
+                                   pair.second.contains(word);
                         });
                     if (!kept) {
                         refused = refused || named;
@@ -2140,14 +2262,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         // T7-025: an exclusion (`Creature.!IsRemembered`) leaves the set out instead of watching it,
                         // so the effect need not end with the remembered source.
                         const bool excludesRemembered = onlyExcludes(trigger, QStringLiteral("Remembered"));
+                        // A `Static$` "when this leaves" trigger on the imprinted source alone: the entry
+                        // outlives its source, and the server marks the imprinted card as it leaves.
+                        const bool staticSourceLeaves =
+                            !mentionsRemembered && trigger.param(QStringLiteral("Static")) == QLatin1String("True");
                         refused = refused ||
                                   trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
-                                  (!excludesRemembered && (spec.rememberObjects == QLatin1String("Self") ||
-                                                           spec.imprintObjects == QLatin1String("Self") ||
-                                                           ((link.has(QStringLiteral("ExileOnMoved")) ||
-                                                             link.has(QStringLiteral("ForgetOnMoved"))) &&
-                                                            (link.has(QStringLiteral("StaticAbilities")) ||
-                                                             link.has(QStringLiteral("ReplacementEffects"))))));
+                                  (!excludesRemembered &&
+                                   (spec.rememberObjects == QLatin1String("Self") ||
+                                    (spec.imprintObjects == QLatin1String("Self") && !staticSourceLeaves) ||
+                                    ((link.has(QStringLiteral("ExileOnMoved")) ||
+                                      link.has(QStringLiteral("ForgetOnMoved"))) &&
+                                     (link.has(QStringLiteral("StaticAbilities")) ||
+                                      link.has(QStringLiteral("ReplacementEffects"))))));
                         spec.watchesLeaving = spec.watchesLeaving || !excludesRemembered;
                     }
                 }
@@ -2189,8 +2316,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         CardFace scratch;
         scratch.svars = svars;
+        // A ProduceMana line this Effect holds (Harvest Mage) is read as the Effect's, not as a Vanguard card's own.
+        scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
+        bool targetShield = false; // t8-459: a once-only shield on the link's target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
         }
@@ -2246,7 +2376,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                               line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
                                                   QLatin1String("Player.IsRemembered");
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
-                                         redirectsToRemembered || rememberedPlayerStep;
+                                         redirectsToRemembered || rememberedPlayerStep || read.sourceNotRemembered ||
+                                         read.sourceControllerRemembered;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
                 const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
                                                                  pair.first == QLatin1String("ValidLKI") ||
@@ -2310,6 +2441,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine &&
                                         parsed.damageBody.api == ReplacementSpec::DamageBody::Chain &&
                                         parsed.bodySupported(scratch);
+            // A once-only move body ends its whole Effect, after one card: it must be the only thing the Effect holds
+            // and its subject the remembered card.
+            if (read.retiresEffect && parsed.kind == ReplacementSpec::MoveBodyLine &&
+                (!read.cardRemembered || link.has(QStringLiteral("StaticAbilities")) ||
+                 link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("Abilities")) ||
+                 link.param(QStringLiteral("ReplacementEffects")).trimmed() != name)) {
+                spec.reasons.append(QStringLiteral("replacement:once-only-move"));
+                continue;
+            }
             if (onceOnlyDrawBody || heldDamageBody) {
                 // kept below
             } else if (parsed.prevention.present) {
@@ -2317,8 +2457,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
                 }
-                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted.
-                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard &&
+                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted. t8-459: or
+                // the one target the link remembers (`RememberObjects$ Targeted`), where the shield then sits.
+                const bool onTarget =
+                    read.targetRemembered && !read.targetImprinted &&
+                    link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted") &&
+                    link.has(QStringLiteral("ValidTgts"));
+                targetShield =
+                    targetShield || (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard && onTarget);
+                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard && !onTarget &&
                     (!read.targetImprinted || read.targetRemembered)) {
                     spec.reasons.append(QStringLiteral("replacement:prevent:ValidTarget"));
                     continue;
@@ -2351,8 +2498,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // An amount shield sits on the one target the link remembers; any other shield remembers nothing new.
         const QString kept = link.param(QStringLiteral("RememberObjects")).trimmed();
         const bool rememberObjectsOk =
-            amountShield ? kept == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts"))
-                         : !link.has(QStringLiteral("RememberObjects")) || kept == QLatin1String("Remembered");
+            amountShield || targetShield
+                ? kept == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts"))
+                : !link.has(QStringLiteral("RememberObjects")) || kept == QLatin1String("Remembered");
+        // t8-459: `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Martyr's Cause): the shield sits on the target
+        // object or player and no Effect outlives it, so there is nothing for the leave watch to end.
+        if (targetShield && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
+            link.param(QStringLiteral("ExileOnMoved")).trimmed() == QLatin1String("Battlefield")) {
+            spec.reasons.removeAll(QStringLiteral("valid:Player"));
+        }
         if (chosenShield &&
             (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
              link.has(QStringLiteral("Triggers")) || !rememberObjectsOk || link.has(QStringLiteral("Duration")))) {
@@ -2814,8 +2968,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
                 grantReasons.removeAll(QStringLiteral("valid:You"));
                 grantReasons.removeAll(QStringLiteral("valid:Player"));
-                grantReasons.removeIf(
-                    [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
+                grantReasons.removeIf([](const QString &why) {
+                    return why.startsWith(QLatin1String("keyword:Protection:")) ||
+                           why == QLatin1String("keyword:Protection from everything");
+                });
             }
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));
@@ -2900,7 +3056,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
         if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {
-            const QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            if (prevent.affectedRemembered && !spec.remembersCards) {
+                why.append(QStringLiteral("param:CantPreventDamage.Affected")); // nothing it could name is remembered
+            }
             for (const QString &reason : why) {
                 spec.reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
             }
@@ -2951,6 +3110,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (ability.has(QStringLiteral("SetMaxHandSize")) || ability.has(QStringLiteral("RaiseMaxHandSize"))) {
             spec.reasons.append(QStringLiteral("static:handsize")); // some part of it isn't handled: all stays manual
             anyReason = true;
+        }
+        // EFFECT-ALT-COST: "rather than pay the mana cost of the next spell you cast, ..." (Marshland Bloodcaster). The
+        // payment reads it off the spell the effect is bound to (server_mana grantedAltCostsFor), so only a
+        // `ForgetOnCast$` effect with an ungated cost for spells runs.
+        if (ability.api == QLatin1String("AlternativeCost") && !spec.forgetOnCast.isEmpty()) {
+            static const QSet<QString> readParams = {"Mode",        "ValidSA", "ValidCard",
+                                                     "ValidPlayer", "Cost",    "Description"};
+            const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, svars);
+            const QString validCard = ability.param(QStringLiteral("ValidCard"));
+            usable = alt.isSupported() && alt.forOtherSpells &&
+                     ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) &&
+                     !validCard.contains(QLatin1String("IsRemembered")) &&
+                     !validCard.contains(QLatin1String("IsImprinted")) &&
+                     std::all_of(ability.params.cbegin(), ability.params.cend(),
+                                 [](const auto &param) { return readParams.contains(param.first); });
         }
         // EFFECT-GRANTS: `AddAbility$` / `AddTrigger$` hosted by an effect ("target land gains {T}: add ..."). Read by
         // the grantedAbilitiesOf / grantedManaOf / grantedTriggersOf walks beside the printed grants, keyed by the
@@ -3030,6 +3204,39 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 for (const QString &why : loseAbilities.unsupported) {
                     spec.reasons.append(QStringLiteral("static:lose-abilities:") + why);
                 }
+                anyReason = true;
+            }
+        }
+        // CONTROL-VOTE: `ControlVote$ True` + `Affected$ You` ("you choose how each player votes this turn", Illusion
+        // of Choice). The vote expansion (effects/vote_expand.h) hands every voter's prompt to the controller of such
+        // an effect. Anything else on the line stays manual.
+        if (ability.has(QStringLiteral("ControlVote"))) {
+            const bool shape = ability.api == QLatin1String("Continuous") &&
+                               ability.param(QStringLiteral("ControlVote")).trimmed() == QLatin1String("True") &&
+                               ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                               std::all_of(ability.params.cbegin(), ability.params.cend(), [](const auto &param) {
+                                   const QString &key = param.first;
+                                   return key == QLatin1String("Mode") || key == QLatin1String("Affected") ||
+                                          key == QLatin1String("ControlVote") || key == QLatin1String("Description") ||
+                                          isIgnoredParam(key);
+                               });
+            if (shape) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:control-vote"));
+                anyReason = true;
+            }
+        }
+        // GARLAND: `GainControl$ You` on the imprinted creature, gated on the remembered player being the monarch. The
+        // server (syncControlStatics) holds the creature while the gate holds and drops the Effect when it fails, which
+        // is what the Effect's `Always` trigger says. Without that trigger, a remembered player and the imprinted
+        // target, the line stays manual.
+        if (ability.has(QStringLiteral("GainControl"))) {
+            if (effectMonarchControlRuns(ability, svars) && spec.remembersPlayer && imprintsTargeted &&
+                !monarchGateEnds.isEmpty()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:gain-control"));
                 anyReason = true;
             }
         }

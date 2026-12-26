@@ -24,6 +24,7 @@ namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
+struct EtbChooseSpec;
 struct EtbCopySpec;
 } // namespace rules
 
@@ -38,6 +39,8 @@ struct EnterPlan
     int zoneChanges = -1;
     bool token = false;
     bool etbResetDone = false;
+    bool sacrificeAllPending = false;
+    bool coinFlipPending = false; ///< "as this enters, flip a coin": flipped by commitPreMove
 
     // Arrival state captured once before ETB replacements inspect or mutate the permanent.
     bool effectTapped = false; ///< Tapped on arrival by effect (Tapped$, TokenTapped$, Attacking$) or IntoPlayTapped$
@@ -85,7 +88,13 @@ struct EnterPlan
     QList<QPair<bool, QString>> chosenValues;
     int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
     QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
+    bool chosenNumberSecret = false;
+    QString chosenParity; ///< t8-765: "Odd" or "Even" as chosen as it enters
     QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned
+    QPointer<QObject> exileChosen;   ///< Server_Card * to exile; null when nothing qualified
+    int exileChosenZoneChanges = -1; ///< checked against the card when the plan is committed
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;

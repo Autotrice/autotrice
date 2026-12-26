@@ -135,8 +135,11 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
             !ability.has(QStringLiteral("ValidTgts")) &&
             (kind == PlayerSpec::Kind::RememberedController || kind == PlayerSpec::Kind::RememberedOwner) &&
             !PlayerSpec::parse(who).negated;
+        // T8-815: "the exiled card's owner": the players with a card in exile that the source exiled.
+        const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
+                                        !ability.has(QStringLiteral("ValidTgts"));
         if (ability.api == QLatin1String("Incubate") ||
-            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered)) {
+            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered || ofExiledWithSource)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

@@ -25,11 +25,19 @@ namespace rules
 /// targeted player. The support check and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability)
 {
-    if (ability.api != QLatin1String("RemoveCounter") || !ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.api != QLatin1String("RemoveCounter")) {
         return false;
     }
     const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
     if (type != QLatin1String("All") && playerCounterName(type).isEmpty()) {
+        return false;
+    }
+    if (ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts"))) {
+        // Final Act: "each opponent loses all counters" names the players, no target.
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        return who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent");
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
         return false;
     }
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
@@ -92,7 +100,8 @@ bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
 QStringList
 checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType", "CounterNum", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"CounterType", "CounterNum", "ValidTgts",
+                                          "TargetMin",   "TargetMax",  "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
     const bool allKinds = type == QLatin1String("All");

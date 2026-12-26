@@ -22,9 +22,9 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
-#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
@@ -41,6 +41,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QHash>
 #include <QList>
@@ -1818,6 +1819,11 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     setConceded(true);
+    // CR 722: a conceded controller or controlled player ends that control; everyone's state names who controls whom.
+    if (game->dropTurnControlOf(playerId)) {
+        game->markRewindResync();
+    }
+    undoentries::forgetHistory(game);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
         // Mode$ LosesGame is offered now: the losing player's zones are gone by the end of the command.
@@ -1828,12 +1834,15 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->unattachCards(ges, this);
         clearZones();
         game->recomputeStatics(ges);
+        // What that ended raised events (a held permanent phasing in tapped): offered with this command.
+        game->offerTriggers(ges);
     } else {
         game->removeArrowsRelatedToPlayer(ges, this);
         game->unattachCards(ges, this);
         game->returnCardsFromPlayer(ges, this);
         clearZones();
     }
+    undoentries::forgetHistory(game); // what the steps above recorded
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);
@@ -1870,6 +1879,7 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
     }
 
     setConceded(false);
+    undoentries::forgetHistory(game);
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(false);
@@ -2024,6 +2034,7 @@ struct BorrowedCast
     int cardIdBefore = -1;
     const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
     int position = 0;
+    bool faceDown = false;       ///< it was exiled face down, and lies so again if the cast is taken back
     int castsBefore = 0;         ///< entries in this turn's cast history before the cast
     bool land = false;           ///< a land played onto the battlefield, not a spell cast
     int landPlaysBefore = 0;     ///< the player's land plays this turn before a land play
@@ -2060,7 +2071,7 @@ bool Server_AbstractPlayer::isPermittedPlay(const Command_MoveCard &cmd,
     }
     const CardToMove &toMove = cmd.cards_to_move().card(0);
     const Server_Card *card = startZone->getCard(toMove.card_id());
-    if (!card || card->getFaceDown() || toMove.face_down()) {
+    if (!card || toMove.face_down()) {
         return false;
     }
     // A permission to cast a card is none to play the land on its back, so both faces must agree.
@@ -2071,8 +2082,9 @@ bool Server_AbstractPlayer::isPermittedPlay(const Command_MoveCard &cmd,
     }
     const QList<serverrules::PlayPermission> permissions = serverrules::playPermissionsOf(game, *library, playerId);
     return std::any_of(permissions.begin(), permissions.end(), [&](const serverrules::PlayPermission &p) {
+        // A card exiled face down is cast (face up) only through a permission that was made for it face down.
         return p.cardId == card->getId() && p.zone == startZone->getName() &&
-               p.cardPlayerId == startZone->getPlayer()->getPlayerId();
+               p.cardPlayerId == startZone->getPlayer()->getPlayerId() && (!card->getFaceDown() || p.faceDownCard);
     });
 }
 
@@ -2086,6 +2098,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     Server_Card *card = startZone->getCard(toMove.card_id(), &cast->position);
     const int ownerId = startZone->getPlayer()->getPlayerId();
     cast->card = card;
+    cast->faceDown = card->getFaceDown();
     cast->epoch = game->getTurnHistoryEpoch();
     cast->cardIdBefore = card->getId();
     cast->zone = startZone;
@@ -2214,6 +2227,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
 
     CardToMove toMove;
     toMove.set_card_id(card->getId());
+    toMove.set_face_down(cast->faceDown);
     const int position = qMin(cast->position, int(targetZone->getCards().size()));
     const CrossOwnerMoves cross(this);
     const Response::ResponseCode response =
@@ -2745,6 +2759,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
     if (mark.abilityIndex >= 0 || mark.triggerIndex >= 0) {
+        if (mark.sourceZoneChanges != -2) {
+            card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+        }
         // CR 113.7a: "can't be copied" is read now, while the source is still the card that made the ability.
         if (const rules::CardScriptLibrary *library =
                 game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr) {
@@ -3199,8 +3216,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
-        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() &&
-        !targetCard->isOfferedTrigger()) {
+        targetZone->getName() == ZoneNames::TABLE && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(),
                             startCard);
     }

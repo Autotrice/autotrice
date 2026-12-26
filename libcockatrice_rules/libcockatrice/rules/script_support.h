@@ -112,6 +112,8 @@ struct TriggerScope
     bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
+    /// Defined$ TriggeredOpponentVotedSame / Diff and TriggeredPlayersOpponentVotedDiff$Amount: a Vote trigger
+    bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
@@ -192,6 +194,11 @@ bool isIgnoredParam(const QString &key);
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
 
+/// A Token link whose only use of its targets is to count what the targeted players control: `ValidTgts$` names
+/// players alone, the tokens are the caster's, `TokenAmount$` is a `Count$Valid <X>.TargetedPlayerCtrl` SVar and no
+/// later link reads the targets. Such a link takes any number of target players and counts over all of them.
+bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
 /// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
 /// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
 /// table: the only opponent, or the one the caster picks (the server asks); `DefendingPlayer` is Forge's spelling of
@@ -269,6 +276,10 @@ const QSet<QString> &playerDefinedApis();
 /// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
 /// hosting zone) is not read; @p reasons (when given) gets why.
 bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
+
+/// T8-848: a `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
+/// wither. A line with a `ValidSource$`, a gate or any other key is not read, so it stays manual.
+bool isWitherDamageStatic(const ScriptAbility &ability);
 
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);

@@ -195,6 +195,10 @@ struct EffectReplacementLine
     /// the same prevention with the player filter dropped, and the server applies it only to the players the Effect
     /// remembered (Flames of the Blood Hand).
     bool playerRemembered = false;
+    /// t8-459: a `Prevent$ True` DamageDone line whose `ValidSource$` was `<type>.!IsRemembered` (any source but the
+    /// remembered cards) or `<type>.ControlledBy Player.IsRemembered` (a source a remembered player controls).
+    bool sourceNotRemembered = false;
+    bool sourceControllerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
@@ -333,6 +337,12 @@ struct EffectStaticSpec
     /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
+    /// `ForgetOnPhasedIn$ True`: a remembered card is dropped from the set once it is phased in again (CR 702.26);
+    /// the effect ends once none is left. Needs `RememberObjects$` cards.
+    bool forgetOnPhasedIn = false;
+    /// `ForgetOnPhasedIn$` with a hosted trigger that phases the cards in `Tapped$ True`: so does the phase-in made
+    /// when the source is gone (a token copy that left, a conceded controller).
+    bool phaseInTapped = false;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
     /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
     QString forgetCounter;

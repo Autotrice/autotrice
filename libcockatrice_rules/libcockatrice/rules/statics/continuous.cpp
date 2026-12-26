@@ -4,6 +4,7 @@
 #include "../block_count_grant.h"
 #include "../cant_target.h"
 #include "../card_script.h"
+#include "../choose_spec.h"
 #include "../control_static.h"
 #include "../goad_static.h"
 #include "../hand_size_static.h"
@@ -125,6 +126,11 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
 void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
+    // SEARCH-RESTRICT: LibrarySearchStatic reads the whole line; the server applies it to library searches.
+    if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
+        reasons.append(search.reasons);
+        return;
+    }
     // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
     // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
     // state the server does not have yet.
@@ -141,7 +147,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const PlayerUntapAdjust untapAdjust = PlayerUntapAdjust::parse(ability);
     // HAND-SIZE: `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
     // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
-    const HandSizeStatic handSize = HandSizeStatic::parse(ability);
+    const HandSizeStatic handSize = HandSizeStatic::parse(ability, face.svars);
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
@@ -150,7 +156,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword)) {
+        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
+            !isDefinedManaValueProtection(ability, keyword) &&
+            !(isOwnChosenValueProtection(ability, keyword, face.svars) && EtbChooseSpec::parse(face).isReadable())) {
             grantOk = false;
             if (grant.supported()) {
                 reasons.append(QStringLiteral("keyword:") + keyword);
@@ -164,6 +172,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // NAME-STATIC: `SetName$` is layer 3; the server applies it in nameInEffect.
+    const NameStatic nameStatic = NameStatic::parse(ability);
     // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
     // combatKeywordsOf drops the keyword from the affected permanents.
     const KeywordRemoval removal = KeywordRemoval::parse(ability);
@@ -305,6 +315,22 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
+    // PLAYER-HAND-KEYWORD: `Affected$ You | AddKeyword$ PayLifeInsteadOf:B` (K'rrik): the keyword is shown and the
+    // players apply the alternative payment by hand, the way a granted copy on a card is (keyword_grant.cpp). `You`
+    // is a player, not a card selector, so it is not a `valid:` reason.
+    // Every '&'-separated keyword must be a PayLifeInsteadOf:<mana>; the host zone is the battlefield or command zone
+    // and a gate must be measurable, as PlayerKeywordStatic::parse requires.
+    bool handKeywordsOk = true;
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        handKeywordsOk = handKeywordsOk && keyword.startsWith(QLatin1String("PayLifeInsteadOf:")) &&
+                         !keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty();
+    }
+    const QString handZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    const bool youHandKeyword =
+        !youKeyword && ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") && handKeywordsOk &&
+        (handZone == QLatin1String("Battlefield") || handZone == QLatin1String("Command")) && conditionOk &&
+        !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
     // PLAYER-KEYWORD-MIXED: `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
     // permanents; KeywordGrant judges those, so the Affected$ check below sees only the permanent parts.
     const QString affectedParam = ability.param(QStringLiteral("Affected")).trimmed();
@@ -329,6 +355,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
              value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
             continue;
+        }
+        if (youHandKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
+                               key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
+            continue; // the players apply the payment by hand
         }
         if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                            key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
@@ -422,6 +452,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("CharacteristicDefining")) &&
                    !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
             continue; // ColorStatic has read the affected set, the zone and the CDA flag
+        } else if (nameStatic.supported &&
+                   (key == QLatin1String("SetName") || key == QLatin1String("AffectedDefined") ||
+                    key == QLatin1String("EffectZone"))) {
+            continue; // NameStatic has read the name, the affected set and the zone
+        } else if (grantOk && key == QLatin1String("KeywordDefined")) {
+            continue; // KeywordGrant has read it with the keyword
         } else if (key == QLatin1String("Goad")) {
             continue; // judged above
         } else if (goad.supported() && !pt.defining &&
@@ -580,10 +616,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if ((StaticCondition::isGateKey(key, ability) || key == QLatin1String("Station")) &&
                    ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
                     (colorOk && pt.kind == PtStatic::None) || addColorOk ||
-                    (!pt.defining &&
-                     (grantOk || (zoneGrant.supported() && zoneGrant.stack) || abilityGrantRuns || goad.supported() ||
-                      loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
-                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
+                    (!pt.defining && (grantOk || (zoneGrant.supported() && (zoneGrant.stack || zoneGrant.graveyard)) ||
+                                      abilityGrantRuns || goad.supported() || loseAbilities.supported() ||
+                                      (ptOnOthers && pt.condition.isSupported()) ||
+                                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (TypeRemoval::isKey(key) && typeGrant.present) {
             // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing. A

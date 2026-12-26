@@ -21,6 +21,7 @@ class Server_Player;
 namespace rules
 {
 class CardScriptLibrary;
+struct Cost;
 struct ManaAbility;
 } // namespace rules
 
@@ -40,9 +41,10 @@ QString producingReplacer(Server_Game *game,
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;    ///< the ability's own mana after the replacement
-    QString bonus;  ///< the bonus mana (a suffix of the produced string) after it
-    QString refuse; ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    QString own;             ///< the ability's own mana after the replacement
+    QString bonus;           ///< the bonus mana (a suffix of the produced string) after it
+    QString refuse;          ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
@@ -53,7 +55,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount);
+                                std::optional<int> amount,
+                                int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
 /// such a source). @p amount: how much it makes, nullopt when unknown.
@@ -180,6 +183,9 @@ struct ManaRecord
     bool turnedUpRecorded = false;
     /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
     bool megamorphRecorded = false;
+    /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
+    /// `ignoredControllerId`; undoing it restores them, while that is unused.
+    int ignoredControllerId = -1;
     /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
     /// payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
@@ -231,6 +237,16 @@ struct ManaRecord
     int counterAllSourceId = -1;
     QString counterAllType;
     int counterAllRemoved = 0;
+    /// PayCost (COST-ROLL-X): the payment rolled a die for a `RollDice<1/SIDES/NAME>` cost. The roll can't be taken
+    /// back, so the payment can't be undone.
+    bool rollRecorded = false;
+    /// PayCost (GRANTED-COST): what a granted ability's cost did to its source `selfCostSourceId`: untapped it (`Q`),
+    /// and/or took `selfCounterRemoved` of its `selfCounterBefore` counters of type `selfCounterType`.
+    int selfCostSourceId = -1;
+    bool selfUntapped = false;
+    QString selfCounterType;
+    int selfCounterRemoved = 0;
+    int selfCounterBefore = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -240,6 +256,14 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
+    /// something: it is then left on the stack as `riderTokenId` for its controller to resolve.
+    QString riderFace;
+    bool riderAsks = false;
+    int riderTokenId = -1;
+    /// The waiting rider's question has been put to its controller (a scry shows the top card) and the rider has not
+    /// finished resolving since, so the mana can't be undone: cancelling the question doesn't unsee the cards.
+    bool riderAsked = false;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
@@ -276,7 +300,16 @@ struct ManaRecord
     int unearthTurnEpoch = -1;
     int unearthZoneChanges = -1;
     EndOfTurnBuff unearthHaste;
+    int serial = 0; ///< set by recordManaAction: a later action of this player has a higher one
 };
+
+/// GRANTED-COST: why @p source, on @p player's battlefield, can't pay the `Q` and `SubCounter<N/TYPE>` parts of a
+/// granted ability's cost right now; empty when it can, or the cost has neither.
+QString grantedSelfCostRefusal(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *player,
+                               const Server_Card *source,
+                               const rules::Cost &cost);
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
 struct ManaChoiceOption
@@ -552,9 +585,10 @@ struct CostPayResult
     struct AltPickNeeded
     {
         bool needed = false;
-        bool players = false;  ///< pick an opponent, not cards
-        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
-        bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
+        bool players = false;   ///< pick an opponent, not cards
+        bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
+        bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
         int count = 1;
         QString text;
         QList<AltPickOption> options;

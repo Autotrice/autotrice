@@ -189,6 +189,7 @@ const char *kScripts[][2] = {
                             "TrigLife\n"
                             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
+    {"rival_crown", "Name:Test Rival Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | ValidTgts$ Opponent\n"},
     {"adapt_watcher", "Name:Test Adapt Watcher\nManaCost:2\nTypes:Artifact\n"
                       "T:Mode$ Adapt | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                       "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -244,6 +245,7 @@ std::string makeDeck()
                              "Test Monarch Watcher",
                              "Test Monarch Opp Watcher",
                              "Test Crown",
+                             "Test Rival Crown",
                              "Test Adapt Watcher",
                              "Test Adapter",
                              "Test Renown Watcher",
@@ -951,6 +953,23 @@ TEST_F(TriggerModes4Test, BecomingMonarchOffersTheYouWatcherOnly)
     ges.sendToGame(game);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes4Test, AnOpponentBecomingMonarchByEffectOffersTheOpponentWatcherOnly)
+{
+    startGame(true, true);
+    Server_Card *you = place(players[0], "Test Monarch Watcher", ZoneNames::TABLE);
+    Server_Card *opp = place(players[0], "Test Monarch Opp Watcher", ZoneNames::TABLE);
+    Server_Card *crown = place(players[0], "Test Rival Crown", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], crown, players[1], nullptr), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWithEvents(players[0], crown, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[1]->getPlayerId());
+    const auto offers = triggerOffers(players[0]);
+    ASSERT_EQ(offers.size(), 1);
+    EXPECT_EQ(offers.first()->getName(), opp->getName()) << "offered " << offers.first()->getName().toStdString();
+    EXPECT_NE(offers.first()->getName(), you->getName());
 }
 
 TEST_F(TriggerModes4Test, SettingMonarchOnAnotherPlayerOffersTheOpponentWatcher)

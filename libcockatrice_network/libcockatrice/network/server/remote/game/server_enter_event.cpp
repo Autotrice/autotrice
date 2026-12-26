@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -1653,10 +1654,11 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.colorsKnown = true;
             facts.colors.clear();
         }
+        const bool noManaCost = card->getCopyMods().noManaCost; // an Embalm token (CR 702.128a): mana value 0
         facts.cmcKnown = true;
-        facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+        facts.cmc = noManaCost ? 0 : rules::ManaCost::parse(face->manaCost).manaValue();
         facts.manaCostKnown = true;
-        facts.manaCost = face->manaCost;
+        facts.manaCost = noManaCost ? QString() : face->manaCost;
         if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
             serverrules::applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
         }
@@ -1681,7 +1683,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        const QString effectName = serverrules::nameInEffect(card);
+        const QString effectName = serverrules::nameInEffect(library, card);
         if (!effectName.isEmpty()) {
             facts.nameKnown = true;
             facts.name = effectName;
@@ -4487,6 +4489,11 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
+                    } else if (spec.coinFlip) {
+                        // Asks nothing: the coin is flipped once the card is there.
+                        plan.coinFlipPending = true;
+                    } else if (!spec.sacrificeAll.isEmpty()) {
+                        plan.sacrificeAllPending = true;
                     } else if (!spec.isReadable()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
@@ -4582,6 +4589,129 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                                 plan.chosenPlayerId = chosenId;
                             }
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.evenOddChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Odd") && keys.value(0) != QLatin1String("Even")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.numberChoice) {
+                            rules::EtbChooseSpec asked = spec;
+                            if (spec.payLife) {
+                                const std::optional<int> ceiling =
+                                    asEntersLifeCeiling(game, library, controller, item.card, *face, spec);
+                                if (!ceiling) {
+                                    plan.usedLines.insert(chooseKey);
+                                    plan.manualFallback = true;
+                                    plan.deferredNotices.append(
+                                        {QStringLiteral("the life that may be paid can't be read"),
+                                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                    break;
+                                }
+                                // Life another entry of this batch already pays is gone.
+                                asked.number.max =
+                                    qBound(0,
+                                           serverrules::payableLife(controller, rules::LifePayment::NotACost) -
+                                               lifeSpentByPlayer.value(controller->getPlayerId()),
+                                           *ceiling);
+                                asked.number.unbounded = asked.number.max > 0;
+                            }
+                            int value = asked.number.min;
+                            if (asked.number.random) {
+                                // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
+                                // The plan is rebuilt after each later answer, so the draw is kept on the card.
+                                if (item.card && item.card->getPendingEnterDraw()) {
+                                    value = *item.card->getPendingEnterDraw();
+                                } else {
+                                    value = static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                    if (item.card) {
+                                        item.card->setPendingEnterDraw(value);
+                                    }
+                                }
+                            } else if (asked.number.unbounded || asked.number.min != asked.number.max) {
+                                const PromptSpec pspec =
+                                    effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                bool numeric = false;
+                                value = keys.value(0).toInt(&numeric);
+                                if (!numeric || value < asked.number.min || value > asked.number.max) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            if (spec.payLife) {
+                                plan.payLifeTotal += value;
+                                lifeSpentByPlayer[controller->getPlayerId()] += value;
+                            }
+                            plan.chosenNumber = value;
+                            plan.chosenNumberSecret = spec.secretNumber;
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.exileChoice) {
+                            std::optional<QList<Server_Card *>> candidates =
+                                enterExileCandidates(library, spec, controller);
+                            if (!candidates) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the server can't tell which cards can be exiled"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            // A card another entry of this batch already takes is no longer on offer.
+                            for (const EnterPlan &other : outPlans) {
+                                candidates->removeAll(qobject_cast<Server_Card *>(other.exileChosen.data()));
+                            }
+                            Server_Card *chosen = candidates->value(0, nullptr);
+                            if (candidates->size() > 1) {
+                                PromptSpec pspec;
+                                pspec.kind = PromptSpec::PickCards;
+                                pspec.responderId = controller->getPlayerId();
+                                pspec.min = 1;
+                                pspec.max = 1;
+                                pspec.text = QStringLiteral("Choose a card to exile as %1 enters").arg(cardLabel);
+                                for (Server_Card *each : *candidates) {
+                                    pspec.options.append({effectsupport::cardOptionKey(each),
+                                                          effecthandlers::nameOf(each), each->getId()});
+                                }
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                chosen = nullptr;
+                                for (Server_Card *each : *candidates) {
+                                    if (effectsupport::cardOptionKey(each) == keys.value(0)) {
+                                        chosen = each;
+                                    }
+                                }
+                                if (!chosen) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            plan.exileAsItEnters = true;
+                            plan.exileChosen = chosen;
+                            plan.exileChosenZoneChanges = chosen ? chosen->getZoneChanges() : -1;
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
@@ -4902,6 +5032,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
+        if (!plan.chosenParity.isEmpty()) {
+            effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
+        }
+        card->setPendingEnterDraw(std::nullopt);
+        if (plan.chosenNumber) {
+            effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
+                                              undoSteps);
+        }
         if (plan.chosenPlayerId >= 0) {
             effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
         }
@@ -4943,6 +5081,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
         }
 
+        if (plan.exileAsItEnters) {
+            auto *chosen = qobject_cast<Server_Card *>(plan.exileChosen.data());
+            if (chosen && chosen->getZoneChanges() != plan.exileChosenZoneChanges) {
+                chosen = nullptr; // it left the graveyard meanwhile: a new object
+            }
+            exileAsEntered(game, controller, card, chosen, ges, undoSteps);
+        }
+
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
             if (dev.reveal) {
                 const QString type = QStringLiteral("+1/+1");
@@ -4958,6 +5104,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 if (auto *c = qobject_cast<Server_Card *>(ptr.data()); c && table->getCards().contains(c)) {
                     game->noteSacrificed(c, controller->getPlayerId());
                     devouredCards.append({c, serverrules::factsOf(library, c, true, false)});
+                    serverrules::noteSacrificeHistory(game, controller, c);
                     leaving.append({controller, c});
                 }
             }
@@ -5016,6 +5163,22 @@ void EnterBatch::commitPreMove(Server_Game *game,
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
         if (const rules::CardFace *finalFace = serverrules::printedFaceOf(library, card)) {
             if (!rules::checkSupport(*finalFace).etbVetoed && !plan.manualFallback) {
+                const rules::EtbChooseSpec flip = rules::EtbChooseSpec::parse(*finalFace);
+                if (plan.sacrificeAllPending && !flip.sacrificeAll.isEmpty()) {
+                    ResolveRecord sacrifices;
+                    sacrificeAllAsEntering(game, library, flip, controller, card, sacrifices, ges);
+                    undoSteps.append(sacrifices.steps);
+                    if (recordOut) {
+                        for (int pid : sacrifices.citysBlessingGrantedTo) {
+                            if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
+                                recordOut->citysBlessingGrantedTo.append(pid);
+                            }
+                        }
+                    }
+                }
+                if (plan.coinFlipPending && flip.coinFlip) {
+                    enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
+                }
                 card->setEtbReplacementApplied(true);
             }
         }

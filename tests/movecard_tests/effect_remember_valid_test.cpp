@@ -282,7 +282,7 @@ TEST_F(EffectRememberValidTest, ForgetCounterDropsACardThatLosesItsCounter)
     EXPECT_EQ(game->getEffectStatics().first().forgetCounter, QStringLiteral("MIRE"));
 
     ASSERT_TRUE(lost->setCounterByType("MIRE", 0));
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1);
     EXPECT_EQ(game->getEffectStatics().first().remembered.first().cardId, kept->getId());

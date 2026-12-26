@@ -404,7 +404,9 @@ private:
         }
         for (const Server_Card *card : held) {
             const Server_CardZone *zone = card->getZone();
-            if (!zone || card->getFaceDown()) {
+            // A card exiled face down may still be played by the one the permission names (who may then look at
+            // it, see playPermissionsOf). In any other zone a face-down card says nothing of itself.
+            if (!zone || (card->getFaceDown() && zone->getName() != QLatin1String(ZoneNames::EXILE))) {
                 continue;
             }
             const int owner = zone->getPlayer()->getPlayerId();
@@ -481,6 +483,7 @@ private:
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
                 g.effectHost = const_cast<Server_Card *>(source);
+                g.faceDownCard = card->getFaceDown();
                 out.append(g);
             }
         }
@@ -514,9 +517,11 @@ public:
                              Server_Player *_victimController = nullptr,
                              bool _gainsLife = false,
                              bool _anyVictim = false,
-                             int _amount = 0)
+                             int _amount = 0,
+                             bool _reflect = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount),
+          reflect(_reflect)
     {
     }
 
@@ -533,6 +538,7 @@ public:
         shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
         shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
+        shield.preventReflect = reflect;
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
@@ -557,7 +563,8 @@ private:
     Server_Player *victimController;
     bool gainsLife;
     bool anyVictim;
-    int amount; ///< "the next N damage"; 0 prevents all
+    int amount;   ///< "the next N damage"; 0 prevents all
+    bool reflect; ///< the prevented damage is dealt to the chosen source's controller
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -640,7 +647,11 @@ public:
                 // RX1: "damage dealt to that creature": the one card the link imprinted from its targets.
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
-                if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
+                // t8-459: a shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
+                const bool onTarget = line.prevention.shieldAmount > 0 ||
+                                      link.param(QStringLiteral("RememberObjects")).trimmed() ==
+                                          QLatin1String("Targeted");
+                if (line.prevention.hasTargetCard && !line.prevention.targetYou && !onTarget) {
                     QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
                     // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
                     // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
@@ -669,7 +680,7 @@ public:
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                 }
-                if (line.prevention.shieldAmount > 0) {
+                if (onTarget) {
                     const EffectTarget target = ctx.targets.value(0);
                     if (target.card && target.card->getZone() &&
                         target.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -689,7 +700,7 @@ public:
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
                     line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
-                    line.prevention.shieldAmount));
+                    line.prevention.shieldAmount, line.prevention.reflectsToSourceController));
                 return {};
             }
         }
@@ -1086,7 +1097,11 @@ public:
                     continue;
                 }
                 // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
-                if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
+                // T8-770: a delayed trigger's carried player is this resolve's remembered player.
+                if (spec.remembersPlayer && (part.form == QLatin1String("DelayTriggerRemembered") ||
+                                             part.form == QLatin1String("DelayTriggerRememberedLKI"))) {
+                    playerForms.append(QStringLiteral("Player.IsRemembered"));
+                } else if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
                 } else {
                     cardForms.append(part.form);
@@ -1298,6 +1313,8 @@ public:
         }
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
+        entry.forgetOnPhasedIn = spec.forgetOnPhasedIn;
+        entry.phaseInTapped = spec.phaseInTapped;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
         entry.exileOnMoved = !spec.watchesEffectSource &&
@@ -1331,8 +1348,11 @@ public:
     {
         if (step.data.value(QStringLiteral("ended")).toBool()) {
             // STATIC-ENDS: the effect exiled itself; it comes back where it was, with its id and what it remembered.
-            game->insertEffectStaticAt(step.data.value(QStringLiteral("endedIndex")).toInt(),
-                                       step.data.value(QStringLiteral("endedEntry")).value<EffectStatic>());
+            auto entry = step.data.value(QStringLiteral("endedEntry")).value<EffectStatic>();
+            if (!game->lapsedSince(entry,
+                                   step.data.value(QStringLiteral("endedMoment"), game->effectsNextMoment()).toInt())) {
+                game->insertEffectStaticAt(step.data.value(QStringLiteral("endedIndex")).toInt(), entry);
+            }
             return;
         }
         if (step.data.contains(QStringLiteral("endStepDutyCard"))) {
@@ -1393,6 +1413,10 @@ QString graveyardKeywordOf(const rules::ScriptAbility &link)
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
     if (text == QLatin1String("Harmonize")) {
         text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
+    if (const int colon = text.indexOf(QLatin1Char(':'));
+        colon > 0 && !rules::graveyardKeywordAbility(text.left(colon), text.mid(colon + 1).trimmed()).isEmpty()) {
+        return keyword; // Embalm / Encore: offered as an activated ability from the graveyard
     }
     const rules::AltCastSpec spec = rules::AltCastSpec::parse(text);
     if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth &&

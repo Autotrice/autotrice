@@ -784,6 +784,34 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::Convoked: {
+            // The creatures tapped to convoke the spell, recorded as objects on the spell and kept by the permanent it
+            // became. Only the same object is read (CR 400.7): a creature that left since is not touched.
+            Server_Card *spellCard = ctx.spell && ctx.spell->getConvoked() >= 0 ? ctx.spell : ctx.sourcePermanent;
+            if (!spellCard || spellCard->getConvoked() < 0) {
+                return QStringLiteral("what convoked this is not known; resolve it by hand");
+            }
+            for (const RememberedObject &object : spellCard->getConvokedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    // Only creatures convoke: one that has stopped being a creature since is left alone.
+                    if (ctx.library) {
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent);
+                        if (!facts.typesKnown) {
+                            return QStringLiteral("can't tell whether %1 is still a creature; resolve it by hand")
+                                .arg(nameOf(card));
+                        }
+                        if (!facts.types.contains(QLatin1String("Creature"))) {
+                            continue;
+                        }
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
@@ -800,7 +828,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         }
                     }
                 }
-            } else if (!chosen && ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+            } else if (!chosen && ctx.remembered &&
+                       (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
                 // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
                 cards = ctx.remembered->imprinted;
             } else if (const auto departed =
@@ -1385,6 +1414,18 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff: {
+            // A Vote trigger's lists, recorded when the offer was made for its controller; either may be empty.
+            if (!offer) {
+                break;
+            }
+            const TriggerEventRecord &event = offer->getOfferedEvent();
+            for (const int id : spec.kind == Kind::TriggeredOpponentVotedSame ? event.votedSame : event.votedDiff) {
+                byId(id);
+            }
+            return {};
+        }
         case Kind::TriggeredSourceController:
             // The controller recorded when the damage was dealt (or the targeting spell cast), never the source's
             // current one: it may have died or changed hands since.
@@ -1659,6 +1700,24 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::CardsInHandAtTurnStart: {
+            // Players who had a card in hand as this turn began (negated: none), from the turn history.
+            const auto history = ctx.game && ctx.game->getAutomateCardEffects() ? ctx.game->getTurnHistory() : nullptr;
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                const bool had = history->handStarted.value(p->getPlayerId(), 0) > 0;
+                if (had != spec.negated) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::TappedLandForManaThisTurn: {
             // Players who tapped a land for mana this turn, from the turn history (kept only while the game automates).
             if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.game->getTurnHistory()) {
@@ -1928,7 +1987,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == extreme) {
+                if ((count == extreme) != spec.belowMost) {
                     named.append(p);
                 }
             }
@@ -1956,7 +2015,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             int highest = 0;
             bool any = false;
             for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded() && inBase(p) && (!any || p->getLifeTotal() > highest)) {
+                if (p && !p->getConceded() && inBase(p) &&
+                    (!any || (spec.lowestLife ? p->getLifeTotal() < highest : p->getLifeTotal() > highest))) {
                     highest = p->getLifeTotal();
                     any = true;
                 }

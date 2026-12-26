@@ -59,15 +59,17 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
 {
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ Beginning"));
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ End of Turn"));
-    // An extra end step after the end step would begin at the turn change, which does not read the phase queue.
-    EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
+    // An extra end step after the end step begins as the turn is passed (Y'shtola Rhul).
+    EXPECT_TRUE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
     EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ Bogus").isEmpty());
 }
 
-TEST(T5ApiTurnStructure, ControlPlayerStaysManualAndControlSpellIsRead)
+TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellAreRead)
 {
-    // ControlPlayer would have to redirect every prompt of the controlled player's turn to the master's client.
-    EXPECT_FALSE(reasonsFor("ControlPlayer | ValidTgts$ Player").isEmpty());
+    // T8-724: the targeted form runs. A chosen controller or a Defined$ player stays manual.
+    EXPECT_TRUE(reasonsFor("ControlPlayer | ValidTgts$ Player").isEmpty());
+    EXPECT_FALSE(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ ChosenPlayer").isEmpty());
+    EXPECT_FALSE(reasonsFor("ControlPlayer | Defined$ Player.IsRemembered").isEmpty());
     // T8-494 reads ControlSpell: the spell's controller is the player whose stack zone holds it.
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | Mode$ Gain").isEmpty()) << "no target and no Defined$";

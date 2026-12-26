@@ -12,6 +12,7 @@
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
+#include "server_mana.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -363,6 +364,9 @@ void noteActivation(Server_Player *player,
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
     if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
         kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
+    }
+    if (rules::isNinjutsuAbility(ability)) {
+        kinds.append(QStringLiteral("Ninjutsu"));
     }
     if (restriction.boast) {
         kinds.append(QStringLiteral("Boast"));
@@ -916,6 +920,11 @@ QString grantedAbilityRefusal(Server_Game *game,
             return QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
         }
     }
+    // GRANTED-COST: the untap symbol and counter removal can't be paid: nothing to activate (CR 602.1a).
+    const rules::Cost cost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    if (const auto *activator = qobject_cast<Server_Player *>(game->getPlayer(activatorId))) {
+        return grantedSelfCostRefusal(game, library, activator, source, cost);
+    }
     return {};
 }
 
@@ -996,7 +1005,11 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         serverrules::snapshotCombatRelations(token, source, player->getGame());
     }
     result.token = token;
-    result.loyaltyOnlyCost = loyaltyOnly;
+    // GRANTED-COST: a cost that is only `Q` / counter removal has nothing to choose either, so it is paid here too.
+    const rules::Cost selfCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    const rules::Cost selfRest = selfCost.withoutGrantPaid();
+    result.loyaltyOnlyCost = loyaltyOnly || (selfRest.parts.isEmpty() && !selfRest.tap && selfRest.mana.isEmpty() &&
+                                             (selfCost.untap || !selfCost.parts.isEmpty()));
     if (limit > 0) {
         source->addActivation(limitKey, epoch);
         token->setActivationCounted(true,

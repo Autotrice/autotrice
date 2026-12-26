@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// Standalone target (test-list.cmake only, not in grouped-tests.cmake), so it owns the global `rng`; the grouped
+// Standalone target (not in grouped-tests.cmake), so it owns the global `rng`; the grouped
 // pump_perpetual_test takes it from movecard_rng.cpp instead.
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
