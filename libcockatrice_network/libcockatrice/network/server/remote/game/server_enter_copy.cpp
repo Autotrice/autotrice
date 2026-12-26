@@ -685,6 +685,7 @@ bool finishPayBefore(Server_Game *game,
             }
             for (const Server_Card *c : toExile) {
                 if (Server_Card *gone = exile ? exile->getCard(c->getId()) : nullptr) {
+                    step.discardedCardIds.append(gone->getId()); // undo brings it back from exile
                     game->noteDiscard(gone, controller->getPlayerId()); // still discarded (CR 701.9c), but exiled
                 }
             }

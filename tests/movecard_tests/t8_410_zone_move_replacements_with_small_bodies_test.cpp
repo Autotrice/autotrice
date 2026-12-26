@@ -465,6 +465,12 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DiscardedLandIsExiledUnderA
         EXPECT_EQ(answerPrompt(p, {0}), Response::RespOk);
     }
     EXPECT_EQ(find(p, ZoneNames::GRAVE, "Forest"), nullptr) << "the discard must not skip Rest in Peace";
+    ASSERT_NE(find(p, ZoneNames::EXILE, "Forest"), nullptr);
+    // The exiled land is recorded, so undo brings it back to hand.
+    GameEventStorage ges;
+    EXPECT_EQ(undoResolve(p, ges), Response::RespOk);
+    EXPECT_EQ(find(p, ZoneNames::EXILE, "Forest"), nullptr);
+    EXPECT_NE(find(p, ZoneNames::HAND, "Forest"), nullptr);
 }
 
 TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DecliningTheDiscardSendsTheMoxLikeCardToTheGraveyard)
