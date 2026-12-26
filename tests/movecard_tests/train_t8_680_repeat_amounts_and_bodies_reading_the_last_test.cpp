@@ -117,11 +117,12 @@ TEST(T8680Repeat, SacrificeAmountStaysManualWhenAnEarlierLinkChangesTheBoard)
     EXPECT_FALSE(reasonsOfText(text).isEmpty());
 }
 
-// Still manual: these need resolver work (a per-pass Fight partner, a remembered-card count, a per-type pass list).
+// Still manual: these need resolver work (a per-pass Fight partner, a per-type pass list).
 TEST(T8680Repeat, FormsTheResolverCannotRunYetStayManual)
 {
     EXPECT_TRUE(reasonsOfText(kEzuri).contains("repeat:Fight.Defined"));
-    EXPECT_TRUE(reasonsOfText(kKamahl).contains("repeat:Token.TokenAmount.expr"));
+    // T8-610: Kamahl's Summons' remembered-card hand count is read by the resolver now.
+    EXPECT_EQ(reasonsOfText(kKamahl), QStringList{});
 }
 
 // Legate Lanius and Zodiark: the enters-trigger's Sacrifice amount counts the pass player's creatures (a tenth rounded
