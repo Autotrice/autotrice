@@ -6150,6 +6150,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
         }
+        board.sourceStoredRolls = source->getStoredDice();
     }
     // The card the event was about (the creature that entered), for `Condition$ Evolve`: it compares this card with
     // the source. A caller that doesn't have it leaves the condition Unknown, never false.

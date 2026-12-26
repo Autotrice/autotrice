@@ -7,6 +7,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -240,6 +241,9 @@ QList<Server_Card *> keywordPhasingOut(Server_Game *game, Server_Player *player)
     if (!table || !library) {
         return found;
     }
+    // Nothing changes while the keywords are read, so the cards share one view of the board. Without it, every card
+    // works through the whole board again, which takes most of a minute on a large one.
+    serverrules::BoardEvalScope evalScope(game, *library);
     for (Server_Card *card : table->getCards()) {
         bool unknown = false;
         if (!card->getPhasedOut() && serverrules::canPhaseOut(card) &&

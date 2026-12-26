@@ -195,6 +195,8 @@ struct TriggerSpec
     /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
     /// first upkeep"): the event player must not be one the source remembers.
     bool playerNotRemembered = false;
+    /// FacesDilemma: `Random$ True`, only a dilemma whose modes were chosen at random.
+    bool randomOnly = false;
     /// Taps triggers: `Attacker$ True` only when the tap came from declaring the permanent an attacker, `False` only
     /// when it did not (1 / -1); 0 for either.
     int tapAttacker = 0;
@@ -625,6 +627,11 @@ bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
 /// stack and no question: not a no-op or Cleanup-only line, no target, choice, optional or cost-to-pay link, and every
 /// link a supported effect. The server lifts the refusal for exactly these lines.
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger);
+
+/// Whether the Execute$ chain of @p trigger remembers the cards the triggering ability's cost tapped
+/// (`RememberObjects$ TriggeredSpellAbility>TappedCards`). They are chosen after the activation, so the server runs
+/// such a static line once they are known.
+bool triggerReadsTappedCards(const CardFace &face, const ScriptAbility &trigger);
 
 } // namespace rules
 

@@ -25,6 +25,7 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -120,12 +121,24 @@ const char *kScripts[][2] = {
     {"sweeper", "Name:Test Sweeper\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
                 "T:Mode$ Phase | Phase$ Cleanup | ValidPlayer$ You | TriggerZones$ Battlefield | Static$ True | "
                 "Execute$ DBGrow\nSVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Intruder Alarm's untap line.
+    {"alarm", "Name:Test Alarm\nManaCost:2 U\nTypes:Enchantment\n"
+              "R:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature | ValidStepTurnToController$ You | "
+              "Layer$ CantHappen\n"},
+    // Warden of the Wall: a creature only while it is not its controller's turn.
+    {"warden", "Name:Test Warden\nManaCost:3\nTypes:Artifact\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ NotPlayerTurn | EffectZone$ Battlefield | "
+               "SetPower$ 2 | SetToughness$ 3 | AddType$ Creature & Gargoyle | AddKeyword$ Flying\n"},
+    // The other way round: a creature only during its controller's turn.
+    {"idol", "Name:Test Idol\nManaCost:3\nTypes:Artifact\n"
+             "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | EffectZone$ Battlefield | "
+             "SetPower$ 2 | SetToughness$ 3 | AddType$ Creature & Golem\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cap", "Test Emblem", "Test Sweeper"}) {
+    for (const char *name : {"Test Cap", "Test Emblem", "Test Sweeper", "Test Alarm", "Test Warden", "Test Idol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -293,6 +306,43 @@ protected:
         gc.MutableExtension(Command_NextTurn::ext);
         return command(player, gc);
     }
+
+    /// #3903: @p active has a Test Alarm, and every other player a tapped Test Warden and a tapped Test Idol.
+    void setUpUntapCheck(Server_Player *active)
+    {
+        ASSERT_NE(put(active, "Test Alarm", ZoneNames::TABLE), nullptr);
+        for (Server_Player *player : players) {
+            if (player == active) {
+                continue;
+            }
+            for (const char *name : {"Test Warden", "Test Idol"}) {
+                Server_Card *card = put(player, name, ZoneNames::TABLE);
+                ASSERT_NE(card, nullptr);
+                GameEventStorage ges;
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                          QStringLiteral("1"));
+                ASSERT_TRUE(card->getTapped());
+            }
+        }
+    }
+
+    /// The new active player's untap step went by what is a creature on their own turn.
+    void expectUntapOfTheNewTurn()
+    {
+        const Server_Card *warden = nullptr;
+        const Server_Card *idol = nullptr;
+        for (const Server_Card *card : zone(players[game->getActivePlayer()], ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == QLatin1String("Test Warden")) {
+                warden = card;
+            } else if (card->getName() == QLatin1String("Test Idol")) {
+                idol = card;
+            }
+        }
+        ASSERT_NE(warden, nullptr);
+        ASSERT_NE(idol, nullptr);
+        EXPECT_FALSE(warden->getTapped()) << "not a creature on its controller's turn: it untaps";
+        EXPECT_TRUE(idol->getTapped()) << "a creature on its controller's turn: Test Alarm keeps it tapped";
+    }
 };
 
 int counters(const Server_Card *card)
@@ -338,6 +388,34 @@ TEST_F(HandSizeHoldTest, DiscardingToTheLimitReleasesTheTurn)
     ASSERT_EQ(discard(player, 1), Response::RespOk); // 7: fits
     EXPECT_NE(game->getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
+}
+
+// #3903: the untap step after the discard read the board as it was on the turn that ended.
+TEST_F(HandSizeHoldTest, TheUntapStepAfterADiscardSeesTheNewTurn)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *player = players[active];
+    ASSERT_NO_FATAL_FAILURE(setUpUntapCheck(player));
+    activeWithHand(8);
+    ASSERT_EQ(handSize(player), 8);
+    ASSERT_EQ(pass(player), Response::RespOk);
+    ASSERT_EQ(game->handSizeHeldPlayer(), active);
+    ASSERT_EQ(discard(player, 1), Response::RespOk);
+    ASSERT_NE(game->getActivePlayer(), active);
+    expectUntapOfTheNewTurn();
+}
+
+TEST_F(HandSizeHoldTest, TheUntapStepAfterAPlainPassSeesTheNewTurn)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *player = players[active];
+    ASSERT_NO_FATAL_FAILURE(setUpUntapCheck(player));
+    ASSERT_LE(handSize(player), 7);
+    ASSERT_EQ(pass(player), Response::RespOk);
+    ASSERT_NE(game->getActivePlayer(), active);
+    expectUntapOfTheNewTurn();
 }
 
 TEST_F(HandSizeHoldTest, KeepingTheHandReleasesTheTurnAndTellsTheTable)

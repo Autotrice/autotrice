@@ -173,6 +173,7 @@ void populateSourceBoard(rules::BoardView &board,
         if (countersKnown) {
             board.sourceCounters = std::move(counters);
         }
+        board.sourceStoredRolls = card->getStoredDice(); // Count$MaxSameStoredRolls
         if (includeSourceFacts) {
             const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
             board.sourceCard = own;

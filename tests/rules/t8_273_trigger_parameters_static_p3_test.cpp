@@ -103,13 +103,13 @@ TEST(T8_273TriggerParametersStaticP3, AbilityCastBookkeepingRuns)
     EXPECT_EQ(reasons, QStringList{}) << reasons.join(",").toStdString();
 }
 
-TEST(T8_273TriggerParametersStaticP3, AbilityCastTappedSpellAbilityStaysManual)
+TEST(T8_273TriggerParametersStaticP3, AbilityCastTappedSpellAbilityRuns)
 {
-    // Vodalian War Machine: `TriggeredSpellAbility>TappedCards` is a list-property form the Defined$ reader does
-    // not know, so the Bookkeeping link has nothing it can remember.
+    // Vodalian War Machine: `TriggeredSpellAbility>TappedCards` is read from the activation's paid cost
+    // (t8-738 war machine), so the Bookkeeping link remembers them and nothing is refused.
     EXPECT_TRUE(runsStatic(kAbilityCast));
     const QStringList reasons = reasonsFor(kAbilityCast, kStoreTappedSpellAbility);
-    EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("AbilityCast")))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(staticReason(QStringLiteral("AbilityCast")))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_273TriggerParametersStaticP3, AlwaysStateTriggerStaysManual)

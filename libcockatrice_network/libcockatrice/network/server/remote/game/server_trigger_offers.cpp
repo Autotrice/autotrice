@@ -1507,6 +1507,7 @@ void offerTriggers(Server_Game *game,
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
         context.scryBottomKnown = event.kind == rules::TriggerSpec::Event::Scry && event.scryBottom >= 0;
         context.scryBottom = event.scryBottom;
+        context.randomChoice = event.kind == rules::TriggerSpec::Event::FacesDilemma && event.eventAmount > 0;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.activationKinds = event.activationKinds;
@@ -2406,6 +2407,17 @@ void offerTriggers(Server_Game *game,
                         reportUnknownLoss(unknownLossKey(w, watcher), watcher.name, QStringLiteral("T:%1").arg(i),
                                           spec.mode, watcher.controller->getPlayerId());
                         continue;
+                    }
+                    // A static line that remembers the cards the cost tapped runs on the note made once they are
+                    // chosen, and no other line is told of that second note.
+                    if (event.kind == rules::TriggerSpec::Event::AbilityActivated && prep.face) {
+                        const bool readsTapped = spec.staticRuns && i < prep.face->triggers.size() &&
+                                                 rules::triggerReadsTappedCards(*prep.face, prep.face->triggers[i]);
+                        // A line that reads them waits for the note made once the cost is paid; an ability that taps
+                        // nothing never makes one, and there is nothing to remember then.
+                        if ((readsTapped && !event.tappedCostPaid) || (!readsTapped && event.tappedCostPaid)) {
+                            continue;
+                        }
                     }
                     // ChangesZone NotThisAbility$: the card changed zone because of this trigger's own resolve.
                     if (spec.notThisAbility && putByOwnTrigger(game, event, watcher.card.data())) {

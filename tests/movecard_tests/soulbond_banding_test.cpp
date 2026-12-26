@@ -1,6 +1,6 @@
 /** @file soulbond_banding_test.cpp
- *  @brief W20-8 + W23-10: banding combat damage stays manual (soulbond is deferred: Paired selectors stay unsupported)
- *         Uses made-up scripts only.
+ *  @brief W20-8 + W23-10: a banded fight with nothing to divide deals automatically (soulbond is deferred: Paired
+ * selectors stay unsupported) Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -262,27 +262,27 @@ TEST_F(SoulbondBandingTest, BlockedWithoutBandingDealsDamageAutomatically)
     EXPECT_EQ(bear->getDamage(), 1);
 }
 
-TEST_F(SoulbondBandingTest, BandingAttackerRefusesAutomaticDamage)
+TEST_F(SoulbondBandingTest, BandingAttackerWithOneBlockerDealsAutomatically)
 {
     startGame();
     Server_Card *banded = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
     runBlock(game, players, banded, spider);
-    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
-    EXPECT_EQ(spider->getDamage(), 0);
-    EXPECT_EQ(banded->getDamage(), 0);
-    EXPECT_EQ(game->getCombat().getDamageStep(), 0);
+    EXPECT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(spider->getDamage(), 2);
+    EXPECT_EQ(banded->getDamage(), 1);
 }
 
-TEST_F(SoulbondBandingTest, BandingBlockerRefusesAutomaticDamage)
+TEST_F(SoulbondBandingTest, BandingBlockerWithOneAttackerDealsAutomatically)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *banded = put(players[1], "Test Banded");
     runBlock(game, players, bear, banded);
-    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
-    EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(banded->getDamage(), 0);
+    EXPECT_EQ(dealDamage(players[0]), Response::RespOk);
+    // Both 2/2s trade.
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
 } // namespace
