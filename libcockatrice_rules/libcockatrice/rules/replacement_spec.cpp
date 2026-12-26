@@ -2524,6 +2524,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 // keeps the reason. The server judges it in damageLineHits.
                 out.targetEnchantedPlayer = true;
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
+            } else if (alt == QLatin1String("Player.Chosen") || alt == QLatin1String("Permanent.ChosenCtrl")) {
+                // t8-903 (Sawhorn Nemesis): the player the holder chose, or a permanent that player controls. Only a
+                // permanent's own line has a choice to read; the server judges it in damageLineHits.
+                (alt == QLatin1String("Player.Chosen") ? out.targetChosenPlayer : out.targetChosenCtrl) = true;
+                reasons.append(QStringLiteral("prevent:ValidTarget"));
             } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
                        holderRelative(alt)) {
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
@@ -2724,8 +2729,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     if (reflectsSourceController) {
         out.reflectsToSourceController = true;
     }
-    const bool onlyCard =
-        out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent && !out.targetEnchantedPlayer;
+    const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent &&
+                          !out.targetEnchantedPlayer && !out.targetChosenPlayer && !out.targetChosenCtrl;
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
@@ -3684,8 +3689,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
     const bool redirectToSourceController = redirect == QLatin1String("ReplacedSourceController");
-    const bool hasVictim =
-        f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard;
+    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer ||
+                           f.targetChosenPlayer || f.targetChosenCtrl || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
     // t8-904: an Effect's redirect to the damage source's controller may name no victim (Reverberation: damage from
     // the remembered source to anything); the source is what it filters.
@@ -4177,8 +4182,8 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
         return false;
     }
     // A player or a card can be the damaged victim (a creature is a card).
-    if (!f.permanentSupported() ||
-        !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard)) {
+    if (!f.permanentSupported() || !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer ||
+                                     f.targetChosenPlayer || f.targetChosenCtrl || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;
