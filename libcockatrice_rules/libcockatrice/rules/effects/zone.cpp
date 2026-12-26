@@ -1300,6 +1300,49 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
     return reasons;
 }
 
+/// T8-308 s1: `Origin$ Battlefield,Hand` or `Battlefield,Hand,Graveyard` to exile, untargeted: each acting player
+/// (`DefinedPlayer$ You | Player`, or none for the caster) picks X cards of their own across those zones, a permanent
+/// they control among them, and every pick leaves together (Descent into Madness, Lich's Mastery). Only a mandatory
+/// pick is read: a "may" or a random pick stays manual.
+bool acrossBattlefieldPick(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.has(QStringLiteral("Chooser"))) {
+        return false;
+    }
+    return originIs(ability, {QStringLiteral("Battlefield"), QStringLiteral("Hand")}) ||
+           originIs(ability, {QStringLiteral("Battlefield"), QStringLiteral("Hand"), QStringLiteral("Graveyard")});
+}
+
+QStringList
+checkChangeZoneAcrossBattlefield(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Origin",    "Destination", "ChangeNum",   "ChangeType",
+                                          "Mandatory", "Hidden",      "DefinedPlayer"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    reasons.append(checkChangeNum(ability, svars));
+    reasons.append(checkChangeType(ability, svars));
+    const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") &&
+        who != QLatin1String("Player")) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
+    // The pick is forced (nobody may decline) and private, and it only ever goes to exile.
+    if (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") || !ability.has(QStringLiteral("ChangeNum"))) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
+    }
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
+    if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") +
+                       ability.param(QStringLiteral("Destination")).trimmed());
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 /// ZONE-EXILE-PICK: the caster picks from their own exile (or, B1, their command zone), untargeted ("you may put a land
 /// card from among the exiled cards onto the battlefield", "return a creature card you own from exile to your hand").
 /// B1: Forge reads a move with no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so
@@ -2359,6 +2402,9 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         return checkChangeZoneRemembered(ability, playerChosen, svars);
     }
     const bool picks = !ability.has(QStringLiteral("ValidTgts")) || targetsPlayersOnly(ability); // W13-CHOOSER
+    if (acrossBattlefieldPick(ability)) {
+        return checkChangeZoneAcrossBattlefield(ability, playerChosen, svars);
+    }
     if (handOrGravePlayerPick(ability)) {
         // M2-1: the pick spans two zones, so only a plain move to exile (nothing about how it enters or in what order).
         QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars);
