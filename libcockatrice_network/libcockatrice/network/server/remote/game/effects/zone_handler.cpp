@@ -2248,6 +2248,15 @@ public:
             return planCraft(link, ctx, out);
         }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        // T8-910: `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
+        // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
+        if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() && spec.chooser.isEmpty() &&
+            spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
+            !spec.atRandom && !spec.hasChangeNum) {
+            spec.defined = QStringLiteral("Self");
+        }
         // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
         // has nothing left to check.
         if (link.has(QStringLiteral("ValidTgts")) &&
@@ -3589,7 +3598,10 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
                                                            spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::GRAVE) ||
+            } else if ((origin == QLatin1String(ZoneNames::GRAVE) &&
+                        // T8-910: a listed Graveyard,Exile origin names the card's real zone: one in exile leaves it
+                        !(definedAnywhere && spec.origins.size() > 1 && each.card->getZone() &&
+                          each.card->getZone()->getName() == QLatin1String(ZoneNames::EXILE))) ||
                        (definedAnywhere && each.card->getZone() &&
                         each.card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE))) {
                 // DEFINED-ANYWHERE: the named card was found in a graveyard, planned like an explicit graveyard origin.
