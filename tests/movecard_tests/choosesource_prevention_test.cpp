@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -343,6 +344,44 @@ TEST_F(ChoosesourcePreventionTest, ChosenSourceDamagePreventedOnceOnlyAndUndone)
     GameEventStorage u3;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, u3), Response::RespOk);
     EXPECT_EQ(game->preventShieldOf(0, -1, nullptr), 0);
+}
+
+// The chooser may pick another player's face-down creature, but isn't told which card it is.
+TEST_F(ChoosesourcePreventionTest, AnotherPlayersFaceDownCreatureIsOfferedWithoutItsName)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *sentinel = put(players[0], "Test Sentinel", ZoneNames::STACK);
+    ASSERT_TRUE(theirs && mine && sentinel);
+    theirs->setFaceDown(true);
+    mine->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sentinel, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    QString theirLabel;
+    QString myLabel;
+    for (const auto *item : ges.getGameEventList()) {
+        if (!item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+            continue;
+        }
+        const ServerInfo_Prompt &prompt = item->getGameEvent().GetExtension(Event_PromptRequest::ext).prompt();
+        for (const ServerInfo_Prompt::Option &option : prompt.options()) {
+            if (option.zone_name() != ZoneNames::TABLE) {
+                continue;
+            }
+            if (option.player_id() == players[1]->getPlayerId() && option.card_id() == theirs->getId()) {
+                theirLabel = QString::fromStdString(option.label());
+            } else if (option.player_id() == players[0]->getPlayerId() && option.card_id() == mine->getId()) {
+                myLabel = QString::fromStdString(option.label());
+            }
+        }
+    }
+    EXPECT_EQ(theirLabel.toStdString(), "a face-down card");
+    EXPECT_EQ(myLabel.toStdString(), "Test Bear") << "you may look at your own";
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], theirs, done), Response::RespOk);
+    EXPECT_GT(game->preventShieldOf(0, -1, theirs), 0);
 }
 
 TEST_F(ChoosesourcePreventionTest, ReflectingShieldDealsThePreventedDamageToTheSourcesControllerAndUndoes)
