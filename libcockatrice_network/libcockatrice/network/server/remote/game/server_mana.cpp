@@ -7363,9 +7363,35 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spellSacPicked = pickPartsOf(cost) == 1;
     }
     bool abilityPicked = false;
+    bool sacSelfToo = false;
     if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !request.altCost &&
         costProblems.isEmpty() && library) {
-        const int pickParts = pickPartsOf(cost);
+        int pickParts = pickPartsOf(cost);
+        // SAC-X-SELF: an activated ability's `Sac<1/CARDNAME> Sac<X/Valid>` with `SVar:X:Count$xPaid` (Sword of the
+        // Ages): the player picks any number of matching permanents (X is how many), and the source is sacrificed
+        // with them. The self part is taken out here and its card added to the sacrificed set after the pick.
+        if (pickParts == 2 && spell->isOfferedAbility() && spellFace && cost.mana.xCount() == 0 &&
+            spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid")) {
+            int selfIndex = -1;
+            int xIndex = -1;
+            for (int i = 0; i < cost.parts.size(); ++i) {
+                const rules::CostPart &part = cost.parts.at(i);
+                if (part.kind != QLatin1String("Sac")) {
+                    continue;
+                }
+                if (part.amountText.trimmed() == QLatin1String("1") &&
+                    part.selector.trimmed() == QLatin1String("CARDNAME")) {
+                    selfIndex = i;
+                } else if (part.amountText.trimmed() == QLatin1String("X")) {
+                    xIndex = i;
+                }
+            }
+            if (selfIndex >= 0 && xIndex >= 0) {
+                sacSelfToo = true;
+                cost.parts.removeAt(selfIndex);
+                pickParts = 1;
+            }
+        }
         if (pickParts == 1) {
             rules::AltCostPick pick;
             QStringList why;
@@ -7417,9 +7443,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                         QLatin1String("CastSA>Count$xPaid");
                                              });
                 const bool countsX =
-                    spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
-                    part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
-                    spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+                    sacSelfToo ||
+                    (spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
+                     part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
+                     spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid"));
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }
@@ -7652,6 +7679,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (abilityPicked && altPickSpec && altPickSpec->countsX && !altNeeded.needed) {
         result.xValue = altChosen.size();
         result.xCharged = true;
+    }
+    if (sacSelfToo && abilityPicked && !altNeeded.needed) {
+        // The source is sacrificed with the picked permanents (after X was read, so it isn't counted).
+        Server_Card *source = spell->getOfferedTriggerSource();
+        Server_CardZone *home = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!source || !home || home->getCard(source->getId()) != source) {
+            return refusedPayment(
+                result, QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand").arg(result.cardName));
+        }
+        altChosen << source->getId();
     }
     // W22-15: Spree / Tiered `ModeCost$` additional costs for the modes chosen at cast time (CR 601.2b, 601.2f).
     // Added after any alternative cost so "without paying its mana cost" / AlternativeCost still charges ModeCost$.

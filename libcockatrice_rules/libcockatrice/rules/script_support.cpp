@@ -4450,6 +4450,7 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
+    bool lostLifePlanned = false; ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -4670,6 +4671,55 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 static bool costRecordsSacrifice(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Sac"));
+}
+
+/// SAC-X-SELF: an activated ability whose cost is `Sac<1/CARDNAME>` and one `Sac<X/Valid>` (any number of matching
+/// permanents) with `SVar:X:Count$xPaid`, and nothing else the server pick path would count: it sacrifices the source
+/// with the picked permanents and records them all (server_mana.cpp, sacSelfToo).
+static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost")) ||
+        svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid")) {
+        return false;
+    }
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
+    if (cost.mana.xCount() != 0) {
+        return false;
+    }
+    bool self = false;
+    const CostPart *xPart = nullptr;
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
+            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
+            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            return false;
+        }
+        if (part.kind != QLatin1String("Sac")) {
+            continue;
+        }
+        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+            if (self) {
+                return false;
+            }
+            self = true;
+        } else if (part.amountText.trimmed() == QLatin1String("X")) {
+            if (xPart) {
+                return false;
+            }
+            xPart = &part;
+        } else {
+            return false;
+        }
+    }
+    if (!self || !xPart || xPart->selector.contains(QLatin1Char(';'))) {
+        return false;
+    }
+    CostPart one = *xPart;
+    one.amountText = QStringLiteral("1");
+    AltCostPick pick;
+    QStringList why;
+    return AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty() && !pick.self && !pick.originalHost;
 }
 
 static bool costRecordsReturn(const ScriptAbility &ability)
@@ -5026,6 +5076,24 @@ void checkChain(const CardFace &face,
             break;
         }
     }
+    // AFLIFELOST: only a GainLife `LifeAmount$` after a LoseLife link of the chain reads the life that link took (the
+    // GainLife handler fills it in); any other reader has nothing recorded and stays manual.
+    {
+        bool readsLifeLost = false;
+        for (const auto &param : ability.params) {
+            const QString text = param.second.trimmed();
+            const QString body = chainSvars.contains(text) ? chainSvars.value(text) : text;
+            readsLifeLost = readsLifeLost || (body.contains(QLatin1String("AFLifeLost")) &&
+                                              CountExpr::parseAmount(body, chainSvars).usesLifeLost());
+        }
+        const bool gainReads = ability.api == QLatin1String("GainLife") && flow.lostLifePlanned &&
+                               CountExpr::parseAmount(ability.param(QStringLiteral("LifeAmount")).trimmed(),
+                                                      chainSvars)
+                                   .usesLifeLost();
+        if (readsLifeLost && !gainReads) {
+            linkReasons.append(QStringLiteral("count:AFLifeLost"));
+        }
+    }
     if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
@@ -5346,6 +5414,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChooseColor")) {
         flow.choseColor = true;
+    }
+    if (ability.api == QLatin1String("LoseLife")) {
+        flow.lostLifePlanned = true;
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
@@ -6780,6 +6851,45 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
     return false;
 }
 
+/// A `Static$ True` ChangesZone line on the permanent itself as it enters the battlefield whose chain is one
+/// `AB$ PutCounter` on that permanent paying a Cost$ ("As CARDNAME enters, you may pay ...: it enters with N
+/// counters"). The server offers it as an ordinary enters trigger, so the cost prompt is the usual one. Any other chain
+/// (a target, a SubAbility, another effect) is not this shape and keeps the static refusal.
+bool staticEntersCostOffer(const CardFace &face, const ScriptAbility &trigger)
+{
+    static const QSet<QString> lineKeys = {"Origin",  "Destination",        "ValidCard", "Static",
+                                           "Execute", "TriggerDescription", "Secondary", "TriggerZones"};
+    if (trigger.api != QLatin1String("ChangesZone") || trigger.param(QStringLiteral("Static")).trimmed() != "True" ||
+        trigger.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        trigger.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        !trigger.param(QStringLiteral("TriggerZones")).trimmed().isEmpty()) {
+        return false;
+    }
+    for (const auto &param : trigger.params) {
+        if (!lineKeys.contains(param.first)) {
+            return false;
+        }
+    }
+    const QString origin = trigger.param(QStringLiteral("Origin")).trimmed();
+    if (!origin.isEmpty() && origin != QLatin1String("Any")) {
+        return false;
+    }
+    const ScriptAbility root =
+        ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    static const QSet<QString> rootKeys = {"Cost", "Defined", "CounterType", "CounterNum", "SpellDescription"};
+    if (!root.isValid() || root.kind != QLatin1String("AB") || root.api != QLatin1String("PutCounter") ||
+        root.param(QStringLiteral("Cost")).trimmed().isEmpty() ||
+        root.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    for (const auto &param : root.params) {
+        if (!rootKeys.contains(param.first) && !isIgnoredParam(param.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// A player word the offered trigger's event record carries (`TriggeredCardController`, `TriggeredActivator`, ...).
 /// definedresolver::resolvePlayers reads these, so a memory link may name one.
 bool triggerPlayerWord(const QString &value)
@@ -7206,7 +7316,10 @@ void checkTrigger(const CardFace &face,
         // question, or an event the runner doesn't cover, keeps the reason. Lines carried by an effect or granted to
         // a card (allowStaticRun false) are never run.
         const QString staticReason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".Static");
-        if (!(allowStaticRun && staticLineRuns(face, trigger, spec, remembers, effectHosted)) &&
+        // An as-enters cost line (staticEntersCostOffer) is offered like any enters trigger: the chain check below
+        // judges its cost and effect.
+        const bool entersCost = allowStaticRun && !effectHosted && staticEntersCostOffer(face, trigger);
+        if (!entersCost && !(allowStaticRun && staticLineRuns(face, trigger, spec, remembers, effectHosted)) &&
             !reasons.contains(staticReason)) {
             // The static reason stays, and the chain is still judged so the dump shows its real blockers.
             reasons.append(staticReason);
@@ -8267,6 +8380,11 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, true, true, false, delayed);
     return attributedZoneReasons(reasons);
+}
+
+bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    return staticEntersCostOffer(face, trigger);
 }
 
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
@@ -9735,13 +9853,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
             // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their
-            // triggers and SVars, judged by the `T:` and effect checks. Extort is not expanded: its gain-life amount
-            // (AFLifeLost, the life the drain took) has no server reader, so it stays manual with that reason.
+            // triggers and SVars, judged by the `T:` and effect checks. Extort is expanded the same way (its gain
+            // reads AFLifeLost, which the LoseLife link records).
             entry.recognised = true;
             if (line.trimmed() != entry.family) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            } else if (entry.family == QLatin1String("Extort")) {
-                entry.reasons.append(QStringLiteral("keyword:Extort.aflifelost"));
             }
         } else if (entry.family == QLatin1String("Evolve") || entry.family == QLatin1String("Job select") ||
                    entry.family == QLatin1String("For Mirrodin")) {
@@ -10114,7 +10230,7 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
-        flow.sacRecorded = costRecordsSacrifice(a);
+        flow.sacRecorded = costRecordsSacrifice(a) || costRecordsSacrificeWithSelf(a, face.svars);
         flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         flow.tapRecorded = costRecordsTap(a);

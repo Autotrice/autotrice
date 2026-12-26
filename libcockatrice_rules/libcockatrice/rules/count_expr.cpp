@@ -50,6 +50,7 @@ struct CountExpr::Node
         Cards,
         Hand,
         AllHands,
+        LifeLost, ///< Count$AFLifeLost: the life the chain's earlier LoseLife link took
         Domain,
         Ref,
         TargetPower,
@@ -599,6 +600,12 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             continue;
         }
         const bool cmc = node.listProp == QLatin1String("CardManaCost");
+        // A non-creature card (the Sword of the Ages that was sacrificed with its creatures) has no power: Forge adds
+        // 0.
+        if (!cmc && node.listProp == QLatin1String("CardPower") && !card.powerKnown && card.typesKnown &&
+            !card.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
         if (cmc ? !card.cmcKnown : !card.powerKnown) {
             return std::nullopt;
         }
@@ -2280,6 +2287,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = size;
             break;
         }
+        case Node::LifeLost:
+            value = board.lifeLost;
+            break;
         case Node::Domain:
             value = countDomain(board);
             break;
@@ -3687,7 +3697,8 @@ bool selectorNeedsCombatFacts(const QString &arg)
                                         QStringLiteral("blockedByThisTurn"),
                                         QStringLiteral("gotBlockedThisTurn"),
                                         QStringLiteral("attackedYouThisTurn"),
-                                        QStringLiteral("attackedBattleThisTurn")};
+                                        QStringLiteral("attackedBattleThisTurn"),
+                                        QStringLiteral("attackingBattle")};
     const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
     static const QRegularExpression separators(QStringLiteral("[,.+]"));
     const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -6220,6 +6231,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::AllHands;
         return node;
     }
+    if (keyword == QLatin1String("AFLifeLost") && arg.isEmpty()) {
+        node->kind = Node::LifeLost;
+        return node;
+    }
     if (keyword == QLatin1String("Domain")) {
         node->kind = Node::Domain;
         return node;
@@ -7032,6 +7047,11 @@ bool CountExpr::usesTargetBeyondController() const
 bool CountExpr::usesParentTarget() const
 {
     return root && nodeUsesParentTarget(*root);
+}
+
+bool CountExpr::usesLifeLost() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::LifeLost; });
 }
 
 bool CountExpr::usesTriggerRememberedCmc() const

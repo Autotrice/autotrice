@@ -249,6 +249,8 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// `Count$AFLifeLost`: the life an earlier LoseLife link of this resolve actually took; unset when none ran.
+    std::optional<int> lifeLost;
     /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
     /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
     /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
@@ -529,6 +531,8 @@ public:
     /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
     /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;
+    /// Whether it reads `Count$AFLifeLost`, the life an earlier LoseLife link of the chain took.
+    [[nodiscard]] bool usesLifeLost() const;
     /// The expression reads `TriggerRemembered$CardManaCost` (a reflexive trigger's remembered triggering spell) or the
     /// carried cards' `$CardPower` / `$CardToughness` / `$Amount`.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;

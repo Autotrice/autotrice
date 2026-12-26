@@ -81,7 +81,8 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() ||
             (ability.has(QStringLiteral("Defined")) &&
-             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted"))) {
             reasons.append(QStringLiteral("valid:Mana.%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
         for (const char *key : {"TargetMin", "TargetMax"}) {

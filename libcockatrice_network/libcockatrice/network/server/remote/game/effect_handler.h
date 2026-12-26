@@ -91,6 +91,8 @@ struct RememberedCards
     bool producedExplicitly = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
+    /// `Count$AFLifeLost`: the life the last LoseLife link of this resolve took (unset: none planned yet).
+    std::optional<int> lifeLost;
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
     /// W23-6: the players who really discarded at least one card in a `RememberDiscardingPlayers$ True` Discard of
     /// this resolve (`Draw | Defined$ Remembered`). playersProduced says such a Discard ran, even if nobody discarded.
