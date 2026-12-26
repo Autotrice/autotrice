@@ -2142,10 +2142,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
                     // A state trigger that ends the Effect may count a remembered player's counters: the server
                     // reads the Effect's players for it, so the link must keep them.
-                    const bool countsPlayers =
-                        endsEffect && word == QLatin1String("Remembered") &&
-                        TriggerSpec::parse(trigger).designation ==
-                            TriggerSpec::DesignationCondition::RememberedPlayerCounters;
+                    const bool countsPlayers = endsEffect && word == QLatin1String("Remembered") &&
+                                               TriggerSpec::parse(trigger).designation ==
+                                                   TriggerSpec::DesignationCondition::RememberedPlayerCounters;
                     refused = refused || (countsPlayers && !spec.remembersPlayer);
                     const bool named =
                         std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
