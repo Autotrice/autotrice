@@ -1213,6 +1213,7 @@ void Server_Game::sendGameStateToPlayers()
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
             evalScope.emplace(this, *library);
+            syncCardEffects(this, *library, nullptr); // the states below carry these values
         }
     }
     // game state information for replay and omniscient spectators
@@ -4065,6 +4066,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::BoardEvalScope evalScope(this, *library);
         serverrules::checkPermanentAscend(this, *library, ges);
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
+        syncCardEffects(this, *library, &ges);
         syncHasteStatics(this, *library, ges);
         // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =

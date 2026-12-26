@@ -114,6 +114,18 @@ bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library,
  */
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
+/// The granted keywords clients show for @p card (ServerInfo_Card.granted_keywords): grantedKeywordsOf without the
+/// marker the server keeps for itself. Empty for a face-down card.
+QStringList shownGrantedKeywords(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * Sends Event_CardEffectsChanged with every battlefield card whose until-end-of-turn summary or granted keywords differ
+ * from what clients were last told; nothing when none does. Run from Server_Game::recomputeStatics inside its
+ * BoardEvalScope and right before syncHasteStatics, which needs the same granted keywords: they are worked out once.
+ * With @p ges null nothing is sent: the values are only noted as told (a full game state just carried them).
+ */
+void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage *ges);
+
 /// What a permanent's keywords, printed or granted, say about being targeted.
 enum class TargetKeywordVerdict
 {

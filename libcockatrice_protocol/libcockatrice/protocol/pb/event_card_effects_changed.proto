@@ -1,0 +1,25 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// Automated card effects: what a client shows as applied to a permanent changed. Lists only the battlefield cards whose
+// values differ from what clients were last told, each with its whole new values; a card that is not listed is
+// unchanged. The values are those of ServerInfo_Card in a full game state, so a rejoining client has the same ones.
+// Every client gets the same event: a face-down card never lists granted keywords. Clients that don't know the event
+// ignore it.
+message Event_CardEffectsChanged {
+    extend GameEvent {
+        optional Event_CardEffectsChanged ext = 2032;
+    }
+
+    message CardEffects {
+        // the player whose battlefield the card is on, and its id there
+        optional sint32 player_id = 1 [default = -1];
+        optional sint32 card_id = 2 [default = -1];
+        // see ServerInfo_Card.eot_buffs; omitted: none any more
+        optional string eot_buffs = 3;
+        // see ServerInfo_Card.granted_keywords; empty: none any more
+        repeated string granted_keywords = 4;
+    }
+
+    repeated CardEffects cards = 1;
+}

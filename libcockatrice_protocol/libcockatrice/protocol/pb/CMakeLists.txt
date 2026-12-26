@@ -138,6 +138,7 @@ set(PROTO_FILES
     event_game_say.proto
     event_game_state_changed.proto
     event_combat_changed.proto
+    event_card_effects_changed.proto
     event_effects_changed.proto
     event_join.proto
     event_join_room.proto
