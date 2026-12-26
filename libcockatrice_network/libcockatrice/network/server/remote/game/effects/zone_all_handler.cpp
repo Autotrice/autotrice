@@ -8,6 +8,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_cant_actions.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_exile_links.h"
@@ -1129,6 +1130,10 @@ public:
                 }
                 if (m != rules::Match::Yes) {
                     continue;
+                }
+                if (link.api == QLatin1String("SacrificeAll") && fromBattlefield &&
+                    !serverrules::canSacrifice(card, false, ctx.caster)) {
+                    continue; // "can't be sacrificed" (Assault Suit, Sigarda): it stays
                 }
                 if (fromExile && card->getFaceDown()) {
                     return QStringLiteral("a face-down card is among the exiled cards; resolve it by hand");
