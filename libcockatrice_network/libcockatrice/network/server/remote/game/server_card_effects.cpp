@@ -14547,16 +14547,21 @@ QString runResolveSegment(SegmentContext &seg,
             int runningTotal = baseTokensPlanned;
             QList<PreMoveEnterItem> tokenEnterItems;
             int createStepCount = 0;
-            for (Server_Player *tokenOwner : tokenOwners) {
+            for (Server_Player *plannedOwner : tokenOwners) {
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
-                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
+                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's
+                // control.
                 bool askingToken = false;
-                if (const QString reason = effectsupport::applyTokenReplacements(
-                        library, handlerContext.players, tokenOwner, perOwnerPlan, handlerContext.ask, &askingToken);
+                Server_Player *movedTo = nullptr;
+                if (const QString reason =
+                        effectsupport::applyTokenReplacements(library, handlerContext.players, plannedOwner,
+                                                              perOwnerPlan, handlerContext.ask, &askingToken, &movedTo);
                     !reason.isEmpty()) {
                     return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
+                // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
+                Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
                 runningTotal = perOwnerPlan.total;
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
