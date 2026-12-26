@@ -249,7 +249,8 @@ public:
     }
     [[nodiscard]] QStringList apis() const override
     {
-        return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice")};
+        return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice"),
+                QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -262,6 +263,18 @@ public:
                 ctx.caster->getPlayerId(),
                 QStringLiteral("%1: the planar die is not used in Commander; nothing happens")
                     .arg(ctx.spell ? ctx.spell->getName() : QStringLiteral("The planar die"))));
+            return {};
+        }
+        if (link.api == QLatin1String("Planeswalk") || link.api == QLatin1String("ChaosEnsues")) {
+            if (!ctx.caster) {
+                return QStringLiteral("this effect has no player; resolve it by hand");
+            }
+            const QString what = link.api == QLatin1String("Planeswalk")
+                                     ? QStringLiteral("would planeswalk, but there is no planar deck")
+                                     : QStringLiteral("chaos ensues, but no plane is face up");
+            out.effects.append(std::make_shared<PlanarDiceNotice>(
+                ctx.caster->getPlayerId(),
+                QStringLiteral("%1: %2").arg(ctx.spell ? ctx.spell->getName() : QStringLiteral("The effect"), what)));
             return {};
         }
         bool ok = false;
