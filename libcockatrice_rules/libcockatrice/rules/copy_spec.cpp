@@ -1262,7 +1262,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         const bool typesKept = out.defined == QLatin1String("Targeted") && !out.validTgts.isEmpty() &&
                                !out.removeCardTypes && !out.removeSubTypes && !line.has(QStringLiteral("AddTypes")) &&
                                !out.populate && out.definedName.isEmpty() && out.api == Api::CopyPermanent &&
-                               !out.numCopiesIsExpr && out.numCopies == 1 && !out.tokensReadAfterLoop;
+                               !out.numCopiesIsExpr && out.numCopies == 1 && !out.tokensReadAfterLoop &&
+                               !line.has(QStringLiteral("Optional")) &&
+                               line.param(QStringLiteral("TargetMin")) != QLatin1String("0");
         if (gated && typesKept) {
             out.tokensGatedLater = true;
         } else if (gated) {

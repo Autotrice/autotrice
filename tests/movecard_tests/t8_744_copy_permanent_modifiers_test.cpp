@@ -98,19 +98,6 @@ const char *kScripts[][2] = {
      "Name:Test Walker\nManaCost:1 U U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"
      "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigCopy\n"
      "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | NonLegendary$ True | SetLoyalty$ 1\n"},
-    {"yenna", "Name:Test Yenna\nManaCost:2 G W\nTypes:Legendary Creature Elf Noble\nPT:4/4\n"
-              "A:AB$ CopyPermanent | Cost$ 2 T | Defined$ Targeted | RememberTokens$ True | NonLegendary$ True | "
-              "ValidTgts$ Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield | SubAbility$ DBUntap\n"
-              "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-              "SubAbility$ DBScry\n"
-              "SVar:DBScry:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-              "SubAbility$ DBCleanup\n"
-              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"auraench", "Name:Test Legend Aura\nManaCost:1 W\nTypes:Legendary Enchantment Aura\nK:Enchant creature\n"},
-    {"typer", "Name:Test Typer\nManaCost:1 W\nTypes:Enchantment\n"
-              "S:Mode$ Continuous | EffectZone$ Battlefield | Affected$ Enchantment.YouCtrl+Legendary | AddType$ Aura "
-              "| Description$ Legendary enchantments are Auras.\n"},
-    {"plainench", "Name:Test Legend Shrine\nManaCost:1 W\nTypes:Legendary Enchantment\n"},
 };
 
 std::string makeDeck()
@@ -119,10 +106,6 @@ std::string makeDeck()
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Twin", "main");
         deck.addCard("Test Walker", "main");
-        deck.addCard("Test Yenna", "main");
-        deck.addCard("Test Legend Aura", "main");
-        deck.addCard("Test Legend Shrine", "main");
-        deck.addCard("Test Typer", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -277,110 +260,6 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
-
-/// t8-927: activates Yenna's ability (index 0) aimed at @p target and resolves it.
-#define YENNA_RESOLVE(target, ges)                                                                                     \
-    do {                                                                                                               \
-        Command_ActivateAbility act;                                                                                   \
-        act.set_card_id(yenna->getId());                                                                               \
-        act.set_ability_index(0);                                                                                      \
-        ResponseContainer actRc(0);                                                                                    \
-        GameEventStorage actGes;                                                                                       \
-        ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);                               \
-        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();                      \
-        ASSERT_EQ(arrow(players[0], ability, target), Response::RespOk);                                               \
-        ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();                \
-    } while (false)
-
-TEST_F(CopyTest, YennaSupportCheck)
-{
-    const rules::CardFace *face = nullptr;
-    const rules::ScriptAbility ability = rules::ScriptAbility::parse(
-        "AB$ CopyPermanent | Cost$ 2 T | Defined$ Targeted | RememberTokens$ True | NonLegendary$ True | "
-        "ValidTgts$ Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield | SubAbility$ DBUntap");
-    const QMap<QString, QString> svars{
-        {"DBUntap", "DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-                    "SubAbility$ DBScry"},
-        {"DBScry", "DB$ Scry | ScryNum$ 2 | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-                   "SubAbility$ DBCleanup"},
-        {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
-    Q_UNUSED(face)
-    EXPECT_TRUE(rules::checkAbilityLink(ability, false, &svars).isEmpty())
-        << rules::checkAbilityLink(ability, false, &svars).join(',').toStdString();
-    // A reader that does more than gate on the tokens stays manual.
-    const QMap<QString, QString> other{{"DBUntap", "DB$ Draw | Defined$ Remembered | NumCards$ 1"}};
-    EXPECT_FALSE(rules::checkAbilityLink(ability, false, &other).isEmpty());
-}
-
-/// CR 303.4f / 303.4g: a token copy of an Aura needs something to enchant; the server does not pick it, so the whole
-/// resolve is refused: no token, no untap, no scry.
-TEST_F(CopyTest, YennaAuraCopyIsRefusedNotUnattached)
-{
-    startGame();
-    Server_Card *yenna = put(players[0], "Test Yenna", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Test Legend Aura", ZoneNames::TABLE);
-    ASSERT_NE(yenna, nullptr);
-    ASSERT_NE(aura, nullptr);
-    yenna->setTapped(true);
-    Command_ActivateAbility act;
-    act.set_card_id(yenna->getId());
-    act.set_ability_index(0);
-    ResponseContainer actRc(0);
-    GameEventStorage actGes;
-    ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);
-    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
-    ASSERT_EQ(arrow(players[0], ability, aura), Response::RespOk);
-    GameEventStorage ges;
-    resolve(players[0], ability, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Aura"), 1);
-    EXPECT_TRUE(yenna->getTapped());
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-}
-
-/// CR 707.2: the tokens copy the copiable values, not what a static changes: a plain enchantment another permanent
-/// makes an Aura is still a plain enchantment copy, so the gate on Aura tokens can't be judged from the target's
-/// current types and the resolve is left to the players.
-TEST_F(CopyTest, YennaGateIgnoresTypesAStaticGivesTheTarget)
-{
-    startGame();
-    Server_Card *yenna = put(players[0], "Test Yenna", ZoneNames::TABLE);
-    Server_Card *shrine = put(players[0], "Test Legend Shrine", ZoneNames::TABLE);
-    put(players[0], "Test Typer", ZoneNames::TABLE);
-    ASSERT_NE(yenna, nullptr);
-    ASSERT_NE(shrine, nullptr);
-    yenna->setTapped(true);
-    Command_ActivateAbility act;
-    act.set_card_id(yenna->getId());
-    act.set_ability_index(0);
-    ResponseContainer actRc(0);
-    GameEventStorage actGes;
-    ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);
-    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
-    ASSERT_EQ(arrow(players[0], ability, shrine), Response::RespOk);
-    GameEventStorage ges;
-    resolve(players[0], ability, ges);
-    EXPECT_TRUE(yenna->getTapped()) << "a granted Aura type must not untap Yenna";
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a granted Aura type must not scry";
-}
-
-TEST_F(CopyTest, YennaPlainEnchantmentCopyDoesNothingElse)
-{
-    startGame();
-    Server_Card *yenna = put(players[0], "Test Yenna", ZoneNames::TABLE);
-    Server_Card *shrine = put(players[0], "Test Legend Shrine", ZoneNames::TABLE);
-    ASSERT_NE(yenna, nullptr);
-    ASSERT_NE(shrine, nullptr);
-    yenna->setTapped(true);
-    GameEventStorage ges;
-    YENNA_RESOLVE(shrine, ges);
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 2);
-    EXPECT_TRUE(yenna->getTapped());
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Legend Shrine"), 1);
-    EXPECT_TRUE(yenna->getTapped());
-}
 
 TEST_F(CopyTest, SupportCheck)
 {

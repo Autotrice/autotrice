@@ -167,6 +167,25 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 if (ctx.library && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
                     return manual;
                 }
+                // Also any type a static grants the target (a subtype, or a grant decided in layer order) shows up
+                // in factsOf: the copy has only the printed types, so a difference means it can't be judged here.
+                for (const Server_Card *source : predicted) {
+                    const rules::CardFace *printed =
+                        ctx.library ? serverrules::printedFaceOf(*ctx.library, source) : nullptr;
+                    if (!printed || source->getFaceDown()) {
+                        return manual;
+                    }
+                    QStringList printedTypes = printed->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    QStringList nowTypes =
+                        serverrules::factsOf(*ctx.library, source,
+                                             source->getZone() && source->getZone()->getPlayer() == ctx.caster)
+                            .types;
+                    printedTypes.sort();
+                    nowTypes.sort();
+                    if (printedTypes != nowTypes) {
+                        return manual;
+                    }
+                }
                 for (const Server_Card *source : predicted) {
                     auto *owner = source && source->getZone() ? source->getZone()->getPlayer() : nullptr;
                     QStringList scratch;
