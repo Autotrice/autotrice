@@ -873,6 +873,13 @@ linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
         return reads;
     }
     const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
+    // T8-610: the revealed cards the pass player holds (Kamahl's Summons) are in a hand: only a write to a hand
+    // changes them, not a token entering the battlefield.
+    if (amount.stat == QLatin1String("Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl")) {
+        reads.facts = linkfacts::Facts();
+        reads.facts.bits = linkfacts::Hand;
+        return reads;
+    }
     if (head == QLatin1String("Count$ValidHand")) {
         reads.facts.bits |= linkfacts::Hand;
     } else if (head == QLatin1String("Count$ValidLibrary")) {
@@ -1248,7 +1255,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
-    } else if (players == QLatin1String("You")) {
+    } else if (players == QLatin1String("You") || players == QLatin1String("Player.YourTeam")) {
+        // The engine has no teams, so the caster's team is the caster alone (Azra Bladeseeker).
         plan.who = Who::You;
     } else if (players == QLatin1String("OppNonDefendingPlayer")) {
         // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
