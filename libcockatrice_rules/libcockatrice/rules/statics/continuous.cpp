@@ -16,6 +16,7 @@
 #include "../static_condition.h"
 #include "../untap_other_static.h"
 #include "../valid_selector.h"
+#include "../vote_static.h"
 #include "static_checks.h"
 
 #include <QSet>
@@ -149,6 +150,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
     const HandSizeStatic handSize = HandSizeStatic::parse(ability, face.svars);
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
+    // ADDITIONAL-VOTE: `Affected$ You | AdditionalVote$ N` is read by the Vote splice (server_vote_extra.h).
+    const VoteStatic voteStatic = VoteStatic::parse(ability);
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
@@ -365,6 +368,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         if (hasHandSize && (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
                             key == QLatin1String("SetMaxHandSize") || key == QLatin1String("RaiseMaxHandSize"))) {
             continue; // HandSizeStatic has judged these
+        }
+        if (voteStatic.present &&
+            (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
+             key == QLatin1String("AdditionalVote") || key == QLatin1String("AdditionalOptionalVote"))) {
+            continue; // VoteStatic has judged these
         }
         if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                              key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
@@ -700,6 +708,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         if (!named) {
             reasons.append(QStringLiteral("static-param:Continuous.SetMaxHandSize"));
         }
+    }
+    if (voteStatic.present) {
+        reasons.append(voteStatic.reasons);
     }
     reasons.append(pt.reasons);
     // AG1: a refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.

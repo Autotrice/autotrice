@@ -146,6 +146,7 @@ add_library(
   game/effects/each_damage_handler.cpp
   game/effects/remove_from_combat_handler.cpp
   game/effects/add_phase_handler.cpp
+  game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp

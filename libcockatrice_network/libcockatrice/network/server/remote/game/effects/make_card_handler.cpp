@@ -14,6 +14,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -268,8 +269,19 @@ public:
                               QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
         }
-        if (link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True")) {
-            return manual; // the made cards don't exist while the chain is planned
+        // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
+        // reads it as a whole is run: the ChangeCombatants right after sends the card into combat (it finds this
+        // effect in pendingConjure and acts on the card once it exists). Any other reader of the card stays manual.
+        const bool remembersMade = link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True");
+        if (remembersMade) {
+            const rules::CardFace *spellFace =
+                ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+            const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+            if (!svars || !ctx.remembered || !rules::makeCardEntersAttacking(link, *svars)) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("param:MakeCard.RememberMade"), QStringLiteral("resolve"));
+                return manual; // the made cards don't exist while the chain is planned
+            }
         }
         if (!ctx.caster->getZones().value(zoneName)) {
             return QStringLiteral("the zone is unavailable");
@@ -284,9 +296,13 @@ public:
             const int gridRow = found.script->faces.isEmpty()
                                     ? 0
                                     : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-            out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, each, zoneName, amount, gridRow, onTop,
-                                                                link.param(QStringLiteral("Tapped")).trimmed() ==
-                                                                    QLatin1String("True")));
+            auto made = std::make_shared<MakeCardEffect>(ctx.caster, each, zoneName, amount, gridRow, onTop,
+                                                         link.param(QStringLiteral("Tapped")).trimmed() ==
+                                                             QLatin1String("True"));
+            if (remembersMade) {
+                ctx.remembered->pendingConjure = made.get();
+            }
+            out.effects.append(made);
         }
         return {};
     }

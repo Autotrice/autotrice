@@ -2233,6 +2233,12 @@ public:
             rules::ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Transform | Defined$ Self")), ctx, out);
     }
 
+    /// T8-308-S3: the move reads one origin only, the caster's sideboard ("outside the game").
+    static bool originIsSideboardOnly(const rules::ZoneMoveSpec &spec)
+    {
+        return spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Sideboard;
+    }
+
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         if (link.api == QLatin1String("Craft")) {
@@ -2360,6 +2366,14 @@ public:
         // it).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand) {
             unsupported.removeAll(QStringLiteral("zone-param:NoReveal"));
+        }
+        // t8-308-s2: `TargetingPlayer$ TriggeredPlayer` is read where the targets are picked (the trigger's player
+        // chooses them), beside the triggered player's own library search (triggeredOwnSearch below).
+        if (ctx.targeted &&
+            link.param(QStringLiteral("TargetingPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer")) {
+            unsupported.removeAll(QStringLiteral("zone-param:TargetingPlayer"));
         }
         // W13-CHOOSER: a link that targets a player picks cards from that player's zone; the cards are not targets.
         bool playerPick = false;
@@ -2496,7 +2510,9 @@ public:
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
              !threeZone && !ownTwoZone && !otherTwoZonePick && !acrossBattlefield) ||
-            !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
+            (!spec.hasDestination && !(spec.exactly && originIsSideboardOnly(spec))) ||
+            (spec.exactly && (spec.hasDestination || !link.has(QStringLiteral("Hidden")))) ||
+            (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = spec.origins.isEmpty()             ? QString()
@@ -2657,7 +2673,13 @@ public:
             (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer") ||
              (spec.chooser == QLatin1String("You") && destination == QLatin1String(ZoneNames::EXILE) &&
               !spec.rememberChanged)); // t8-813: the caster looks at the target's hand and exiles from it
-        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
+        // t8-308-s2: `Chooser$ TriggeredPlayer | DefinedPlayer$ TriggeredPlayer` on a targeted library search: the
+        // trigger's player searches their own library and the target (chosen by them) only gates the search.
+        const bool triggeredOwnSearch = ctx.targeted && playerPick && origin == QLatin1String(ZoneNames::DECK) &&
+                                        spec.chooser == QLatin1String("TriggeredPlayer") &&
+                                        pickOwner == QLatin1String("TriggeredPlayer");
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch &&
+             !triggeredOwnSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
             // the caster searches for and remembers in place (Knowledge Exploitation).
@@ -3098,8 +3120,10 @@ public:
         }
         // A wish: an untargeted pick out of the caster's sideboard ("outside the game"), to the hand, a library or
         // exile (planChosen reads it like a hand pick; the sideboard is a hidden zone addressed by position).
+        // The cards are revealed (T8-308-S3: no Destination$) or an opponent chooses among them (Chooser$ Opponent).
         if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::SIDEBOARD) &&
-            spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            (spec.chooser.isEmpty() || rules::chooserNamesOnePlayer(spec.chooser)) &&
+            !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
         // ZONE-EXILE-PICK: an untargeted hidden pick from exile (or the command zone). planChosen reads Chooser$ itself
@@ -4329,8 +4353,14 @@ private:
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
+        // T8-308-S3: a sideboard pick with no Destination$ only reveals and remembers (Extrapolate the Impossible).
+        const bool revealPick = fromSideboard && spec.exactly && !spec.hasDestination && spec.rememberChanged &&
+                                spec.differentNames && who == nullptr;
+        if (spec.exactly && !revealPick) {
+            return manual;
+        }
         const bool destinationOk =
-            oppExilePick || graveExilePick ||
+            revealPick || oppExilePick || graveExilePick ||
             (fromHand && destination == QLatin1String(ZoneNames::GRAVE) && spec.origins.size() == 1) ||
             (fromHand && destination == QLatin1String(ZoneNames::COMMAND) && spec.origins.size() == 1) ||
             destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
@@ -4353,7 +4383,8 @@ private:
         if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
             return manual;
         }
-        if (hasCmcLimit && !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
+        if (hasCmcLimit &&
+            !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
             return manual; // an EACH pick asks once per type: the limit is on all of them together
         }
         Server_Player *caster =
@@ -4746,6 +4777,17 @@ private:
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
+        // Exactly the number named, or none: too few cards with different names reveals nothing.
+        if (revealPick) {
+            QSet<QString> distinct;
+            for (const Server_Card *each : std::as_const(candidates)) {
+                distinct.insert(each->getName());
+            }
+            if (wanted < 2 || int(distinct.size()) < wanted) {
+                forgetOthers(spec, ctx);
+                return {};
+            }
+        }
         // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
         // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
         // A random pick across every graveyard (Call from the Grave) enters under the caster's control like the
@@ -4875,7 +4917,10 @@ private:
                                                                   : commandOnly        ? QStringLiteral(" command zone")
                                                                                        : QStringLiteral(" graveyard"));
                 prompt.text =
-                    destination == QLatin1String(ZoneNames::TABLE)
+                    revealPick ? QStringLiteral("Reveal exactly %1 cards you own with different names from outside the "
+                                                "game, or none")
+                                     .arg(wanted)
+                    : destination == QLatin1String(ZoneNames::TABLE)
                         ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
                     : destination == QLatin1String(ZoneNames::HAND)
                         ? QStringLiteral("Choose %1 from %2 to return to %3 hand")
@@ -4987,6 +5032,23 @@ private:
                 }
                 names.insert(picked->getName());
             }
+        }
+        if (revealPick) {
+            // Exactly ChangeNum$ cards or none. The cards stay in the sideboard; the next link reads them as the
+            // remembered ones (nothing moves, so there is nothing to undo here).
+            if (!chosen.isEmpty() && int(chosen.size()) != wanted) {
+                return QStringLiteral("exactly %1 cards must be revealed, or none").arg(wanted);
+            }
+            forgetOthers(spec, ctx);
+            if (ctx.remembered) {
+                for (Server_Card *card : std::as_const(chosen)) {
+                    if (!ctx.remembered->cards.contains(card)) {
+                        ctx.remembered->cards.append(card);
+                    }
+                }
+                ctx.remembered->produced = true;
+            }
+            return {};
         }
         // Q6c: the top or the bottom of the library for the picked cards (Dream Cache): asked once, after the pick.
         if (spec.hasAlternative && destination == QLatin1String(ZoneNames::DECK) && !chosen.isEmpty()) {

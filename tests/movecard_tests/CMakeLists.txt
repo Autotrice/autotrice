@@ -71,6 +71,20 @@ cockatrice_add_test(
 # Defines no `rng` of its own: it takes the shared object, so it is not one of the standard tests above.
 cockatrice_add_test(
   NAME
+  t8_832_gainlife_cause_test
+  SOURCES
+  t8_832_gainlife_cause_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   t8_850_connive_multi_subject_test
   SOURCES
   t8_850_connive_multi_subject_test.cpp
