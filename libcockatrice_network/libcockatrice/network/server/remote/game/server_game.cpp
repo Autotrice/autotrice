@@ -1368,9 +1368,14 @@ void Server_Game::resetRulesForNewGame()
     // the token batch and the command journal.
     // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
     // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
-    // record and the published resolve ids.
+    // record and the published resolve ids. Of the players: the once-per-game companion action.
     // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
     // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    for (Server_AbstractPlayer *participant : getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(participant)) {
+            player->setCompanionActionUsed(false);
+        }
+    }
     rules->enterPrompts.clear();
     rules->manualTappedOnMove.clear();
     rules->playBook = serverrules::PlayPermissionBook();

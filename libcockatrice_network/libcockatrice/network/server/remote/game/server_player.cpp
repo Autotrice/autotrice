@@ -840,6 +840,7 @@ void Server_Player::clearZones()
     Server_AbstractPlayer::clearZones();
     commanders.clear();
     manaHistory.clear();
+    companionActionUsed = false; // its payment was in the history
     refusedManaUndo.reset();
     restrictedLots.clear();
     commanderTaxCounters.clear();
@@ -1341,8 +1342,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     // Command_UndoMana refunds the {3}, returns the card to the sideboard and gives the action back.
     if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::SIDEBOARD &&
         targetzone->getName() == ZoneNames::HAND && startzone->getPlayer() == this && targetzone->getPlayer() == this &&
-        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards() &&
-        !companionActionUsed) {
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             bool isCompanion = false;
@@ -1358,8 +1358,11 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 notice.set_card_name(card->getName().toStdString());
                 notice.set_zone_name(ZoneNames::HAND);
                 const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-                if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
-                    !game->getStackOrder().isEmpty()) {
+                if (companionActionUsed) {
+                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                    notice.set_reason("companion action already used this game; nothing was paid for this move");
+                } else if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+                           !game->getStackOrder().isEmpty()) {
                     gaplog::recordGap(
                         game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"),
                         {}, QStringLiteral("not your main phase with an empty stack"), QStringLiteral("activate"));
@@ -1380,6 +1383,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         recordManaAction(record);
                         notice.set_notice_type(Event_GameLogNotice::COST_PAID);
                         notice.set_value(paid.spend.spend.total());
+                        notice.clear_card_id(); // as below: no notice to all names it
+                        notice.clear_card_name();
                         notice.set_reason(
                             QStringLiteral("companion: %1").arg(paid.spend.spend.toString()).toStdString());
                     } else {
@@ -1396,7 +1401,12 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                               .toStdString());
                     }
                 }
-                ges.enqueueGameEvent(notice, playerId);
+                // Nothing marks the real companion, so this can be a card the others may not know (a wish by hand).
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    game->enqueueRefusal(notice, playerId, card, ges);
+                } else {
+                    ges.enqueueGameEvent(notice, playerId);
+                }
             }
         }
     }
