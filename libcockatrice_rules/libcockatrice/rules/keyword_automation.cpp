@@ -177,7 +177,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
     add(R"(Paradigm)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
     add(R"(Impending)", K::Read);
-    add(R"(Epic)", K::Manual, R"(exile it / keep it and recast the copy each turn)");
+    add(R"(Epic)", K::Read);
     add(R"(CARDNAME can't attack alone.)", K::Read);
     add(R"(CARDNAME can be your commander.)", K::Ignored);
     add(R"(DeckLimit)", K::Ignored);
