@@ -44,6 +44,8 @@ struct DiceSpec
     bool maxRolls = false;       ///< `MaxRollsResults$ True`: the roll stores `MaxRolls`, how many dice showed `Sides`
     bool noteDoubles = false;    ///< `NoteDoubles$ True`: the roll stores `Doubles` (1 when every die showed the same)
     bool subsForEach = false;    ///< `SubsForEach$ True`: each kept die runs its own branch, in roll order
+    bool storeResults = false;   ///< `StoreResults$ True`: the dice stay on the roller's source card (Centaur of Attention)
+    bool rerollResults = false;  ///< `RerollResults$ True`: may reroll any of the stored dice the source card holds
     bool useHighestRoll = false; ///< `UseHighestRoll$ True`: the highest kept die picks the branch instead of the sum
     int ignoreLower = 0;         ///< `IgnoreLower$ N`: the N lowest dice are rolled and announced but don't count
     bool untilLose = false;      ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
@@ -102,6 +104,19 @@ inline QString rolledHighestParam()
 inline QString rolledStoreParam()
 {
     return QStringLiteral("RolledStore");
+}
+
+/// The `index=value,index=value` stored dice a reroll replaces on the source card (RerollResults$).
+inline QString rolledRerollParam()
+{
+    return QStringLiteral("RolledReroll");
+}
+
+/// `playerId:cardId` of the permanent a roll stores its dice on (`StoreResults$`) or rerolls stored dice of
+/// (`RerollResults$`), put on the link by the resolver.
+inline QString rolledHostParam()
+{
+    return QStringLiteral("RolledHost");
 }
 
 /// The `playerId:cardId:P|T:value` entries a roll sets as base power (P) or toughness (T), after its roller exchanged

@@ -1024,6 +1024,24 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
              ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             onStack = onStack || zone.trimmed() == QLatin1String("Stack");
         }
+        if (onStack && ability.api == QLatin1String("TargetOnly")) {
+            // `SpellAbility.numTargets GE1` (Wyll's Reversal): any spell or ability on the stack that has a target.
+            // The server picks such a link's target among stack objects whose controller has drawn an arrow from
+            // them, so only this shape (every alternative `SpellAbility` with the target-count word) is read.
+            StackTargetKinds::Options options;
+            options.spellAbilityBase = true;
+            options.minTargets = true;
+            const StackTargetKinds kinds = StackTargetKinds::parse(ability.param(key).trimmed(), options);
+            bool plain = kinds.isSupported() && !kinds.terms.isEmpty();
+            for (const StackTargetKinds::Term &term : kinds.terms) {
+                plain = plain && term.kind == StackTargetKinds::Kind::Any && term.ctrl == StackTargetKinds::Ctrl::Any &&
+                        !term.hasSelector && !term.singleTarget && term.minTargets == 1 &&
+                        term.targeting == StackTargetKinds::Targeting::None;
+            }
+            if (plain) {
+                return true;
+            }
+        }
         return onStack && ability.param(key).trimmed() == QLatin1String("Spell");
     }
     if (key == QLatin1String("TargetsAtRandom")) {
