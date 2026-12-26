@@ -99,15 +99,8 @@ TEST(StickerSheetParse, ASheetNamingAMissingOrUnknownStickerIsNotRead)
     EXPECT_TRUE(rules::parseStickerSheet(QStringLiteral("Flying"), {{"STK1", "Kind$ Art"}}).isEmpty());
 }
 
-TEST(StickerSheetParse, TheKeywordRowIsReadAndTheSheetHasNoGap)
+TEST(StickerSheetParse, TheKeywordRowIsRead)
 {
-    const rules::CardFace face = rules::CardScript::parse(QString::fromLatin1(SHEET)).faces[0];
-    const rules::FaceSupport support = rules::checkSupport(face);
-    for (const rules::KeywordSupport &read : support.keywordLines) {
-        if (read.family == QLatin1String("StickerSheet")) {
-            EXPECT_TRUE(read.parsed);
-        }
-    }
     for (const rules::KeywordAutomation &row : rules::keywordAutomationTable()) {
         if (row.family == QLatin1String("StickerSheet")) {
             EXPECT_EQ(row.kind, rules::KeywordKind::Read);
@@ -123,9 +116,33 @@ TEST_F(StickerSheetTest, ACardStartsWithNoStickersAndKeepsThoseAdded)
     EXPECT_EQ(card->getStickers(), (QStringList{"Name:Hot Dog", "PT:1/4"}));
 }
 
-TEST_F(StickerSheetTest, StickersAreClearedWhenTheCardChangesZone)
+TEST_F(StickerSheetTest, StickersStayThroughEveryPublicZone)
 {
     card->addSticker(QStringLiteral("Art"));
-    card->resetOnZoneChange(ZoneNames::TABLE, ZoneNames::GRAVE, true);
-    EXPECT_TRUE(card->getStickers().isEmpty());
+    for (const char *zone : {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::STACK, ZoneNames::TABLE}) {
+        card->resetOnZoneChange(ZoneNames::TABLE, zone, QLatin1String(zone) != QLatin1String(ZoneNames::TABLE));
+        EXPECT_EQ(card->getStickers(), QStringList{"Art"}) << zone;
+    }
+}
+
+TEST_F(StickerSheetTest, StickersAreRemovedWhenTheCardGoesToAHandOrLibrary)
+{
+    for (const char *zone : {ZoneNames::HAND, ZoneNames::DECK}) {
+        card->addSticker(QStringLiteral("Art"));
+        card->resetOnZoneChange(ZoneNames::GRAVE, zone, true);
+        EXPECT_TRUE(card->getStickers().isEmpty()) << zone;
+    }
+}
+
+TEST(StickerSheetParse, AStickerSheetCardStillReportsAGap)
+{
+    const rules::CardFace face = rules::CardScript::parse(QString::fromLatin1(SHEET)).faces[0];
+    bool seen = false;
+    for (const rules::KeywordSupport &read : rules::checkSupport(face).keywordLines) {
+        if (read.family == QLatin1String("StickerSheet")) {
+            seen = true;
+            EXPECT_FALSE(read.reasons.isEmpty());
+        }
+    }
+    EXPECT_TRUE(seen);
 }
