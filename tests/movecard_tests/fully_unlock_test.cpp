@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
@@ -49,6 +50,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -717,7 +719,7 @@ TEST_F(RoomUnlockTest, GlimmerTakesOneOffTheDoorsGenericCostAndUndoRefundsIt)
     EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
 }
 
-TEST_F(RoomUnlockTest, TwoGlimmersTakeTwoOffAndMoreNeverGoBelowZeroGeneric)
+TEST_F(RoomUnlockTest, ThreeGlimmersTakeTwoOffAndMoreNeverGoBelowZeroGeneric)
 {
     Server_Card *room = readyRoom();
     ASSERT_NE(room, nullptr);
@@ -784,18 +786,23 @@ TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
 {
     startGame();
     place(players[0], "Test Glimmer", ZoneNames::TABLE);
-    for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
-        setPool(players[0], name, 0);
-    }
-    setPool(players[0], "w", 1);
-    setPool(players[0], "x", 2);
-    Server_Card *room = castRoom("Test Lobby"); // {1}{W}
+    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::HAND); // {1}{W}
     ASSERT_NE(room, nullptr);
-    // A move to the stack takes no mana (the player pays by hand), so the unlock line must not touch the pool
-    // either way: no discount, no refund.
-    EXPECT_EQ(pool(players[0], "w"), 1);
-    EXPECT_EQ(pool(players[0], "x"), 2);
-    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    // The real spell-side pricing (the server's own cost planner) runs with the Glimmer in play: the unlock line is
+    // not a spell modifier, so it neither reduces the cost nor shows up as an adjustment.
+    Command_PayCost pay;
+    pay.set_card_id(room->getId());
+    pay.set_preview(true);
+    pay.set_zone(ZoneNames::HAND);
+    pay.set_active_face("Test Lobby");
+    ResponseContainer response(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, response, ges), Response::RespOk);
+    auto *re = dynamic_cast<Response_PayCost *>(response.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(rules::Cost::parse(QString::fromStdString(re->cost())).mana.manaValue(), 2) << re->cost();
+    EXPECT_EQ(re->adjustments_size(), 0);
+    ges.sendToGame(game);
 }
 
 TEST_F(RoomUnlockTest, GlimmerLeavesAColoredOnlyDoorUnchanged)
