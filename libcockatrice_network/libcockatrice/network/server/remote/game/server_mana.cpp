@@ -570,6 +570,18 @@ QString optionsOf(const rules::ManaAbility &ability,
                   Server_Player *player,
                   const rules::CardScriptLibrary &library)
 {
+    if (ability.notedType) {
+        // `Produced$ Special LastNotedType`: the one type CostPayer noted (WUBRGC order); nothing noted adds none.
+        QString noted;
+        const QList<int> spent = card ? card->getNotedMana() : QList<int>();
+        for (int i = 0; i < spent.size() && i < 6; ++i) {
+            if (spent.at(i) > 0) {
+                noted = QString(QChar(QLatin1Char("WUBRGC"[i])));
+                break;
+            }
+        }
+        return noted;
+    }
     if (ability.chosenColor) {
         // CHARM-CHOICE-TAIL: `Produced$ Chosen` adds the colour this permanent chose; none chosen adds only the fixed
         // options.
@@ -2571,6 +2583,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     if (ability.commanderIdentity && options.isEmpty()) {
         return refused(QStringLiteral("no commander colour identity to produce mana of"), true);
+    }
+    if (ability.notedType && options.isEmpty()) {
+        return refused(QStringLiteral("no mana type has been noted for this permanent; nothing to add"));
     }
     if (ability.chosenColor && options.isEmpty()) {
         return refused(QStringLiteral("no colour has been chosen for this permanent; tap it by hand"), true);
