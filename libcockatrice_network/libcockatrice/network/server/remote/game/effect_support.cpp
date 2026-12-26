@@ -3598,9 +3598,17 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (MoveChoice &have : results) {
             // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
             // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
+            // A follow-up runs for its line's controller ("You"), so the same follow-up held by two different
+            // players' permanents (two Opposition Agents) is two results too.
+            const auto controllerOf = [](const Server_Card *holder) {
+                return holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
+            };
+            const bool sameFollowUpController =
+                have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
+                controllerOf(have.followUp.source) == controllerOf(followUp.source);
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
-                have.exiledWithEffect == exiledWithEffect) {
+                have.exiledWithEffect == exiledWithEffect && sameFollowUpController) {
                 if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
@@ -3923,6 +3931,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
             if (each.exiledWithEffect && each.redirector) {
                 each.label += QStringLiteral(" (exiled with %1)").arg(each.redirector->getName());
+            } else if (!each.followUp.svar.isEmpty() && each.followUp.source) {
+                // Results that differ only in whose line runs the follow-up name the line's holder and controller.
+                const Server_AbstractPlayer *holderController =
+                    each.followUp.source->getZone() ? each.followUp.source->getZone()->getPlayer() : nullptr;
+                each.label += holderController && holderController->getUserInfo()
+                                  ? QStringLiteral(" (%1's %2)")
+                                        .arg(QString::fromStdString(holderController->getUserInfo()->name()),
+                                             each.followUp.source->getName())
+                                  : QStringLiteral(" (%1)").arg(each.followUp.source->getName());
             }
         }
         verdict.choices = results;

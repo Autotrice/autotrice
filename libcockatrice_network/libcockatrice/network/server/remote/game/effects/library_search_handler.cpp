@@ -22,6 +22,7 @@
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "defined_choosers.h"
+#include "replacement_body.h"
 #include "server_response_containers.h"
 
 #include <QSet>
@@ -1254,10 +1255,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // FoundSearchingLibrary$ (Opposition Agent): a card found by the library's owner searching it is exiled instead
     // when a Moved line about found cards applies (design OPEN QUESTION 3: not for a library another player searches).
-    // A line that is not about found cards but would move the card stays with blockingReplacer below.
+    // A line that is not about found cards but would move the card stays with blockingReplacer below. The line's
+    // follow-up (the Agent's play permission) is planned for the line's controller and runs after the move.
+    QList<std::shared_ptr<PlannedEffect>> foundFollowUps;
     if (mode == SearchMode::Move && searchesOwnLibrary && searcher && !chosenCards.isEmpty() &&
         destination != QLatin1String(ZoneNames::EXILE)) {
         int redirected = 0;
+        bool plainLine = false;
         for (Server_Card *chosen : chosenCards) {
             if (sourceOf(chosen)->getName() != QLatin1String(ZoneNames::DECK)) {
                 continue;
@@ -1266,12 +1270,33 @@ QString planSearchBy(const rules::ScriptAbility &link,
             const effectsupport::MoveVerdict plain = effectsupport::moveVerdict(
                 *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to);
             if (plain.blocker || plain.redirector) {
-                redirected = 0;
+                plainLine = true;
                 break; // an ordinary Moved line decides here: the blocking check below judges it as before
             }
-            const effectsupport::MoveVerdict found = effectsupport::moveVerdict(
+            QList<std::shared_ptr<PlannedEffect>> followUp;
+            const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                // The body's "You" is the line's controller (the Agent's), not the searcher whose card moved.
+                auto *lineController = body.source && body.source->getZone()
+                                           ? qobject_cast<Server_Player *>(body.source->getZone()->getPlayer())
+                                           : nullptr;
+                if (!lineController) {
+                    return QStringLiteral("the replacement's controller is not known; resolve it by hand");
+                }
+                return effecthandlers::planMoveBodyFollowUp(ctx.game, *ctx.library, ctx.players, {}, body,
+                                                            lineController, searcher, followUp);
+            };
+            effectsupport::MoveVerdict found = effectsupport::moveVerdict(
                 *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to,
-                effectsupport::DiscardCause::Unknown, false, {}, -1, true);
+                effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
+            if (found.blocker && !found.choices.isEmpty()) {
+                // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
+                // searcher's choices picks which applies. The card is in the library, so only they see the question.
+                const int answererId = (chooser ? chooser : searcher)->getPlayerId();
+                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask)) {
+                    return {}; // the question is pending
+                }
+                effectsupport::planMoveFollowUp(found, planFollowUp);
+            }
             if (found.blocker) {
                 return QStringLiteral("%1 changes where found cards go; resolve it by hand").arg(nameOf(found.blocker));
             }
@@ -1281,10 +1306,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
                         .arg(nameOf(found.redirector));
                 }
                 ++redirected;
+                foundFollowUps.append(followUp);
             }
         }
-        if (redirected > 0) {
+        if (!plainLine && redirected > 0) {
+            if (redirected != chosenCards.size()) {
+                // One destination per search: some found cards would be exiled and others not.
+                return QStringLiteral("only some found cards are exiled instead; resolve it by hand");
+            }
             destination = QString(ZoneNames::EXILE);
+        } else {
+            foundFollowUps.clear();
         }
     }
     QList<int> chosenIds;
@@ -1407,6 +1439,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     effect->setCastFirst(castInSearchId);
     out.effects.append(std::move(effect));
+    out.effects.append(foundFollowUps); // FoundSearchingLibrary$: each exiled card's follow-up, after the move
     return {};
 }
 
