@@ -136,9 +136,9 @@ QString forgeScript(const char *path)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Parity Watcher", "Test Draw Then Ask",
-                             "Test Zap One",
-                             "Test Zap Two", "Test Zap Four", "Test Raise", "Test Bear"}) {
+    for (const char *name :
+         {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Parity Watcher",
+          "Test Draw Then Ask", "Test Zap One", "Test Zap Two", "Test Zap Four", "Test Raise", "Test Bear"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
