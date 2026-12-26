@@ -4189,6 +4189,22 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
     }
+    if (p.spellTargetsHolder) {
+        // t8-831: the source is a spell on the stack with an arrow from it to the holder.
+        const auto *caster = source && source->getZone() && source->getZone()->getName() == ZoneNames::STACK
+                                 ? qobject_cast<Server_Player *>(source->getZone()->getPlayer())
+                                 : nullptr;
+        if (!caster || !holder) {
+            return false;
+        }
+        bool targeted = false;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            targeted = targeted || (arrow && arrow->getStartCard() == source && arrow->getTargetItem() == holder);
+        }
+        if (!targeted) {
+            return false;
+        }
+    }
     if (!p.anySource) {
         if (!source) {
             return false;

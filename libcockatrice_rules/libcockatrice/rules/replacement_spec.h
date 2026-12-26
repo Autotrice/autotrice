@@ -589,6 +589,9 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
+        /// `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True`: only a source that is a spell on the stack
+        /// targeting the line's holder (Bronze Horse). A permanent's own line only.
+        bool spellTargetsHolder = false;
         /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
         bool sharesColorWithSource = false;
         bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
@@ -863,7 +866,7 @@ struct ReplacementSpec
             PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
-        QString svar;        ///< the ReplaceWith$ name
+        QString svar; ///< the ReplaceWith$ name
         /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
         QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
         bool coinFlip = false;
