@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -358,6 +359,32 @@ TEST_F(WishTest, PickingTheSideboardCardPutsItInHandAndUndoRestores)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(inZone(players[0], ZoneNames::SIDEBOARD, "Test Side Rock"), 1);
     EXPECT_EQ(inZone(players[0], ZoneNames::HAND, "Test Side Rock"), 0);
+}
+
+TEST_F(WishTest, PickingTheSideboardCardRevealsIt)
+{
+    startGame();
+    exile(players[0], "Test Rock", false);
+    const auto pickAndCountReveals = [&](const char *name) -> int {
+        Server_Card *spell = put(players[0], "Test Wish", ZoneNames::STACK);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        Command_PromptResponse pick;
+        pick.set_prompt_id(game->getPendingResolve()->promptId);
+        pick.add_option(optionIndex(game->getPendingResolve()->spec, name));
+        ResponseContainer rc(0);
+        GameEventStorage picked;
+        EXPECT_EQ(players[0]->cmdPromptResponse(pick, rc, picked), Response::RespOk);
+        int reveals = 0;
+        for (const auto *item : picked.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_RevealCards::ext) &&
+                item->getGameEvent().GetExtension(Event_RevealCards::ext).zone_name() == ZoneNames::SIDEBOARD) {
+                ++reveals;
+            }
+        }
+        return reveals;
+    };
+    EXPECT_EQ(pickAndCountReveals("Test Side Rock"), 1) << "CR 701.20: a card from outside the game is revealed";
 }
 
 TEST_F(WishTest, PickingTheExiledCardPutsItInHand)

@@ -1224,6 +1224,11 @@ public:
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
         // A commander an ability takes out of the command zone was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
+        // CR 701.20: a card taken from outside the game (the sideboard, a hidden zone) is revealed before it moves, so
+        // the opponents learn what it was (the move event alone omits the name for a hidden-to-private move).
+        if (origin == QLatin1String(ZoneNames::SIDEBOARD)) {
+            owner->revealCards(from, {card}, {fromId}, false, -1, false, ges);
+        }
         // A hidden source zone (a library) addresses its cards by position, not by id.
         CardToMove move;
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : card->getId());
