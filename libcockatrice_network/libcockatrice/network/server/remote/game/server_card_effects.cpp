@@ -332,6 +332,38 @@ private:
     int effectId;
 };
 
+/// CR 122.1c: a shield counter replaces the destruction of its permanent; one counter comes off instead.
+class ShieldCounterEffect : public PlannedEffect
+{
+public:
+    ShieldCounterEffect(Server_Player *_controller, Server_Card *_card) : controller(_controller), card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            return;
+        }
+        const QString type = QStringLiteral("shield");
+        const int before = card->getCounter(card->counterIdForType(type));
+        if (before <= 0) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before - 1, &step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Player *controller;
+    Server_Card *card;
+};
+
 /// RX2: "you gain life equal to the damage prevented this way", for a once-only Effect line. Undone as a life step.
 class GainPreventedLifeEffect : public PlannedEffect
 {
@@ -1106,6 +1138,7 @@ struct DestructionSave
         None,
         Regenerate,
         Umbra,
+        Shield,   ///< a shield counter comes off instead (CR 122.1c)
         Ambiguous ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
     } kind = None;
     Server_Card *umbra = nullptr; ///< the Aura Umbra armor destroys, when kind is Umbra
@@ -1124,7 +1157,8 @@ DestructionSave destructionSave(Server_Game *game,
     DestructionSave save;
     const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
     const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
-    if (umbras.size() > 1 || (!umbras.isEmpty() && regenerate)) {
+    const bool shielded = card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    if (umbras.size() + (regenerate ? 1 : 0) + (shielded ? 1 : 0) > 1) {
         save.kind = DestructionSave::Ambiguous;
         save.reason =
             QStringLiteral("%1 has more than one replacement that would save it; choose one by hand").arg(nameOf(card));
@@ -1136,10 +1170,20 @@ DestructionSave destructionSave(Server_Game *game,
         save.sacrifice = sacrificesInsteadOfDestroy(library, save.umbra);
         return save;
     }
-    if (regenerate) {
+    if (shielded) {
+        save.kind = DestructionSave::Shield;
+    } else if (regenerate) {
         save.kind = DestructionSave::Regenerate;
     }
     return save;
+}
+
+/// The step that takes the shield counter off @p card in place of its destruction.
+Step shieldStep(Server_Card *card, Server_Player *controller)
+{
+    Step step{Step::Handler, {}, 0};
+    step.effect = std::make_shared<ShieldCounterEffect>(controller, card);
+    return step;
 }
 
 /// The step that plays an Umbra armor save: the Aura in it is destroyed and the damage on the card removed. A null
@@ -14817,7 +14861,8 @@ QString runResolveSegment(SegmentContext &seg,
                         if (save.kind == DestructionSave::Ambiguous) {
                             return save.reason;
                         }
-                        if (save.kind == DestructionSave::Regenerate || save.kind == DestructionSave::Umbra) {
+                        if (save.kind == DestructionSave::Regenerate || save.kind == DestructionSave::Umbra ||
+                            save.kind == DestructionSave::Shield) {
                             if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
                                 return QStringLiteral("%1 would be saved twice; resolve it by hand")
                                     .arg(nameOf(permanent));
@@ -14837,6 +14882,8 @@ QString runResolveSegment(SegmentContext &seg,
                                         umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
                                     } // a sacrificed Aura is not destroyed
                                 }
+                            } else if (save.kind == DestructionSave::Shield) {
+                                steps.append(shieldStep(permanent, p));
                             } else {
                                 Step regen{Step::Regenerate, {}, 0};
                                 regen.card = permanent;
@@ -14980,6 +15027,8 @@ QString runResolveSegment(SegmentContext &seg,
                                 umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
                             }
                             anyLeaves = true;
+                        } else if (save.kind == DestructionSave::Shield) {
+                            steps.append(shieldStep(each.card, each.controller));
                         } else {
                             Step regen{Step::Regenerate, {}, 0};
                             regen.card = each.card;
@@ -17254,6 +17303,12 @@ QString runResolveSegment(SegmentContext &seg,
                     regenerating.insert(creature);
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
+                } else if (save.kind == DestructionSave::Shield) {
+                    if (regenerating.contains(creature)) {
+                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    }
+                    regenerating.insert(creature);
+                    regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
                     if (regenerating.contains(creature)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
@@ -21206,6 +21261,10 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         }
         if (save.kind == DestructionSave::Regenerate) {
             regenerated.append(m);
+            continue;
+        }
+        if (save.kind == DestructionSave::Shield) {
+            flags.append({m.card, QStringLiteral("it has a shield counter; adjust by hand")});
             continue;
         }
         if (save.kind == DestructionSave::Umbra) {

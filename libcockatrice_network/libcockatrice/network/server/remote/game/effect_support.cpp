@@ -4193,6 +4193,23 @@ int usePreventShields(Server_Game *game,
             sources.append(buff.sourceName);
         }
     }
+    // CR 122.1c: what the prevention shields left is prevented by a shield counter, which comes off.
+    if (remaining > 0 && !unpreventable && card && card->getZone() &&
+        card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0) {
+        auto *target = const_cast<Server_Card *>(card);
+        Server_CardZone *table = target->getZone();
+        const QString type = QStringLiteral("shield");
+        ResolveUndoStep counterStep;
+        counterStep.kind = ResolveUndoStep::CardCounter;
+        counterStep.playerId = playerId;
+        if (mutators::setCardCounterByType(ges, playerId, table, target, type,
+                                           target->getCounter(target->counterIdForType(type)) - 1, &counterStep)) {
+            record.steps.append(counterStep);
+            remaining = 0;
+            sources.append(QStringLiteral("shield counter"));
+        }
+    }
     const int prevented = amount - remaining;
     if (prevented > 0) {
         Event_GameLogNotice notice;
@@ -4841,6 +4858,12 @@ int replacedDamageAmount(Server_Game *game,
         // A redirecting shield (Reflect Damage, CR 614.9) is not prevention: it still applies (CR 615.12).
         shield = qMin(
             shield, game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true));
+    }
+    // CR 122.1c: a shield counter prevents the damage and comes off (usePreventShields). It is prevention, so
+    // damage that can't be prevented goes through it.
+    if (!unpreventable && victimCard &&
+        victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0) {
+        shield = EndOfTurnBuff::kPreventAll;
     }
     // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below.
     enum StepKind
