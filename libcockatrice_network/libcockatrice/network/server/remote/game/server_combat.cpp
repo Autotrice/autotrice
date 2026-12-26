@@ -13,6 +13,7 @@
 #include "server_cardzone.h"
 #include "server_combat_restrictions.h"
 #include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -278,6 +279,11 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 }
             }
         }
+    }
+    // T8-848: a WitherDamage static (Everlasting Torment) makes every source deal wither damage.
+    if (game && game->getAutomateCardEffects() && zone && zone->getName() == ZoneNames::TABLE &&
+        !keywords.contains(QStringLiteral("Wither")) && serverrules::witherDamageActive(game, library)) {
+        keywords.append(QStringLiteral("Wither"));
     }
     // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60). Suspect carries no timestamp, so under removal
     // it is unknown rather than confident.
