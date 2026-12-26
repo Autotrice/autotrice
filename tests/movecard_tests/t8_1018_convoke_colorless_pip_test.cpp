@@ -257,14 +257,6 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
-    {
-        CardToMove cardToMove;
-        cardToMove.set_card_id(card->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
-    }
-
     static Server_Counter *counter(Server_Player *player, const QString &name)
     {
         for (Server_Counter *c : player->getCounters()) {
@@ -325,23 +317,6 @@ protected:
             result.hasResponse = true;
         }
         return result;
-    }
-
-    /// Answers the open prompt with the options whose card ids are @p ids (none: an empty answer).
-    void answerWith(Server_Player *player, const QList<int> &ids)
-    {
-        const PendingResolve *prompt = game->getPendingResolve();
-        ASSERT_NE(prompt, nullptr);
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(prompt->promptId);
-        for (int i = 0; i < prompt->spec.options.size(); ++i) {
-            if (ids.contains(prompt->spec.options[i].cardId)) {
-                cmd.add_option(i);
-            }
-        }
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
     }
 
     static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
