@@ -512,6 +512,36 @@ TEST_F(TapsManaBonusTest, ManaAddedNonManaAbilityTwinStaysRefused)
     EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
 }
 
+TEST_F(TapsManaBonusTest, ManaAddedNonStaticNonManaTriggerIsNotABonus)
+{
+    // Caged Sun's second trigger: a real trigger for non-mana abilities, it must not veto taps.
+    const rules::CardScript sun = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Sun2\nManaCost:6\nTypes:Artifact\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Static$ True\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Secondary$ True\n"
+        "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(sun.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(sun.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_TRUE(bonuses[0].manaAdded);
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedWithoutValidSaStaysRefused)
+{
+    const rules::CardScript bare = rules::CardScript::parse(
+        QStringLiteral("Name:Test Bare\nManaCost:6\nTypes:Artifact\n"
+                       "T:Mode$ ManaAdded | ValidSource$ Land | Produced$ ChosenColor | Player$ You | "
+                       "Execute$ TrigMana | Static$ True\n"
+                       "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(bare.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(bare.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
+}
+
 TEST_F(TapsManaBonusTest, ManaAddedBonusMatchesChosenColourOfYourLand)
 {
     startGame();

@@ -884,7 +884,8 @@ QString bonusLetters(Server_Game *game,
                      bool baseExact,
                      QString &unreadable,
                      QList<int> &reflectedKinds,
-                     QList<std::tuple<int, int, QString>> &bonusRiders)
+                     QList<std::tuple<int, int, QString>> &bonusRiders,
+                     bool tappedForMana = true)
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -958,6 +959,10 @@ QString bonusLetters(Server_Game *game,
         const rules::CardFace *face = entry.face;
         const rules::ManaBonus &bonus = entry.bonus;
         if (bonus.activatorYou && holder != player) {
+            continue;
+        }
+        // CR 106.12: a TapsForMana line fires only for a {T} ability; ManaAdded (Caged Sun) for any mana ability.
+        if (!tappedForMana && !bonus.manaAdded) {
             continue;
         }
         const rules::Match match = bonus.valid.matches(serverrules::factsOf(
@@ -2549,9 +2554,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QList<int> reflectedKinds;
     QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = ability.taps ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable,
-                                                reflectedKinds, bonusRiders)
-                                 : QString();
+    QString bonus = bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds,
+                                 bonusRiders, ability.taps);
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }

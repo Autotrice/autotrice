@@ -1539,7 +1539,18 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
         effect.kind == QLatin1String("Mode")) {
         return std::nullopt; // an effect that is not mana (damage, counters) is not a bonus
     }
+    // Only a static ManaAdded line is read as a bonus. A non-static `ValidSA$ SpellAbility.!ManaAbility` one (Caged
+    // Sun's second trigger) never fires for a mana ability, so it adds nothing here and must not veto the tap.
+    const bool staticLine = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True");
+    if (manaAdded && !staticLine &&
+        trigger.param(QStringLiteral("ValidSA")).trimmed().contains(QLatin1String("!ManaAbility"))) {
+        return std::nullopt;
+    }
     ManaBonus bonus;
+    bonus.manaAdded = manaAdded;
+    if (manaAdded && !staticLine) {
+        bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("not-static"));
+    }
     static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static", "Produced"};
     // Mode$ ManaAdded is the same event with Forge's other names: ValidSource$ is the permanent (ValidCard$), Player$
     // who got the mana (Activator$), and ValidSA$ must name a mana ability, which is the only thing the tap path adds
@@ -1552,8 +1563,8 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
     if (manaAdded && trigger.has(QStringLiteral("Activator"))) {
         bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:Activator"));
     }
-    if (manaAdded && trigger.has(QStringLiteral("ValidSA")) &&
-        trigger.param(QStringLiteral("ValidSA")).trimmed() != QLatin1String("SpellAbility.ManaAbility")) {
+    // No ValidSA$ means Forge fires it for non-mana abilities too, which has no path here.
+    if (manaAdded && trigger.param(QStringLiteral("ValidSA")).trimmed() != QLatin1String("SpellAbility.ManaAbility")) {
         bonus.unsupported << QStringLiteral("valid-sa:") + trigger.param(QStringLiteral("ValidSA")).trimmed();
     }
     for (const auto &param : trigger.params) {
