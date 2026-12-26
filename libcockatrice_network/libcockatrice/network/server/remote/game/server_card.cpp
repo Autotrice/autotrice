@@ -188,6 +188,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     phasedOutHeld = false;
     exerted = false;
+    returnAtUntap = false;
     renowned = false;
     enterHaste = false;
     tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
@@ -361,6 +362,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
         phasedOutHeld = false;
+        returnAtUntap = false;
         exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;    // KW-RENOWN: nor renowned
         enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with

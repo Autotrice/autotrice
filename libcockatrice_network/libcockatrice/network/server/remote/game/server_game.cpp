@@ -6152,6 +6152,25 @@ void Server_Game::holdUntapRestricted()
         return;
     }
     GameEventStorage ges;
+    // A mana ability marked these permanents to return to their owner's hand as their controller untaps (Undiscovered
+    // Paradise): a turn-based action of the untap step (CR 502.3), so they leave instead of untapping.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> marked;
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            if (card->getReturnAtUntap()) {
+                marked.append(card);
+            }
+        }
+        for (Server_Card *card : marked) {
+            card->setReturnAtUntap(false);
+            Server_Player *owner = effectsupport::cardOwner(this, card, active);
+            Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+            if (hand) {
+                effectsupport::moveCards(ges, active, activeTable, {card}, hand, 0);
+            }
+        }
+    }
     // OPT-ATTACK-COST: an exerted permanent skips its controller's next untap step; the mark is spent here.
     if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);

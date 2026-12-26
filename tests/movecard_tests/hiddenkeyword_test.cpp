@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -90,6 +91,10 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"paradise", "Name:Test Paradise\nManaCost:no cost\nTypes:Land\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBReturn | SpellDescription$ Add {G}.\n"
+                 "SVar:DBReturn:DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your "
+                 "permanents, return CARDNAME to its owner's hand.\n"},
     {"errant", "Name:Test Errant\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 3 | AddHiddenKeyword$ "
                "CARDNAME can only attack alone. | Description$ x\n"},
@@ -102,7 +107,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 3 == 1 ? "Test Errant" : i % 3 == 2 ? "Test Gift" : "Test Bear", "main");
+        deck.addCard(i % 4 == 3   ? "Test Paradise"
+                     : i % 3 == 1 ? "Test Errant"
+                     : i % 3 == 2 ? "Test Gift"
+                                  : "Test Bear",
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -296,6 +305,72 @@ TEST_F(HiddenkeywordTest, AutomationOffAppliesNothing)
     Server_Card *other = put(players[0], "Test Bear");
     attach(players[0], put(players[0], "Test Errant"), host);
     EXPECT_TRUE(issues({attackOf(host, 0, 1), attackOf(other, 0, 1)}).isEmpty());
+}
+
+class ReturnAtUntapTest : public HiddenkeywordTest
+{
+protected:
+    Response::ResponseCode tap(Server_Player *p, Server_Card *card)
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        cmd.add_choice("G");
+        ResponseContainer tapRc(0);
+        GameEventStorage tapGes;
+        return p->cmdTapForMana(cmd, tapRc, tapGes);
+    }
+    void toTurnOf(int playerId)
+    {
+        for (int i = 0; i < 6 && game->getActivePlayer() != playerId; ++i) {
+            game->nextTurn();
+        }
+        ASSERT_EQ(game->getActivePlayer(), playerId);
+    }
+};
+
+TEST_F(ReturnAtUntapTest, TappedLandReturnsToHandAtItsControllersNextUntapStep)
+{
+    startGame();
+    toTurnOf(0);
+    Server_Card *land = put(players[0], "Test Paradise");
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(tap(players[0], land), Response::RespOk);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_TRUE(land->getReturnAtUntap());
+    const int id = land->getId();
+    game->nextTurn(); // an opponent's untap step does not fire it
+    ASSERT_NE(game->getActivePlayer(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), land);
+    EXPECT_TRUE(land->getReturnAtUntap());
+    toTurnOf(0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr) << "left the battlefield";
+    bool inHand = false;
+    for (const Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
+        inHand = inHand || c->getName() == "Test Paradise";
+    }
+    EXPECT_TRUE(inHand);
+}
+
+TEST_F(ReturnAtUntapTest, MarkIsGoneAfterTheLandLeftAndCameBack)
+{
+    startGame();
+    toTurnOf(0);
+    Server_Card *land = put(players[0], "Test Paradise");
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(tap(players[0], land), Response::RespOk);
+    CardToMove move;
+    move.set_card_id(land->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
+    Server_Card *again = put(players[0], "Test Paradise");
+    ASSERT_NE(again, nullptr);
+    EXPECT_FALSE(again->getReturnAtUntap());
+    toTurnOf(1);
+    toTurnOf(0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(again->getId()), again);
 }
 
 } // namespace
