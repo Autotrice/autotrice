@@ -11790,6 +11790,7 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.produced = false;
             remembered.producedExplicitly = false;
             remembered.pendingTokenGroups.clear();
+            remembered.predictedTokenSources.clear();
             remembered.highestDiscarded = -1;
             // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
             remembered.players.clear();
@@ -14662,6 +14663,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.lkiFacts.clear();
                 remembered.amount.reset();
                 remembered.pendingTokenGroups.clear();
+                remembered.predictedTokenSources.clear();
                 remembered.produced = true;
             }
             remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
