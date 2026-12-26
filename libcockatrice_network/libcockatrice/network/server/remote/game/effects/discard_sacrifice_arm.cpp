@@ -14,9 +14,9 @@
 #include "../server_trigger_offers.h"
 #include "resolve_arms.h"
 
-#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -644,10 +644,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
                 // its owner picks the result now, before anything changes (the card is hidden: only the owner asks).
                 for (Server_Card *c : chosen) {
-                    effectsupport::MoveVerdict verdict =
-                        effectsupport::moveVerdict(library, arm.players, c, p, p, QStringLiteral("Hand"),
-                                                   QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect,
-                                                   false, {}, step.causeControllerId);
+                    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        library, arm.players, c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                        effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
                     if (verdict.choices.isEmpty()) {
                         if (verdict.blocker) {
                             return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
@@ -820,10 +819,9 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
-                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
-                                           step.causeControllerId);
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;

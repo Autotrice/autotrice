@@ -644,9 +644,9 @@ bool parsePayLife(const CardFace &face,
 /// An enters-as-a-form branch: `DB$ Clone | Defined$ Self` with only P/T, keyword, type and colour changes.
 bool isSelfCloneForm(const ScriptAbility &branch)
 {
-    static const QSet<QString> keys = {
-        "Defined",          "SetPower",        "SetToughness",   "AddKeywords",      "AddTypes",        "SetColor",
-        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "SpellDescription", "StackDescription"};
+    static const QSet<QString> keys = {"Defined",        "SetPower",         "SetToughness",     "AddKeywords",
+                                       "AddTypes",       "SetColor",         "SetCreatureTypes", "RemoveCardTypes",
+                                       "RemoveSubTypes", "SpellDescription", "StackDescription"};
     if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("Clone") ||
         branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") || !onlyKeys(branch, keys)) {
         return false;
@@ -1422,9 +1422,9 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.newDestination = dest;
     out.reveal = reveal;
 
-    static const QSet<QString> lineKeys = {"Event",     "ValidCard",   "ValidLKI",          "Destination",
-                                           "Origin",    "ReplaceWith", "ReplacementResult", "Discard",
-                                           "EffectOnly", "Optional",   "ValidCause"};
+    static const QSet<QString> lineKeys = {"Event",      "ValidCard",   "ValidLKI",          "Destination",
+                                           "Origin",     "ReplaceWith", "ReplacementResult", "Discard",
+                                           "EffectOnly", "Optional",    "ValidCause"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -1484,7 +1484,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     if (r.has(QStringLiteral("ValidCause"))) {
         // "a spell or ability an opponent controls causes you to discard": only read on a discard line.
-        out.opponentCauseOnly = r.param(QStringLiteral("ValidCause")).trimmed() == QLatin1String("SpellAbility.OppCtrl");
+        out.opponentCauseOnly =
+            r.param(QStringLiteral("ValidCause")).trimmed() == QLatin1String("SpellAbility.OppCtrl");
         if (!out.opponentCauseOnly || !out.effectDiscardOnly) {
             out.reasons.append(QStringLiteral("param.ValidCause"));
         }
