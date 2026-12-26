@@ -2381,6 +2381,37 @@ CardScript CardScript::parse(const QString &text)
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ ConspireCopy | "
                                                 "TriggerDescription$ Conspire")));
     }
+    // DEMONSTRATE (CR 702.144a): "when you cast this spell, you may copy it. If you do, choose an opponent to also
+    // copy it. Copies created this way may have new targets." The optional first copy is remembered; only when it was
+    // made does the caster pick an opponent (asked only with several), who then makes and aims the second copy.
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("DemonstrateCopy"))) {
+            continue;
+        }
+        const bool demonstrate = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &line) {
+            return line.trimmed() == QLatin1String("Demonstrate");
+        });
+        if (!demonstrate) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("DemonstrateCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Optional$ True | "
+                                         "MayChooseTarget$ True | RememberCopies$ True | "
+                                         "SubAbility$ DemonstrateChoose"));
+        face.svars.insert(QStringLiteral("DemonstrateChoose"),
+                          QStringLiteral("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | "
+                                         "ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                                         "SubAbility$ DemonstrateOpponentCopy"));
+        face.svars.insert(QStringLiteral("DemonstrateOpponentCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | "
+                                         "Controller$ ChosenPlayer | MayChooseTarget$ True | "
+                                         "ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                                         "SubAbility$ DemonstrateCleanup"));
+        face.svars.insert(QStringLiteral("DemonstrateCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ DemonstrateCopy | "
+                                                "TriggerDescription$ Demonstrate")));
+    }
     // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
     // records the count as timesCostRepeated, never as a kick; it stays on the permanent), and "when this creature
     // enters, if its squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base
