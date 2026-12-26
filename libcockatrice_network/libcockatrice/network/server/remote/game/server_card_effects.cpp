@@ -4274,22 +4274,46 @@ void noteRefusedRemember(Server_Game *game,
                          Server_Card *card,
                          const QString &faceName)
 {
-    Server_Card *source = card->getOfferedTriggerSource();
-    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !(card->isOfferedTrigger() || card->isOfferedAbility())) {
-        return;
-    }
-    const rules::CardFace *face = nullptr;
-    const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
-    if (!face) {
-        return;
-    }
-    if (root.isValid() && rules::chainRemembers(*face, root) && rules::memoryUseOf(*face).persistsRemembered) {
-        source->markRememberedMissed();
+    const QList<QPointer<Server_Card>> keepers = serverrules::memoryKeepersOf(game, library, card, faceName);
+    if (!keepers.isEmpty() && keepers.first()) {
+        keepers.first()->markRememberedMissed();
     }
 }
 
 } // namespace
+
+QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
+                                                          const rules::CardScriptLibrary &library,
+                                                          const Server_Card *card,
+                                                          const QString &faceName,
+                                                          bool takenOff)
+{
+    if (!card->isOfferedTrigger() && !card->isOfferedAbility()) {
+        return {};
+    }
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
+    if (!face || !root.isValid() || !rules::chainRemembers(*face, root) ||
+        !rules::memoryUseOf(*face).persistsRemembered) {
+        return {};
+    }
+    const bool granted = !card->isOfferedAbility() && card->getOfferedTrigger() == rules::kGrantedTriggerOffer;
+    const rules::ScriptAbility line =
+        granted ? grantedTriggerLineOf(*face, card->getOfferedTriggerSvar().trimmed()) : root;
+    if (takenOff && line.has(QStringLiteral("OptionalDecider"))) {
+        return {};
+    }
+    QList<QPointer<Server_Card>> keepers{card->getOfferedTriggerSource()};
+    for (const OfferedMember &member : card->getOfferedQueue()) {
+        keepers.append(qobject_cast<Server_Card *>(member.source.data()));
+    }
+    for (QPointer<Server_Card> &keeper : keepers) {
+        if (keeper && (!keeper->getZone() || keeper->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            keeper.clear(); // it left the battlefield: a new object keeps nothing
+        }
+    }
+    return keepers;
+}
 
 namespace
 {
