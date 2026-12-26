@@ -2864,6 +2864,18 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ChangeNum"); });
         return checkChangeZone(stripped, playerChosen, svars);
     }
+    // T8-907: a `Defined$` card move whose `ValidTgts$` names only a player that the unless-cost reads
+    // (`UnlessPayer$ Targeted`, Athreos, God of Passage; the unless keys are read before this check) moves its Defined$
+    // card; the player is no card or zone pick. The shapes judge it as the untargeted Defined$ move (where
+    // `DefinedPlayer$ You` restates the caster); the server's planMove reads the same split
+    // (definedBesidePlayerTarget).
+    if (definedBesidePlayerTarget(ability)) {
+        ScriptAbility stripped = ability;
+        stripped.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("IsCurse");
+        });
+        return checkChangeZone(stripped, playerChosen, svars);
+    }
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
     // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards move.
     // Read once for every shape: a shape's refusal for a key the shared reader accepts goes away.
