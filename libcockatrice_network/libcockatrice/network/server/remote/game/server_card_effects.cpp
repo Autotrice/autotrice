@@ -7144,7 +7144,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         }
                         continue;
                     }
-                    chain.append(payment);
+                    rules::ScriptAbility paidLink = payment;
+                    if (link.api == QLatin1String("Token") &&
+                        link.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") &&
+                        payment.api == QLatin1String("ChangeZone") &&
+                        payment.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredNewCard")) {
+                        // The Token link reads the cards this payment exiles (`TokenRemembered$ ExiledCards`).
+                        paidLink.params.append({QStringLiteral("RememberChanged"), QStringLiteral("True")});
+                    }
+                    chain.append(paidLink);
                 }
             }
             run = unless.switched ? paid : !paid;
@@ -14977,6 +14985,20 @@ QString runResolveSegment(SegmentContext &seg,
                                   QStringLiteral("resolve"));
                 return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
             }
+            // TokenRemembered$ ExiledCards: the cards the cost's payment link exiled earlier in this plan. Without
+            // them (a cost paid by hand, or no payment link) the tokens would remember nothing: stay manual.
+            QList<Server_Card *> exiledForTokens;
+            if (tokenPlan.rememberExiled) {
+                exiledForTokens = remembered.cards;
+                if (exiledForTokens.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      QStringLiteral("the cards the cost exiled are not known"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
+                }
+                // They are the token's memory, not this resolve's.
+                remembered.cards.clear();
+            }
             // TOKEN-REMEMBER-SOURCE: the token keeps the permanent that made it as its memory, for its own static
             // (`Remembered$CardCounters.<KIND>`). Only a permanent on the battlefield can be read back there.
             const bool rememberSource = tokenPlan.rememberSource;
@@ -15102,6 +15124,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.tokenGroup = nextTokenGroup++;
                 step.imprintOnSource = imprintTokens;
                 step.rememberSourceOnTokens = rememberSource;
+                step.rememberExiledOnTokens = exiledForTokens;
                 step.tokenChosenType = chosenTokenType;
                 step.tokenChosenColor = chosenTokenColor;
                 step.tokenGainedTriggers = gainedTriggers;
@@ -16520,6 +16543,16 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
                         undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
                     }
+                }
+                if (!step.rememberExiledOnTokens.isEmpty()) {
+                    // TokenRemembered$ ExiledCards: each token remembers the cards the cost exiled. Undo removes the
+                    // tokens, so the memory goes with them.
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        if (Server_Card *token = table->getCard(tokenId)) {
+                            token->setRemembered(step.rememberExiledOnTokens, token->getRememberedPlayers(), true);
+                        }
+                    }
+                    serverrules::invalidateActiveEvalCache(game);
                 }
                 if (step.rememberSourceOnTokens && sourcePermanent) {
                     // TOKEN-REMEMBER-SOURCE: each token remembers the permanent that made it, so the token's own

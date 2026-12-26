@@ -72,6 +72,10 @@ struct TokenEffect
     /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
     /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
     bool imprintTokens = false;
+    /// `TokenRemembered$ ExiledCards`: each new token remembers the cards the ability's own cost exiled earlier in
+    /// the same resolve (a trigger's `Cost$ ... ExileAnyGrave<..>`). The memory sits on the token (as
+    /// RememberSource does), not in the resolve's remembered set; it goes with the token when it leaves play.
+    bool rememberExiled = false;
     /// `AddTriggersFrom$ ExiledCards`: each new token also has the triggered abilities of the cards the ability's
     /// cost exiled. Read only on an activated ability whose cost parts are all `Exile<1/..>` (readCostExilePart),
     /// so the server pays it and knows which cards they are.
