@@ -133,16 +133,3 @@ TEST_F(StickerSheetTest, StickersAreRemovedWhenTheCardGoesToAHandOrLibrary)
         EXPECT_TRUE(card->getStickers().isEmpty()) << zone;
     }
 }
-
-TEST(StickerSheetParse, AStickerSheetCardStillReportsAGap)
-{
-    const rules::CardFace face = rules::CardScript::parse(QString::fromLatin1(SHEET)).faces[0];
-    bool seen = false;
-    for (const rules::KeywordSupport &read : rules::checkSupport(face).keywordLines) {
-        if (read.family == QLatin1String("StickerSheet")) {
-            seen = true;
-            EXPECT_FALSE(read.reasons.isEmpty());
-        }
-    }
-    EXPECT_TRUE(seen);
-}

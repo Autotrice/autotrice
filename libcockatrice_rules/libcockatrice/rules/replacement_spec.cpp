@@ -5473,8 +5473,9 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
     static const QSet<QString> none;
-    static const QSet<QString> drawApis = {"WinsGame", "LosesGame",  "Cleanup",    "Dig",  "DigUntil", "GenericChoice",
-                                           "Draw",     "ChangeZone", "PutCounter", "Mill", "Token",    "GainLife"};
+    static const QSet<QString> drawApis = {"WinsGame",      "LosesGame", "Cleanup",    "Dig",        "DigUntil",
+                                           "GenericChoice", "Draw",      "ChangeZone", "PutCounter", "Mill",
+                                           "Token",         "GainLife",  "DealDamage"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
@@ -5591,6 +5592,18 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                 link.param(QStringLiteral("RevealedDestination")).trimmed() != QLatin1String("Library") ||
                 link.param(QStringLiteral("RevealedLibraryPosition")).trimmed() != QLatin1String("-1") ||
                 !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                return false;
+            }
+        }
+        if (link.api == QLatin1String("DealDamage")) {
+            // t8-832: a "the next time you would draw" Effect deals damage instead (Words of War): to the one thing
+            // the Effect remembers, from the card it imprints. Any other damage body stays manual.
+            static const QSet<QString> damageKeys = {"Defined", "DamageSource", "NumDmg", "SubAbility"};
+            bool amountOk = false;
+            const int amount = link.param(QStringLiteral("NumDmg")).trimmed().toInt(&amountOk);
+            if (!runChain->retiresEffect || !onlyKeys(link, damageKeys) || !amountOk || amount <= 0 ||
+                who != QLatin1String("Remembered") ||
+                link.param(QStringLiteral("DamageSource")).trimmed() != QLatin1String("Imprinted")) {
                 return false;
             }
         }
