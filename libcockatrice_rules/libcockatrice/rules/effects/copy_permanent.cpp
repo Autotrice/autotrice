@@ -158,7 +158,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   spec.definedName.isEmpty() && spec.choices.isEmpty() && !copyPermanentHandlesSubject(spec.defined)) {
+                   spec.definedName.isEmpty() && spec.choices.isEmpty() && spec.validSupportedCopy.isEmpty() &&
+                   !copyPermanentHandlesSubject(spec.defined)) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
