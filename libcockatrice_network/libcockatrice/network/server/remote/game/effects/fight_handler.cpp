@@ -314,7 +314,7 @@ public:
             for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
+                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness", "AddKeyword"}) {
                         changesPt = changesPt || line.has(QString::fromLatin1(key));
                     }
                 }
@@ -342,7 +342,8 @@ public:
             for (const QString &keyword : keywords) {
                 const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
                 if (name == QLatin1String("Lifelink") || name == QLatin1String("Deathtouch") ||
-                    name == QLatin1String("Wither") || name == QLatin1String("Infect")) {
+                    name == QLatin1String("Wither") || name == QLatin1String("Infect") ||
+                    name == QLatin1String("Protection")) {
                     return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
                 }
             }
@@ -353,8 +354,14 @@ public:
             return refuse(QStringLiteral("the new token would die in the fight; resolve it by hand"));
         }
         if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, false)) {
             return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer)));
+        }
+        QString preventedBy;
+        if (tokenPower > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr,
+                                                                  ctx.caster->getPlayerId(), target.controller,
+                                                                  target.card, tokenPower, false, &preventedBy)) {
+            return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(preventedBy));
         }
         if (ctx.game->preventShieldOf(target.controller->getPlayerId(), target.card->getId()) > 0 ||
             damagecounters::lineActive(*ctx.library, target.card)) {
