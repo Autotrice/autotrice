@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -855,6 +856,27 @@ ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, in
     step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
     step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
     return step;
+}
+
+bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || !exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (rules::isWitherDamageStatic(line)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace serverrules

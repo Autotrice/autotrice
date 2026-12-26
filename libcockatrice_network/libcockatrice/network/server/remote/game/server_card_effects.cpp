@@ -9424,6 +9424,9 @@ QString runResolveSegment(SegmentContext &seg,
             sourceKeywords = facts.keywords;
         }
         damageKeywords = sourceKeywords;
+        if (serverrules::witherDamageActive(game, library)) {
+            damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+        }
         for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
             for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Deathtouch")}) {
