@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -26,7 +27,6 @@
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace

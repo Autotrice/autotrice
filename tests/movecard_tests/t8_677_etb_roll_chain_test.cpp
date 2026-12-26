@@ -308,7 +308,6 @@ static QStringList reasonsOf(const char *name)
     return {QStringLiteral("no script")};
 }
 
-
 TEST_F(DicePtExchangeTest, TheEtbRollFaceIsCovered)
 {
     EXPECT_EQ(reasonsOf("whacker"), QStringList{});
