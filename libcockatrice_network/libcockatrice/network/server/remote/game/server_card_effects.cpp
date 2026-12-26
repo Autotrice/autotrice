@@ -12529,6 +12529,12 @@ QString runResolveSegment(SegmentContext &seg,
                 if (handlerContext.remembered) {
                     handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
                 }
+            } else if (armGuard && handlerContext.remembered) {
+                // A Branch arm that may run still must not mark its library cards as moved for the sibling arm: only
+                // one arm runs, and the sibling planned next would skip them all.
+                const auto movedFromLibraryBefore = handlerContext.remembered->movedFromLibrary;
+                planReason = handler->plan(link, handlerContext, plan);
+                handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
             } else {
                 planReason = handler->plan(link, handlerContext, plan);
             }
