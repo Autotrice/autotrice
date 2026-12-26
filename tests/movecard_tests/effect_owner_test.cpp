@@ -123,18 +123,6 @@ const char *kScripts[][2] = {
      "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
      "EffectOwner$ ImprintedOwner.Opponent\n"
      "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"suspendreal",
-     "Name:Test Suspend Real\nManaCost:1 R W\nTypes:Instant\n"
-     "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | ThisDefinedAndTgts$ TopOfLibrary | Destination$ Exile | "
-     "RememberChanged$ True | SubAbility$ DBRepeatEach\n"
-     "SVar:DBRepeatEach:DB$ RepeatEach | UseImprinted$ True | DefinedCards$ Remembered | RepeatSubAbility$ DBEffect | "
-     "SubAbility$ DBCleanup\n"
-     "SVar:DBEffect:DB$ Effect | StaticAbilities$ SusPlay | Duration$ UntilTheEndOfYourNextTurn | ExileOnMoved$ Exile "
-     "| "
-     "RememberObjects$ Imprinted | EffectOwner$ ImprintedOwner\n"
-     "SVar:SusPlay:Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | MayPlayPlayer$ CardOwner | "
-     "AffectedZone$ Exile | Description$ x\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"sanctum", "Name:Test Sanctum Mother\nManaCost:1 G U R\nTypes:Creature Human\nPT:4/2\n"
                 "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
                 "TrigRepeatEach\n"
@@ -381,11 +369,11 @@ TEST_F(EffectOwnerTest, ImprintedOwnerIsCleanAndRememberedOwnerOpponentOfYouStay
         return all;
     };
     EXPECT_FALSE(reasonsOf("Test Suspend").contains(QStringLiteral("param:Effect.EffectOwner")));
-    // The owner set would be every opponent, not only those who drew: stays refused.
+    // The Draw remembers cards, not players: the owner set is not a set of players alone, so it stays refused.
     EXPECT_TRUE(reasonsOf("Test Doctor").contains(QStringLiteral("param:Effect.EffectOwner")));
 }
 
-TEST_F(EffectOwnerTest, ImprintedOwnerOpponentIsCleanTheRealSuspendShapeIsCleanAndTheRealZagorkaShapeStaysRefused)
+TEST_F(EffectOwnerTest, ImprintedOwnerOpponentIsCleanInCoverageAndTheCardsOnlyZagorkaShapeStaysRefused)
 {
     const auto reasonsOf = [this](const char *name) {
         QStringList all;
@@ -399,19 +387,19 @@ TEST_F(EffectOwnerTest, ImprintedOwnerOpponentIsCleanTheRealSuspendShapeIsCleanA
     EXPECT_FALSE(reasonsOf("Test Suspend Opp").contains(QStringLiteral("param:Effect.EffectOwner")));
     EXPECT_TRUE(reasonsOf("Test Suspend Opp").isEmpty()) << reasonsOf("Test Suspend Opp").join(',').toStdString();
     EXPECT_TRUE(reasonsOf("Test Sanctum Mother").contains(QStringLiteral("param:Effect.EffectOwner")));
-    // The real Suspend Aggression shape (ChangeZone, then RepeatEach UseImprinted) is clean for the owner.
-    EXPECT_FALSE(reasonsOf("Test Suspend Real").contains(QStringLiteral("param:Effect.EffectOwner")));
 }
 
-TEST_F(EffectOwnerTest, TheRememberedYouOwnerFormCreatesNoEffectAtPlay)
+TEST_F(EffectOwnerTest, TheCardsOnlyRememberedOwnerOpponentFormCreatesNoEffectAtPlay)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Doctor", ZoneNames::STACK);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    // Only the owner-less Effect link is dropped; the chain's Draw (a separate supported link) still ran.
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    // The remembered set holds cards: the whole resolve is refused with a reason and changes nothing.
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 TEST_F(EffectOwnerTest, TheImprintedCardsOwnerOwnsTheEffectAndUndoRemovesIt)

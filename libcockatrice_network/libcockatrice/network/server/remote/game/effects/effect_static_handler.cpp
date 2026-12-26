@@ -99,7 +99,23 @@ QString resolveOwners(const QString &word,
                       QList<Server_Player *> &owners)
 {
     QList<Server_Player *> named;
-    QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, named);
+    QString reason;
+    if (rules::PlayerSpec::isRememberedOpponentWord(word)) {
+        // `RememberedOwner.Opponent`: the opponents of the caster among the players an earlier link of this resolve
+        // remembered. Only a set of players alone is read: remembered cards (or a mix) stay manual.
+        if (!ctx.remembered || !ctx.remembered->playersProduced || !ctx.remembered->cards.isEmpty()) {
+            reason = QStringLiteral("the opponents this effect belongs to need a remembered set of players alone, "
+                                    "and this resolve has none; apply this effect by hand");
+        } else {
+            for (Server_Player *p : ctx.remembered->players) {
+                if (p && p != ctx.caster) {
+                    named.append(p);
+                }
+            }
+        }
+    } else {
+        reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, named);
+    }
     for (Server_Player *p : named) {
         if (p && !p->getConceded() && !owners.contains(p)) {
             owners.append(p);
@@ -929,6 +945,13 @@ public:
                 ctx.remembered->players.isEmpty()) {
                 return {}; // an earlier link ran and remembered no player (all its damage prevented): nobody gets one
             }
+            // `RememberedOwner.Opponent` over a set of players that names no opponent: the effect does nothing.
+            if (rules::PlayerSpec::isRememberedOpponentWord(spec.ownerWord) && ctx.remembered &&
+                ctx.remembered->playersProduced && ctx.remembered->cards.isEmpty() &&
+                std::none_of(ctx.remembered->players.cbegin(), ctx.remembered->players.cend(),
+                             [&](const Server_Player *p) { return p && p != ctx.caster && !p->getConceded(); })) {
+                return {};
+            }
             // CE7: the owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
             const QString refuse = resolveOwners(spec.ownerWord, ctx, link, owners);
             if (!refuse.isEmpty()) {
@@ -1086,9 +1109,6 @@ public:
         const QString form = spec.rememberObjects;
         const QString imprintForm = spec.imprintObjects;
         entry.imprints = !imprintForm.isEmpty();
-        if (owners.size() > 1 && (!form.isEmpty() || entry.imprints)) {
-            return QStringLiteral("this effect belongs to several players and remembers cards; apply it by hand");
-        }
         const QString sourceDisplayName = source ? source->getName() : detachedParent->sourceName;
         QString emblemName;
         QString emblemText;
@@ -1207,6 +1227,11 @@ public:
         }
         entry.remembersPlayer = !playerIds.isEmpty();
         entry.rememberedPlayers = playerIds;
+        // Several owners each get their own entry, which only a set of remembered players (the same for every
+        // owner) can be shared by: remembered cards would differ per entry, so that stays manual.
+        if (owners.size() > 1 && (!cardForms.isEmpty() || entry.imprints)) {
+            return QStringLiteral("this effect belongs to several players and remembers cards; apply it by hand");
+        }
 
         // The source is where its own effect can name it: on the battlefield, or (an ability that exiled it as its
         // cost) in exile.
@@ -1412,6 +1437,17 @@ public:
         effect->setCastKeywords(castKeywords);
         effect->setEmblemCard(emblemName, emblemText);
         out.effects.append(effect);
+        // One further entry per further owner (remembered players only; checked above): each is its own effect, so
+        // undo takes all.
+        for (int i = 1; i < owners.size(); ++i) {
+            EffectStatic other = entry;
+            other.controllerId = owners[i]->getPlayerId();
+            applyDuration(other);
+            auto more = std::make_shared<EffectStaticEffect>(ctx.game, other, cards, zones);
+            more->setStackable(spec.stackable);
+            more->setEmblemCard(emblemName, emblemText);
+            out.effects.append(more);
+        }
         return {};
     }
 

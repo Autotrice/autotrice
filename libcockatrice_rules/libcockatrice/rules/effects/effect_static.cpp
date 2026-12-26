@@ -1998,6 +1998,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // with such a producer (or the source's stored memory).
                 ownerWordOk = !hasTarget;
                 break;
+            case Kind::Unsupported:
+                // `RememberedOwner.Opponent`: the opponents among the players an earlier link remembered; checkChain
+                // keeps it to a chain whose remembered set is players alone.
+                ownerWordOk = PlayerSpec::isRememberedOpponentWord(ownerWord) && !hasTarget && noCounts;
+                break;
             case Kind::OpponentOf: {
                 // `RememberedOwner.Opponent` / `ImprintedOwner.Opponent`: every opponent of the remembered or
                 // imprinted cards' owner; the same producer.

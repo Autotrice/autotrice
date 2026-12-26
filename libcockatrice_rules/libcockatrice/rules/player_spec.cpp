@@ -446,6 +446,12 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
 }
 } // namespace
 
+bool PlayerSpec::isRememberedOpponentWord(const QString &value)
+{
+    const QString f = value.trimmed();
+    return f == QLatin1String("RememberedOwner.Opponent") || f == QLatin1String("RememberedController.Opponent");
+}
+
 PlayerSpec PlayerSpec::parse(const QString &value)
 {
     PlayerSpec spec;
