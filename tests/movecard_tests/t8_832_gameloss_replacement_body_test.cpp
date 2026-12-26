@@ -133,12 +133,13 @@ const char *kScripts[][2] = {
      "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
     {"doom", "Name:Test Doom\nManaCost:B\nTypes:Sorcery\nA:SP$ LosesGame | Defined$ You\n"},
+    {"victory", "Name:Test Victory\nManaCost:W\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Reversal", "Test Shuffler", "Test Doom"}) {
+    for (const char *name : {"Test Reversal", "Test Shuffler", "Test Doom", "Test Victory"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -387,6 +388,20 @@ TEST_F(GameLossBodyTest, AnotherPlayersLossIsNotReplaced)
     ASSERT_EQ(resolve(players[1], doom, lose), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(heldLossReplacements(players[0]), 1) << "the Effect is for its controller only";
+}
+
+TEST_F(GameLossBodyTest, AnOpponentWinningIsNotReplacedByTheHeldLossBody)
+{
+    // CR 104.1 / 104.2b: "the next time you would lose the game" does not stop an opponent from winning.
+    startGame();
+    castReversal();
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    Server_Card *victory = put(players[1], "Test Victory", ZoneNames::STACK);
+    GameEventStorage win;
+    ASSERT_EQ(resolve(players[1], victory, win), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore) << "the replacement body did not run";
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(heldLossReplacements(players[0]), 1) << "the Effect is not used up";
 }
 
 TEST_F(GameLossBodyTest, WithNoEffectTheLossStillOffersTheConcede)

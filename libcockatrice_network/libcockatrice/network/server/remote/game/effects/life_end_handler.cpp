@@ -1239,7 +1239,7 @@ private:
         // t8-832: a player an Effect holds a GameLoss body for ("the next time you would lose the game this turn,
         // instead draw three cards and your life total becomes 5") does not lose: the body runs and the Effect is
         // used up. No notice and no concede offer for them.
-        if (ctx.game && ctx.library) {
+        if (!wins && ctx.game && ctx.library) {
             QSet<int> usedEffects;
             QList<Server_Player *> keptLosers;
             for (Server_Player *p : losers) {
