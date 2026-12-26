@@ -164,6 +164,20 @@ bool readActivations(const ScriptAbility &ability,
     return size_t(reasons.size()) == before;
 }
 
+/// Whether a trigger of @p face ends in a lone `DB$ ChooseDirection` (Mystic Barrier's "when it enters or at the
+/// beginning of your upkeep, choose left or right"): the permanent keeps the latest choice for its own statics.
+static bool chosenByTrigger(const CardFace &face)
+{
+    for (const ScriptAbility &trigger : face.triggers) {
+        const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
+        if (execute.isValid() && execute.kind == QLatin1String("DB") && execute.api == QLatin1String("ChooseDirection") &&
+            execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// CombatRestriction (CR-S2, COMBAT-RESTRICT-2).
 bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
@@ -296,8 +310,10 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
-    if (combat.isSupported() && combat.defenderNotNearestChosen && !EtbChooseSpec::parse(face).directionChoice) {
-        // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`).
+    if (combat.isSupported() && combat.defenderNotNearestChosen && !EtbChooseSpec::parse(face).directionChoice &&
+        !chosenByTrigger(face)) {
+        // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`), or
+        // by a trigger of its own that ends in a lone `DB$ ChooseDirection` (Mystic Barrier).
         reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));
         return true;
     }

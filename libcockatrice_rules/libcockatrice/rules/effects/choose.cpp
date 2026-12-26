@@ -1558,9 +1558,28 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
     // The direction is only kept for the rest of this resolve, so the next link must be one that reads it. A choice
     // something else reads later (an attack restriction, another resolve) stays manual.
     const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
-    const bool read = !sub.isEmpty() &&
-                      (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
-                                     QLatin1String("NextPlayerInChosenDirection"));
+    bool read = !sub.isEmpty() &&
+                (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
+                               QLatin1String("NextPlayerInChosenDirection"));
+    // KEPT-ON-SOURCE: a closing `DB$ ChooseDirection` of a trigger (Mystic Barrier) is kept on the source permanent
+    // for its `DefenderNotNearestToYouInChosenDirection` CantAttack static (the face check names a static with no such
+    // chooser). Not one another SVar chains to: that is an ability chain, whose later link reads the choice.
+    if (!read && svars && sub.isEmpty() && ability.kind == QLatin1String("DB")) {
+        read = true;
+        for (const QString &text : *svars) {
+            const ScriptAbility other = ScriptAbility::parse(text);
+            if (other.isValid() && other.api == ability.api && other.params == ability.params) {
+                continue; // the link itself
+            }
+            const QString next = other.isValid() ? other.param(QStringLiteral("SubAbility")).trimmed() : QString();
+            if (!next.isEmpty()) {
+                const ScriptAbility target = ScriptAbility::parse(svars->value(next));
+                if (target.isValid() && target.api == ability.api && target.params == ability.params) {
+                    read = false;
+                }
+            }
+        }
+    }
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
     }
