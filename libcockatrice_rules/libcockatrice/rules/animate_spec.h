@@ -152,6 +152,10 @@ struct AnimateSpec
     /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
+    /// `RemoveKeywords$ Enchant:<selector>`: a printed enchant restriction the animated Aura loses (Animate Dead swaps
+    /// the graveyard one for `Enchant:Creature.IsRemembered`). Kept apart from removeKeywords, which the keyword walk
+    /// reads.
+    QStringList removeEnchantKeywords;
     Duration duration = EndOfTurn;
     /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
     /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The

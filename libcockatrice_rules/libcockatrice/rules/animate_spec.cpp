@@ -1165,11 +1165,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (name.isEmpty()) {
                     continue;
                 }
-                // ANIM-SPEC-KEYS: the Aura's enchant restriction is not one of the walk's keywords; the server has no
-                // way to take one away yet, so name the keyword that stays manual.
+                // The Aura's enchant restriction is not one of the walk's keywords: it is taken off the Aura's
+                // effective enchant list (effectiveEnchantKeywords), so only an unreadable selector stays manual.
                 AttachSpec::Enchant enchant;
                 if (AttachSpec::parseEnchant(name, enchant)) {
-                    refuse(spec, QStringLiteral("keyword:") + name);
+                    if (!enchant.isSupported() || enchant.playerTarget) {
+                        refuse(spec, QStringLiteral("keyword:") + name);
+                    } else if (!spec.removeEnchantKeywords.contains(name)) {
+                        spec.removeEnchantKeywords.append(name);
+                    }
                     continue;
                 }
                 // Any keyword the walk carries can be taken away: the removal lists match it by name, and a bare
@@ -1273,7 +1277,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             spec.colors.isEmpty() && !spec.hasPower && !spec.hasToughness && !spec.removeAllAbilities &&
             !spec.exileIfLeaves && !spec.exileIfDies && spec.newName.isEmpty() &&
             spec.atEot == TokenEffect::EndStep::None && !spec.addsPtStatic && !spec.remembersAffected &&
-            !spec.optional && !spec.hasTargets && spec.cantHaveKeywords.isEmpty() && spec.enchantKeywords.isEmpty();
+            !spec.optional && !spec.hasTargets && spec.cantHaveKeywords.isEmpty() && spec.enchantKeywords.isEmpty() &&
+            spec.removeEnchantKeywords.isEmpty();
         if (!plain && !keywordLoss) {
             refuse(spec, spec.zoneHand ? attributedParamReason(ability.api, QStringLiteral("param:Zone"))
                                        : QStringLiteral("duration:Perpetual"));

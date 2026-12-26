@@ -102,14 +102,22 @@ bool anyStatic(const QList<Server_Player *> &players,
 QString auraHostIllegality(const rules::CardScriptLibrary &library,
                            const Server_Player *you,
                            const Server_Card *card,
-                           const rules::CardFace &face)
+                           const rules::CardFace &face,
+                           const Server_Game *game)
 {
     const Server_Card *host = card->getParentCard();
     const int enchantedPlayer = card->getEnchantedPlayerId();
     if (!host && enchantedPlayer < 0) {
         return QStringLiteral("is not attached to anything");
     }
-    const rules::AttachSpec spec = rules::AttachSpec::parse(face);
+    // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
+    rules::AttachSpec spec;
+    for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, card, &face)) {
+        rules::AttachSpec::Enchant parsed;
+        if (rules::AttachSpec::parseEnchant(keyword, parsed)) {
+            spec.enchants.append(parsed);
+        }
+    }
     if (spec.enchants.isEmpty()) {
         return {}; // nothing readable says what it may enchant
     }
@@ -471,7 +479,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
             // on a player is attached there directly (enchantedPlayerId, not parentCard).
             if (!typesMutable && facts.types.contains(QStringLiteral("Aura"))) {
                 if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
-                    const QString illegal = auraHostIllegality(library, player, card, *face);
+                    const QString illegal = auraHostIllegality(library, player, card, *face, game);
                     if (!illegal.isEmpty()) {
                         add({SbaFinding::UnattachedAura,
                              playerId,
