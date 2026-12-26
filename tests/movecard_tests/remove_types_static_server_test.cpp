@@ -123,6 +123,8 @@ const char *kScripts[][2] = {
     {"starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
                   "S:Mode$ Continuous | Affected$ Enchantment.YouCtrl+nonAura+Other | AddType$ Creature\n"},
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\nS:Mode$ Devotion | ValidPlayer$ You\n"},
+    {"larder", "Name:Test Larder\nManaCost:3 G\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.Other | AddType$ Artifact & Food\n"},
     {"sweep",
      "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
     {"construct", "Name:Test Construct\nManaCost:3\nTypes:Legendary Artifact Creature Construct Equipment\nPT:3/3\n"},
@@ -447,6 +449,33 @@ TEST_F(RemoveTypesStaticTest, ADevotionBonusCountsForTheGod)
     EXPECT_FALSE(typesOf(second).contains("Creature")); // 1 + 2
     put(players[1], "Test Shrine", ZoneNames::TABLE);
     EXPECT_TRUE(typesOf(second).contains("Creature"));
+    // Something takes abilities away: whether an Altar keeps its bonus isn't settled here, so nor is the God.
+    put(players[0], "Test Humble", ZoneNames::TABLE);
+    EXPECT_TRUE(anyTypeChange());
+}
+
+// Ygra: "other creatures are Food artifacts" depends on whether the God is a creature (CR 613.8), whichever came first.
+TEST_F(RemoveTypesStaticTest, ALineThatAffectsCreaturesWaitsForTheGodsOwn)
+{
+    startGame();
+    const QStringList noCreature = {"Legendary", "Enchantment"};
+    Server_Card *early = put(players[0], "Test God", ZoneNames::TABLE);
+    put(players[0], "Test Larder", ZoneNames::TABLE);
+    Server_Card *late = put(players[1], "Test God", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_FALSE(anyTypeChange());
+    for (const bool cached : {false, true}) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(typesOf(early), noCreature);
+        EXPECT_EQ(typesOf(late), noCreature);
+        EXPECT_TRUE(typesOf(bear).contains("Artifact"));
+    }
+    serverrules::setEvalCacheEnabledForTest(true);
+    EXPECT_EQ(count("Artifact", anyTypeChange()), 1);
+    put(players[1], "Test Shrine", ZoneNames::TABLE);
+    EXPECT_TRUE(typesOf(late).contains("Creature"));
+    EXPECT_TRUE(typesOf(late).contains("Artifact"));
 }
 
 TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileATypeIsInDoubt)

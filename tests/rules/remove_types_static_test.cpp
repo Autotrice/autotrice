@@ -79,6 +79,8 @@ TEST(RemoveTypesStatic, TellsADevotionGateFromOthers)
     EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LTN"));
     EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LT5 | IsPresent$ Creature.YouCtrl"));
     EXPECT_FALSE(gated("IsPresent$ Permanent.YouCtrl | PresentCompare$ LT3"));
+    EXPECT_FALSE(decided("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Legendary | CheckSVar$ X | "
+                         "SVarCompare$ LT5"));
     EXPECT_FALSE(decided("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveType$ Creature | CheckSVar$ X | "
                          "SVarCompare$ LT5"));
 }

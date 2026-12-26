@@ -1412,9 +1412,42 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             granted.append({types, removesLand, grant.removal, grant.allCreatureTypes});
         }
     };
+    // CR 613.8: a line that affects creatures (Ygra: "other creatures are Food artifacts") depends on a God's own
+    // "isn't a creature" line. On that God it waits until the God's line has been applied, whichever came first.
+    struct WaitingLine
+    {
+        const Server_Player *player;
+        const Server_Card *source;
+        const rules::CardFace *face;
+        const rules::ScriptAbility *ability;
+    };
+    QList<WaitingLine> waiting;
+    bool ownLinePending = false;
+    if (const rules::CardFace *own = onTable ? textBoxFaceOf(library, card) : nullptr) {
+        ownLinePending =
+            std::any_of(own->statics.cbegin(), own->statics.cend(), [own](const rules::ScriptAbility &ability) {
+                return rules::TypeGrant::isOn(ability) &&
+                       typeGrantOf(*own, ability).decidedByDevotion(ability, own->svars);
+            });
+    }
+    const auto visitWaiting = [&] {
+        ownLinePending = false;
+        for (const WaitingLine &line : waiting) {
+            visitAbility(line.player, line.source, line.face, *line.ability, nullptr);
+        }
+        waiting.clear();
+    };
     auto visitSource = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
         for (const rules::ScriptAbility &ability : face->statics) {
+            if (ownLinePending && source != card && rules::TypeGrant::isOn(ability) &&
+                rules::TypeGrant::readsTypes(ability)) {
+                waiting.append({player, source, face, &ability});
+                continue;
+            }
             visitAbility(player, source, face, ability, nullptr);
+        }
+        if (ownLinePending && source == card) {
+            visitWaiting();
         }
     };
     // Layer 4a: characteristic-defining lines apply before every other type change (CR 613.3).
@@ -1440,6 +1473,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
+    visitWaiting(); // its own line wasn't among them after all
     for (const CommandSource &commandSource : commandSources) {
         visitAbility(commandSource.player, commandSource.card, commandSource.face, *commandSource.ability, nullptr);
     }
@@ -6206,8 +6240,9 @@ bool readingHalfway()
 
 namespace
 {
-/// Whether the devotion of @p player can be counted: the mana cost of each of their permanents is known. Reads the
-/// same sources as buildFacts, without its types, so anyTypeChangingStatic can ask it.
+/// Whether the devotion of @p player can be counted: the mana cost of each of their permanents is known, and none that
+/// raises devotion may have lost its abilities. Reads the same sources as buildFacts, without its types, so
+/// anyTypeChangingStatic can ask it.
 bool devotionCostsKnown(const Server_Player *player, const rules::CardScriptLibrary &library)
 {
     for (const Server_Card *card : permanentsOf(player)) {
@@ -6232,10 +6267,36 @@ bool devotionCostsKnown(const Server_Player *player, const rules::CardScriptLibr
         if (!cost.isEmpty() && cost != QLatin1String("no cost") && !rules::ManaCost::parse(cost).valid) {
             return false;
         }
+        const rules::CardFace *textBox = textBoxFaceOf(library, card);
+        const bool raisesDevotion =
+            textBox && std::any_of(textBox->statics.cbegin(), textBox->statics.cend(), [](const auto &line) {
+                return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+            });
+        if (raisesDevotion) {
+            // Whether it lost the ability can itself wait on a type, which is what is being asked here.
+            const BoardEvalScope scope(player->getGame(), library);
+            BoardEvalCache *cache = activeEvalCache(player->getGame(), library);
+            if (!cache) {
+                return false;
+            }
+            ensureStaticIndex(*cache);
+            if (cache->anyRemoveAllAbilities) {
+                return false;
+            }
+        }
     }
     return true;
 }
 } // namespace
+
+bool typeSettledByDevotion(const rules::ScriptAbility &ability,
+                           const QMap<QString, QString> &svars,
+                           const Server_Player *controller,
+                           const rules::CardScriptLibrary &library)
+{
+    return controller && typeGrantOf(ability, svars).decidedByDevotion(ability, svars) &&
+           devotionCostsKnown(controller, library);
+}
 
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
 {
@@ -6275,7 +6336,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                     return false;
                 }
                 // A Theros God: typeGrantsOf counts the devotion itself, so whether it is a creature is settled.
-                if (controller && grant.decidedByDevotion(ability, svars) && devotionCostsKnown(controller, library)) {
+                if (typeSettledByDevotion(ability, svars, controller, library)) {
                     return false;
                 }
                 return true;

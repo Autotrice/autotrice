@@ -1381,11 +1381,21 @@ bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
     return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
 }
 
+bool TypeGrant::readsTypes(const ScriptAbility &ability)
+{
+    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+    return !selector.isEmpty() && !selectorTestsNoType(selector);
+}
+
 bool TypeGrant::decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const
 {
     if (!supported() || chosenType || station > 0 || !condition.hasSVarCheck || condition.hasSecondSVarCheck ||
         condition.hasThirdSVarCheck || condition.hasPresence || condition.secondPresence ||
         !condition.named.isEmpty() || !condition.phases.isEmpty() || !condition.svarCompare.operandSVar.isEmpty()) {
+        return false;
+    }
+    if (!types.isEmpty() || allCreatureTypes || allNonBasicLandTypes || removal.cardTypes || removal.creatureTypes ||
+        removal.artifactTypes || removal.words != QStringList{QStringLiteral("Creature")}) {
         return false;
     }
     const bool selfOnly = ability.has(QStringLiteral("AffectedDefined"))

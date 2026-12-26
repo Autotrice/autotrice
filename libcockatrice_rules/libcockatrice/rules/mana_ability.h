@@ -295,9 +295,13 @@ struct TypeGrant
     /// is answerable while the line is out (typeGrantsOf applies it in layer order).
     [[nodiscard]] bool decidedInLayerOrder(const ScriptAbility &ability) const;
 
-    /// True for a line about its own permanent whose only gate compares a devotion with a number (the Theros Gods'
-    /// "as long as your devotion to white is less than five"). Devotion reads mana costs, never a type, so no other
-    /// type change can alter it (CR 613.8): the line is decided once those mana costs are known.
+    /// True when `Affected$` reads a type, so what the line affects depends on the type changes before it (CR 613.8).
+    [[nodiscard]] static bool readsTypes(const ScriptAbility &ability);
+
+    /// True for a line that only takes the Creature type from its own permanent and whose only gate compares a devotion
+    /// with a number (the Theros Gods' "as long as your devotion to white is less than five"). Devotion reads mana
+    /// costs, never a type, so no other type change can alter it (CR 613.8): the line is decided once those mana costs
+    /// are known.
     [[nodiscard]] bool decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const;
 };
 
