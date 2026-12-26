@@ -3782,11 +3782,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
             if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
-                const rules::CardFace *effective = faceOf(library, card);
-                for (const rules::ScriptAbility &line : effective ? effective->statics : face->statics) {
-                    if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
-                        ++facts.devotionBonus;
-                    }
+                const auto devotionLines = [](const rules::CardFace *lines) {
+                    return int(std::count_if(
+                        lines->statics.cbegin(), lines->statics.cend(), [](const rules::ScriptAbility &line) {
+                            return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+                        }));
+                };
+                // Whether it lost its abilities is only asked for a card that has such a line.
+                const rules::CardFace *textBox = textBoxFaceOf(library, card);
+                if (devotionLines(textBox ? textBox : face) > 0) {
+                    const rules::CardFace *effective = faceOf(library, card);
+                    facts.devotionBonus += devotionLines(effective ? effective : face);
                 }
             }
             // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense
@@ -6238,6 +6244,141 @@ bool readingHalfway()
     return keywordRemovalWalkActive() || checkingPair;
 }
 
+namespace
+{
+/// Whether the devotion of @p player can be counted: the mana cost of each of their permanents is known, and none that
+/// raises devotion may have lost its abilities. Reads the same sources as buildFacts, without its types, so
+/// anyTypeChangingStatic can ask it.
+bool devotionCostsKnown(const Server_Player *player, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Card *card : permanentsOf(player)) {
+        const bool scriptToken = !card->getTokenScript().isEmpty();
+        if (card->getFaceDown()) {
+            continue; // no mana cost (CR 708.2a)
+        }
+        if (!card->getManualTypes().isEmpty() && !scriptToken && card->getCopyOf().isEmpty()) {
+            if (!card->getDestroyOnZoneChange()) {
+                return false;
+            }
+            continue; // a manual token has no mana cost
+        }
+        const rules::CardFace *face = printedFaceOf(library, card);
+        if (!face) {
+            if (!scriptToken) {
+                return false;
+            }
+            continue;
+        }
+        const QString cost = card->getCopyMods().noManaCost ? QString() : face->manaCost.trimmed();
+        if (!cost.isEmpty() && cost != QLatin1String("no cost") && !rules::ManaCost::parse(cost).valid) {
+            return false;
+        }
+        const rules::CardFace *textBox = textBoxFaceOf(library, card);
+        const bool raisesDevotion =
+            textBox && std::any_of(textBox->statics.cbegin(), textBox->statics.cend(), [](const auto &line) {
+                return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+            });
+        if (raisesDevotion) {
+            // Whether it lost the ability can itself wait on a type, which is what is being asked here.
+            const BoardEvalScope scope(player->getGame(), library);
+            BoardEvalCache *cache = activeEvalCache(player->getGame(), library);
+            if (!cache) {
+                return false;
+            }
+            ensureStaticIndex(*cache);
+            if (cache->anyRemoveAllAbilities) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Whether anything but its own devotion line could change the types of @p god: a line of another permanent, of a card
+/// in the command zone or of an Effect, or a buff on it. Only a line that can't reach it is let through: one about its
+/// own permanent, one about what it is attached to, one for lands alone.
+bool otherTypeChangeMayReach(const Server_Card *god,
+                             const QList<Server_Player *> &players,
+                             const rules::CardScriptLibrary &library)
+{
+    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+    const rules::CardFace *godFace = printedFaceOf(library, god);
+    if (!game || !godFace) {
+        return true;
+    }
+    QStringList godTypes = godFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    god->getCopyMods().applyToTypes(godTypes);
+    const bool land = godTypes.contains(QStringLiteral("Land"));
+    const auto mayReach = [&](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars,
+                              const Server_Card *from) {
+        if (!rules::changesTypes(ability)) {
+            return false;
+        }
+        if (from == god) {
+            return !typeGrantOf(ability, svars).decidedByDevotion(ability, svars);
+        }
+        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        if (from && defined == QLatin1String("Self")) {
+            return false;
+        }
+        if (from && (defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped"))) {
+            return from->getParentCard() == god;
+        }
+        const QStringList terms = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
+        const bool landsOnly = std::all_of(terms.cbegin(), terms.cend(), [](const QString &term) {
+            return term.section(QLatin1Char('.'), 0, 0).trimmed() == QLatin1String("Land");
+        });
+        return land || !defined.isEmpty() || !landsOnly;
+    };
+    const auto faceMayReach = [&](const rules::CardFace *face, const Server_Card *from, bool command) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const auto &ability) {
+                   return (!command || rules::effectZoneNames(ability, QStringLiteral("Command"))) &&
+                          mayReach(ability, face->svars, from);
+               });
+    };
+    for (const Server_Player *player : players) {
+        for (const Server_Card *card : permanentsOf(player)) {
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : textBoxFaceOf(library, card);
+            if (faceMayReach(face, card, false) ||
+                (!face && !card->getFaceDown() && card->getParentCard() == god)) { // an Aura the server can't read
+                return true;
+            }
+        }
+        if (const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND, nullptr)) {
+            for (const Server_Card *card : command->getCards()) {
+                if (!card->getFaceDown() && faceMayReach(textBoxFaceOf(library, card), card, true)) {
+                    return true;
+                }
+            }
+        }
+    }
+    for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
+        if (mayReach(effect.ability, effect.face ? effect.face->svars : QMap<QString, QString>(), nullptr)) {
+            return true;
+        }
+    }
+    const int godPlayer =
+        god->getZone() && god->getZone()->getPlayer() ? god->getZone()->getPlayer()->getPlayerId() : -1;
+    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
+        return buff.targetPlayerId == godPlayer && buff.targetCardId == god->getId() &&
+               (!buff.addTypes.isEmpty() || !buff.removeTypes.isEmpty() || buff.removeCardTypes ||
+                buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes || buff.allCreatureTypes);
+    });
+}
+} // namespace
+
+bool typeSettledByDevotion(const rules::ScriptAbility &ability,
+                           const QMap<QString, QString> &svars,
+                           const Server_Card *source,
+                           const Server_Player *controller,
+                           const QList<Server_Player *> &players,
+                           const rules::CardScriptLibrary &library)
+{
+    return source && controller && typeGrantOf(ability, svars).decidedByDevotion(ability, svars) &&
+           devotionCostsKnown(controller, library) && !otherTypeChangeMayReach(source, players, library);
+}
+
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = !players.isEmpty() && players.first()->getGame()
@@ -6252,7 +6393,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
         return found;
     };
-    auto checkAbility = [](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars) {
+    // @p source and @p controller are null for an Effect's line.
+    auto checkAbility = [&](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars,
+                            const Server_Card *source, const Server_Player *controller) {
         {
             // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
             // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
@@ -6273,14 +6416,18 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (grant.decidedInLayerOrder(ability)) {
                     return false;
                 }
+                // A Theros God: typeGrantsOf counts the devotion itself, so whether it is a creature is settled.
+                if (typeSettledByDevotion(ability, svars, source, controller, players, library)) {
+                    return false;
+                }
                 return true;
             }
         }
         return false;
     };
-    auto checkFace = [&](const rules::CardFace *face) {
+    auto checkFace = [&](const rules::CardFace *face, const Server_Card *source, const Server_Player *controller) {
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (checkAbility(ability, face->svars)) {
+            if (checkAbility(ability, face->svars, source, controller)) {
                 return true;
             }
         }
@@ -6290,7 +6437,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (!players.isEmpty() && players.first()->getGame()) {
         const QList<EffectStaticSource> effects = effectStaticSources(players.first()->getGame(), library);
         if (std::any_of(effects.cbegin(), effects.cend(), [&](const EffectStaticSource &e) {
-                return e.face && checkAbility(e.ability, e.face->svars);
+                return e.face && checkAbility(e.ability, e.face->svars, nullptr, nullptr);
             })) {
             return finish(true);
         }
@@ -6298,7 +6445,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (cache) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            if (checkFace(ref.printedFace)) {
+            if (checkFace(ref.printedFace, ref.card, ref.player)) {
                 return finish(true);
             }
         }
@@ -6316,7 +6463,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             if (!face) {
                 continue;
             }
-            if (checkFace(face)) {
+            if (checkFace(face, card, player)) {
                 return finish(true);
             }
         }
