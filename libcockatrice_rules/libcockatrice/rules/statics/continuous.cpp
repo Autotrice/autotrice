@@ -432,9 +432,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("CharacteristicDefining")) &&
                    !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
             continue; // ColorStatic has read the affected set, the zone and the CDA flag
-        } else if (nameStatic.supported && (key == QLatin1String("SetName") ||
-                                            key == QLatin1String("AffectedDefined") ||
-                                            key == QLatin1String("EffectZone"))) {
+        } else if (nameStatic.supported &&
+                   (key == QLatin1String("SetName") || key == QLatin1String("AffectedDefined") ||
+                    key == QLatin1String("EffectZone"))) {
             continue; // NameStatic has read the name, the affected set and the zone
         } else if (grantOk && key == QLatin1String("KeywordDefined")) {
             continue; // KeywordGrant has read it with the keyword

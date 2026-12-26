@@ -42,8 +42,8 @@ namespace
 /// The reasons the real Forge script @p path (relative to cardsfolder) is still refused for.
 QStringList realReasons(const QString &path)
 {
-    QFile file(QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER")) +
-               QLatin1Char('/') + path);
+    QFile file(QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER")) + QLatin1Char('/') +
+               path);
     if (!file.open(QIODevice::ReadOnly)) {
         return {QStringLiteral("test:unreadable ") + path};
     }
@@ -96,14 +96,17 @@ TEST(ContinuousValueKeys, UnreadFormsStayRefused)
     const QString setName = QStringLiteral("SetName");
     EXPECT_TRUE(faceReasons("Name:A\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                             "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetName$ ChosenName\n")
-                    .filter(setName).isEmpty() == false);
+                    .filter(setName)
+                    .isEmpty() == false);
     EXPECT_TRUE(faceReasons("Name:B\nTypes:Creature Bird\nPT:1/1\n"
                             "S:Mode$ Continuous | AffectedDefined$ Self | SetName$ Swan | CheckSVar$ X | "
                             "SVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl\n")
-                    .filter(setName).isEmpty() == false);
+                    .filter(setName)
+                    .isEmpty() == false);
     EXPECT_TRUE(faceReasons("Name:C\nTypes:Creature Bird\nPT:1/1\n"
                             "S:Mode$ Continuous | Affected$ Creature | SetName$ Swan\n")
-                    .filter(setName).isEmpty() == false);
+                    .filter(setName)
+                    .isEmpty() == false);
     EXPECT_FALSE(faceReasons("Name:D\nTypes:Enchantment\n"
                              "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddKeyword$ Flying | "
                              "KeywordDefined$ Artifact.YouCtrl\n")

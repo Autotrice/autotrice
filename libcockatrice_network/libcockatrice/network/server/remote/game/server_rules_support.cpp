@@ -112,8 +112,8 @@ void readNameStatics(const rules::CardScriptLibrary &library,
             if (!line.supported) {
                 continue;
             }
-            const bool reaches = line.affectedDefined == QLatin1String("Self") ? source == card
-                                                                               : source->getParentCard() == card;
+            const bool reaches =
+                line.affectedDefined == QLatin1String("Self") ? source == card : source->getParentCard() == card;
             if (!reaches || source->getTimestamp() < latestTimestamp) {
                 continue;
             }

@@ -325,8 +325,8 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         bool unread = false;
         for (const Server_Player *player : players) {
             for (const Server_Card *perm : serverrules::permanentsOf(player)) {
-                const rules::CardFacts facts = serverrules::factsOf(library, perm, player == line.player,
-                                                                    perm == line.source, false, line.source);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, perm, player == line.player, perm == line.source, false, line.source);
                 const rules::Match match = defined.matches(facts);
                 if (match == rules::Match::Yes && facts.cmcKnown) {
                     if (!values.contains(facts.cmc)) {
