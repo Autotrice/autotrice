@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
+#include "server_life_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -78,12 +79,13 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
 
 /**
  * UNLESS-COSTS: whether @p payer can pay the non-mana part of @p unless now (rule 118.3: a player can't pay a cost
- * without the resources). PayLife needs a life total at least the amount (rule 119.4); Discard and Sac need that many
- * matching cards in hand or on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice
- * link then refuses with its own reason); DamageYou can always be paid. UNLESS-W24-6: SubCounter needs that many of the
- * counter on the source, AddCounter a source that can hold the kind; Return and ExileFromGrave need that many matching
- * cards of the payer's own battlefield or graveyard. A mana-only cost is always payable here: its
- * mana is planned as before. When this is false the resolver asks nothing and the payer has declined.
+ * without the resources). PayLife needs a life total at least the amount (rule 119.4) and life that can change (rule
+ * 119.8: CantChangeLife or CantLoseLife makes none payable); Discard and Sac need that many matching cards in hand or
+ * on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice link then refuses with its own
+ * reason); DamageYou can always be paid. UNLESS-W24-6: SubCounter needs that many of the counter on the source,
+ * AddCounter a source that can hold the kind; Return and ExileFromGrave need that many matching cards of the payer's
+ * own battlefield or graveyard. A mana-only cost is always payable here: its mana is planned as before. When this is
+ * false the resolver asks nothing and the payer has declined.
  */
 inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const rules::CardScriptLibrary &library,
@@ -96,7 +98,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  int graveCommitted = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
-        return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
+        // CR 119.4/119.8: a life payment needs life that can change; not a cast/activate cost, so Angel of Jubilation
+        // style locks don't apply.
+        return payer->hasLifeCounter() && serverrules::payableLife(payer, rules::LifePayment::NotACost) >= part.amount;
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         // t8-317: half your life rounded up is always payable while you have a life total.

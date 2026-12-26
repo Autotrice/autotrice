@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -101,7 +102,8 @@ std::string makeDeck()
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Aura", "main");
     deck.addCard("Test Priest", "main");
-    for (int i = 0; i < 26; ++i) {
+    deck.addCard("Test Bell", "main");
+    for (int i = 0; i < 25; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -147,6 +149,10 @@ protected:
         server.library.addScript("aura", "Name:Test Aura\nManaCost:1 G\nTypes:Enchantment Aura\n");
         server.library.addScript("karn", kKarnLines);
         server.library.addScript("priest", kPriestLines);
+        server.library.addScript("bell", "Name:Test Bell\nManaCost:2\nTypes:Artifact\n"
+                                         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                         "ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ Gain 3.\n"
+                                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n");
         for (int i = 0; i < kPlayers; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -260,6 +266,32 @@ protected:
         return out;
     }
 
+    /// Leaves a Bear spell and an offered Bell trigger of player 1 on the stack, below what is activated next.
+    void fillStack()
+    {
+        ASSERT_NE(enter(players[1], "Test Bell"), nullptr);
+        GameEventStorage ges;
+        game->offerTriggers(ges);
+        Server_CardZone *stack = players[1]->getZones().value(ZoneNames::STACK);
+        ASSERT_EQ(stack->getCards().size(), 1) << "the Bell's trigger";
+        auto *spell = new Server_Card(CardRef{QStringLiteral("Test Bear"), QString()}, 9999, 0, 0, stack);
+        stack->insertCard(spell, 0, 0);
+        ASSERT_EQ(stack->getCards().size(), 2);
+    }
+
+    /// Activates Karn's restart; gives the ability's id on the stack.
+    static int activateRestart(Server_Player *player, const Server_Card *karn)
+    {
+        Command_ActivateAbility activate;
+        activate.set_card_id(karn->getId());
+        activate.set_ability_index(1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(activate, rc, ges), Response::RespOk) << refusalOf(ges);
+        const QList<Server_Card *> stack = player->getZones().value(ZoneNames::STACK)->getCards();
+        return stack.isEmpty() ? -1 : stack.last()->getId();
+    }
+
     /// Activates ability @p index of @p card as @p player and resolves it.
     static void activateAndResolve(Server_Player *player, Server_Card *card, int index)
     {
@@ -361,6 +393,60 @@ TEST_F(RestartGameEffectTest, OldBattlefieldReplacementDoesNotBlockTheRestart)
     EXPECT_EQ(game->getTurnNumber(), 1);
     EXPECT_EQ(count(players[0], "table", "Test Bear"), 1) << "the kept bear enters the new game";
     EXPECT_EQ(count(players[1], "table", "Test Priest"), 0);
+}
+
+// #3932, CR 727.1: the game restarts as the ability finishes resolving; the spell and the trigger below it never
+// resolve.
+TEST_F(RestartGameEffectTest, WhatWaitsBelowTheAbilityNeverResolves)
+{
+    Server_Card *karn = enter(players[0], "Test Karn");
+    ASSERT_NE(karn, nullptr);
+    fillStack();
+    const int ability = activateRestart(players[0], karn);
+    ASSERT_GE(ability, 0);
+
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(ability);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    for (auto *player : players) {
+        EXPECT_EQ(count0(player, "stack"), 0);
+        EXPECT_EQ(count0(player, "table"), 0);
+        EXPECT_EQ(player->getCounters().value(0)->getCount(), 20);
+    }
+    EXPECT_EQ(total(players[1], "Test Bell"), 1);
+    EXPECT_EQ(total(players[1], "Test Bear"), 2);
+}
+
+TEST_F(RestartGameEffectTest, UndoBeforeTheRestartKeepsTheOldGameAndItsStack)
+{
+    Server_Card *karn = enter(players[0], "Test Karn");
+    ASSERT_NE(karn, nullptr);
+    fillStack();
+    const int ability = activateRestart(players[0], karn);
+    ASSERT_GE(ability, 0);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(ability);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk); // the command is not over yet
+    ASSERT_TRUE(game->hasPendingRestart());
+
+    ASSERT_EQ(players[0]->cmdUndoResolve(Command_UndoResolve(), rc, ges), Response::RespOk) << refusalOf(ges);
+
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_FALSE(game->runPendingRestart(ges));
+    EXPECT_EQ(count(players[0], "table", "Test Karn"), 1);
+    EXPECT_EQ(count0(players[0], "stack"), 1) << "the ability waits again";
+    EXPECT_EQ(count0(players[1], "stack"), 2);
 }
 
 TEST_F(RestartGameEffectTest, UndoOfTheEffectDropsAPendingRestart)

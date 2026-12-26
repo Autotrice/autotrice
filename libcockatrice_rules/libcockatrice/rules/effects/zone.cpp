@@ -70,11 +70,14 @@ QStringList imprintReasons(const ScriptAbility &ability)
 /// origins is the move's allowed origins for this shape; @p destination is the single destination the server grants the
 /// counters on (`Battlefield` for every caller but the self-exile shape, which grants them on the way to `Exile`). @p
 /// api names the effect the reason is reported under (ChangeZoneAll shares this reader).
-QStringList counterShapeReasons(const ScriptAbility &ability,
-                                const QSet<QString> &origins,
-                                const QString &destination,
-                                const QMap<QString, QString> *svars,
-                                const QString &api)
+/// @p spawnerCard (t8-926): the amount may read the card that set off the trigger which made this delayed trigger
+/// (`Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1`): the server keeps that record and its last-known counters.
+static QStringList counterShapeReasonsImpl(const ScriptAbility &ability,
+                                           const QSet<QString> &origins,
+                                           const QString &destination,
+                                           const QMap<QString, QString> *svars,
+                                           const QString &api,
+                                           bool spawnerCard)
 {
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
@@ -95,7 +98,15 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             // W13-COUNTERS-EXPR: `X` / `Count$...`, worked out when the move is planned; anything reading a target or a
             // trigger's values stays manual.
             const CountExpr expr = CountExpr::parseAmount(text, *svars);
-            computed = expr.isSupported() && !expr.usesTarget() && !expr.usesTriggeredCard() &&
+            // t8-926: only a `Spawner>TriggeredCard$` amount may read the trigger's card; a plain `TriggeredCard$`
+            // would read the delayed trigger's own (card-less) event.
+            QString resolved = text;
+            if (svars->contains(text)) {
+                resolved = svars->value(text).trimmed();
+            }
+            const bool spawnerRead =
+                spawnerCard && resolved.startsWith(QLatin1String("Spawner>TriggeredCard$CardCounters."));
+            computed = expr.isSupported() && !expr.usesTarget() && (spawnerRead || !expr.usesTriggeredCard()) &&
                        !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() &&
                        !expr.usesTriggeredDefendingPlayer() && !expr.usesTriggeredPlayer() &&
                        !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
@@ -123,6 +134,15 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
         return {QStringLiteral("param:%1.WithCounters").arg(api)};
     }
     return {};
+}
+
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars,
+                                const QString &api)
+{
+    return counterShapeReasonsImpl(ability, origins, destination, svars, api, false);
 }
 
 namespace
@@ -1661,9 +1681,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
     // J4d: a flicker's return link says `Origin$ All` ("exile it, then return it with a +1/+1 counter"): the card is
     // wherever the earlier link left it, so the counters are placed whichever of the two zones it is found in.
-    reasons.append(counterShapeReasons(ability,
-                                       {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All")},
-                                       QStringLiteral("Battlefield"), svars));
+    // t8-926: or from either of the two (Heart-Shaped Herb: `Origin$ Graveyard,Exile`), with an amount that may read
+    // the counters the dying card had (Nine-Lives Familiar: `Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1`).
+    reasons.append(counterShapeReasonsImpl(ability,
+                                           {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All"),
+                                            QStringLiteral("Graveyard,Exile"), QStringLiteral("Exile,Graveyard")},
+                                           QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZone"), true));
     // A remembered card returned to the battlefield with no `Origin$` ("return it at the next end step", Cosmic
     // Intervention) is wherever the earlier link left it, the same as the flicker's `Origin$ All`.
     const bool unnamedOrigin = !ability.has(QStringLiteral("Origin")) &&
@@ -1676,10 +1699,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     }
     listedOrigin.sort();
     const bool exileOrCommand = listedOrigin == QStringList{QStringLiteral("Command"), QStringLiteral("Exile")};
-    const QString origin = unnamedOrigin ? QStringLiteral("All")
-                           : exileOrCommand
-                               ? QStringLiteral("Exile")
-                               : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    // t8-926: a remembered card listed over the graveyard and exile is found in whichever holds it (planCards).
+    const bool graveOrExile = listedOrigin == QStringList{QStringLiteral("Exile"), QStringLiteral("Graveyard")};
+    const QString origin = unnamedOrigin    ? QStringLiteral("All")
+                           : exileOrCommand ? QStringLiteral("Exile")
+                           : graveOrExile   ? QStringLiteral("Graveyard")
+                                          : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.

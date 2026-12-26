@@ -2,7 +2,7 @@
 //
 // The effect never touches the board. Plan names the cards that stay (the non-Aura permanent cards exiled with the
 // source that still sit in exile) by identity; execute logs the restart and asks the game for it with
-// Server_Game::requestRestart. The game runs the restart once the command is over and the stack is empty
+// Server_Game::requestRestart. The game runs the restart once the command is over, whatever is left on the stack
 // (runPendingRestart), so the resolver never walks cards the restart deletes. Undo drops a request that has not run.
 // The SubAbility (the return from exile) is not run: the kept cards enter the new game, and running it in the old
 // one would trip that game's replacement effects (CR 727.1 clears it first). The plan ends the chain instead.
