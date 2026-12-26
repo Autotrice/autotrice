@@ -437,11 +437,11 @@ TEST_F(ChooseCardZonePoolTest, LibraryPickIsShownToTheChooserOnly)
         EXPECT_EQ(QString::fromStdString(ask.prompt().options(i).label()), top[i]);
     }
     EXPECT_EQ(ask.prompt().responder_player_id(), p->getPlayerId());
-    // the others get the count, never the names
+    // the others get neither the names nor how many cards match (#3162)
     const Event_PromptRequest seen = requestOf(looked, true);
     ASSERT_TRUE(seen.has_prompt());
     EXPECT_EQ(seen.prompt().options_size(), 0);
-    EXPECT_EQ(seen.prompt().total(), 3);
+    EXPECT_FALSE(seen.prompt().has_total());
     GameEventStorage done;
     const auto code = answer(p, ask.prompt().prompt_id(), 1, done);
     ASSERT_EQ(code, Response::RespOk) << "code " << int(code) << " error: " << refusalOf(done).toStdString();

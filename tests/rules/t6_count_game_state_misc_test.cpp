@@ -37,11 +37,6 @@ std::optional<int> eval(const char *text, const BoardView &board, const QMap<QSt
     return expr.evaluate(board);
 }
 
-QStringList reasons(const char *text)
-{
-    return CountExpr::parseAmount(QString::fromLatin1(text), {}).unsupported;
-}
-
 } // namespace
 
 TEST(T6CountGameStateMisc, LastStateGraveyardWithFallbackCountsTheGraveyard)
@@ -131,8 +126,10 @@ TEST(T6CountGameStateMisc, MostProminentCreatureTypeCountsTheLargestTribe)
 TEST(T6CountGameStateMisc, CastSaCountsReadTheCastSpell)
 {
     BoardView board;
-    // #2307: no board fills the cast spell's X for a trigger gate, so the CastSA form is refused.
-    EXPECT_TRUE(reasons("CastSA>Count$xPaid").contains(QStringLiteral("count:CastSA>xPaid")));
+    // #2307: the cast spell's X, unknown until the board has the X that was paid.
+    EXPECT_EQ(eval("CastSA>Count$xPaid", board), std::nullopt);
+    board.xPaid = 2;
+    EXPECT_EQ(eval("CastSA>Count$xPaid", board), 2);
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), std::nullopt);
     board.optionalCostPaid = true;
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), 0);
@@ -230,10 +227,10 @@ TEST(T6CountGameStateMisc, PresenceDragonReadsDragonsAndTheReveal)
 
 TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
 {
-    // Each of these needs a record the count context does not carry yet: the stack's peak over the turn, a roll tally
-    // and the colours X was paid with.
-    for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$FinishedEndOfTurnsThisTurn",
-                             "Count$xColorPaid B"}) {
+    // Each of these needs a record the count context does not carry yet: the stack's peak over the turn and a roll
+    // tally. The colours X was paid with are read since #3561, but only for a named colour.
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$xColorPaid B"), {}).isSupported());
+    for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$xColorPaid"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The activation history and the casts since your last turn are read since #2830. An unknown lowercase
@@ -244,6 +241,12 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
     }
     for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.noSuchFilter",
                              "Count$ThisTurnActivated_Activated.noSuchFilter"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    // Issue #2960: Equip, Exhaust, PowerUp and Unearth are activation kinds, not card types. Refuse them so they
+    // stay manual instead of being silently misread.
+    for (const char *text : {"Count$ThisTurnActivated_Activated.Equip", "Count$ThisTurnActivated_Activated.Exhaust",
+                             "Count$ThisTurnActivated_Activated.PowerUp", "Count$ThisTurnActivated_Activated.Unearth"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The scry tally now comes from the turn history.

@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/zone_names.h>
 // The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
-
 namespace
 {
 
@@ -129,6 +128,9 @@ const char *kScripts[][2] = {
                 "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +2 | Duration$ UntilHostLeavesPlayOrEOT\n"},
     {"doubledef", "Name:Test Double Def\nManaCost:G\nTypes:Instant\n"
                   "A:SP$ Pump | ValidTgts$ Creature | NumDef$ Double\n"},
+    {"triple", "Name:Test Triple\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ Triple | NumDef$ Triple\n"},
+    {"shrink", "Name:Test Shrink\nManaCost:B\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ -5\n"},
     {"allpick", "Name:Test All Pick\nManaCost:1 G\nTypes:Sorcery\n"
                 "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | KWChoice$ Flying,Trample\n"},
 };
@@ -136,9 +138,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Veil", "Test Pick", "Test Eot", "Test Bolt", "Test Bolt", "Test Shifter",
-                             "Alchemist's Gift", "Mage's Guile", "Advanced Hoverguard", "Test Stack Pump",
-                             "Test Stack Perp", "Test All Perp", "Test Host Eot", "Test Double Def", "Test All Pick"}) {
+    for (const char *name :
+         {"Test Veil", "Test Pick", "Test Eot", "Test Bolt", "Test Bolt", "Test Shifter", "Alchemist's Gift",
+          "Mage's Guile", "Advanced Hoverguard", "Test Stack Pump", "Test Stack Perp", "Test All Perp", "Test Host Eot",
+          "Test Double Def", "Test All Pick", "Test Triple", "Test Shrink"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 9; ++i) {
@@ -391,9 +394,9 @@ TEST_F(PumpParamsTest, SupportCheck)
             ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Protection from everything"),
             false, nullptr)
             .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"), false, nullptr)
-            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"),
+                                  false, nullptr)
+                     .isEmpty());
 }
 
 TEST_F(PumpParamsTest, GrantedShroudStopsEveryTargeterUntilEndOfTurnAndUndoRemovesIt)
@@ -666,3 +669,25 @@ TEST_F(PumpParamsTest, PumpAllKeywordChoiceAsksOnceAndGrantsThePick)
 }
 
 } // namespace
+
+// Tripling a negative power lowers it further (CR 701.11c, 107.1b): -3 becomes -9, toughness 2 becomes 6.
+TEST_F(PumpParamsTest, TripleTakesANegativePowerFurtherDown)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Shrink", "Test Triple"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    int power = 0;
+    int toughness = 0;
+    for (const auto &buff : game->getEotBuffs()) {
+        power += buff.addPower;
+        toughness += buff.addToughness;
+    }
+    EXPECT_EQ(power, -11); // -5, then twice the -3 on top
+    EXPECT_EQ(toughness, 4);
+}

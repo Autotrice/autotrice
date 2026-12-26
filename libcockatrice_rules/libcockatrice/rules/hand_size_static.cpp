@@ -75,10 +75,19 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability, const QMap<QS
 
     static const QSet<QString> allowed = {"Affected", "EffectZone", "SetMaxHandSize", "RaiseMaxHandSize"};
     for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
+            StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+    }
+
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        result.reasons.append(result.condition.reasons);
+        if (result.condition.isSupported()) {
+            result.reasons.append(result.condition.unmeasurable(svars));
+        }
     }
 
     // ZONE-WORDS: a hand-size static from the battlefield or the command zone (an emblem or effect) is read.
@@ -91,6 +100,8 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability, const QMap<QS
         result.target = Player;
     } else if (affected == QLatin1String("Opponent")) {
         result.target = Opponent;
+    } else if (affected == QLatin1String("Player.Chosen")) {
+        result.target = Chosen;
     } else {
         result.reasons.append(QStringLiteral("affected:") + affected);
     }

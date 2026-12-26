@@ -83,6 +83,11 @@ struct PlayerSpec
         /// `TriggeredTargets`: every player a DamageAll / DamageDoneOnce trigger's damage went to (the plural record
         /// list), e.g. Dig's "each of those opponents".
         TriggeredTargets,
+        /// `TriggeredOpponentVotedSame` / `TriggeredOpponentVotedDiff`: the trigger controller's opponents who voted
+        /// for a choice the controller also voted for (Same) or for none the controller voted for (Diff) in the vote a
+        /// Vote trigger is about. Several players (possibly none).
+        TriggeredOpponentVotedSame,
+        TriggeredOpponentVotedDiff,
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
@@ -113,6 +118,9 @@ struct PlayerSpec
         HighestLife,
         /// `Player.OpponentOf <player>`: every opponent of the player that form names (the resolver parses it).
         OpponentOf,
+        /// `Player.CardsInHandAtBeginningOfTurn` (negated: `!CardsInHandAtBeginningOfTurn`): the players who had a card
+        /// in hand (none, when negated) as this turn began, read from the turn history.
+        CardsInHandAtTurnStart,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
         /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
@@ -151,6 +159,10 @@ struct PlayerSpec
         NotAtMaxSpeed,
         /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
         IsMonarch,
+        /// `Player.NotedFor<name>`: the players a Bookkeeping `NoteCards$ Self | NoteCardsFor$ <name>` link noted and a
+        /// `ClearNotedCardsFor$` link has not cleared yet (the game keeps one set per name). The name is @ref
+        /// notedName.
+        NotedFor,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
@@ -173,6 +185,8 @@ struct PlayerSpec
     int rememberedId = -1; ///< RememberedPlayer: the iteration's player id
     /// OpponentOf: the player form whose opponents are named (`Player.OpponentOf TriggeredCardController`).
     QString innerForm;
+    /// NotedFor: the note's name (`Discard` in `Player.NotedForDiscard`).
+    QString notedName;
     /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
     /// RememberedController: `OppNonRememberedController` complements over the opponents only.
     bool opponentsOnly = false;
@@ -190,6 +204,11 @@ struct PlayerSpec
     /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
     /// matching permanents instead of the most. Every tied player is named.
     bool fewest = false;
+    /// MostCardsInHand: the `withFewerCardsInHandThanMost` spelling (`RepeatPlayers$ Player.HasCardsInHand_Card_LTX`
+    /// where X is the highest hand size): the players NOT tied for the most cards in hand.
+    bool belowMost = false;
+    /// HighestLife: the `withLowestLife` spelling, which names the players tied for the lowest life total instead.
+    bool lowestLife = false;
     /// LifeEquals: the life total compared with.
     int amount = -1;
     /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,
@@ -239,7 +258,7 @@ struct PlayerSpec
     bool namesOnePlayer() const;
     /// `ValidLibrary Card.TopLibrary+ControlledBy <P>` / `...OwnedBy <P>`: a card selector that really names the
     /// top card of one player's library. Returns the player form <P> (which namesOnePlayer accepts), or an empty
-    /// string for any other `Defined$` value. Manifest, Cloak and the like read it as `DefinedPlayer$ <P>`.
+    /// string for any other `Defined$` value. <P> says whose library the card comes from, not who acts on it.
     static QString topOfLibraryPlayer(const QString &defined);
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
     bool namesOwner() const;

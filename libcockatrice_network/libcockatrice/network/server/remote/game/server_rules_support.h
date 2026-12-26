@@ -17,6 +17,7 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+struct DepartedEventCard;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
@@ -77,6 +78,10 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
+/// SPLICE: the face of the @p index-th card spliced onto @p spell, read by the name noted when it was spliced: the
+/// spell keeps that text whatever happens to the card in hand (CR 702.47).
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index);
+
 /// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
 /// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
 /// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
@@ -86,6 +91,11 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 /// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
+
+/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
+bool mutateLeavingSupported();
+void setMutateLeavingSupportedForTest(bool supported);
 
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
@@ -102,10 +112,34 @@ bool mergeCardInto(Server_Game *game,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in
+/// its type line (@p tokenTypes, "Creature Elf") and the chosen colour letter in @p color (w/u/b/r/g). Folds both into
+/// @p facts once the script's own types and colours are read: the type line replaces the types, a single colour letter
+/// replaces the colours. An empty @p tokenTypes or a multi-colour/empty @p color ("m") changes nothing.
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts);
+
 /// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
 /// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements
 /// cleared; types, cost, P/T and SVars kept).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
+/// nullptr. faceOf returns it merged into the card's own face; the trigger watchers, which look scripts up by name,
+/// watch the card as the card that face belongs to.
+const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card);
+
+/// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
+/// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
+/// (or the card itself) and, for a swap with no source, the partner still there.
+/// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
+/// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+                                                    const QList<std::pair<quintptr, int>> &sameEvent);
+
+/// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
+/// it): the face whose statics, replacements, triggers, abilities and keywords @p card has. Equal to printedFaceOf
+/// when the card is not exchanged.
+const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// The script of a split card that is away from the stack and the battlefield and has no half picked, whose
 /// characteristics are both halves combined (709.4); else nullptr.
@@ -226,7 +260,8 @@ public:
                           bool triggeredCardsKnown = false,
                           std::optional<int> xValue = std::nullopt,
                           const QString &producedMana = QString(),
-                          bool producedKnown = false);
+                          bool producedKnown = false,
+                          bool triggeredAttackerKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -234,6 +269,9 @@ public:
 
     const Server_Card *triggeredCard = nullptr;
     const Server_Card *triggeredAttacker = nullptr;
+    /// The event recorded an attacker, even if it has since left (triggeredAttacker is then null): no live card is
+    /// it, so `NotDefinedTriggeredAttacker` stays answerable (CR 400.7).
+    bool triggeredAttackerKnown = false;
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
@@ -260,6 +298,9 @@ private:
     const TriggeredObjectsScope *previous;
 };
 
+/// Records in the turn history that @p controller sacrificed @p card; call before it moves.
+void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card);
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
@@ -271,10 +312,17 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// The names of the non-token permanents in the game other than @p excluded (the `NonToken` name set of a
+/// `sharesNameWith NonToken` check, minus the card being judged). Names come from the same readers as factsOf, so a
+/// copy (CR 707.2) leaves the set unknown and a split card's halves count only off the stack (CR 712.8e / 709.5d).
+/// Mana values are not filled.
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded);
+
 /// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
 /// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
 /// the legend rule read this; script lookups keep Server_Card::getName().
-QString nameInEffect(const Server_Card *card);
+QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
@@ -298,7 +346,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId);
+                          int youId,
+                          const Server_Card *source = nullptr);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
@@ -396,7 +445,9 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source,
                             const Server_Card *triggeredCard = nullptr,
-                            const rules::TriggerContext *context = nullptr);
+                            const rules::TriggerContext *context = nullptr,
+                            const DepartedEventCard *departed = nullptr,
+                            const QList<int> *rememberedPlayers = nullptr);
 
 /// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
 /// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
@@ -408,7 +459,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const Server_Player *controller,
                                 const Server_Card *source,
                                 const Server_Card *triggeredCard = nullptr,
-                                const rules::TriggerContext *context = nullptr);
+                                const rules::TriggerContext *context = nullptr,
+                                const DepartedEventCard *departed = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();

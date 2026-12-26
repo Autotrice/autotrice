@@ -154,6 +154,13 @@ void GameEventStorage::flushToGame(Server_Game *game)
     gameEventList.clear();
 }
 
+void GameEventStorage::dropEventsAfter(int count)
+{
+    while (gameEventList.size() > count) {
+        delete gameEventList.takeLast();
+    }
+}
+
 ResponseContainer::ResponseContainer(int _cmdId) : cmdId(_cmdId), responseExtension(nullptr)
 {
 }

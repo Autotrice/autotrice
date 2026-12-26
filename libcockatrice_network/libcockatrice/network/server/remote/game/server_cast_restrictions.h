@@ -8,6 +8,7 @@ class Server_Card;
 
 namespace rules
 {
+struct CardFace;
 class CardScriptLibrary;
 struct ScriptAbility;
 } // namespace rules
@@ -23,13 +24,14 @@ namespace serverrules
 
 /// Why @p activatorId may not activate an ability of @p source (an activated ability; @p ability is null for a mana
 /// ability reached through Command_TapForMana, where @p manaAbilityTaps says whether it has {T} in its cost); empty
-/// when nothing forbids it.
+/// when nothing forbids it. @p face holds the SVars @p ability names (null: only its own line is read for a target).
 QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
-                          bool manaAbilityTaps = false);
+                          bool manaAbilityTaps = false,
+                          const rules::CardFace *face = nullptr);
 
 /// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities, and
 /// equip abilities when @p equipAbility says the activation is one).
@@ -38,6 +40,10 @@ bool activationHasFlash(Server_Game *game,
                         int activatorId,
                         const Server_Card *source,
                         bool equipAbility = false);
+
+/// CR 302.6: whether an `ActivateAbilityAsIfHaste` static lets @p source's abilities be activated as though it had
+/// haste (a summoning-sick creature may pay its own {T}/{Q}).
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source);
 
 /// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast`
 /// static; empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost

@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost.h"
 
+#include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -178,6 +180,42 @@ int ManaCost::coloredCount(QChar color) const
     return n;
 }
 
+QList<int> ManaCost::xColorSplit(const QList<int> &spent, int xPaid) const
+{
+    const QString order = QStringLiteral("WUBRGC");
+    if (!valid || noCost || xCount() <= 0 || xPaid < 0 || spent.size() != order.size()) {
+        return {};
+    }
+    int fixed = genericAmount();
+    for (const ManaShard &shard : shards) {
+        if (shard.kind != ManaShard::X && shard.kind != ManaShard::Generic && shard.kind != ManaShard::Colored) {
+            return {};
+        }
+        fixed += shard.kind == ManaShard::Colored ? 1 : 0;
+    }
+    const int xTotal = xCount() * xPaid;
+    int total = 0;
+    for (int n : spent) {
+        total += n;
+    }
+    if (total != fixed + xTotal) {
+        return {};
+    }
+    QList<int> split;
+    int sum = 0;
+    for (int i = 0; i < order.size(); ++i) {
+        const int extra = spent.at(i) - coloredCount(order.at(i));
+        const int lower = std::max(0, extra - genericAmount());
+        const int upper = std::min(xTotal, extra);
+        if (extra < 0 || lower != upper) {
+            return {};
+        }
+        split.append(lower);
+        sum += lower;
+    }
+    return sum <= xTotal ? split : QList<int>();
+}
+
 Cost Cost::parse(const QString &text)
 {
     Cost cost;
@@ -215,6 +253,13 @@ Cost Cost::parse(const QString &text)
                 part.kind = token;
                 cost.parts.append(part);
                 cost.unknownTokens.append(token);
+                // `XMin<N>` stays an unknown token (a spell or keyword cost that ignores the bound is refused); the
+                // readers that enforce or may ignore it (activated SetState) read xMin and drop the token.
+                bool minOk = false;
+                const int minimum = token.startsWith(QLatin1String("XMin")) ? token.mid(4).toInt(&minOk) : 0;
+                if (minOk && minimum >= 0) {
+                    cost.xMin = qMax(cost.xMin, minimum);
+                }
             }
         }
     }
@@ -263,6 +308,81 @@ std::optional<int> CostPart::loyaltyDelta() const
 bool CostPart::isLoyaltyX() const
 {
     return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
+}
+
+bool CostPart::isCountersAll() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && amountText.trimmed() == QLatin1String("All") && own &&
+           !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
+}
+
+bool CostPart::isOwnCounters() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && !amountIsX && amount > 0 && own && !selector.trimmed().isEmpty() &&
+           selector != QLatin1String("LOYALTY");
+}
+
+int CostPart::rollSides() const
+{
+    bool ok = false;
+    const int sides = selector.trimmed().toInt(&ok);
+    return ok ? sides : 0;
+}
+
+bool CostPart::isRollDice() const
+{
+    static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    const int sides = rollSides();
+    return kind == QLatin1String("RollDice") && amountText.trimmed() == QLatin1String("1") && sides >= 2 &&
+           sides <= 1000 && name.match(description.trimmed()).hasMatch();
+}
+
+Cost Cost::withoutGrantPaid() const
+{
+    Cost out = *this;
+    out.untap = false;
+    const auto isOwn = [](const CostPart &p) { return p.isOwnCounters(); };
+    if (std::count_if(out.parts.cbegin(), out.parts.cend(), isOwn) == 1) {
+        out.parts.removeIf(isOwn);
+    }
+    return out;
+}
+
+bool Cost::hasGrantPaidPart() const
+{
+    return untap || std::any_of(parts.cbegin(), parts.cend(), [](const CostPart &p) { return p.isOwnCounters(); });
+}
+
+bool Cost::hasLoyaltyCost() const
+{
+    for (const CostPart &p : parts) {
+        // A third argument naming another permanent would not be the source's own loyalty.
+        const bool own = p.description.isEmpty() || p.description == QLatin1String("CARDNAME") ||
+                         p.description == QLatin1String("NICKNAME");
+        if (own && p.selector == QLatin1String("LOYALTY") &&
+            (p.kind == QLatin1String("AddCounter") || p.kind == QLatin1String("SubCounter"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isNinjutsuAbility(const ScriptAbility &line)
+{
+    return line.api == QLatin1String("ChangeZone") &&
+           line.param(QStringLiteral("Attacking")) == QLatin1String("True") &&
+           line.param(QStringLiteral("SpellDescription")) == QLatin1String("Ninjutsu");
+}
+
+bool isLoyaltyAbility(const ScriptAbility &line)
+{
+    return line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+               0 ||
+           Cost::parse(line.param(QStringLiteral("Cost"))).hasLoyaltyCost();
 }
 
 bool Cost::hasLoyaltyX() const
@@ -348,12 +468,13 @@ Cost Cost::plus(const Cost &extra, int times) const
         out.untap = out.untap || extra.untap;
         out.parts.append(extra.parts);
         out.unknownTokens.append(extra.unknownTokens);
+        out.xMin = qMax(out.xMin, extra.xMin);
     }
     out.empty = out.empty && extra.empty;
     return out;
 }
 
-QStringList Cost::unsupportedReasons() const
+QStringList Cost::unsupportedReasons(bool allowRollDice) const
 {
     QStringList reasons;
     auto add = [&reasons](const QString &r) {
@@ -385,6 +506,10 @@ QStringList Cost::unsupportedReasons() const
             continue; // v1
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+        } else if (p.isCountersAll()) {
+            continue; // CostPayer removes every counter of the type from the source and records how many
+        } else if (allowRollDice && p.isRollDice()) {
+            continue; // CostPayer rolls the die and records the result as the named SVar
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

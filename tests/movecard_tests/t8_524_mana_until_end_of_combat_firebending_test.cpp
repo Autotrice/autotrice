@@ -361,6 +361,7 @@ protected:
         cmd.set_counter_value(count);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
     }
 
     /// Puts @p name on player 0's battlefield, declares it against player 1 and confirms, returning it.

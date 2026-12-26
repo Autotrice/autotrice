@@ -12,11 +12,17 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QStringList>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <optional>
 
 using effecthandlers::findLivePlayer;
 
@@ -30,8 +36,14 @@ constexpr int kMaxTurns = 20;
 class ExtraTurnEffect : public PlannedEffect
 {
 public:
-    ExtraTurnEffect(Server_Game *_game, QList<int> _players, int _count, bool _skip, bool _skipUntap)
-        : game(_game), players(std::move(_players)), count(_count), skip(_skip), skipUntap(_skipUntap)
+    ExtraTurnEffect(Server_Game *_game,
+                    QList<int> _players,
+                    int _count,
+                    bool _skip,
+                    bool _skipUntap,
+                    std::optional<EffectStatic> _delayedTrigger = std::nullopt)
+        : game(_game), players(std::move(_players)), count(_count), skip(_skip), skipUntap(_skipUntap),
+          delayedTrigger(std::move(_delayedTrigger))
     {
     }
 
@@ -42,7 +54,7 @@ public:
             if (skip) {
                 game->addTurnsToSkip(id, count);
             } else {
-                game->addExtraTurns(id, count, skipUntap);
+                game->addExtraTurns(id, count, skipUntap, delayedTrigger ? &*delayedTrigger : nullptr);
             }
             entries.append(QString::number(id));
         }
@@ -62,6 +74,7 @@ private:
     int count;
     bool skip;
     bool skipUntap;
+    std::optional<EffectStatic> delayedTrigger;
 };
 
 using PhaseSkipSpan = Server_Game::PhaseSkipSpan;
@@ -132,6 +145,37 @@ private:
     PhaseSkipSpan span;
 };
 
+/// BEGINPHASE-OPTIONAL: the player accepted "you may skip your draw step" as the step began, so the step ends now and
+/// the game goes on to the first main phase (the same redirect a standing skip makes). Only the player's own draw step
+/// that is under way is left; anything else (the step is over, or it is someone else's turn) does nothing.
+class SkipCurrentStepEffect : public PlannedEffect
+{
+public:
+    SkipCurrentStepEffect(Server_Game *_game, int _playerId, int _phase)
+        : game(_game), playerId(_playerId), phase(_phase)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (game->getActivePlayer() != playerId || game->getActivePhase() != phase) {
+            return;
+        }
+        game->setActivePhase(phase + 1);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = playerId;
+        step.data.insert(QStringLiteral("stepLeft"), phase);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    int phase;
+};
+
 class ExtraTurnHandler : public EffectHandler
 {
 public:
@@ -157,6 +201,22 @@ public:
             affected = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
         }
         if (link.api == QLatin1String("SkipPhase")) {
+            if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("CurrentStep")) {
+                if (link.param(QStringLiteral("Step")).trimmed() != QLatin1String("Draw")) {
+                    return QStringLiteral("%1 skips something the server can't follow; resolve it by hand")
+                        .arg(link.api);
+                }
+                for (const Server_Player *p : affected) {
+                    // CR 614.1: "if you do" must not run its body when the step is not skipped.
+                    if (ctx.game->getActivePlayer() != p->getPlayerId() || ctx.game->getActivePhase() != 2) {
+                        return QStringLiteral(
+                                   "%1 can only skip the draw step while it is under way; resolve it by hand")
+                            .arg(link.api);
+                    }
+                    out.effects.append(std::make_shared<SkipCurrentStepEffect>(ctx.game, p->getPlayerId(), 2));
+                }
+                return {};
+            }
             quint32 phaseMask = 0;
             PhaseSkipSpan span = PhaseSkipSpan::NextOne;
             if (!readPhaseSkip(link, phaseMask, span)) {
@@ -209,14 +269,67 @@ public:
         for (const Server_Player *p : affected) {
             ids.append(p->getPlayerId());
         }
+        std::optional<EffectStatic> delayedTrigger;
+        if (link.api == QLatin1String("AddTurn") && (link.has(QStringLiteral("ExtraTurnDelayedTrigger")) ||
+                                                     link.has(QStringLiteral("ExtraTurnDelayedTriggerExecute")))) {
+            const rules::CardFace *spellFace =
+                ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
+            const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+            Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+            if (!source && ctx.spell) {
+                auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
+                source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
+            }
+            if (!svars || !source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster ||
+                !ctx.library) {
+                return QStringLiteral("the source of this extra turn's delayed trigger has left; do it by hand");
+            }
+            const QString triggerSvar = link.param(QStringLiteral("ExtraTurnDelayedTrigger")).trimmed();
+            const QString explicitExec = link.param(QStringLiteral("ExtraTurnDelayedTriggerExecute")).trimmed();
+            const rules::CardFace *sourceFace = serverrules::printedFaceOf(*ctx.library, source);
+            if (triggerSvar.isEmpty() || !svars->contains(triggerSvar) || !sourceFace ||
+                sourceFace->svars.value(triggerSvar) != svars->value(triggerSvar)) {
+                return QStringLiteral("the face this extra turn's delayed trigger comes from is not known; do it by "
+                                      "hand");
+            }
+            const rules::ScriptAbility triggerLine =
+                rules::extraTurnDelayedTriggerLine(svars->value(triggerSvar), explicitExec);
+            const QString execSvar = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (!triggerLine.isValid() || execSvar.isEmpty() || !svars->contains(execSvar)) {
+                return QStringLiteral("this extra turn's delayed trigger is done by hand");
+            }
+            EffectStatic entry;
+            entry.controllerId = ctx.caster->getPlayerId();
+            entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+            entry.sourceCardId = source->getId();
+            entry.sourceCard = source;
+            entry.sourceObject = source;
+            entry.sourceRecorded = true;
+            entry.triggers = {triggerSvar};
+            entry.delayed = true;
+            entry.extraTurnDelayed = true;
+            entry.delayedExecute = explicitExec;
+            entry.detachedSource = true;
+            entry.sourceName = !source->getCopyOf().isEmpty() ? source->getCopyOf() : source->getName();
+            entry.sourceProviderId = source->getProviderId();
+            entry.sourceActiveFace = source->getActiveFace();
+            entry.sourceCopyOf = source->getCopyOf();
+            entry.sourceTokenScript = source->getTokenScript();
+            entry.duration = serverrules::Duration(); // EndOfTurn of the extra turn itself
+            entry.armed = true;
+            delayedTrigger = std::move(entry);
+        }
         out.effects.append(std::make_shared<ExtraTurnEffect>(
             ctx.game, ids, count, link.api == QLatin1String("SkipTurn"),
-            link.param(QStringLiteral("SkipUntap")).trimmed() == QLatin1String("True")));
+            link.param(QStringLiteral("SkipUntap")).trimmed() == QLatin1String("True"), std::move(delayedTrigger)));
         return {};
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("stepLeft"))) {
+            return QStringLiteral("the step this skipped has already been left");
+        }
         for (const QString &id : step.data.value(QStringLiteral("phaseSkips")).toStringList()) {
             if (!game->phaseSkipUnused(id.toInt())) {
                 return QStringLiteral("a skipped step or phase from this effect has already been skipped or is over");

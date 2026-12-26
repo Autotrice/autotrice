@@ -1,0 +1,80 @@
+{
+  "name": "issue-2970-invasion-of-alara-pick-from-exile",
+  "origin": "#2970: Invasion of Alara enters, exiles until two nonland cards with mana value 4 or less (Lightning Bolt, Grizzly Bears); the caster declines to cast one and puts one into hand; the rest goes to the library bottom",
+  "cards": [
+    {
+      "name": "Invasion of Alara",
+      "file": "i/invasion_of_alara_awaken_the_maelstrom.txt"
+    },
+    "Forest",
+    "Lightning Bolt",
+    "Grizzly Bears"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Invasion of Alara"
+      ],
+      "library_top": [
+        "Forest",
+        "Lightning Bolt",
+        "Grizzly Bears",
+        "Forest"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Invasion of Alara",
+      "from": "hand",
+      "to": "battlefield"
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Invasion of Alara",
+      "expect": {
+        "prompt": {
+          "kind": "CONFIRM"
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "options": [
+        1
+      ],
+      "expect": {
+        "prompt": {
+          "kind": "PICK_CARDS"
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "pick": [
+        "Lightning Bolt"
+      ],
+      "expect": {
+        "accepted": true,
+        "zones": {
+          "A.hand": [
+            "Lightning Bolt"
+          ],
+          "A.exile": []
+        },
+        "offers": []
+      }
+    }
+  ],
+  "xfail": "#2970: the pick from exile is reported supported but the server refuses the last step (a ChangeZone without a target is not resolved by the server yet)"
+}

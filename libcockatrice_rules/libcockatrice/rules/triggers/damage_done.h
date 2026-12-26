@@ -21,6 +21,8 @@ struct DamagePlayerFacts
     bool attackedYouLastTurn = false; ///< it attacked the controller during its own last turn
     bool enchantedByWatcher = false;  ///< the watcher (an Aura) enchants it (`Player.EnchantedBy`)
     bool isRemembered = false;        ///< the watcher or its Effect remembered it (`Player.IsRemembered`)
+    /// the card that granted (or printed) the trigger remembered it (`Player.OriginalHostRemembered`)
+    bool originalHostRemembered = false;
     bool moreLandsThanYou = false;    ///< it controls more lands than the trigger's controller
     bool counterCountKnown = false;   ///< the count of the asked counter kind is known
     int counterCount = 0;             ///< counters of the asked kind on it
@@ -47,6 +49,8 @@ struct DamageParty
     bool enchantedBy = false;
     /// `Player.IsRemembered`: the damaged player is one the watcher or its Effect remembered.
     bool isRemembered = false;
+    /// `Player.OriginalHostRemembered`: the damaged player is one the card that granted the trigger remembered.
+    bool originalHostRemembered = false;
     /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`: the damaged player controls more lands
     /// than the trigger's controller.
     bool moreLandsThanYou = false;
@@ -94,6 +98,8 @@ struct DamageDoneSpec
     int amountOperand = 0; ///< `DamageAmount$` / `AtLeastOneInstance$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
+    /// `TargetRelativeToSource$ Player.CardOwner`: the damaged thing must be the player who owns the damage source.
+    bool targetIsSourceOwner = false;
     QString execute; ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every

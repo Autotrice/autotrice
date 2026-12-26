@@ -206,12 +206,13 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_TRUE(t.isApplied());
 
     // A battlefield-destination ChangeZone is not a graveyard redirect. #1972 reads the plain exile body as a
-    // MoveBodyLine (Containment Priest); a body payload the move verdict does not model (face-down) stays manual.
+    // MoveBodyLine (Containment Priest), but not about the entering card itself (nothing applies that one); a body
+    // payload the move verdict does not model (face-down) stays manual too.
     const ReplacementSpec bfExile =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard"));
     EXPECT_FALSE(bfExile.redirect.present);
-    EXPECT_EQ(bfExile.kind, ReplacementSpec::MoveBodyLine);
+    expectStillManual(bfExile);
     const ReplacementSpec bf =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard | FaceDown$ True"));
@@ -678,9 +679,10 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
 
-TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesStayManual)
+TEST(ReplacementDamageDoublers, EnchantedPlayerLineIsReadAndChosenPlayerLineStaysManual)
 {
-    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
+    // The player an Aura enchants is read since #3119 (Curse of Bloodletting).
+    EXPECT_EQ(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
               ReplacementSpec::DamageAmountLine);
     EXPECT_NE(
         doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen").kind,
@@ -761,6 +763,53 @@ TEST(ReplacementRunChain, OtherEventsReadTheSharedBodyButStayUnsupported)
     EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You")).runChain.has_value());
 }
 
+// #2391: only a draw (and a damage chain) has a path that runs a body. The same bodies on any other event would never
+// run, so the line is vetoed and names the body.
+TEST(ReplacementRunChain, ABodyOnAnEventThatRunsNoneStaysManual)
+{
+    const QList<QPair<QString, QString>> bodies = {
+        {"WinsGame", "DB$ WinsGame"},
+        {"Dig", "DB$ Dig | DigNum$ 3"},
+        {"DigUntil", "DB$ DigUntil | Valid$ Card.Creature | FoundDestination$ Hand | RevealedDestination$ Library | "
+                     "RevealedLibraryPosition$ -1"},
+        {"GenericChoice", "DB$ GenericChoice | Choices$ Three,Four"},
+    };
+    const auto card = [](const QString &line, const QString &body) {
+        CardFace f = drawFace(line, body);
+        f.svars.insert("Three", "DB$ Dig | DigNum$ 3 | SpellDescription$ Three");
+        f.svars.insert("Four", "DB$ Dig | DigNum$ 4 | SpellDescription$ Four");
+        return f;
+    };
+    for (const auto &[api, body] : bodies) {
+        const CardFace draw = card("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
+        EXPECT_TRUE(parse(draw).bodySupported(draw)) << api.toStdString();
+        for (const char *line : {"Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Body",
+                                 "Event$ Scry | ValidPlayer$ You | IsPresent$ Creature.YouCtrl | ReplaceWith$ Body",
+                                 "Event$ Planeswalk | ValidPlayer$ You | ReplaceWith$ Body",
+                                 "Event$ CreateToken | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body"}) {
+            const CardFace f = card(line, body);
+            const ReplacementSpec s = parse(f);
+            EXPECT_FALSE(s.bodySupported(f)) << line << api.toStdString();
+            const FaceSupport support = checkSupport(f);
+            EXPECT_TRUE(support.vetoed) << line << api.toStdString();
+            EXPECT_EQ(support.vetoReasons, QStringList{QStringLiteral("replacement:%1.%2").arg(s.event, api)});
+            EXPECT_FALSE(support.anythingAutomated(f)) << line << api.toStdString();
+        }
+    }
+}
+
+// #2391: a damage line whose chain the parser refused (here for its chosen source) has no other path.
+TEST(ReplacementRunChain, ARefusedDamageChainStaysManual)
+{
+    const QString line = "Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | %1ReplaceWith$ Body";
+    const QString body = "DB$ GainLife | Defined$ You | LifeAmount$ 1";
+    const CardFace read = drawFace(line.arg(QString()), body);
+    EXPECT_TRUE(parse(read).bodySupported(read));
+    const CardFace refused = drawFace(line.arg("ValidSource$ Card.ChosenCardStrict | "), body);
+    EXPECT_FALSE(parse(refused).bodySupported(refused));
+    EXPECT_TRUE(checkSupport(refused).vetoed);
+}
+
 TEST(ReplacementRunChain, ExistingParserWinsAndFieldStaysEmpty)
 {
     CardFace f;
@@ -828,7 +877,7 @@ CardFace gatedWinFace(const QString &winLine)
     f.svars.insert("Ult", "DB$ Draw | NumCards$ 7 | SubAbility$ WinGame");
     f.svars.insert("WinGame", winLine);
     f.svars.insert("X", "Count$ValidLibrary Card.YouOwn");
-    f.svars.insert("Later", "DB$ Draw | NumCards$ 1");
+    f.svars.insert("Later", "DB$ Draw | NumCards$ X");
     f.abilities.append(
         ScriptAbility::parse("AB$ Draw | Cost$ SubCounter<8/LOYALTY> | Planeswalker$ True | NumCards$ 7 | "
                              "SubAbility$ WinGame"));
@@ -854,7 +903,8 @@ TEST(ReplacementRunChain, GatedWinsGameAfterADrawIsSupported)
 
 TEST(ReplacementRunChain, GatedWinsGameWithUnreadableConditionStaysRefused)
 {
-    // The last one: an ungated link after the win keeps the optional gate from being read again after the draw.
+    // The last one: an ungated link after the win whose amount is a count (a literal one would not, #3210) keeps the
+    // optional gate from being read again after the draw.
     for (const char *line : {"DB$ WinsGame | Defined$ You | ConditionCheckSVar$ Missing | ConditionSVarCompare$ EQ0",
                              "DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ Nonsense",
                              "DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "

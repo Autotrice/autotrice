@@ -85,6 +85,6 @@ TEST(T8_501ManaAbilitiesThatTarget, NonTargetedCostPartsStayManual)
 {
     // The routing is for targeting lines only: a cost the mana path does not pay is still named on a plain line.
     const QString text = script("Mana | Cost$ T Sac<X/Artifact> | Produced$ C");
-    EXPECT_EQ(manaAbilityCount(text), 0);
+    EXPECT_EQ(manaAbilityCount(text), 1);
     EXPECT_EQ(reasonsOf(text), QStringList{QStringLiteral("mana-cost:Sac<X/Artifact>")});
 }

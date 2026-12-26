@@ -164,7 +164,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
             if (card->getFaceDown() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+            const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
             if (!printed) {
                 continue;
             }
@@ -182,7 +182,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 continue;
             }
             BoardEvalCache::StaticCardRef ref{player, card, printed};
+            bool hasNameStatic = false;
             for (const rules::ScriptAbility &ability : statics) {
+                hasNameStatic = hasNameStatic || ability.has(QStringLiteral("SetName"));
                 if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
@@ -221,6 +223,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
             }
             cache.cardsWithStatics.append(ref);
+            if (hasNameStatic) {
+                cache.nameStaticCards.append(ref);
+            }
             if (ref.hasTypeGrant) {
                 cache.typeGrantCards.append(ref);
             }
@@ -327,7 +332,7 @@ void ensureReplacementIndex(BoardEvalCache &cache)
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+                const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
                 if (!printed || printed->replacements.isEmpty()) {
                     continue;
                 }

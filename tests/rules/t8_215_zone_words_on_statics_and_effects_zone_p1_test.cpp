@@ -107,15 +107,15 @@ TEST(T8_215ZoneWordsP1, RememberedExiledWithSourceFromExileStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Exile")) << joined(reasons);
 }
 
-TEST(T8_215ZoneWordsP1, ImprintedPickFromGraveyardOrExileStaysManual)
+TEST(T8_215ZoneWordsP1, ImprintedPickFromGraveyardOrExileIsRead)
 {
-    // Blanchwood Prowler / Fallaji Archaeologist: the milled cards are imprinted and one comes back, but the two-zone
-    // pick only reads an all-`IsRemembered` type. Missing: a pick filtered by `IsImprinted`.
+    // Blanchwood Prowler: the milled cards are imprinted and one comes back. T8-799: the two-zone pick reads a type
+    // filtered by `IsImprinted` like an `IsRemembered` one.
     const QStringList reasons =
         reasonsOf("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "
                   "ChangeType$ Land.YouOwn+IsImprinted | RememberChanged$ True | Hidden$ True | Optional$ True");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Exile")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Exile")) << joined(reasons);
 }
 
 TEST(T8_215ZoneWordsP1, TargetedStackBattlefieldOrGraveyardCardStaysManual)

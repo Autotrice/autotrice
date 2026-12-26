@@ -97,26 +97,23 @@ TEST(F17PauseMultiSpecTest, TrailingLinksAfterPausedPicksAreSupported)
 
 TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
 {
-    // Optional / AnyNumber / RememberDiscarded after earlier hand change stay refused
+    // Optional / AnyNumber after an earlier hand change stay refused; RememberDiscarded asks nothing more (#3294)
     EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
                           "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True\n")
                     .contains(QStringLiteral("prompt:after-changezone")));
-    EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
-                          "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True\n")
-                    .contains(QStringLiteral("prompt:after-changezone")));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                          "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True\n"));
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // Non-plain branch/choice before a pick remains manual: the server's pausableChain can't pause inside a mode.
-    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T",
+    // A pick inside a mode of a Charm that opens the chain is asked once the mode's token exists (#3421), and so is one
+    // on a link after the Charm.
+    EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
-                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
-                    .contains(QStringLiteral("prompt:after-token")));
-    // A pick on a link after the choice stays manual too.
-    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
+    EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1\n"
-                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
-                    .contains(QStringLiteral("prompt:after-token")));
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
     // P1a: a gate on the target that moved off the battlefield is measured when the pause is planned, before the
     // earlier links run, so the target is as it was (CR 608.2h). That is supported whatever the selector reads, as long
     // as the earlier links can't change it first (the Destroy below may regenerate the creature: it stays, out of
@@ -128,10 +125,11 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
         supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DB",
                   "SVar:DB:DB$ Surveil | Amount$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                   "Card.cmcLE3\n"));
-    EXPECT_TRUE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
-                          "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
-                          "Card.attacking\n")
-                    .contains(QStringLiteral("condition:after-destroy")));
+    // T8-643: a Destroy of the chain's target is the one write the plan-time read passes over, so this is supported.
+    EXPECT_FALSE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
+                           "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
+                           "Card.attacking\n")
+                     .contains(QStringLiteral("condition:after-destroy")));
     // A second pause behind the moved target is a resume-segment link with no plan-time measure, so it would read the
     // bounced card in hand: it stays manual (the first pause above is still supported).
     EXPECT_TRUE(reasonsOf("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | SubAbility$ DB",

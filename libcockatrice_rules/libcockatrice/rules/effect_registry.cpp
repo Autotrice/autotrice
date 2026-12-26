@@ -22,13 +22,78 @@ namespace
 // <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Also `Type$
 // Count|Targeted` (an amount text) and `Type$ Calculate` (`A/Plus|Minus|Times.B`, A and B amounts). Everything else
 // (Unless*, Condition*) is refused with its own reason.
+/// Whether a link after @p store reads the SVar @p name (in any param, directly or through other SVars) without
+/// carrying @p store's own `ConditionCheckSVar$` and compare.
+bool readsUngated(const ScriptAbility &store, const QString &name, const QMap<QString, QString> &svars)
+{
+    static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+    const auto sameGate = [&store](const ScriptAbility &link) {
+        for (const char *key : {"ConditionCheckSVar", "ConditionSVarCompare"}) {
+            if (link.param(QLatin1String(key)).trimmed() != store.param(QLatin1String(key)).trimmed()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    QSet<QString> chain;
+    QString next = store.param(QStringLiteral("SubAbility")).trimmed();
+    while (!next.isEmpty() && !chain.contains(next)) {
+        chain.insert(next);
+        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (sameGate(link)) {
+            continue;
+        }
+        QStringList texts;
+        for (const auto &pair : link.params) {
+            // SubAbility$ is walked by this loop, and SVar$ names what a store writes.
+            if (pair.first != QLatin1String("SubAbility") && pair.first != QLatin1String("SVar")) {
+                texts.append(pair.second);
+            }
+        }
+        QSet<QString> seen;
+        while (!texts.isEmpty()) {
+            auto words = word.globalMatch(texts.takeLast());
+            while (words.hasNext()) {
+                const QString found = words.next().captured();
+                if (found == name) {
+                    return true;
+                }
+                if (svars.contains(found) && !seen.contains(found)) {
+                    seen.insert(found);
+                    texts.append(svars.value(found));
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// ChangeSpeed (CR 702.179): `Mode$ Increase|Decrease` moves each named player's speed by one. The resolve side is
+// game/effects/change_speed_handler.cpp. Defined$ is read like any player word by the shared resolver.
+QStringList checkChangeSpeed(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Mode", "Defined"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    if (mode != QLatin1String("Increase") && mode != QLatin1String("Decrease")) {
+        reasons.append(QStringLiteral("param:ChangeSpeed.Mode"));
+    }
+    return reasons;
+}
+
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
     // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
     // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
     const QString type = ability.param(QStringLiteral("Type")).trimmed();
-    const bool targetedStore = type == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
+    // The arrow may instead be read only by the link's `UnlessPayer$ Targeted...` gate or by the sub-ability that
+    // follows (Rhystic Lightning: `UnlessPayer$ TargetedOrController`, `DB$ DealDamage | Defined$ Targeted`).
+    const bool targetedStore = ability.has(QStringLiteral("ValidTgts")) &&
+                               (type == QLatin1String("Targeted") ||
+                                ability.param(QStringLiteral("UnlessPayer")).contains(QLatin1String("Targeted")) ||
+                                ability.has(QStringLiteral("SubAbility")));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
@@ -82,6 +147,11 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     }
     const QString name = ability.param(QStringLiteral("SVar")).trimmed();
     const QString expr = ability.param(QStringLiteral("Expression")).trimmed();
+    // CR 603.4: the resolver, as Forge, skips only the gated link when the gate fails. A later link that reads the
+    // noted number and is not gated the same way would still run with nothing noted, so it is left to the players.
+    if (svars && ability.has(QStringLiteral("ConditionCheckSVar")) && readsUngated(ability, name, *svars)) {
+        reasons.append(QStringLiteral("param:StoreSVar.ConditionCheckSVar.reader"));
+    }
     static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
     bool ok = false;
@@ -116,8 +186,17 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         const CountExpr e = CountExpr::parseAmount(text, *svars);
         return e.isSupported() && (allowTarget || !e.usesTarget());
     };
-    if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
-        ok = amountOk(expr, type == QLatin1String("Targeted"));
+    if (type == QLatin1String("Count") || type == QLatin1String("Targeted") || type == QLatin1String("Triggered")) {
+        // Forge writes a bare property (`CardToughness`, `CardCounters.LOYALTY`) for Targeted and Triggered; the
+        // reader needs the list head in front, the way Count gets `Count$`.
+        QString text = expr;
+        if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+            (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+            text =
+                (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
+                text;
+        }
+        ok = amountOk(text, type != QLatin1String("Count"));
     } else if (type == QLatin1String("Calculate")) {
         static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
         const QRegularExpressionMatch m = calcRe.match(expr);
@@ -208,6 +287,7 @@ EffectRegistry::EffectRegistry()
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
     registerChangeTextChecks(*this);
+    registerExchangeTextBoxChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
     registerAttackEnlistChecks(*this);
@@ -238,7 +318,13 @@ EffectRegistry::EffectRegistry()
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
+    {
+        EffectCheck speed;
+        speed.check = checkChangeSpeed;
+        add(QStringLiteral("ChangeSpeed"), speed);
+    }
     registerDayTimeChecks(*this);
+    registerVoteDoneChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 

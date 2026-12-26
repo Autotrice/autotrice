@@ -158,14 +158,10 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
 {
     // Each keeps its own reason instead of running free; they need a payment the unless path does not plan yet.
     const QList<QPair<QString, QString>> refused = {
-        {QStringLiteral("DefinedCost_Remembered_Minus2"), QStringLiteral("unless:cost:DefinedCost_Remembered_Minus2")},
-        {QStringLiteral("DefinedCost_ChosenCard"), QStringLiteral("unless:cost:DefinedCost_ChosenCard")},
-        {QStringLiteral("DefinedSACost_TriggeredSpellAbility"),
-         QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
-        {QStringLiteral("CollectEvidence<9>"), QStringLiteral("unless:cost:CollectEvidence<9>")},
+        // t8-321: the DefinedCost_* / DefinedSACost_* words are priced by the server and no longer refused here.
+        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("unless:cost:CollectEvidence<X>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
-        {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
-        {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
+        {QStringLiteral("ExileFromTop<1/Creature>"), QStringLiteral("unless:cost:ExileFromTop<1/Creature>")},
     };
     for (const auto &each : refused) {
         const UnlessSpec spec = specOf(each.first);
@@ -175,11 +171,20 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
     }
 }
 
+TEST(T5CostUnless, TopCardsAndACoinArePaid)
+{
+    for (const char *cost : {"ExileFromTop<1/Card>", "FlipCoin<1>"}) {
+        const UnlessSpec spec = specOf(QString::fromLatin1(cost));
+        EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(",").toStdString();
+    }
+}
+
 TEST(T5CostUnless, FaceSupportReportsTheSameShapes)
 {
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Draw<1/Player.Activator>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ 1 PayLife<1>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ PutCardToLibFromHand<1/0/Card>")).isEmpty());
-    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>"))
-                    .contains(QStringLiteral("unless:cost:CollectEvidence<9>")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>")).isEmpty());
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<X>"))
+                    .contains(QStringLiteral("unless:cost:CollectEvidence<X>")));
 }

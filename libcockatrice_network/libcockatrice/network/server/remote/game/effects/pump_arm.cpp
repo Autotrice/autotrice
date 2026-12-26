@@ -4,6 +4,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "resolve_arms.h"
@@ -75,8 +76,15 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
     // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
-    const bool doubleAtt = link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
-    const bool doubleDef = link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    // `Triple` is the same with two more copies of the stat added (Tifa's Limit Break).
+    const auto statMultiple = [&link](const char *key) {
+        const QString word = link.param(QString::fromLatin1(key)).trimmed();
+        return word == QLatin1String("Double") ? 1 : (word == QLatin1String("Triple") ? 2 : 0);
+    };
+    const int attMultiple = statMultiple("NumAtt");
+    const int defMultiple = statMultiple("NumDef");
+    const bool doubleAtt = attMultiple > 0;
+    const bool doubleDef = defMultiple > 0;
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                                 QStringLiteral("0"))) ||
         (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -85,8 +93,58 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // PLAYER-PROTECTION-FROM-PLAYER: `Protection:Player.PlayerUID_ChosenPlayerUID` names its player in `DefinedKW$`
+    // (ChosenPlayer, TargetedPlayer); store the resolved player's id so protection reads that player's permanents.
+    for (QString &keyword : proto.addKeywords) {
+        if (!rules::isChosenPlayerProtection(keyword) || !link.has(QStringLiteral("DefinedKW"))) {
+            continue;
+        }
+        QList<Server_Player *> named;
+        if (const QString reason = definedresolver::resolvePlayers(
+                rules::PlayerSpec::parse(link.param(QStringLiteral("DefinedKW"))), handlerContext, named);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (named.size() != 1) {
+            return QStringLiteral("this pump names no single player to protect from; resolve it by hand");
+        }
+        keyword = rules::playerProtectionKeyword(named.first()->getPlayerId());
+    }
+    // SHARED-KEYWORDS: `SharedKeywordsZone$ | SharedRestrictions$` ("creatures you control gain flying if a creature
+    // you control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
+    // same helper reads it as the Continuous grants do.
+    bool sharedFiltered = false;
+    if (link.has(QStringLiteral("SharedKeywordsZone"))) {
+        const rules::SharedKeywordSpec shared = rules::SharedKeywordSpec::parse(link);
+        if (!shared.unsupported.isEmpty() || !handlerContext.game) {
+            return QStringLiteral("this pump shares keywords the server can't read; resolve it by hand");
+        }
+        QStringList kept;
+        for (const QString &part : link.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones, shared.restrictions,
+                                                        caster, sourcePermanent, name);
+            if (has == rules::Match::Unknown) {
+                return QStringLiteral("can't tell which keywords are shared; resolve it by hand");
+            }
+            if (has != rules::Match::Yes) {
+                continue;
+            }
+            if (name == QLatin1String("Protection") || name == QLatin1String("Landwalk")) {
+                return QStringLiteral("a shared %1 names its own quality; resolve it by hand").arg(name);
+            }
+            for (const QString &keyword : rules::pumpKeywords(name)) {
+                if (!kept.contains(keyword)) {
+                    kept.append(keyword);
+                }
+            }
+        }
+        proto.addKeywords = kept;
+        sharedFiltered = true;
+    }
     // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
     proto.canBlockAny = link.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
+    proto.canBlockExtra = qMax(0, link.param(QStringLiteral("CanBlockAmount")).trimmed().toInt());
     if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
         // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
         // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
@@ -126,7 +184,7 @@ QString planPumpArm(PlanArmContext &arm,
         proto.exileIfLeaves = true;
     }
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
-                   proto.exileIfLeaves || proto.canBlockAny;
+                   proto.exileIfLeaves || proto.canBlockAny || proto.canBlockExtra > 0;
     proto.sourceName = nameOf(card);
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
@@ -262,14 +320,16 @@ QString planPumpArm(PlanArmContext &arm,
                 return;
             }
             const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
+            // A negative value goes further down (CR 701.10c, 701.11c). The planned changes are +1/+1 and -1/-1
+            // counters, which move power and toughness alike.
             if (doubleAtt) {
-                proto.addPower = qMax(0, facts.power + planned); // doubling a negative power changes nothing
+                proto.addPower = (facts.power + planned) * attMultiple;
             }
             if (doubleDef) {
-                proto.addToughness = qMax(0, facts.toughness);
+                proto.addToughness = (facts.toughness + planned) * defMultiple;
             }
-            hasBuff =
-                proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.canBlockAny;
+            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
+                      proto.canBlockAny || proto.canBlockExtra > 0;
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);
@@ -294,7 +354,8 @@ QString planPumpArm(PlanArmContext &arm,
         QStringList kept;
         for (const QString &keyword : proto.addKeywords) {
             if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud") ||
-                keyword.startsWith(QLatin1String("Hexproof:"))) {
+                keyword.startsWith(QLatin1String("Hexproof:")) ||
+                keyword.startsWith(QLatin1String("Protection:Player.PlayerUID_"))) {
                 kept.append(keyword);
             }
         }
@@ -335,7 +396,8 @@ QString planPumpArm(PlanArmContext &arm,
     if (readsTokens && !arm.remembered.pendingTokenGroups.isEmpty()) {
         // W16-REMEMBER-TOKENS: the tokens don't exist yet, so each group gets a step with a template buff that the
         // execution copies onto every token the group made.
-        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef) {
+        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef ||
+            (api == QLatin1String("PumpAll") && link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
         }
         if (hasBuff && !durationOver) {
@@ -382,6 +444,9 @@ QString planPumpArm(PlanArmContext &arm,
         QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (defined.isEmpty() && link.has(QStringLiteral("ValidCard"))) {
             defined = QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCard")).trimmed();
+        }
+        if (defined.isEmpty()) {
+            defined = QStringLiteral("Self"); // Forge's default subject of an untargeted Pump
         }
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         // PLAYER-HEXPROOF-2: a player part of `You & Valid ...` gets the Hexproof or Shroud among the keywords.
@@ -501,9 +566,32 @@ QString planPumpArm(PlanArmContext &arm,
         if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
             return QStringLiteral("this spell targets a card, not a player");
         }
+        // ACTING-PLAYER: `Defined$` names the players whose permanents are pumped (Sleep: the player the earlier TapAll
+        // targeted). Without it a targeted link pumps its target's permanents, and any other link everyone's.
+        QList<Server_Player *> acting;
+        if (link.has(QStringLiteral("Defined"))) {
+            if (handlerContext.targets.size() > 1) {
+                return QStringLiteral("this pump names one of several targets; resolve it by hand");
+            }
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext, acting);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (acting.isEmpty()) {
+                return QStringLiteral("this pump names no player the server can find; resolve it by hand");
+            }
+        } else if (targeted) {
+            acting.append(target.player);
+        }
+        // The card an earlier link of the chain targeted (`EquippedByTargeted` reads it).
+        Server_Card *namedTarget = handlerContext.targetCard;
+        if (!namedTarget && handlerContext.chainTargets.size() == 1) {
+            namedTarget = handlerContext.chainTargets.first().card;
+        }
         for (Server_Player *p : players) {
-            if (targeted && p != target.player) {
-                continue; // "creatures target player controls"
+            if (!acting.isEmpty() && !acting.contains(p)) {
+                continue; // "creatures that player controls"
             }
             for (const QString &zoneName : pumpZones) {
                 Server_CardZone *zone = p->getZones().value(zoneName);
@@ -511,8 +599,18 @@ QString planPumpArm(PlanArmContext &arm,
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (namedTarget) {
+                        // `EquippedByTargeted`: the targeted Equipment is attached to this card.
+                        facts.equippedByTargetedKnown = true;
+                        facts.equippedByTargeted = each->getAttachedCards().contains(namedTarget);
+                    }
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
+                    // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).
+                    if (arm.remembered.produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = arm.remembered.cards.contains(each);
+                    }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,
@@ -547,7 +645,7 @@ QString planPumpArm(PlanArmContext &arm,
                     continue;
                 }
                 Server_Player *tokenOwner = prev.controller ? prev.controller : caster;
-                if (targeted && tokenOwner != target.player) {
+                if (!acting.isEmpty() && !acting.contains(tokenOwner)) {
                     continue;
                 }
                 QSet<QString> matchedScripts;
@@ -594,7 +692,8 @@ QString planPumpArm(PlanArmContext &arm,
                 QStringLiteral("Pump: a non-perpetual pump on a card outside the battlefield ends when it changes "
                                "zone; nothing is recorded"));
         }
-        if (hasBuff || noUntap || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt || doubleDef) {
+        if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt ||
+            doubleDef) {
             steps.append(step);
             for (Step &grant : tokenPumpSteps) {
                 steps.append(std::move(grant));
@@ -623,7 +722,7 @@ QString planPumpArm(PlanArmContext &arm,
         marksDying = steps.size() > before;
     }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
+    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
         steps.append(step);
         ++supportedEffects;
     }

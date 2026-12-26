@@ -15,6 +15,7 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_sba.h"
+#include "server_text_box_swap.h"
 #include "server_trigger_offers.h"
 #include "server_turn_hooks.h"
 
@@ -66,11 +67,26 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
-    /// A queued extra turn: whose it is, and whether its untap step is skipped (`AddTurn | SkipUntap$ True`).
+    /// One paid `IgnoreEffectCost$`: `playerId` ignores the statics of `source` while it is the same object (its
+    /// battlefield timestamp) and the turn is `turnEpoch`.
+    struct IgnoredEffect
+    {
+        int playerId = -1;
+        const Server_Card *source = nullptr; ///< compared, never read
+        quint64 timestamp = 0;
+        int turnEpoch = 0;
+        /// The id of the resolve record of the first search it allowed; -1 before. The ignore counts as used while that
+        /// resolve waits for an answer or stays in the history, so undoing the resolution frees it again.
+        int usedAtRecord = -1;
+        bool operator==(const IgnoredEffect &) const = default;
+    };
+    /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
+    /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
     struct PendingExtraTurn
     {
         int playerId = -1;
         bool skipUntap = false;
+        std::optional<EffectStatic> delayedTrigger;
     };
 
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
@@ -89,6 +105,8 @@ struct Server_Game::RulesState
     bool spliceOfferHidden = false;     ///< another question closed: the client may have lost an open offer
     int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
     CombatState combatState;
+    int combatSerial = 0;     ///< Server_Game::getCombatSerial
+    int lastCombatSerial = 0; ///< the last number given out; no undo takes it back
     QList<StackRef> stackOrder;
     bool stackDirty = false;
     bool hasLastRemovedStack = false;
@@ -101,6 +119,8 @@ struct Server_Game::RulesState
     int commandResolveDepth = 0;
     bool resolveEntered = false;
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// `Count$YouCastThisGame`: spells each player has cast this game (never reset by a turn).
+    QHash<int, int> spellsCastThisGame;
     /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
     /// withdraw them. Dropped at the start of each turn.
     QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
@@ -118,6 +138,9 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    QList<TextBoxSwap> textBoxSwaps; ///< EXCHANGE-TEXT-BOX
+    /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
+    QList<std::shared_ptr<Server_Card>> keptSpellCopies;
     /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
     QStringList sentEffectLines;
     QList<ControlEffect> controlEffects;
@@ -133,13 +156,25 @@ struct Server_Game::RulesState
     int initiativeId = -1;
     QSet<int> pendingDesignations;
     QSet<int> citysBlessingHolders;
+    /// Bookkeeping `NoteCardsFor$` names: the players noted under each (`Player.NotedFor<name>`).
+    QHash<QString, QSet<int>> notedPlayers;
+    /// `IgnoreEffectCost$`: the permanents whose static a player paid to ignore this turn.
+    QList<IgnoredEffect> ignoredEffects;
     bool endStepHandled = false;
     int handSizeHold = -1;       ///< the active player whose cleanup waits for a hand within the limit; -1 none
     int handSizeHoldLimit = -1;  ///< the limit the last HAND_SIZE_EXCEEDED named
     int cleanupTriggerHold = -1; ///< the active player whose cleanup waits for an offered trigger to be dealt with
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
+    QList<PassedMoment> passedMoments; ///< of the whole game, oldest first (a few each turn)
+    int nextMomentId = 0;
+    int effectsNextMoment = 0; ///< the first moment whose sweep has not reached the lasting Effects yet
+    int controlNextMoment = 0; ///< the same for control changes, which end last in a change of turn
     int offeredPhasesThisTurn = 0;
+    /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
+    /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this
+    /// one, which is when its echo falls due. Undone with the rest of the turn state.
+    QHash<int, QPair<quint64, quint64>> upkeepMarks;
     int tokenBatch = 1;
     void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
     {
@@ -162,13 +197,30 @@ struct Server_Game::RulesState
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     QList<PendingExtraTurn> extraTurnQueue;
+    /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.
+    struct TurnControl
+    {
+        int controllerId = -1;
+        int serial = 0; ///< tells undo whether this effect's entry is still the one waiting
+        bool operator==(const TurnControl &other) const
+        {
+            return controllerId == other.controllerId && serial == other.serial;
+        }
+    };
+    QHash<int, TurnControl> pendingTurnControls;
+    int nextTurnControlSerial = 1;
+    int turnControlledId = -1; ///< the active player while another player controls this turn
+    int turnControllerId = -1;
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
+    bool currentTurnIsExtra = false; ///< the turn in progress was added by an extra-turn effect
     bool startingExtraTurnSkipUntap = false;
+    std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;
+    bool mainTwoEndedThisTurn = false; ///< the postcombat main phase has been left this turn (reset on turn change)
     std::function<void()> startingExtraPhase;
     QList<PhaseSkipEntry> phaseSkips;
     int nextPhaseSkipId = 1;

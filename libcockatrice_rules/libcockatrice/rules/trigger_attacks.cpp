@@ -177,8 +177,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
-            common.contains(key) || key == validKey || key == targetKey || key == QLatin1String("FirstCombat") ||
-            (!spec.declaredBatch && attackOnly.contains(key)) ||
+            common.contains(key) || key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax") ||
+            key == QLatin1String("ValidSource") || key == validKey || key == targetKey ||
+            key == QLatin1String("FirstCombat") || (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
@@ -186,6 +187,18 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         spec.unsupported.append(prefix + key);
     }
 
+    // TargetMin$/TargetMax$ 1/1 (or 0/1): the chain's own ValidTgts does the targeting, so the key restates it.
+    // ValidSource$ is not read by Forge's Attacks mode (Tectonic Giant's attack line carries the text of its
+    // BecomesTarget twin), so it never filters.
+    for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
+        if (!trigger.has(key)) {
+            continue;
+        }
+        const QString value = trigger.param(key).trimmed();
+        if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
+            spec.unsupported.append(prefix + key);
+        }
+    }
     QString valid = trigger.param(validKey).trimmed();
     if (valid.isEmpty() && spec.declaredBatch) {
         valid = QStringLiteral("Card"); // no ValidAttackers: any declared attacker
@@ -205,7 +218,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
     // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
     spec.attackers = ValidSelector::parse(valid, false, false, true);
-    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
+    // IsGoaded is filled for Attacks and AttackersDeclared alike: the declared facts come from the same
+    // factsOf fill (server_combat.cpp), after the goad buff or static is in place.
+    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported, true);
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
         spec.unsupported.append(prefix + targetKey);

@@ -25,6 +25,7 @@ struct ZoneBatchCard
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
     rules::CardFacts facts; ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
+    int zoneChanges = -1;   ///< its zone-change count before the move (a swap's LKI key); -1 unknown
     int controllerId = -1;  ///< the battlefield it was on or went to; else its owner; -1 unknown
     int ownerId = -1;       ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
 };
@@ -59,6 +60,7 @@ struct TriggerEvent
     bool abilitiesLossUnknown = false;
     bool token = false;         ///< destroyed instead of moved (a created token)
     bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there (#2269)
+    int causerId = -1;          ///< Dies events: the player whose spell or ability destroyed it; -1 unknown
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
         false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
@@ -66,9 +68,14 @@ struct TriggerEvent
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
     int rollSides = 0;      ///< RolledDie events: sides of the die
-    int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
-    int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
-                            ///< was (1 = first); -1 when not applicable
+    /// Vote events: who voted (player ids, in voting order) and what each voted for (a key, parallel to voteVoters).
+    QList<int> voteVoters;
+    QStringList voteChoices;
+    int rollHighest = -1; ///< die events: the highest result of the whole roll (TriggerCountMax$Result); -1 unknown
+    int rollNumber = -1;  ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
+    int eventAmount = -1; ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
+                          ///< was (1 = first); -1 when not applicable
+    int scryBottom = -1; ///< Scry events: cards put on the bottom of the library (`ToBottom$`, TriggerCount$ScryBottom)
     int firstCardInDrawStep =
         -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
@@ -130,6 +137,8 @@ struct TriggerEvent
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
     bool tappedAsAttacker = false; ///< Taps events: the tap came from declaring the permanent an attacker
+    bool tappedForTeamwork =
+        false;                     ///< Taps events: the tap paid a teamwork additional cost (always false: not offered)
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
     // controller. attachedTo is the permanent (or player) it attached to.
@@ -151,9 +160,9 @@ struct TriggerEvent
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
-    bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
-    int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
-    bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstCombat = false;     ///< Phase events: this is the turn's first combat phase (FirstCombat$)
     /// PayCumulativeUpkeep events: the expanded cumulative upkeep was paid (true) or declined (false).
     bool upkeepPaid = false;
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown

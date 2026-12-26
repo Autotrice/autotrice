@@ -117,6 +117,10 @@ TEST(T5ContRemovalsTypesTest, RemoveKeywordIsRead)
 {
     const QStringList reasons = reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+    // A keyword removed and another granted on one line are both read since #3004.
+    const QStringList swapped =
+        reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying | AddKeyword$ Trample");
+    EXPECT_TRUE(swapped.isEmpty()) << swapped.join(',').toStdString();
 }
 
 // SetMaxHandSize$ is read by the cleanup step; the player word in Affected$ is not a card selector.
@@ -155,8 +159,4 @@ TEST(T5ContRemovalsTypesTest, ShapesWithoutAReaderStayManual)
     // A type removal the Affected$ selector tests: the set would have to be locked in layer 4.
     EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveCardTypes$ True | AddPower$ 1"),
                       "static-param:Continuous.RemoveCardTypes"));
-    // A keyword removed and another granted on one line: the order inside layer 6 is not modelled.
-    EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying | "
-                                "AddKeyword$ Trample"),
-                      "static-param:Continuous.RemoveKeyword"));
 }

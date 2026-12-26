@@ -344,7 +344,8 @@ TEST_F(NotedPlayTest, NotedCardIsCopiedByTheGrantedTriggerAndUndone)
         ASSERT_EQ(p->cmdDealCombatDamage(deal, rc, ges), Response::RespOk);
     }
     ASSERT_EQ(players[1]->getLifeTotal(), 37);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    // The granted trigger, the remembered card and the face-down types, which end when it is turned face up.
+    ASSERT_EQ(game->getEotBuffs().size(), 3);
     Server_Card *offer = offerOn(p);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(p, offer), Response::RespOk);

@@ -26,17 +26,19 @@ Match both(Match a, Match b)
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz", "Surge"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource",
+                                        "Blitz",     "Surge",   "Dash",    "Warp"};
     return modes.contains(prop);
 }
 
 /// Modes the server runs as a cast mode: it prices their alternative cost (server_mana.cpp) and the cast records
-/// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz and Surge
-/// with this slice.
+/// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz, Surge and
+/// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",   "Prowl",  "Sneak",     "Miracle",
-                                        "Harmonize", "Madness", "Mayhem", "Flashback", "Buyback"};
+    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",        "Sneak",       "Miracle",
+                                        "Harmonize", "Madness",   "Mayhem",       "Flashback",   "Buyback",
+                                        "Dash",      "Spectacle", "Web-slinging", "Freerunning", "Warp"};
     return modes.contains(mode);
 }
 
@@ -44,8 +46,7 @@ bool castModeIsRunImpl(const QString &mode)
 /// that names one would never apply, so the word stays a reason and the card stays manual until the mode is run.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate",  "Warp",   "Bestow",
-                                        "Spectacle", "Disturb", "Emerge", "Dash"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Disturb", "Emerge"};
     return modes.contains(prop) && !castModeIsRunImpl(prop);
 }
 
@@ -125,6 +126,10 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.equip = Tri::Yes;
                 } else if (p == QLatin1String("Cycling")) {
                     term.cycling = Tri::Yes;
+                } else if (p == QLatin1String("PowerUp")) {
+                    term.powerUp = Tri::Yes;
+                } else if (p == QLatin1String("!PowerUp")) {
+                    term.powerUp = Tri::No;
                 } else {
                     out.unsupported.append(p);
                 }
@@ -144,6 +149,9 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
             if (term.cycling != Tri::Unset) {
                 term.activatedKinds.insert(QStringLiteral("Cycling"));
             }
+            if (term.powerUp != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("PowerUp"));
+            }
         } else if (term.base == QLatin1String("Static")) {
             for (const QString &prop : props) {
                 const QString p = prop.trimmed();
@@ -151,6 +159,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.morphUp = true;
                 } else if (p == QLatin1String("Foretelling")) {
                     term.foretell = true;
+                } else if (p == QLatin1String("Plotting")) {
+                    term.plotting = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -290,6 +300,7 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
             check(term.tapCost, facts.isTapCost);
             check(term.equip, facts.isEquipAbility);
             check(term.cycling, facts.isCyclingAbility);
+            check(term.powerUp, facts.isPowerUpAbility);
         } else if (term.base == QLatin1String("Static")) {
             if (!facts.isSpecialAction) {
                 continue;
@@ -311,6 +322,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
                 result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
                                                                                                         : Match::No);
+            }
+            if (term.plotting) {
+                // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

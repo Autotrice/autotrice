@@ -10,6 +10,7 @@
 // Mode$ CounterAddedAll / CounterTypeAddedAll: counters on one or more permanents in one command, offered once
 // (TriggerSpec::BatchScope::Watcher); TriggerCount$Amount is how many counters were put.
 
+#include "../defined_spec.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -29,7 +30,7 @@ QString serverCounterType(const QString &forge)
     if (lower == QLatin1String("m1m1")) {
         return QStringLiteral("-1/-1");
     }
-    return lower;
+    return playerCounterKey(lower); // a player's rad counter is "radiation" to the server
 }
 
 /// Counters only go on permanents on the battlefield, so `.inRealZoneBattlefield` says nothing more: it is dropped from

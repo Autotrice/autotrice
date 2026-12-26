@@ -86,7 +86,7 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAReadsARunningCastMode
 
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAKeepsAnUnrunModeManual)
 {
-    for (const char *mode : {"Spell.Warp", "Spell.Bestow", "Spell.Mutate", "Spell.Teamwork"}) {
+    for (const char *mode : {"Spell.Bestow", "Spell.Mutate", "Spell.Teamwork"}) {
         const QByteArray text = (QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | "
                                                 "MayPlay$ True | ValidSA$ ") +
                                  QLatin1String(mode))
@@ -142,7 +142,7 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeIsUnknownWhenTheHistoryWasTrun
     EXPECT_EQ(surgeHolds(history, 2, 0x100, 3), Match::Unknown);
 }
 
-// K:Blitz expands like Evoke: the alternative cost plus the three riders, each gated on the cast flag.
+// K:Blitz expands like Evoke: the alternative cost plus the three riders, run only for a blitzed permanent.
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, BlitzKeywordExpandsIntoCostAndRiders)
 {
     const CardScript script =
@@ -168,9 +168,13 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, BlitzKeywordExpandsIntoCostAndRider
     EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzSchedule")));
     EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzSac")));
     EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzDraw")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("BlitzDraw")).contains(QStringLiteral("Condition$ Blitzed")));
-    // The enters trigger and the dies trigger.
-    EXPECT_EQ(face.triggers.size(), 2);
+    // The card has left by the time the draw resolves, so the link has no gate of its own (#2982).
+    EXPECT_FALSE(face.svars.value(QStringLiteral("BlitzDraw")).contains(QStringLiteral("Condition$")));
+    // The enters trigger and the dies trigger, both only for a permanent that was blitzed.
+    ASSERT_EQ(face.triggers.size(), 2);
+    for (const ScriptAbility &trigger : face.triggers) {
+        EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")).trimmed(), QStringLiteral("Card.Self+blitzed"));
+    }
 }
 
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeAndBlitzedConditionsAreCastFlags)

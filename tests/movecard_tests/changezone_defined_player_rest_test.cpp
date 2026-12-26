@@ -101,6 +101,11 @@ const char *kScripts[][2] = {
                   "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
                   "SVar:DBMove:DB$ ChangeZoneAll | Defined$ Targeted | Origin$ Graveyard | Destination$ Exile | "
                   "ChangeType$ Card\n"},
+    // Teferi's Puzzle Box writes both: DefinedPlayer$ only repeats Defined$.
+    {"sweep_both", "Name:Test Sweep Both\nManaCost:1 B\nTypes:Sorcery\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
+                   "SVar:DBMove:DB$ ChangeZoneAll | DefinedPlayer$ Targeted | Defined$ Targeted | "
+                   "Origin$ Graveyard | Destination$ Exile | ChangeType$ Card\n"},
     {"sweep_parent", "Name:Test Sweep Parent\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
                      "SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget | Origin$ Graveyard | "
@@ -137,12 +142,24 @@ const char *kScripts[][2] = {
                "Chooser$ You | Destination$ Exile | ChangeNum$ 2 | Hidden$ True | ChangeType$ Card\n"},
 };
 
+/// The reason of the last notice, for a failure message.
+std::string refusalOf(const GameEventStorage &ges)
+{
+    std::string reason;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            reason = item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    return reason;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Parent", "Test Sweep Noted", "Test Triggerer",
-          "Test Imprinter", "Test Three Zone Picker", "Test Lib Remember", "Test Name Sweeper"}) {
+         {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Both", "Test Sweep Parent", "Test Sweep Noted",
+          "Test Triggerer", "Test Imprinter", "Test Three Zone Picker", "Test Lib Remember", "Test Name Sweeper"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -382,7 +399,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedControllerExilesOnl
 // Q2a 1): `Defined$ Targeted` / `ParentTarget` name the player an earlier link targeted.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedAndParentTargetNameTheTargetedPlayer)
 {
-    for (const char *cardName : {"Test Sweep Target", "Test Sweep Parent"}) {
+    for (const char *cardName : {"Test Sweep Target", "Test Sweep Both", "Test Sweep Parent"}) {
         startGame();
         put(players[0], "Test Bear", ZoneNames::GRAVE);
         put(players[1], "Test Bear", ZoneNames::GRAVE);
@@ -391,7 +408,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedAndParentTargetName
         ASSERT_NE(spell, nullptr);
         aim(players[0], spell, players[2], nullptr, nullptr);
         GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << cardName;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << cardName << refusalOf(ges);
         EXPECT_EQ(count(players[2], ZoneNames::GRAVE), 0) << cardName;
         EXPECT_GE(count(players[0], ZoneNames::GRAVE), 1) << cardName;
         EXPECT_GE(count(players[1], ZoneNames::GRAVE), 1) << cardName;

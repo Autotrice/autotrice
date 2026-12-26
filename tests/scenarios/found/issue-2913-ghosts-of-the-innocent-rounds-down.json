@@ -1,0 +1,72 @@
+{
+  "name": "issue-2913-ghosts-of-the-innocent-rounds-down",
+  "origin": "#2913: Ghosts of the Innocent halves damage rounded down: Lightning Bolt (3) deals 1, not 2",
+  "cards": [
+    "Lightning Bolt",
+    "Ghosts of the Innocent",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Lightning Bolt"
+      ],
+      "battlefield": [
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Ghosts of the Innocent",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Lightning Bolt",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "target": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Lightning Bolt",
+      "expect": {
+        "life": {
+          "B": 39
+        }
+      }
+    }
+  ]
+}

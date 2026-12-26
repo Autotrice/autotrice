@@ -75,25 +75,29 @@ TEST(T8_006ReplacementBodies, RefusalIsLabelledByTheFirstUnsupportedBodyApi)
 TEST(T8_006ReplacementBodies, TheFirstFailingLinkIsFollowedThroughSubAbility)
 {
     CardFace face;
-    face.replacements.append(ScriptAbility::parse("Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ Body"));
+    face.replacements.append(ScriptAbility::parse("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body"));
     face.svars.insert("Body", "DB$ WinsGame | SubAbility$ Next");
     face.svars.insert("Next", "DB$ Attach | Defined$ Self");
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
     ASSERT_TRUE(spec.runChain.has_value());
     EXPECT_FALSE(spec.bodySupported(face));
     EXPECT_EQ(spec.firstUnsupportedBodyApi(face), "Attach");
-    EXPECT_EQ(spec.label, "Transform.Attach");
+    EXPECT_EQ(spec.label, "Draw.Attach");
 }
 
 TEST(T8_006ReplacementBodies, AChainOutsideTheAllowListKeepsTheSVarLabel)
 {
-    // GenericChoice is on the shared row, so the failure is not the allow-list's: the SVar name is kept.
+    // GenericChoice is on the draw row, so the failure is not the allow-list's: the SVar name is kept.
     const Parsed p =
-        parseCard("Event$ Untap | ValidCard$ Card.Self | ReplaceWith$ Body", "DB$ GenericChoice | Choices$ OnlyOne");
+        parseCard("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ GenericChoice | Choices$ OnlyOne");
     ASSERT_TRUE(p.spec.runChain.has_value());
     EXPECT_FALSE(p.spec.bodySupported(p.face));
     EXPECT_TRUE(p.spec.firstUnsupportedBodyApi(p.face).isEmpty());
-    EXPECT_EQ(p.spec.label, "Untap.Body");
+    EXPECT_EQ(p.spec.label, "Draw.Body");
+    // An event with no row takes no body at all (#2391), so there the body API is the reason.
+    const Parsed untap =
+        parseCard("Event$ Untap | ValidCard$ Card.Self | ReplaceWith$ Body", "DB$ GenericChoice | Choices$ OnlyOne");
+    EXPECT_EQ(untap.spec.label, "Untap.GenericChoice");
 }
 
 TEST(T8_006ReplacementBodies, AMissingBodyKeepsTheSVarLabel)

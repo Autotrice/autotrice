@@ -110,6 +110,9 @@ const char *kScripts[][2] = {
                  "A:SP$ DealDamage | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | NumDmg$ 3\n"},
     {"wardcounter", "Name:Test Ward Counter\nManaCost:1 U\nTypes:Instant\n"
                     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature\n"},
+    {"snatchplayer", "Name:Test Snatch Player\nManaCost:2 U\nTypes:Instant\n"
+                     "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | TargetValidTargeting$ Player | "
+                     "Mode$ Gain\n"},
     {"exchanger", "Name:Test Exchanger\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                   "A:AB$ ControlSpell | Cost$ T | ValidTgts$ Card | TargetType$ Spell | Mode$ Exchange | "
                   "Remember$ True\n"},
@@ -118,8 +121,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
-                             "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger", "Test Twin Bolt",
+          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -420,7 +424,13 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     // Unknown mode, unknown Defined$ form and an unknown parameter stay manual.
     EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Bogus").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | Defined$ SourceFirstSpell | Mode$ Gain").isEmpty());
-    EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Gain | TargetValidTargeting$ Creature").isEmpty());
+    // t8-644: TargetValidTargeting$ with a target is read (the server narrows the spells it offers); without a target
+    // there is nothing to narrow.
+    EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | "
+                           "TargetValidTargeting$ Creature")
+                    .isEmpty());
+    EXPECT_FALSE(
+        reasonsFor("ControlSpell | Defined$ Targeted | Mode$ Gain | TargetValidTargeting$ Creature").isEmpty());
     // The GainControl half of Sudden Substitution: a filtered remembering and the imprinted card's controller.
     const rules::ControlSpec gain = rules::ControlSpec::parse(rules::ScriptAbility::parse(
         "DB$ GainControl | Defined$ Remembered.Creature | NewController$ ImprintedController"));
@@ -712,4 +722,36 @@ TEST_F(ControlSpellTest, ACounterspellThatReadsTheTargetsStillSeesThemAfterTheSt
     ASSERT_EQ(arrowTo(players[2], counter, players[0], bolt), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[2], counter), Response::RespOk);
     EXPECT_TRUE(inGrave(players[1], bolt)) << "countered, to its owner's graveyard";
+}
+
+// t8-644: TargetValidTargeting$ on ControlSpell: only a spell that targets what the filter names can be taken.
+TEST_F(ControlSpellTest, TargetValidTargetingTakesASpellThatTargetsAPlayer)
+{
+    startGame();
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Player", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getPlayer(), players[0]) << "a spell aimed at a player is taken";
+}
+
+TEST_F(ControlSpellTest, TargetValidTargetingLeavesASpellThatTargetsAPermanent)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Player", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    // Either the arrow or the resolve is refused; the bolt stays with its controller.
+    if (arrowTo(players[0], snatch, players[0], bolt) == Response::RespOk) {
+        resolveCmd(players[0], snatch);
+    }
+    EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]) << "a spell aimed at a creature is not taken";
 }

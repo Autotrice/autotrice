@@ -61,6 +61,13 @@ struct ManaCost
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).
     [[nodiscard]] int coloredCount(QChar color) const;
+    /// Count$xColorPaid: how much of X each type (WUBRGC order) paid, from the mana spent on a spell with this printed
+    /// cost. Empty when the split is not certain: the spend must equal the printed cost exactly (a tax, kicker,
+    /// reduction, alternative cost or colour conversion changes the total or leaves a colour short) and the generic
+    /// part must not be able to absorb any of it. The caller must also know that no conversion (CR 609.4b), cost
+    /// modifier, convoke or other payment change re-typed or re-priced the spend: totals and per-colour counts cannot
+    /// reveal an offsetting tax and reduction, or converted mana paying a printed shard.
+    [[nodiscard]] QList<int> xColorSplit(const QList<int> &spent, int xPaid) const;
     [[nodiscard]] bool isEmpty() const
     {
         return shards.isEmpty();
@@ -83,6 +90,15 @@ struct CostPart
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
     [[nodiscard]] bool isLoyaltyX() const;
+    /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
+    /// of the type, and `SVar$CostCountersRemoved` reads how many.
+    [[nodiscard]] bool isCountersAll() const;
+    /// `SubCounter<N/TYPE>`: N (a number, at least 1) counters of one type, not loyalty, off the ability's source.
+    [[nodiscard]] bool isOwnCounters() const;
+    /// `RollDice<1/SIDES/NAME>`: roll one die as a cost; the result is the ability's SVar NAME (Clay Golem's X).
+    /// SIDES is 2..1000 and NAME a plain SVar name; anything else is not a roll cost the server can pay.
+    [[nodiscard]] bool isRollDice() const;
+    [[nodiscard]] int rollSides() const;
 
     [[nodiscard]] bool targetsSelf() const
     {
@@ -100,7 +116,15 @@ struct Cost
     /// Tokens that were neither mana, `T`, `Q` nor `Name<...>` (`Mandatory`, `XMin1`, `Y:This ability ...`
     /// noise). They are also in parts, so nothing is dropped.
     QStringList unknownTokens;
+    /// `XMin<N>`: the announced X must be at least N (Forge: "X can't be zero" is `XMin1`). 0 when the cost has none.
+    int xMin = 0;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
+    /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
+    /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
+    int minimumMana = 0;
+    /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
+    /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
+    int genericPaid = 0;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);
@@ -111,8 +135,15 @@ struct Cost
     [[nodiscard]] const CostPart *part(const QString &kind) const;
     /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
+    /// Whether a part adds or removes the source's own loyalty counters (a loyalty symbol in the cost, CR 606.1).
+    [[nodiscard]] bool hasLoyaltyCost() const;
     /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
+    /// GRANTED-COST: this cost without what the activation of a granted ability pays on its source itself: `Q`, and
+    /// the one `SubCounter<N/TYPE>` part (two such parts are left in, and stay unsupported).
+    [[nodiscard]] Cost withoutGrantPaid() const;
+    /// True when the cost has a `Q` or own-counter part: only a granted ability activated on the battlefield pays it.
+    [[nodiscard]] bool hasGrantPaidPart() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
     [[nodiscard]] int lifeXCount() const;
     /// This cost with every `X` mana shard charged as @p x generic mana and every `PayLife<X>` as @p x life (X >= 0);
@@ -125,12 +156,21 @@ struct Cost
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, twobrid,
     /// Phyrexian, snow, `T`, `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Q`,
     /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
-    [[nodiscard]] QStringList unsupportedReasons() const;
+    /// @p allowRollDice: the caller is paying an activated ability's cost itself, so a `RollDice<1/SIDES/NAME>` part
+    /// is payable (alt, mana-ability, unless and mode costs leave it `cost:RollDice`).
+    [[nodiscard]] QStringList unsupportedReasons(bool allowRollDice = false) const;
     [[nodiscard]] bool isSupported() const
     {
         return unsupportedReasons().isEmpty();
     }
 };
+
+/// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
+/// counted as one and is never a mana ability (CR 605.1a).
+[[nodiscard]] bool isLoyaltyAbility(const ScriptAbility &line);
+
+/// Whether @p line is the ability CardScript::parse expands `K:Ninjutsu:<cost>` into (`Activated.Ninjutsu`).
+[[nodiscard]] bool isNinjutsuAbility(const ScriptAbility &line);
 
 } // namespace rules
 

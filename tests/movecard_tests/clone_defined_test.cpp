@@ -472,4 +472,55 @@ TEST_F(CloneDefinedTest, GainThisAbilityWithNothingRunningItOnTheSourceIsRefused
     EXPECT_TRUE(plan.effects.isEmpty());
 }
 
+TEST_F(CloneDefinedTest, TopOfLibraryCardIsCopied)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    ASSERT_FALSE(deck->getCards().isEmpty());
+    const QString top = deck->getCards().first()->getName();
+    PlanFixture f;
+    EffectPlan plan;
+    ASSERT_EQ(planClone(*this, "DB$ Clone | Defined$ TopOfLibrary | CloneTarget$ Self | Duration$ UntilEndOfTurn", bear,
+                        f, plan)
+                  .toStdString(),
+              std::string());
+    ASSERT_EQ(plan.effects.size(), 1) << "the top library card is copied, not silently skipped";
+    QList<ResolveUndoStep> steps;
+    run(*this, plan, steps);
+    EXPECT_EQ(bear->getCopyOf(), top);
+}
+
+// Clone Legion: `Valid Creature.TargetedPlayerCtrl` reads the link's targeted player, so it resolves on a board with
+// creatures and copies only the targeted player's.
+TEST_F(CloneDefinedTest, CopyPermanentOfTheTargetedPlayersCreatures)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("CopyPermanent");
+    ASSERT_NE(handler, nullptr);
+    RememberedCards remembered;
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.remembered = &remembered;
+    ctx.targeted = true;
+    ctx.targetPlayer = players[1];
+    ctx.ask = [](const PromptSpec &, QStringList &keys) {
+        keys = {QStringLiteral("yes")};
+        return true;
+    };
+    EffectPlan plan;
+    EXPECT_EQ(handler
+                  ->plan(rules::ScriptAbility::parse("DB$ CopyPermanent | ValidTgts$ Player | Defined$ Valid "
+                                                     "Creature.TargetedPlayerCtrl"),
+                         ctx, plan)
+                  .toStdString(),
+              std::string());
+    EXPECT_EQ(plan.effects.size(), 1);
+}
+
 } // namespace

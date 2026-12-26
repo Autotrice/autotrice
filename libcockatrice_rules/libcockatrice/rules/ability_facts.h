@@ -23,6 +23,10 @@ enum class KeywordAbility
 /// @p keyword as a `K:` line or an `AddKeyword$` entry writes it (`Equip:2`, `Outlast:1 W`, `Flying`).
 KeywordAbility keywordAbility(const QString &keyword);
 
+/// CR 605.1a: whether @p line, whose SVars are on @p face, is a mana ability: `Mana` / `ManaReflected`, not a loyalty
+/// ability, and no part of it targets.
+bool isManaAbility(const CardFace &face, const ScriptAbility &line);
+
 /**
  * MANA-ABILITY-PROPS: the activated and mana abilities a card has, for `hasManaAbility`, `canProduceManaColor` and
  * `hasAbility Activated[.hasTapCost]`. One-sided: what is listed is certain, and a No needs the matching Known flag.
@@ -40,6 +44,7 @@ struct AbilityFacts
     int askingLines = 0; ///< lines with such a gate: to each of two, the other one counts
     bool hasTap = false;
     bool hasNonTap = false;
+    bool hasExhaust = false; ///< an `Exhaust$ True` activated ability
     bool activatedKnown = false;
 
     static AbilityFacts none();

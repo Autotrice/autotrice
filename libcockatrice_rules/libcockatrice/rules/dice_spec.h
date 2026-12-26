@@ -50,6 +50,11 @@ struct DiceSpec
     int sides = 6;               ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
+    /// A coin flipped `Amount$` times with `NoCall$ True` Heads/Tails branches, where a branch reads the count as an
+    /// SVar (`NumTurns$ X`): every coin is flipped first, then each branch runs once with `countSVar` bound to its
+    /// own count (heads for the Heads branch, tails for the Tails branch), only if that count is above zero.
+    bool headsCountOnce = false;
+    QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 
     /// Reads @p ability (a `RollDice` or `FlipCoin` link). @p svars are the face's SVars: with them an `Amount$` or
@@ -81,11 +86,25 @@ inline QString rolledKeptParam()
     return QStringLiteral("RolledKept");
 }
 
+/// The highest result among the dice that count (the die plus the roll's modifier, CR 706.2); a RolledDieOnce
+/// trigger reads it as `TriggerCountMax$Result`.
+inline QString rolledHighestParam()
+{
+    return QStringLiteral("RolledHighest");
+}
+
 /// The `name=value,name=value` SVars a roll stores for the links after it (the chosen die, the others, even/odd
 /// counts).
 inline QString rolledStoreParam()
 {
     return QStringLiteral("RolledStore");
+}
+
+/// The `playerId:cardId:P|T:value` entries a roll sets as base power (P) or toughness (T), after its roller exchanged
+/// a die's result with it.
+inline QString rolledBasePtParam()
+{
+    return QStringLiteral("RolledBasePt");
 }
 
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script
@@ -122,6 +141,23 @@ inline QString doublesName()
 {
     return QStringLiteral("Doubles");
 }
+
+/// `K:ETBReplacement:Other:<SVar>` whose chain is `RollDice | ResultSVar$ A | SubAbility$ B`, `RollDice | ResultSVar$ C
+/// | SubAbility$ D`, `Animate | Defined$ Self | Power$ A | Toughness$ C | Duration$ Permanent` (Vedalken
+/// Squirrel-Whacker): as the permanent enters its roller rolls two six-sided dice and its base power and toughness
+/// become the results for good. @ref present is true for a RollDice-rooted line; @ref isValid when it is exactly that
+/// shape (anything else stays manual).
+struct EtbRollPt
+{
+    bool present = false;
+    QString powerSvar;
+    QString toughnessSvar;
+    [[nodiscard]] bool isValid() const
+    {
+        return present && !powerSvar.isEmpty() && !toughnessSvar.isEmpty();
+    }
+    static EtbRollPt parse(const CardFace &face);
+};
 
 /// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.
 void declareRollResults(CardFace &face);
