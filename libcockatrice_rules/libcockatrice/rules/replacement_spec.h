@@ -192,6 +192,12 @@ struct ReplacementSpec
         /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
         /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
         EnterLoseLifeLine,
+        /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
+        /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
+        /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
+        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). Read only: the server does not
+        /// apply it yet, so it is not in isApplied() and the card stays manual.
+        EffectEnterCopyLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
@@ -952,6 +958,14 @@ struct ReplacementSpec
         QString chooseCounterType;
         QString chooseCounterAmount;
     } enterPrompt;
+
+    /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
+    struct EffectEnterCopy
+    {
+        bool present = false;
+        ValidSelector validCard; ///< `ValidCard$` (Creature,Planeswalker)
+        bool retiresEffect = false;
+    } effectEnterCopy;
 
     /// `EnterLoseLife`: the card's own enter line makes its controller lose life as it enters.
     struct EnterLoseLife

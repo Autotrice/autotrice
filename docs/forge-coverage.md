@@ -1,17 +1,17 @@
-Generated 2026-12-26 from commander-rules 1a6ac0a04 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-26 from commander-rules 37f5b03dc (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 33785 (95.2%)
-- Partly automated (something automated, something blocked): 513 (1.4%)
-- Manual (nothing automated, something blocked): 1173 (3.3%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 33809 (95.3%)
+- Partly automated (something automated, something blocked): 503 (1.4%)
+- Manual (nothing automated, something blocked): 1159 (3.3%)
 - Files: 34482, faces: 35471
-- Faces with anything automated: 32193 (90.8%)
+- Faces with anything automated: 32207 (90.8%)
 - Faces with no abilities, statics or replacements: 2102 (5.9%)
-- Faces with abilities, all automated: 31683 (89.3%)
-- Faces vetoed by a static or replacement: 229 (0.6%)
-- Abilities supported: 36589 / 38348 (95.4%)
-- Spell abilities (SP$) supported: 7435 / 7774 (95.6%)
+- Faces with abilities, all automated: 31707 (89.4%)
+- Faces vetoed by a static or replacement: 221 (0.6%)
+- Abilities supported: 36611 / 38348 (95.5%)
+- Spell abilities (SP$) supported: 7437 / 7774 (95.7%)
 
 ## Top 25 refusal reasons by card face
 
@@ -27,7 +27,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 45 | `trigger:CrankContraption` |
 | 42 | `trigger:Specializes` |
 | 29 | `param:MakeCard.DefinedName` |
-| 28 | `trigger:remembered` |
+| 26 | `trigger:remembered` |
 | 22 | `param:PutSticker.Choices` |
 | 22 | `param:PutSticker.Defined` |
 | 21 | `api:OpenAttraction` |
@@ -38,16 +38,16 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 18 | `api:Abandon` |
 | 18 | `unless:cost:ChosenNumber` |
 | 17 | `makecard:not-conjure` |
-| 16 | `zone:ChangeZone.Origin.Exile` |
 | 15 | `count:Intensity` |
 | 15 | `static:ReduceCost:cond:Relative` |
 | 14 | `param:ChangeZone.DefinedPlayer` |
 | 14 | `valid:Player` |
 | 13 | `condition:Remembered` |
+| 13 | `zone:ChangeZone.Origin.Exile` |
 
 ## Sole blockers
 
-995 faces have exactly one blocking reason (fixing it automates the face); 691 have two or more. A reason is counted once per face. Counts only, no card names.
+983 faces have exactly one blocking reason (fixing it automates the face); 679 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
@@ -59,10 +59,10 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 6 | `param:RepeatEach.RepeatCards:memory` |
 | 5 | `param:Discard.Optional` |
 | 5 | `param:TwoPiles.DefinedCards` |
-| 4 | `trigger:remembered` |
 | 3 | `param:ChangeZone.DefinedPlayer` |
 | 3 | `param:Charm.Chooser` |
 | 3 | `param:RollDice.Modifier` |
+| 3 | `trigger:remembered` |
 | 2 | `api:Heist` |
 | 2 | `api:OpenAttraction` |
 | 2 | `branch:after-changezone` |
@@ -77,7 +77,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 2 | `prompt:after-sacrifice` |
 | 2 | `replacement:DamageDone.DBTrigger` |
 | 2 | `replacement:DamageDone.body:ReplaceDamage` |
-| 2 | `replacement:DamageDone.body:ReplaceEffect` |
 | 2 | `replacement:DamageDone.body:ReplaceSplitDamage` |
 | 2 | `replacement:chosen-source-imprint` |
 | 1 | `amount:after-charm` |
@@ -93,6 +92,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 1 | `condition:after-changezone` |
 | 1 | `count:DraftNotesHighest` |
 | 1 | `count:PlayerCountPropertyYou` |
+| 1 | `count:TargetedObjects` |
 
 ### Top 40: Activated abilities and triggers (A: non-SP, T:)
 
@@ -125,7 +125,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 3 | `param:AddOrRemoveCounter.RemoveConditionSVar` |
 | 3 | `param:Assimilate.Defined` |
 | 3 | `param:ChangeZone.StaticEffect` |
-| 3 | `param:DealDamage.DamageSource` |
 | 3 | `param:Mana.SubAbility` |
 | 3 | `param:ReduceCost` |
 | 3 | `repeat:RepeatEach.types` |
@@ -138,22 +137,22 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 2 | `count:CastSA` |
 | 2 | `count:ValidHand` |
 | 2 | `count:YouFaceDilemmaThisTurn` |
+| 2 | `expr:CopyPermanent.WithCountersAmount` |
 
 ### Top 40: Statics and replacements (whole face vetoed)
 
 | Faces | Reason |
 |---:|---|
 | 8 | `replacement:Moved.ChangeZone` |
-| 7 | `static:AlternativeCost` |
 | 6 | `static:ReduceCost:cond:Relative` |
-| 5 | `replacement:Moved.PutCounter` |
-| 4 | `replacement:DamageDone.body:ReplaceEffect` |
+| 5 | `static:AlternativeCost` |
+| 3 | `replacement:DamageDone.body:ReplaceEffect` |
 | 3 | `replacement:Moved.ChoosePlayer` |
+| 3 | `replacement:Moved.PutCounter` |
 | 3 | `replacement:Untap` |
-| 2 | `keyword:Landwalk` |
 | 2 | `replacement:AddCounter.ReplaceCounter` |
 | 2 | `replacement:DamageDone.body:ReplaceDamage` |
-| 2 | `replacement:Draw.Discard` |
+| 2 | `replacement:Draw.DiscardOne` |
 | 2 | `replacement:Draw.Effect` |
 | 2 | `replacement:Draw.PeekAndReveal` |
 | 2 | `replacement:Moved.ChooseType` |
@@ -183,6 +182,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 1 | `replacement:Moved.ChooseCard` |
 | 1 | `replacement:Moved.Clone` |
 | 1 | `replacement:Moved.Discard` |
+| 1 | `replacement:Moved.Tap` |
 
 ### Sole blockers grouped by effect API
 
@@ -190,15 +190,15 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 | Faces | API | Reasons |
 |---:|---|---|
-| 306 | `(trigger)` | `trigger:ChaosEnsues` 85, `trigger:SetInMotion` 82, `trigger:CrankContraption` 45 |
-| 98 | `(replacement)` | `replacement:Moved.ChangeZone` 13, `replacement:DamageDone.body:ReplaceEffect` 7, `replacement:DamageDone.body:ReplaceDamage` 6 |
-| 47 | `(static)` | `static:AlternativeCost` 7, `static:ReduceCost:cond:Relative` 6, `static:Continuous,CantAttack,CantBlock,CantBeActivated:param:Continuous.IgnoreEffectCost` 2 |
+| 304 | `(trigger)` | `trigger:ChaosEnsues` 85, `trigger:SetInMotion` 82, `trigger:CrankContraption` 45 |
+| 94 | `(replacement)` | `replacement:Moved.ChangeZone` 13, `replacement:DamageDone.body:ReplaceDamage` 6, `replacement:DamageDone.body:ReplaceEffect` 5 |
+| 45 | `(static)` | `static:ReduceCost:cond:Relative` 6, `static:AlternativeCost` 5, `static:Continuous,CantAttack,CantBlock,CantBeActivated:param:Continuous.IgnoreEffectCost` 2 |
 | 44 | `(valid)` | `valid:Player` 4, `valid:EACH Creature & Land` 2, `valid:TriggeredCrew` 2 |
 | 40 | `(duration)` | `duration:Perpetual` 40 |
 | 27 | `(count)` | `count:CardStickers` 3, `count:ValidHand` 3, `count:CastSA` 2 |
 | 27 | `ChangeZone` | `param:ChangeZone.AttachedTo` 6, `param:ChangeZone.DefinedPlayer` 4, `param:ChangeZone.StaticEffect` 4 |
-| 21 | `(defined)` | `defined:Clone.Targeted-moved` 2, `defined:Collected` 2, `defined:ChangeTargets.SourceFirstSpell` 1 |
-| 21 | `(repeat)` | `repeat:RepeatEach.types` 3, `repeat:Bookkeeping.RememberObjects` 2, `repeat:LoseLife.LifeAmount.expr` 2 |
+| 22 | `(repeat)` | `repeat:RepeatEach.types` 3, `repeat:Bookkeeping.RememberObjects` 2, `repeat:LoseLife.LifeAmount.expr` 2 |
+| 20 | `(defined)` | `defined:Clone.Targeted-moved` 2, `defined:Collected` 2, `defined:ChangeTargets.SourceFirstSpell` 1 |
 | 20 | `(trigger-param)` | `trigger-param:ChangesZone.OptionalDecider` 4, `trigger-param:AbilityCast.ValidSA` 3, `trigger-param:SpellCast.ValidSA` 2 |
 | 20 | `(unless)` | `unless:cost:ChosenNumber` 17, `unless:cost:Sac<3/Creature> PayLife<3> Draw<3/Player.targetedBy>` 1, `unless:cost:Waterbend<2>` 1 |
 | 19 | `AssembleContraption` | `api:AssembleContraption` 19 |
@@ -206,16 +206,15 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 15 | `Abandon` | `api:Abandon` 15 |
 | 14 | `OpenAttraction` | `api:OpenAttraction` 14 |
 | 13 | `(zone)` | `zone:ChangeZone.Origin.Exile` 2, `zone:Hand` 2, `zone:ChangeZone.Destination.Ante` 1 |
-| 11 | `(prompt)` | `prompt:after-changezone` 3, `prompt:after-sacrifice` 3, `prompt:after-discard` 2 |
 | 10 | `(condition)` | `condition:after-putcounter` 5, `condition:after-changezone` 2, `condition:after-choosecard` 1 |
 | 10 | `(expr)` | `expr:CopyPermanent.WithCountersAmount` 2, `expr:Dig.DigNum` 2, `expr:GainLife.LifeAmount` 2 |
+| 10 | `(prompt)` | `prompt:after-changezone` 3, `prompt:after-discard` 2, `prompt:after-sacrifice` 2 |
 | 9 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 5, `param:CopyPermanent.AttachedTo` 1, `param:CopyPermanent.TokenAttacking` 1 |
 | 8 | `(trigger-valid)` | `trigger-valid:Card.Creature+!sharesCreatureTypeWith Valid Creature.YouCtrl+!sharesCreatureTypeWith ValidGraveyard Creature.YouOwn` 1, `trigger-valid:Card.Creature+!sharesCreatureTypeWith ValidLibrary Creature.YouOwn` 1, `trigger-valid:ValidSource.Ability.Backup` 1 |
 | 8 | `Heist` | `api:Heist` 8 |
 | 7 | `(grants)` | `grants:staticAbilities` 3, `grants:Replacements` 2, `grants:staticAbilities.MayPlay` 2 |
 | 7 | `Effect` | `param:Effect.Abilities` 3, `param:Effect.EffectOwner` 1, `param:Effect.RememberObjects.ChosenCardController` 1 |
 | 6 | `(controlPlayer)` | `controlPlayer:no-client` 6 |
-| 6 | `(keyword)` | `keyword:Landwalk` 2, `keyword:Bloodthirst:3` 1, `keyword:Enchant:Creature.inZoneGraveyard:creature card in a graveyard` 1 |
 | 6 | `(static-param)` | `static-param:Continuous.AddAbility` 2, `static-param:Continuous.AddAbility.Untap` 1, `static-param:Continuous.AddNames` 1 |
 | 6 | `(trigger-zone)` | `trigger-zone:Destination.Ante` 5, `trigger-zone:Origin.Ante` 1 |
 | 6 | `Discard` | `param:Discard.Optional` 6 |
@@ -226,6 +225,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 5 | `Mana` | `param:Mana.SubAbility` 3, `param:Mana.Activator` 1, `param:Mana.TriggersWhenSpent` 1 |
 | 5 | `TwoPiles` | `param:TwoPiles.DefinedCards` 5 |
 | 4 | `(branch)` | `branch:after-changezone` 2, `branch:after-draw` 1, `branch:after-putcounter` 1 |
+| 4 | `(keyword)` | `keyword:Bloodthirst:3` 1, `keyword:Enchant:Creature.inZoneGraveyard:creature card in a graveyard` 1, `keyword:Protection:Creature.NotedType` 1 |
 | 4 | `(targets)` | `targets:MoveCounter` 1, `targets:TapAll` 1, `targets:many` 1 |
 | 4 | `(value)` | `value:Clone.ChoiceZone` 4 |
 | 4 | `AlterAttribute` | `param:AlterAttribute.Activate` 4 |

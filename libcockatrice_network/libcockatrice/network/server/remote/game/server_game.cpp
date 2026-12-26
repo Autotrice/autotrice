@@ -745,6 +745,9 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     // KW-OPENING-HAND: no answer declines; the next player is asked.
     if (pending.openingHand && reason != Event_PromptClosed::ANSWERED) {
+        if (pending.openingHandExile && !pending.spec.options.isEmpty()) {
+            exileFromOpeningHand(pending.casterId, pending.spec.options.first().key, ges); // it is not optional
+        }
         askOpeningHand(ges);
     }
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
@@ -6298,6 +6301,72 @@ void Server_Game::holdUntapRestricted()
     ges.sendToGame(this);
 }
 
+namespace
+{
+/// KW-OPENING-HAND: what a MayEffectFromOpeningHand keyword line asks of the owner.
+struct OpeningHandForm
+{
+    enum Kind
+    {
+        Unreadable,
+        Begin,    ///< the Leyline form: begin the game on the battlefield
+        NotFirst, ///< !PlayFirst, then a counter on it and a mandatory exile of one card from the hand (Gemstone)
+    } kind = Unreadable;
+    QString counterType;
+    int counterNum = 0;
+};
+
+OpeningHandForm readOpeningHandForm(const rules::CardFace &face, const QString &line)
+{
+    OpeningHandForm form;
+    const QString condition = line.section(QLatin1Char(':'), 2);
+    const bool notFirst = condition == QLatin1String("!PlayFirst");
+    if (!condition.isEmpty() && !notFirst) {
+        return form;
+    }
+    const rules::ScriptAbility effect =
+        rules::ScriptAbility::parse(face.svars.value(line.section(QLatin1Char(':'), 1, 1)));
+    if (!effect.isValid() || effect.api != QLatin1String("ChangeZone") ||
+        effect.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        effect.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Hand")) {
+        return form;
+    }
+    const QString next = effect.param(QStringLiteral("SubAbility")).trimmed();
+    if (!notFirst) {
+        if (next.isEmpty()) {
+            form.kind = OpeningHandForm::Begin;
+        }
+        return form;
+    }
+    if (effect.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") || next.isEmpty()) {
+        return form;
+    }
+    const rules::ScriptAbility put = rules::ScriptAbility::parse(face.svars.value(next));
+    bool numOk = false;
+    const int num = put.param(QStringLiteral("CounterNum")).trimmed().toInt(&numOk);
+    const QString type = put.param(QStringLiteral("CounterType")).trimmed();
+    const QString exileName = put.param(QStringLiteral("SubAbility")).trimmed();
+    if (!put.isValid() || put.api != QLatin1String("PutCounter") ||
+        put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") || !numOk || num < 1 ||
+        type.isEmpty() || exileName.isEmpty()) {
+        return form;
+    }
+    const rules::ScriptAbility exile = rules::ScriptAbility::parse(face.svars.value(exileName));
+    if (!exile.isValid() || exile.api != QLatin1String("ChangeZone") ||
+        exile.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Hand") ||
+        exile.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+        exile.param(QStringLiteral("ChangeNum")).trimmed() != QLatin1String("1") ||
+        exile.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
+        exile.has(QStringLiteral("SubAbility")) || exile.has(QStringLiteral("Defined"))) {
+        return form;
+    }
+    form.kind = OpeningHandForm::NotFirst;
+    form.counterType = type;
+    form.counterNum = num;
+    return form;
+}
+} // namespace
+
 void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
 {
     if (rules->openingHandOffered || !automateCardEffects || !gameStarted) {
@@ -6347,18 +6416,15 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                 if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
                     continue;
                 }
-                // The Leyline form: "you may begin the game with it on the battlefield". Other forms (reveal it, an
-                // effect at the first upkeep, a condition such as !PlayFirst, or sub-abilities such as Gemstone
-                // Caverns' counter and exile) stay manual.
-                const QString effect = face->svars.value(line.section(QLatin1Char(':'), 1, 1));
-                if (line.section(QLatin1Char(':'), 2).isEmpty() && !effect.contains(QLatin1String("SubAbility$")) &&
-                    effect.contains(QLatin1String("DB$ ChangeZone")) &&
-                    effect.contains(QLatin1String("Destination$ Battlefield")) &&
-                    effect.contains(QLatin1String("Origin$ Hand"))) {
-                    rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
-                } else {
+                // The Leyline form ("you may begin the game with it on the battlefield") and Gemstone Caverns' form
+                // (not for the starting player, CR 103.8; a counter on it, then exile a card from the hand). Other
+                // forms (reveal it, an effect at the first upkeep) stay manual.
+                const OpeningHandForm form = readOpeningHandForm(*face, line);
+                if (form.kind == OpeningHandForm::Unreadable) {
                     gaplog::recordGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
                                       QStringLiteral("only the begin-on-the-battlefield form is automated"));
+                } else if (form.kind != OpeningHandForm::NotFirst || ownerId != activePlayer) {
+                    rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
                 }
                 break;
             }
@@ -6375,7 +6441,17 @@ void Server_Game::askOpeningHand(GameEventStorage &ges)
         auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
         QList<Server_Card *> cards;
-        while (!rules->openingHandAsk.isEmpty() && rules->openingHandAsk.first().first == ownerId) {
+        if (rules->openingHandAsk.first().second < 0) {
+            // A Gemstone Caverns that came in: the mandatory exile of one card from the hand.
+            rules->openingHandAsk.removeFirst();
+            if (owner && !owner->getConceded() && hand && !hand->getCards().isEmpty()) {
+                openOpeningHandExile(owner, hand, ges);
+                return;
+            }
+            continue;
+        }
+        while (!rules->openingHandAsk.isEmpty() && rules->openingHandAsk.first().first == ownerId &&
+               rules->openingHandAsk.first().second >= 0) {
             const int cardId = rules->openingHandAsk.takeFirst().second;
             if (Server_Card *card = hand ? hand->getCard(cardId) : nullptr) {
                 cards.append(card);
@@ -6419,22 +6495,89 @@ void Server_Game::askOpeningHand(GameEventStorage &ges)
     }
 }
 
+void Server_Game::openOpeningHandExile(Server_Player *owner, Server_CardZone *hand, GameEventStorage &ges)
+{
+    PendingResolve pending;
+    pending.promptId = newPromptId();
+    pending.casterId = owner->getPlayerId();
+    pending.responderId = owner->getPlayerId();
+    pending.cardName = QStringLiteral("Opening hand");
+    pending.openingHand = true;
+    pending.openingHandExile = true;
+    pending.deadline = promptDeadline();
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.responderId = owner->getPlayerId();
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = QStringLiteral("Exile a card from your hand.");
+    // The cards are in a hand: the others only learn that this player is deciding.
+    pending.spec.hidesSource = true;
+    pending.spec.hidesAmounts = true;
+    for (const Server_Card *card : hand->getCards()) {
+        PromptOption option;
+        option.key = effectsupport::cardOptionKey(card);
+        option.label = card->getName();
+        option.playerId = owner->getPlayerId();
+        option.zoneName = ZoneNames::HAND;
+        option.cardId = card->getId();
+        pending.spec.options.append(option);
+    }
+    openPrompt(pending, ges);
+}
+
+void Server_Game::exileFromOpeningHand(int ownerId, const QString &key, GameEventStorage &ges)
+{
+    auto *owner = qobject_cast<Server_Player *>(getPlayers().value(ownerId, nullptr));
+    Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+    Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+    if (!hand || !exile || owner->getConceded()) {
+        return;
+    }
+    if (const Server_Card *card = effectsupport::cardOfOptionKey(this, key, ZoneNames::HAND)) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        owner->moveCard(ges, hand, {&move}, exile, 0, 0);
+    }
+}
+
 Response::ResponseCode
 Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
     closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (pending.openingHandExile) {
+        // Mandatory: the pick is one card from the hand; an empty answer is not an answer.
+        const QString key = !keys.isEmpty()                  ? keys.first()
+                            : pending.spec.options.isEmpty() ? QString()
+                                                             : pending.spec.options.first().key;
+        exileFromOpeningHand(pending.casterId, key, ges);
+        askOpeningHand(ges);
+        return Response::RespOk;
+    }
     auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
     Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!hand || !table) {
         return Response::RespOk;
     }
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
     QList<CardToMove> moves;
+    QList<OpeningHandForm> forms; ///< the Gemstone form of each, in the same order (a counter, then an exile)
+    QStringList names;            ///< and the name of each
     for (const QString &key : keys) {
         if (const Server_Card *card = effectsupport::cardOfOptionKey(this, key, ZoneNames::HAND)) {
             CardToMove move;
             move.set_card_id(card->getId());
             moves.append(move);
+            OpeningHandForm form;
+            const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
+            for (const QString &line : face ? face->keywords : QStringList()) {
+                if (line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
+                    form = readOpeningHandForm(*face, line);
+                    break;
+                }
+            }
+            forms.append(form);
+            names.append(card->getName());
         }
     }
     QList<const CardToMove *> chosen;
@@ -6442,7 +6585,46 @@ Server_Game::answerOpeningHand(const PendingResolve &pending, const QStringList 
         chosen.append(&move);
     }
     if (!chosen.isEmpty()) {
+        QSet<int> before;
+        for (const Server_Card *c : table->getCards()) {
+            before.insert(c->getId());
+        }
         owner->moveCard(ges, hand, chosen, table, 0, 0);
+        // The Gemstone form: the counter goes on each as it enters, then each makes the owner exile a card.
+        const QList<Server_Card *> now = table->getCards();
+        QList<Server_Card *> arrived;
+        for (Server_Card *c : now) {
+            if (!before.contains(c->getId())) {
+                arrived.append(c);
+            }
+        }
+        QList<std::pair<int, int>> exiles;
+        for (int i = 0; i < int(forms.size()); ++i) {
+            const OpeningHandForm &form = forms.at(i);
+            if (form.kind != OpeningHandForm::NotFirst) {
+                continue;
+            }
+            // Lines the card that arrived up with the one chosen by its name (copies of a name are alike).
+            Server_Card *landed = nullptr;
+            for (int j = 0; j < arrived.size() && !landed; ++j) {
+                if (arrived.at(j)->getName() == names.at(i)) {
+                    landed = arrived.takeAt(j);
+                }
+            }
+            if (!landed) {
+                continue;
+            }
+            Event_SetCardCounter event;
+            event.set_zone_name(ZoneNames::TABLE);
+            event.set_card_id(landed->getId());
+            if (landed->setCounterByType(form.counterType, form.counterNum, &event)) {
+                ges.enqueueGameEvent(event, owner->getPlayerId());
+            }
+            exiles.append({owner->getPlayerId(), -1});
+        }
+        for (int i = int(exiles.size()) - 1; i >= 0; --i) {
+            rules->openingHandAsk.prepend(exiles.at(i));
+        }
         // Enter replacements and triggers run in processGameCommand; openDeferredEnterPrompt asks the next player.
     }
     return Response::RespOk;
