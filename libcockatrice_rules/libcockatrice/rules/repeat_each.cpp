@@ -1270,8 +1270,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
-    } else if (players == QLatin1String("You") || players == QLatin1String("Player.YourTeam")) {
-        // The engine has no teams, so the caster's team is the caster alone (Azra Bladeseeker).
+    } else if (players == QLatin1String("You") || players == QLatin1String("Player.YourTeam") ||
+               players == QLatin1String("NonOpponent")) {
+        // The engine has no teams, so the caster's team is the caster alone (Azra Bladeseeker); the players who are
+        // not opponents (Organ Harvest) are the caster alone too.
         plan.who = Who::You;
     } else if (players == QLatin1String("OppNonDefendingPlayer")) {
         // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
