@@ -48,11 +48,14 @@ struct ProvenanceLot
     QStringList keywords;
     QString keywordValid;
     bool keywordPermanent = false;
+    /// MANA-SPENT-TRIGGER: the SVar of the source's `TriggersWhenSpent$` this mana carries (CR 106.6); empty otherwise.
+    QString spentSvar;
     [[nodiscard]] bool sameKind(const ProvenanceLot &other) const
     {
         return type == other.type && facts == other.facts && sourceId == other.sourceId &&
                sourceZoneChanges == other.sourceZoneChanges && keywords == other.keywords &&
-               keywordValid == other.keywordValid && keywordPermanent == other.keywordPermanent;
+               keywordValid == other.keywordValid && keywordPermanent == other.keywordPermanent &&
+               spentSvar == other.spentSvar;
     }
 };
 
@@ -67,6 +70,7 @@ struct SpentProvenance
         int zoneChanges = 0;
         int low = 0;
         int high = 0;
+        QString spentSvar; ///< MANA-SPENT-TRIGGER: the source's `TriggersWhenSpent$` SVar, empty for none
     };
     bool known = false;
     int low[ManaOrigin::FactCount] = {0, 0, 0, 0, 0, 0};

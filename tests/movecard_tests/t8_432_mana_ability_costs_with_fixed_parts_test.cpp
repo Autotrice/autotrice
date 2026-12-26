@@ -569,14 +569,21 @@ TEST_F(NotedManaTest, AFlickeredAmuletForgetsTheNote)
 
 // ---- T8-1000: `TriggersWhenSpent$` on a Mana ability is refused, not run without its trigger ----
 
-TEST(SpentTriggerRefusal, ATriggersWhenSpentManaLineIsRefusedHonestly)
+TEST(SpentTriggerRefusal, ATriggersWhenSpentManaLineIsRefusedUnlessItIsARunnableSpellCast)
 {
+    // t8-1001: a Draw / GainLife / Scry body behind a SpellCast line the server judges is run; any other is refused.
     const char *gilanra =
         ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
          "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | Execute$ "
          "TrigDraw\nSVar:TrigDraw:DB$ Draw\n");
-    EXPECT_TRUE(supportReasons(gilanra).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
+    EXPECT_FALSE(supportReasons(gilanra).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
         << supportReasons(gilanra).join(", ").toStdString();
+    const char *opponent =
+        ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+         "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ Opponent | "
+         "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw\n");
+    EXPECT_TRUE(supportReasons(opponent).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
+        << supportReasons(opponent).join(", ").toStdString();
     const char *plain = ("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G\n");
     EXPECT_FALSE(supportReasons(plain).contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
     EXPECT_TRUE(supportReasons(plain).isEmpty());

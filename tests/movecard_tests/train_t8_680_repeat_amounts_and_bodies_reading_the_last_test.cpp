@@ -120,7 +120,8 @@ TEST(T8680Repeat, SacrificeAmountStaysManualWhenAnEarlierLinkChangesTheBoard)
 // Still manual: these need resolver work (a per-pass Fight partner, a per-type pass list).
 TEST(T8680Repeat, FormsTheResolverCannotRunYetStayManual)
 {
-    EXPECT_TRUE(reasonsOfText(kEzuri).contains("repeat:Fight.Defined"));
+    // Ezuri's Predation's per-pass Fight partner is supported since #3081.
+    EXPECT_FALSE(reasonsOfText(kEzuri).contains("repeat:Fight.Defined"));
     // T8-610: Kamahl's Summons' remembered-card hand count is read by the resolver now.
     EXPECT_EQ(reasonsOfText(kKamahl), QStringList{});
 }

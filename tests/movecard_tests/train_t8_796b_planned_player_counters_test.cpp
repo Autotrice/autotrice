@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -116,6 +117,17 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | "
                  "UnlessSwitched$ True\n"
                  "SVar:E:Count$YourCountersEnergy\nSVar:X:Count$ChosenNumber\n"},
+    {"targetbear", "Name:Test Target Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:4/4\n"},
+    // Galvanic Discharge's real script: the bound is read when the number is asked, after the spell gave its energy.
+    {"realgalvanic", "Name:Galvanic Discharge\nManaCost:R\nTypes:Instant\n"
+                     "A:SP$ PutCounter | Defined$ You | AILogic$ PayEnergy | CounterType$ ENERGY | CounterNum$ 3 | "
+                     "SubAbility$ DBChooseNumber | SpellDescription$ x\n"
+                     "SVar:DBChooseNumber:DB$ ChooseNumber | Max$ Max | ListTitle$ amount of energy to pay | "
+                     "SubAbility$ DBDealDamage\n"
+                     "SVar:DBDealDamage:DB$ DealDamage | ValidTgts$ Creature,Planeswalker | TgtPrompt$ Select target "
+                     "creature or planeswalker | NumDmg$ X | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | "
+                     "UnlessSwitched$ True | StackDescription$ CARDNAME deals that much damage to that permanent.\n"
+                     "SVar:Max:Count$YourCountersEnergy\nSVar:X:Count$ChosenNumber\n"},
     // A doubler of the caster's energy, and a spell giving 2 then asking 3 (only enough once doubled).
     {"refinery", "Name:Test Refinery\nManaCost:2\nTypes:Artifact\n"
                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ ENERGY | "
@@ -141,8 +153,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Discharge", "Test Unless Pay", "Test Galvanic", "Test Refinery", "Test Doubled", "Test Gated"}) {
+    for (const char *name : {"Test Discharge", "Test Unless Pay", "Test Galvanic", "Galvanic Discharge",
+                             "Test Target Bear", "Test Refinery", "Test Doubled", "Test Gated"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -438,6 +450,40 @@ TEST_F(T8796bGame, UndoingTheGainAndThePaymentRestoresTheEnergy)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(qMax(0, energyOf(players[0])), before);
+}
+
+// The real script, from no energy: the offer's maximum counts the three just gained, and the damage follows the pick.
+TEST_F(T8796bGame, TheRealGalvanicDischargeAsksUpToTheEnergyItJustGave)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Target Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Galvanic Discharge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_LE(energyOf(players[0]), 0);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(spell->getId());
+    arrow->set_target_player_id(players[1]->getPlayerId());
+    arrow->set_target_zone(ZoneNames::TABLE);
+    arrow->set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, arrowEvents), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4); // 0 .. 3
+    GameEventStorage picked;
+    ASSERT_EQ(answer(2, picked), Response::RespOk) << noticeText(picked).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage paid;
+        ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
+    }
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(bear->getDamage(), 2);
 }
 
 } // namespace
