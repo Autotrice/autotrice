@@ -703,9 +703,15 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     // t8-084: with no DefinedPlayer$, `Chooser$ Targeted` on a hand pick is the same targeted player (Parallax Nexus).
     const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
+    // t8-813: `Chooser$ You` on a hand pick into exile is the caster looking at the target's hand (Thought Prison,
+    // Elite Spellbinder): the imprint is kept the same way (the server reads it in the same shape, zone_handler.cpp).
+    const bool casterExiles = chooser == QLatin1String("You") &&
+                              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+                              !ability.has(QStringLiteral("RememberChanged"));
     const bool chooserKeeps = who.isEmpty() &&
                               ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
-                              (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer"));
+                              (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer") ||
+                               casterExiles);
     const bool keepsPick = chooserKeeps || who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =

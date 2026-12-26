@@ -2619,7 +2619,9 @@ public:
         // `DefinedPlayer$ Targeted`, so its imprint is kept on the source the same way (Parallax Nexus).
         const bool chooserKeepsPick =
             playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
-            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer"));
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer") ||
+             (spec.chooser == QLatin1String("You") && destination == QLatin1String(ZoneNames::EXILE) &&
+              !spec.rememberChanged)); // t8-813: the caster looks at the target's hand and exiles from it
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
