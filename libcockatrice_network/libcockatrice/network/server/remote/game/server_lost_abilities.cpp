@@ -222,13 +222,16 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     }
 
     serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    // While a type grant is being matched the facts carry printed types only, so an answer given then (a God that is no
+    // creature now still reads as one) must not be kept for later readers, nor a kept one be used.
+    const bool shareAnswers = cache && !serverrules::isGrantingTypes();
     if (cache) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyRemoveAllAbilities) {
             return result;
         }
         if (const auto it = cache->abilityLosses.constFind(card);
-            onTable && !asInGraveyard && it != cache->abilityLosses.cend()) {
+            shareAnswers && onTable && !asInGraveyard && it != cache->abilityLosses.cend()) {
             return *it;
         }
     }
@@ -236,7 +239,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     const AbilityLossWalkGuard guard;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     std::shared_ptr<const CachedRemovers> cachedRemovers =
-        cache ? std::static_pointer_cast<const CachedRemovers>(cache->parsedRemovers) : nullptr;
+        shareAnswers ? std::static_pointer_cast<const CachedRemovers>(cache->parsedRemovers) : nullptr;
     std::shared_ptr<CachedRemovers> builtRemovers;
     if (!cachedRemovers) {
         builtRemovers = std::make_shared<CachedRemovers>();
@@ -328,7 +331,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         }
 
         if (removers.isEmpty()) {
-            if (cache) {
+            if (shareAnswers) {
                 cache->parsedRemovers = builtRemovers;
             }
             return result;
@@ -358,7 +361,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
             }
         }
 
-        if (cache) {
+        if (shareAnswers) {
             cache->parsedRemovers = builtRemovers;
         }
         cachedRemovers = builtRemovers;
@@ -401,7 +404,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
     }
-    if (cache && onTable && !asInGraveyard) {
+    if (shareAnswers && onTable && !asInGraveyard) {
         cache->abilityLosses.insert(card, result);
     }
     return result;

@@ -294,6 +294,11 @@ struct TypeGrant
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board
     /// is answerable while the line is out (typeGrantsOf applies it in layer order).
     [[nodiscard]] bool decidedInLayerOrder(const ScriptAbility &ability) const;
+
+    /// True for a line about its own permanent whose only gate compares a devotion with a number (the Theros Gods'
+    /// "as long as your devotion to white is less than five"). Devotion reads mana costs, never a type, so no other
+    /// type change can alter it (CR 613.8): the line is decided once those mana costs are known.
+    [[nodiscard]] bool decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const;
 };
 
 /// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,

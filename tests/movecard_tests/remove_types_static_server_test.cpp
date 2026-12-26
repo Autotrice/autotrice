@@ -116,6 +116,13 @@ const char *kScripts[][2] = {
             "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT5\n"
             "SVar:X:Count$Devotion.Black\n"},
     {"shrine", "Name:Test Shrine\nManaCost:B B B B\nTypes:Enchantment\n"},
+    {"anthem", "Name:Test Anthem\nManaCost:1 W W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"humble", "Name:Test Humble\nManaCost:2 W W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | SetPower$ 1 | SetToughness$ 1\n"},
+    {"starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Enchantment.YouCtrl+nonAura+Other | AddType$ Creature\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\nS:Mode$ Devotion | ValidPlayer$ You\n"},
     {"sweep",
      "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
     {"construct", "Name:Test Construct\nManaCost:3\nTypes:Legendary Artifact Creature Construct Equipment\nPT:3/3\n"},
@@ -386,15 +393,81 @@ TEST_F(RemoveTypesStaticTest, GodIsACreatureOnlyWithEnoughDevotion)
     EXPECT_FALSE(typesOf(god).contains("Creature"));
 }
 
-TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileARemovalIsOut)
+// #3955: the server counts the devotion itself, so a God leaves no type in doubt, neither its own nor another card's.
+TEST_F(RemoveTypesStaticTest, AGodLeavesTheOtherCreaturesTheirAnthem)
+{
+    startGame();
+    Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Anthem", ZoneNames::TABLE);
+    EXPECT_FALSE(anyTypeChange());
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), QString("3/3"));
+    EXPECT_NE(god->getPT(), QString("6/8")); // no creature at devotion 1, so no anthem
+    put(players[0], "Test Shrine", ZoneNames::TABLE);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("3/3"));
+    EXPECT_EQ(god->getPT(), QString("6/8"));
+}
+
+TEST_F(RemoveTypesStaticTest, AGodLosesItsAbilitiesOnlyWhileItIsACreature)
+{
+    startGame();
+    Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Anthem", ZoneNames::TABLE);
+    put(players[0], "Test Humble", ZoneNames::TABLE);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("2/2")); // 1/1 (layer 7b), then the anthem (7c)
+    {
+        // The type is read first here: what it looks at on the way must not decide the loss.
+        serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_FALSE(typesOf(god).contains("Creature"));
+        EXPECT_EQ(abilityLossOf(game, server.library, god).kind, AbilityLossKind::None);
+        EXPECT_EQ(abilityLossOf(game, server.library, bear).kind, AbilityLossKind::Lost);
+    }
+    put(players[0], "Test Shrine", ZoneNames::TABLE);
+    recompute();
+    EXPECT_EQ(abilityLossOf(game, server.library, god).kind, AbilityLossKind::Lost);
+    EXPECT_TRUE(typesOf(god).contains("Creature")); // the removal is a layer 4 effect, judged before the loss
+    EXPECT_EQ(god->getPT(), QString("2/2"));
+}
+
+TEST_F(RemoveTypesStaticTest, ADevotionBonusCountsForTheGod)
+{
+    startGame();
+    Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+    put(players[0], "Test Shrine", ZoneNames::TABLE);
+    Server_Card *second = put(players[1], "Test God", ZoneNames::TABLE);
+    for (int i = 0; i < 2; ++i) {
+        put(players[1], "Test Altar", ZoneNames::TABLE);
+    }
+    EXPECT_FALSE(anyTypeChange()); // two Gods, each settled by its own controller's devotion
+    EXPECT_TRUE(typesOf(god).contains("Creature"));
+    EXPECT_FALSE(typesOf(second).contains("Creature")); // 1 + 2
+    put(players[1], "Test Shrine", ZoneNames::TABLE);
+    EXPECT_TRUE(typesOf(second).contains("Creature"));
+}
+
+TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileATypeIsInDoubt)
 {
     startGame();
     put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test God", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());
-    Server_Card *god = put(players[0], "Test God", ZoneNames::TABLE);
+    EXPECT_EQ(count("Creature.YouCtrl", anyTypeChange()), 1);
+    // A line that turns other permanents into creatures can depend on another type change (CR 613.8).
+    Server_Card *starfield = put(players[0], "Test Starfield", ZoneNames::TABLE);
     EXPECT_TRUE(anyTypeChange());
     EXPECT_EQ(count("Creature.YouCtrl", anyTypeChange()), -1); // left to the players, never miscounted
-    move(players[0], god, ZoneNames::GRAVE);
+    move(players[0], starfield, ZoneNames::GRAVE);
+    EXPECT_FALSE(anyTypeChange());
+    // A permanent with no script: its mana cost, and so the devotion, isn't known. An opponent's doesn't matter.
+    put(players[1], "Forest", ZoneNames::TABLE);
+    EXPECT_FALSE(anyTypeChange());
+    Server_Card *unread = put(players[0], "Forest", ZoneNames::TABLE);
+    EXPECT_TRUE(anyTypeChange());
+    move(players[0], unread, ZoneNames::GRAVE);
     EXPECT_FALSE(anyTypeChange());
     // J2d: an ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
     // no longer blocks type tests (it did before: a Zombie-making equipment left every creature count unknown).

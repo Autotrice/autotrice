@@ -3742,11 +3742,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
             if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
-                const rules::CardFace *effective = faceOf(library, card);
-                for (const rules::ScriptAbility &line : effective ? effective->statics : face->statics) {
-                    if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
-                        ++facts.devotionBonus;
-                    }
+                const auto devotionLines = [](const rules::CardFace *lines) {
+                    return int(std::count_if(
+                        lines->statics.cbegin(), lines->statics.cend(), [](const rules::ScriptAbility &line) {
+                            return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+                        }));
+                };
+                // Whether it lost its abilities is only asked for a card that has such a line.
+                const rules::CardFace *textBox = textBoxFaceOf(library, card);
+                if (devotionLines(textBox ? textBox : face) > 0) {
+                    const rules::CardFace *effective = faceOf(library, card);
+                    facts.devotionBonus += devotionLines(effective ? effective : face);
                 }
             }
             // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense
@@ -6198,6 +6204,39 @@ bool readingHalfway()
     return keywordRemovalWalkActive() || checkingPair;
 }
 
+namespace
+{
+/// Whether the devotion of @p player can be counted: the mana cost of each of their permanents is known. Reads the
+/// same sources as buildFacts, without its types, so anyTypeChangingStatic can ask it.
+bool devotionCostsKnown(const Server_Player *player, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Card *card : permanentsOf(player)) {
+        const bool scriptToken = !card->getTokenScript().isEmpty();
+        if (card->getFaceDown()) {
+            continue; // no mana cost (CR 708.2a)
+        }
+        if (!card->getManualTypes().isEmpty() && !scriptToken && card->getCopyOf().isEmpty()) {
+            if (!card->getDestroyOnZoneChange()) {
+                return false;
+            }
+            continue; // a manual token has no mana cost
+        }
+        const rules::CardFace *face = printedFaceOf(library, card);
+        if (!face) {
+            if (!scriptToken) {
+                return false;
+            }
+            continue;
+        }
+        const QString cost = card->getCopyMods().noManaCost ? QString() : face->manaCost.trimmed();
+        if (!cost.isEmpty() && cost != QLatin1String("no cost") && !rules::ManaCost::parse(cost).valid) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = !players.isEmpty() && players.first()->getGame()
@@ -6212,7 +6251,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
         return found;
     };
-    auto checkAbility = [](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars) {
+    // @p controller is null for an Effect's line.
+    auto checkAbility = [&library](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars,
+                                   const Server_Player *controller) {
         {
             // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
             // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
@@ -6233,14 +6274,18 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (grant.decidedInLayerOrder(ability)) {
                     return false;
                 }
+                // A Theros God: typeGrantsOf counts the devotion itself, so whether it is a creature is settled.
+                if (controller && grant.decidedByDevotion(ability, svars) && devotionCostsKnown(controller, library)) {
+                    return false;
+                }
                 return true;
             }
         }
         return false;
     };
-    auto checkFace = [&](const rules::CardFace *face) {
+    auto checkFace = [&](const rules::CardFace *face, const Server_Player *controller) {
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (checkAbility(ability, face->svars)) {
+            if (checkAbility(ability, face->svars, controller)) {
                 return true;
             }
         }
@@ -6250,7 +6295,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (!players.isEmpty() && players.first()->getGame()) {
         const QList<EffectStaticSource> effects = effectStaticSources(players.first()->getGame(), library);
         if (std::any_of(effects.cbegin(), effects.cend(), [&](const EffectStaticSource &e) {
-                return e.face && checkAbility(e.ability, e.face->svars);
+                return e.face && checkAbility(e.ability, e.face->svars, nullptr);
             })) {
             return finish(true);
         }
@@ -6258,7 +6303,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (cache) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            if (checkFace(ref.printedFace)) {
+            if (checkFace(ref.printedFace, ref.player)) {
                 return finish(true);
             }
         }
@@ -6276,7 +6321,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             if (!face) {
                 continue;
             }
-            if (checkFace(face)) {
+            if (checkFace(face, player)) {
                 return finish(true);
             }
         }
