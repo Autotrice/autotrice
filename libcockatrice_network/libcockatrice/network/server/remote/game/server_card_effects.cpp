@@ -7272,6 +7272,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
             }
+            if (card->getOfferedEvent().returnedFromExile) { // t8-777: the returned card is the triggered card
+                triggerScope.hasTriggeredCard = true;
+                triggerScope.hasTriggeredNewCard = true;
+            }
             // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
             // (`TriggerRememberAmount`), so it alone marks the chain as remembering a number.
             if (card->getOfferedEventRememberedAmount() >= 0) {

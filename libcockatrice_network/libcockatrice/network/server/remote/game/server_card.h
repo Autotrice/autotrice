@@ -81,6 +81,8 @@ struct TriggerEventRecord
     /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
     /// TriggerAmount$ fills (TriggerCount$Amount).
     int rememberedAmount = -1;
+    /// t8-777: this is a `ReturnAbility$` trigger, so its chain reads the returned card as the triggered card.
+    bool returnedFromExile = false;
     /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
     /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;

@@ -153,6 +153,15 @@ struct EffectStatic
     /// unless found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the
     /// host has left every battlefield, and dropped when the exiled card leaves exile by any other means.
     bool exileLink = false;
+    /// t8-777: `ReturnAbility$` on an exile link: the trigger returnPlayerId (who exiled the card) gets when it returns
+    /// matching returnValid. The host's name, printing and face are those the trigger is made from.
+    QString returnSvar;
+    QString returnValid;
+    QString returnText;
+    QString returnName;
+    QString returnProviderId;
+    QString returnFace;
+    int returnPlayerId = -1;
     /// EXILED-WITH: a record that sourceCard's ability exiled remembered[0] (`Defined$ ExiledWith`). sourceCardId is
     /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
     /// Kept while the card stays in exile.
