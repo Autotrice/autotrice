@@ -191,7 +191,17 @@ MemoryUse compute(const CardFace &face)
                 continue;
             }
             for (const AbilitySupport &ability : support.abilities) {
-                if (ability.source == root.source && !ability.supported) {
+                if (ability.source != root.source || ability.supported) {
+                    continue;
+                }
+                // The probe reads no stored memory, so a writer that also reads what it (or a sibling trigger)
+                // remembered raises only the missing-producer reason here: that read is the very memory being judged,
+                // not a defect of the writer. Any other reason still makes the writer unsupported.
+                bool onlyOwnRead = !ability.reasons.isEmpty();
+                for (const QString &reason : ability.reasons) {
+                    onlyOwnRead = onlyOwnRead && reason == QLatin1String("condition:Remembered-without-producer");
+                }
+                if (!onlyOwnRead) {
                     use.writerUnsupported = true;
                 }
             }
