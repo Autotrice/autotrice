@@ -152,8 +152,9 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Poll", "Test Plain", "Test Ballot", "Test Ballot", "Test People", "Test Brago",
-                             "Test Brago", "Test Every", "Test Secret", "Test Count", "Test Opp", "Test Illusion", "Test Cards", "Test NoCards"}) {
+    for (const char *name :
+         {"Test Poll", "Test Plain", "Test Ballot", "Test Ballot", "Test People", "Test Brago", "Test Brago",
+          "Test Every", "Test Secret", "Test Count", "Test Opp", "Test Illusion", "Test Cards", "Test NoCards"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

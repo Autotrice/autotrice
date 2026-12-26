@@ -201,8 +201,8 @@ inline void spliceVoteDone(const QList<int> &voters,
 
 /// How many votes @p voter casts in their turn to vote: one, plus every mandatory extra vote, plus each optional extra
 /// vote they accept (a yes/no PICK_MODE prompt per optional vote, asked before the first vote and answered by the
-/// voter themself, even under ControlVote$; declining one skips the rest). Returns false when a prompt is pending (the caller
-/// returns): planning again reads the same answers, so nothing is stored.
+/// voter themself, even under ControlVote$; declining one skips the rest). Returns false when a prompt is pending (the
+/// caller returns): planning again reads the same answers, so nothing is stored.
 template <typename Ask>
 bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &count, const QString &message = {})
 {
