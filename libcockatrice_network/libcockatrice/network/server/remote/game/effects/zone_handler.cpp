@@ -2439,11 +2439,29 @@ public:
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
             (pickDefined == QLatin1String("Targeted") || pickDefined == QLatin1String("TargetedPlayer")) &&
             spec.chooser == QLatin1String("You");
+        // T8-308 s1: each acting player (the caster, or every player for `DefinedPlayer$ Player`) picks X cards of
+        // their own across the battlefield, hand (and graveyard) and exiles them together (planChosen reads the
+        // battlefield as one more zone of the pool). Only a mandatory pick to exile.
+        const QString acrossWho = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const bool acrossBattlefield =
+            !ctx.targeted && spec.defined.isEmpty() && spec.chooser.isEmpty() && !link.has(QStringLiteral("Chooser")) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+            (spec.origins.size() == 2 ||
+             (spec.origins.size() == 3 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard))) &&
+            spec.hasDestination && spec.destination == rules::ZoneMoveSpec::Zone::Exile &&
+            (acrossWho.isEmpty() || acrossWho == QLatin1String("You") || acrossWho == QLatin1String("Player")) &&
+            link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+            link.has(QStringLiteral("ChangeNum")) && !spec.tapped && !spec.attacking && !spec.hasLibraryPosition &&
+            !spec.reorder && !spec.shuffle && spec.withCountersType.isEmpty() && !spec.atRandom &&
+            spec.attachedTo.isEmpty() && !spec.imprint && !spec.forgetOtherRemembered && !spec.gainControl &&
+            !spec.faceDown && !spec.exileFaceDown && !spec.rememberChanged && !spec.untilHostLeaves;
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (picking && spec.defined.isEmpty() &&
-            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick) &&
-            (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || exilePick ||
-             spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick ||
+             acrossBattlefield) &&
+            (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || acrossBattlefield ||
+             exilePick || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
@@ -2477,7 +2495,7 @@ public:
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
-             !threeZone && !ownTwoZone && !otherTwoZonePick) ||
+             !threeZone && !ownTwoZone && !otherTwoZonePick && !acrossBattlefield) ||
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -2485,6 +2503,7 @@ public:
                                : graveOrExile                     ? QString(ZoneNames::GRAVE)
                                : (handOrGrave || threeZone)       ? QString(ZoneNames::HAND)
                                : (ownTwoZone || otherTwoZonePick) ? ownTwoZoneZone
+                               : acrossBattlefield                ? QString(ZoneNames::HAND)
                                                                   : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         if (spec.haunting) {
@@ -3031,6 +3050,12 @@ public:
                 }
                 return planCards(spec, ctx, {card}, origin, destination, libraryX(spec), out);
             }
+        }
+        // T8-308 s1: one pick across the battlefield, hand (and graveyard) for each acting player; the pick asks first.
+        if (!useDefined && acrossBattlefield) {
+            return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
+            });
         }
         if (!useDefined && picking && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
             if (link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Chooser")) || playerPick) {
@@ -4397,10 +4422,14 @@ private:
         // The other zone(s) of a multi-zone pick, in a fixed order: the hand's cards first, then the graveyard's, then
         // the library's.
         QStringList extraZones;
-        for (const auto &[each, name] : {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)}}) {
+        for (const auto &[each, name] :
+             {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
+              std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
+              std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
+              std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)},
+              // T8-308 s1: the permanents the holder controls (to exile only; planMove
+              // reads the shape).
+              std::pair{rules::ZoneMoveSpec::Zone::Battlefield, QString(ZoneNames::TABLE)}}) {
             if (spec.origins.contains(each) && name != origin) {
                 extraZones.append(name);
             }
@@ -4464,7 +4493,10 @@ private:
                 Server_CardZone *extra = p->getZones().value(extraName);
                 for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
                     const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
-                    if (!emblem && !cards.contains(card)) {
+                    // A permanent already set to leave this resolve can't be picked a second time.
+                    const bool leaving =
+                        extraName == QLatin1String(ZoneNames::TABLE) && ctx.isLeaving && ctx.isLeaving(card);
+                    if (!emblem && !leaving && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
                     }
@@ -5085,6 +5117,19 @@ private:
                 return reason;
             }
             const bool leavesHand = originOf(card) == QLatin1String(ZoneNames::HAND);
+            // T8-308 s1: a permanent picked across the zones leaves the battlefield like any other (a token ceases to
+            // exist); one the server can't bring back faithfully stays manual.
+            if (originOf(card) == QLatin1String(ZoneNames::TABLE)) {
+                if (card->getFaceDown() || card->isMerged()) {
+                    return QStringLiteral("%1 is a copy, face-down or merged card; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                if (const QString reason = planFromBattlefield(ctx, card, holderOf(card), destination, x, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                continue;
+            }
             // Q2d `GainControl$ True`: a card taken from another player's hand enters the caster's battlefield.
             Server_Player *enterer =
                 fromHand ? (spec.gainControl ? ctx.caster : caster) : (spec.gainControl ? ctx.caster : holderOf(card));

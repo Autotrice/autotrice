@@ -895,7 +895,8 @@ QString bonusLetters(Server_Game *game,
                      const QString &baseProduced,
                      bool baseExact,
                      QString &unreadable,
-                     QList<int> &reflectedKinds)
+                     QList<int> &reflectedKinds,
+                     QList<std::tuple<int, int, QString>> &bonusRiders)
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -1021,6 +1022,18 @@ QString bonusLetters(Server_Game *game,
             if (!adds) {
                 continue;
             }
+        }
+        if (!bonus.riderSvar.isEmpty() && (bonus.commandZone || !source)) {
+            // The rider runs from a trigger token put on the battlefield holder's stack; a command-zone holder or a
+            // vanished Effect source has no permanent to be its source, so the bonus is not automated rather than
+            // half-run.
+            unreadable = entry.name;
+            continue;
+        }
+        if (!bonus.riderSvar.isEmpty()) {
+            // T8-445: the bonus's `SubAbility$` rider (Barbflare Gremlin's damage) runs with the mana. The source
+            // is the enchantment holding the trigger; the tapped permanent is `TriggeredCard`.
+            bonusRiders.append({holder->getPlayerId(), source->getId(), bonus.riderSvar});
         }
         if (bonus.reflectProduced) {
             int times = 1;
@@ -1571,6 +1584,22 @@ void payMillCost(Server_Game *game,
         record.riderRecord = resolved;
     }
 }
+
+/// A rider that did not run must not be silent (the mana it came with was already added): tell the table, so the
+/// players can do the rest by hand.
+void noteRiderNotRun(const Server_Game *game,
+                     GameEventStorage &ges,
+                     const Server_Player *player,
+                     const QString &cardName,
+                     const QString &reason)
+{
+    gaplog::recordGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason, QStringLiteral("mana-rider"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(cardName.toStdString());
+    notice.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+}
 } // namespace
 
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
@@ -1596,6 +1625,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         applyKeepingLifeLost(checked, ges);
         payMillCost(game, player, library, checked, ges);
         runRider(checked, ges);
+        runBonusRider(checked, ges);
         return;
     }
     // A sacrifice cost (MANA-S9): remember the permanent as it is now, pay the rest, then move it. The undo is the
@@ -1609,6 +1639,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         applyKeepingLifeLost(checked, ges);
         checked.record.sacrificed = false;
         runRider(checked, ges);
+        runBonusRider(checked, ges);
         return;
     }
     QList<Server_Card *> allSacrificed{card};
@@ -1652,6 +1683,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     applyKeepingLifeLost(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
+    runBonusRider(checked, ges);
     if (!leavesElsewhere) {
         for (Server_Card *sacCard : std::as_const(allSacrificed)) {
             rules::CardFacts facts = sacCard == card ? sacFacts : serverrules::factsOf(library, sacCard, true, false);
@@ -1681,7 +1713,8 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     Server_Card *source = table ? table->getCard(record.cardId) : nullptr;
     if (!source || !stack) {
-        checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
         return;
     }
     // A mana ability uses no stack: the rider is put on the stack as a trigger token only so the generic resolver can
@@ -1692,7 +1725,8 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     QString activeFace = source->getActiveFace();
     if (!record.riderFace.isEmpty()) {
         if (!library.find(record.riderFace)) {
-            checked.riderNote = QStringLiteral("the card that granted its extra effect has no script; do it by hand");
+            noteRiderNotRun(game, ges, player, record.cardName,
+                            QStringLiteral("the card that granted its extra effect has no script; do it by hand"));
             return;
         }
         faceName = record.riderFace;
@@ -1704,6 +1738,7 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
                                 QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
     token->setActiveFace(activeFace);
     token->setOfferedTriggerSvar(record.riderSvar);
+    token->setRiderActivationIndex(record.limitIndex); // ConditionActivationLimit$ counts this mana ability's turn
     if (record.xPaid >= 0) {
         token->setXPaid(record.xPaid); // MANA-X-SAC: the rider's `Count$xPaid` is the permanents sacrificed
     }
@@ -1726,14 +1761,72 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
     if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
         effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
-        checked.riderNote =
-            reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason;
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason);
         return;
     }
     if (!warning.isEmpty()) {
-        checked.riderNote = warning;
+        noteRiderNotRun(game, ges, player, record.cardName, warning);
     }
     record.riderRecord = resolved;
+}
+
+void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) const
+{
+    ManaRecord &record = checked.record;
+    if (record.bonusRiders.isEmpty()) {
+        return;
+    }
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+    Server_Card *tapped = table ? table->getCard(record.cardId) : nullptr;
+    if (!tapped || !stack) {
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
+        return;
+    }
+    // T8-445: a TapsForMana bonus's rider runs with the mana, on a throwaway trigger token whose source is the
+    // enchantment and whose `TriggeredCard` is the tapped permanent (Barbflare Gremlin's damage).
+    for (ManaRecord::BonusRider &rider : record.bonusRiders) {
+        // "Whenever a player taps a land": the holder of the trigger may be another player, on whose battlefield the
+        // source stands.
+        Server_Player *holder = qobject_cast<Server_Player *>(game->getPlayer(rider.sourcePlayerId));
+        Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        Server_Card *source = holderTable ? holderTable->getCard(rider.sourceId) : nullptr;
+        if (!source) {
+            noteRiderNotRun(game, ges, player, record.cardName,
+                            QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
+            continue;
+        }
+        Server_Card *token = player->createTokenCard(
+            stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0, QString(), true, ges,
+            false, QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+        token->setActiveFace(source->getActiveFace());
+        token->setOfferedTriggerSvar(rider.svar);
+        TriggerEventRecord riderEvent;
+        riderEvent.player = player->getPlayerId();
+        riderEvent.activator = player->getPlayerId();      // TriggeredActivator: who tapped the land
+        riderEvent.cardController = player->getPlayerId(); // TriggeredCardController
+        riderEvent.card = tapped;                          // TriggeredCard: the tapped permanent
+        riderEvent.cardZoneChanges = tapped->getZoneChanges();
+        token->setOfferedEvent(riderEvent);
+        const int tokenId = token->getId();
+        auto resolved = std::make_shared<ResolveRecord>();
+        QString warning;
+        const QString reason =
+            CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
+        if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
+            effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
+            noteRiderNotRun(game, ges, player, source->getName(),
+                            reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand")
+                                             : reason);
+            continue;
+        }
+        if (!warning.isEmpty()) {
+            noteRiderNotRun(game, ges, player, source->getName(), warning);
+        }
+        rider.record = resolved;
+    }
 }
 
 void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const
@@ -2464,10 +2557,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     QString unreadable;
     QList<int> reflectedKinds;
+    QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = ability.taps
-                        ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds)
-                        : QString();
+    QString bonus = ability.taps ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable,
+                                                reflectedKinds, bonusRiders)
+                                 : QString();
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -2883,6 +2977,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
     }
     record.riderSvar = ability.riderSvar;
+    for (const auto &[sourcePlayerId, sourceId, svar] : bonusRiders) {
+        // T8-445: each TapsForMana bonus that fired carries its rider; run it with the mana (applyRecording).
+        ManaRecord::BonusRider rider;
+        rider.svar = svar;
+        rider.sourcePlayerId = sourcePlayerId;
+        rider.sourceId = sourceId;
+        record.bonusRiders.append(rider);
+    }
     record.riderFace = ability.riderFace;
     record.riderAsks = ability.riderAsks;
     record.xCounter = ability.counterCostType.isEmpty() ? ability.xCounter : ability.counterCostType;
@@ -2897,7 +2999,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exertSet = true;
         record.exertZoneChanges = card->getZoneChanges();
     }
-    if (ability.activationLimit > 0 && limitIndex >= 0) {
+    if ((ability.activationLimit > 0 || ability.riderCountsActivations) && limitIndex >= 0) {
         record.limitIndex = limitIndex;
         record.limitEpoch = game->getTurnEpoch();
         record.limitZoneChanges = card->getZoneChanges();
@@ -2981,7 +3083,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                   !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
                   ability.exhaust || ability.activationLimit > 0 || !ability.riderSvar.isEmpty() ||
                   !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() || ability.doublePool ||
-                  extra.any();
+                  !record.bonusRiders.isEmpty() || extra.any();
     r.produced = produced;
     r.record = record;
     return r;
@@ -3333,6 +3435,17 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
                 continue; // CAST-RESTRICT: a `{T}` ability the auto-payer may not activate
             }
+            {
+                // T8-445: a TapsForMana bonus with a rider (Barbflare Gremlin's damage) runs only when the land is
+                // tapped by itself, so the auto-payer leaves such a land alone.
+                QString bonusUnreadable;
+                QList<int> bonusKinds;
+                QList<std::tuple<int, int, QString>> bonusRiders;
+                bonusLetters(game, player, card, library, QString(), false, bonusUnreadable, bonusKinds, bonusRiders);
+                if (!bonusRiders.isEmpty()) {
+                    continue;
+                }
+            }
             ManaSource source;
             source.cardId = card->getId();
             source.cardName = card->getName();
@@ -3654,8 +3767,43 @@ QString ManaTapper::undo(Server_Game *game,
             return QStringLiteral("its extra effect has shown you cards; finish resolving it first");
         }
     }
+    // Riders are undone one after the other: a rider that is known to refuse is found now, so a refusal never comes
+    // after another rider has already been undone.
+    for (const ManaRecord::BonusRider &rider : record.bonusRiders) {
+        if (rider.record && !rider.record->undoBlockedBy.isEmpty()) {
+            return rider.record->undoBlockedBy;
+        }
+    }
+    if (record.riderRecord && !record.riderRecord->undoBlockedBy.isEmpty()) {
+        return record.riderRecord->undoBlockedBy;
+    }
     if (checkOnly) {
         return {}; // everything above is a check; nothing below runs until undo proper
+    }
+    for (auto it = record.bonusRiders.crbegin(); it != record.bonusRiders.crend(); ++it) {
+        // T8-445: a bonus rider came last of all, so its undo goes before the ability's own rider.
+        if (!it->record) {
+            continue;
+        }
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        if (!stack) {
+            return QStringLiteral("its extra effect can no longer be undone");
+        }
+        QSet<int> before;
+        for (const Server_Card *c : stack->getCards()) {
+            before.insert(c->getId());
+        }
+        const QString problem = CardEffectResolver::undo(game, *it->record, ges);
+        if (!problem.isEmpty()) {
+            return problem;
+        }
+        QList<QPair<int, int>> restored;
+        for (const Server_Card *c : stack->getCards()) {
+            if (!before.contains(c->getId())) {
+                restored.append({player->getPlayerId(), c->getId()});
+            }
+        }
+        effectsupport::withdrawOffers(game, restored, ges);
     }
     if (record.riderRecord) {
         // MANA-SUB: the rider goes first (it came last); its undo checks everything before it changes anything.
@@ -7215,9 +7363,35 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spellSacPicked = pickPartsOf(cost) == 1;
     }
     bool abilityPicked = false;
+    bool sacSelfToo = false;
     if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !request.altCost &&
         costProblems.isEmpty() && library) {
-        const int pickParts = pickPartsOf(cost);
+        int pickParts = pickPartsOf(cost);
+        // SAC-X-SELF: an activated ability's `Sac<1/CARDNAME> Sac<X/Valid>` with `SVar:X:Count$xPaid` (Sword of the
+        // Ages): the player picks any number of matching permanents (X is how many), and the source is sacrificed
+        // with them. The self part is taken out here and its card added to the sacrificed set after the pick.
+        if (pickParts == 2 && spell->isOfferedAbility() && spellFace && cost.mana.xCount() == 0 &&
+            spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid")) {
+            int selfIndex = -1;
+            int xIndex = -1;
+            for (int i = 0; i < cost.parts.size(); ++i) {
+                const rules::CostPart &part = cost.parts.at(i);
+                if (part.kind != QLatin1String("Sac")) {
+                    continue;
+                }
+                if (part.amountText.trimmed() == QLatin1String("1") &&
+                    part.selector.trimmed() == QLatin1String("CARDNAME")) {
+                    selfIndex = i;
+                } else if (part.amountText.trimmed() == QLatin1String("X")) {
+                    xIndex = i;
+                }
+            }
+            if (selfIndex >= 0 && xIndex >= 0) {
+                sacSelfToo = true;
+                cost.parts.removeAt(selfIndex);
+                pickParts = 1;
+            }
+        }
         if (pickParts == 1) {
             rules::AltCostPick pick;
             QStringList why;
@@ -7269,9 +7443,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                         QLatin1String("CastSA>Count$xPaid");
                                              });
                 const bool countsX =
-                    spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
-                    part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
-                    spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+                    sacSelfToo ||
+                    (spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
+                     part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
+                     spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid"));
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }
@@ -7504,6 +7679,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (abilityPicked && altPickSpec && altPickSpec->countsX && !altNeeded.needed) {
         result.xValue = altChosen.size();
         result.xCharged = true;
+    }
+    if (sacSelfToo && abilityPicked && !altNeeded.needed) {
+        // The source is sacrificed with the picked permanents (after X was read, so it isn't counted).
+        Server_Card *source = spell->getOfferedTriggerSource();
+        Server_CardZone *home = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!source || !home || home->getCard(source->getId()) != source) {
+            return refusedPayment(
+                result, QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand").arg(result.cardName));
+        }
+        altChosen << source->getId();
     }
     // W22-15: Spree / Tiered `ModeCost$` additional costs for the modes chosen at cast time (CR 601.2b, 601.2f).
     // Added after any alternative cost so "without paying its mana cost" / AlternativeCost still charges ModeCost$.

@@ -686,6 +686,24 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.params.append({QStringLiteral("ShieldsRemembered"), QStringLiteral("True")});
         out.targetRemembered = true;
     }
+    // "Damage to that player or a permanent that player controls": the remembered players or their permanents.
+    if (out.line.api == QLatin1String("DamageDone")) {
+        for (auto &[key, value] : out.line.params) {
+            if (key != QLatin1String("ValidTarget")) {
+                continue;
+            }
+            QStringList parts = value.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts);
+            for (QString &part : parts) {
+                part = part.trimmed();
+            }
+            parts.sort();
+            if (parts == QStringList{QStringLiteral("Permanent.ControlledBy Player.IsRemembered"),
+                                     QStringLiteral("Player.IsRemembered")}) {
+                value = QStringLiteral("Player,Permanent");
+                out.targetOrControllerRemembered = true;
+            }
+        }
+    }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
     // meaning (a plain `Prevent$ True` line).
@@ -1733,10 +1751,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
         bool staticsReadPlayer = false;
         bool staticsReadPlayerCtrl = false;
-        for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
-            const QString line = svars.value(name.trimmed());
-            staticsReadPlayer = staticsReadPlayer || line.contains(QLatin1String("Player.IsRemembered"));
-            staticsReadPlayerCtrl = staticsReadPlayerCtrl || line.contains(QLatin1String("RememberedPlayerCtrl"));
+        // A replacement line of the link reads it the same way (Lightning, Army of One's `ValidTarget$
+        // Player.IsRemembered`).
+        for (const char *key : {"StaticAbilities", "ReplacementEffects"}) {
+            for (const QString &name : link.param(QString::fromLatin1(key)).split(QLatin1Char(','))) {
+                const QString line = svars.value(name.trimmed());
+                staticsReadPlayer = staticsReadPlayer || line.contains(QLatin1String("Player.IsRemembered"));
+                staticsReadPlayerCtrl = staticsReadPlayerCtrl || line.contains(QLatin1String("RememberedPlayerCtrl"));
+            }
         }
         // A `Targeted` card beside the target's owner/controller (Reflector Mage): the target has already moved (or
         // ceased to exist, for a token) when the Effect snapshots it, and the cast restriction reads only live
@@ -2392,7 +2414,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                   QLatin1String("Player.IsRemembered");
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
                                          redirectsToRemembered || rememberedPlayerStep || read.sourceNotRemembered ||
-                                         read.sourceControllerRemembered;
+                                         read.sourceControllerRemembered || read.targetOrControllerRemembered;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
                 const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
                                                                  pair.first == QLatin1String("ValidLKI") ||

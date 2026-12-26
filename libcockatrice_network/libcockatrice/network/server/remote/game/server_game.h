@@ -374,6 +374,8 @@ public:
 private:
     void holdUntapRestricted();
     void releaseUntapHolds();
+    /// OPTIONAL-UNTAP: untaps the held permanent @p pending names, as the controller chose.
+    void untapOptionalCard(const PendingResolve &pending, GameEventStorage &ges);
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
@@ -1036,6 +1038,11 @@ public:
     void openDeferredEnterPrompt(GameEventStorage &ges);
     /// Opens the next miracle offer a draw left waiting (a draw during a resolve can't interrupt it), in turn order.
     void openDeferredMiraclePrompt(GameEventStorage &ges);
+    /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
+    void askOptionalUntaps(GameEventStorage &ges);
+    /// OPTIONAL-UNTAP: applies the answer to an optional-untap prompt (pending.optionalUntap).
+    Response::ResponseCode
+    answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode

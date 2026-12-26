@@ -4257,6 +4257,39 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 undoSteps->append(step);
             }
         }
+
+        // An enter line that makes the controller lose life as the card enters (Lich: its whole life total).
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterLoseLifeLine || !spec.enterLoseLife.present) {
+                continue;
+            }
+            const QString loseKey = QStringLiteral("enterLoseLife:%1:%2").arg(prof).arg(rIdx);
+            if (plan.usedLines.contains(loseKey)) {
+                continue;
+            }
+            plan.usedLines.insert(loseKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            if (ownAbilitiesUncertain) {
+                plan.manualFallback = true;
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("loses life as it enters"), QStringLiteral("enter")},
+                    ges);
+                continue;
+            }
+            const int loss =
+                spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
+            if (loss > 0 && controller->hasLifeCounter()) {
+                ResolveUndoStep lifeStep;
+                mutators::changeLife(controller, ges, -loss, &lifeStep);
+                if (undoSteps) {
+                    undoSteps->append(lifeStep);
+                }
+            }
+        }
     }
 
     if (plan.manualFallback) {
