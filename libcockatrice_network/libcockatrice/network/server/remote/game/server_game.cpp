@@ -4238,7 +4238,7 @@ bool Server_Game::hasPendingRestart() const
     return rules->pendingRestart.has_value();
 }
 
-bool Server_Game::consumePendingRestart()
+bool Server_Game::restartReady() const
 {
     if (!rules->pendingRestart || !gameStarted || rules->pendingResolve) {
         return false;
@@ -4249,6 +4249,15 @@ bool Server_Game::consumePendingRestart()
             return false; // the stack still resolves: the restart would delete the objects being resolved
         }
     }
+    return true;
+}
+
+bool Server_Game::runPendingRestart(GameEventStorage &ges)
+{
+    if (!restartReady()) {
+        return false;
+    }
+    ges.flushToGame(this); // what the command queued belongs to the game that ends: send it before the new one starts
     // Take the request first: beginNewGame resets the rules state, and the request must run exactly once.
     const RestartRequest request = *rules->pendingRestart;
     rules->pendingRestart.reset();
@@ -4300,8 +4309,8 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
         }
         runAdvisorySbas(this, *library, ges, afterUndo);
     }
-    if (!afterUndo && consumePendingRestart()) {
-        return; // a new game: nothing of the old one is left to offer triggers for
+    if (!afterUndo && restartReady()) {
+        return; // the restart runs when the command ends (runPendingRestart): no trigger of this game is offered
     }
     if (afterUndo) {
         rules->stateTriggerResolvesSeen = rules->resolvesRecorded; // an undo never offers

@@ -455,14 +455,17 @@ public:
     /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
     bool hasPendingRestart() const;
+    /// Whether the pending restart may run now: the stack is empty and no resolve waits.
+    bool restartReady() const;
+    /// Runs the pending restart when it is ready; true when it ran. Call only once a command is over (its undo scope
+    /// finished and journaled), never from inside one: the restart resets the resolve history the scope diffs against.
+    bool runPendingRestart(GameEventStorage &ges);
 
 private:
     QList<bool> dropKeptCardsFromRebuiltZones(const RestartRequest &keep);
     void enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander);
     /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
     void resetRulesForNewGame();
-    /// Runs the pending restart if the stack is empty and no resolve waits; true when it ran.
-    bool consumePendingRestart();
 
 public:
     mutable QRecursiveMutex gameMutex;

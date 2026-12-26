@@ -204,6 +204,7 @@ protected:
     {
         GameEventStorage ges;
         game->applyAdvisorySbas(ges);
+        game->runPendingRestart(ges);
     }
 
     static void pushRecord(Server_Game *game)
@@ -295,4 +296,21 @@ TEST_F(PendingRestartTest, RequestKeepsItsKeptCardsUntilTheEpilogueRuns)
     epilogue();
 
     EXPECT_EQ(count(players[0], "table", "Relic"), 1);
+}
+
+TEST_F(PendingRestartTest, AdvisorySbasNeverRestartInsideACommand)
+{
+    pushRecord(game);
+    game->requestRestart(request(2));
+
+    GameEventStorage ges;
+    game->applyAdvisorySbas(ges);
+
+    EXPECT_TRUE(game->hasPendingRestart()) << "the restart ran under the command's open undo scope";
+    EXPECT_TRUE(game->hasResolveHistory());
+
+    EXPECT_TRUE(game->runPendingRestart(ges));
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_FALSE(game->runPendingRestart(ges)) << "a consumed request must not restart again";
 }

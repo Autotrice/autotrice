@@ -1270,6 +1270,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
     g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
+    if (!isUndo) {
+        undoScope.reset(); // finished above: the restart starts a new game's history, no scope may diff across it
+        g->runPendingRestart(ges);
+    }
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
     if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
