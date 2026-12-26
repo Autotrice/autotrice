@@ -1831,7 +1831,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
     }
     if (plan.deferred && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
-        r << QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"); // reads the card itself: separate
+        // Reads the card itself (cards) or a count planned before the targets are known (players): separate
+        r << (plan.over == RepeatEachPlan::Over::Players
+                  ? QStringLiteral("param:RepeatEach.RepeatPlayers:targeted-stat")
+                  : QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"));
     }
     // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
     // (A Sacrifice writes the board, so its own Amount$ is refused here unless it counts the iteration player's cards
@@ -2089,6 +2092,37 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
         reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
+        if (sub.api == QLatin1String("GenericChoice")) {
+            // The link check above reads only the choice itself: every Choices$ branch (and the SubAbility$ chain
+            // under it) is judged link by link here, as a chain walk would.
+            for (const QString &name : sub.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                QString branch = name.trimmed();
+                QSet<QString> walked;
+                while (!branch.isEmpty() && !walked.contains(branch)) {
+                    walked.insert(branch);
+                    if (!svars->contains(branch)) {
+                        reasons << QStringLiteral("svar-missing:") + branch;
+                        break;
+                    }
+                    const ScriptAbility link = ScriptAbility::parse(svars->value(branch));
+                    if (!link.isValid()) {
+                        reasons << QStringLiteral("unparsed");
+                        break;
+                    }
+                    reasons.append(checkAbilityLink(link, playerChosen, svars, scope, false));
+                    branch = link.param(QStringLiteral("SubAbility")).trimmed();
+                }
+            }
+        }
+        if (plan.deferred && plan.over == RepeatEachPlan::Over::Players) {
+            // The links of a pass over the earlier link's targeted players are spliced once the arrows are read,
+            // after the chain was expanded, so a link the expansion itself resolves has no handler left to run it.
+            static const QSet<QString> expanded = {"GenericChoice", "Charm",    "RepeatEach", "Repeat",
+                                                   "RollDice",      "FlipCoin", "Clash",      "VillainousChoice"};
+            if (expanded.contains(sub.api)) {
+                reasons << QStringLiteral("repeat:RepeatEach.targeted-players-%1").arg(sub.api);
+            }
+        }
         if (sub.api == QLatin1String("TwoPiles")) {
             // The pile branches are not read by the link check above (the plan leaves them as written), so each
             // branch and the SubAbility$ chain under it is judged link by link here.

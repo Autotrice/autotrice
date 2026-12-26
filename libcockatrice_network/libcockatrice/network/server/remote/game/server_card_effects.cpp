@@ -8718,12 +8718,41 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (kind == rules::PlayerSpec::Kind::TargetedAndYou) {
                 add(caster);
             }
+            if (!plan.amounts.isEmpty()) {
+                // The counts would be read per pass player; none is planned here, so a count stays manual.
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.targeted-players-amount"),
+                                    QStringLiteral("this repeats an effect with a per-player count, which the "
+                                                   "server can't plan yet; resolve it by hand"));
+            }
+            // CR 101.4: the passes run in turn order from the active player (or from StartingWith$).
+            if (!plan.startingWith.isEmpty()) {
+                named =
+                    effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
+            } else {
+                Server_Player *active = nullptr;
+                for (Server_Player *p : players) {
+                    active = p->getPlayerId() == game->getActivePlayer() ? p : active;
+                }
+                if (active) {
+                    named = effectsupport::inTurnOrderFrom(game, named, active, false);
+                }
+            }
             QList<rules::ScriptAbility> spliced;
             QList<std::pair<int, int>> passOf;
             QList<Server_Player *> passPlayers;
             for (Server_Player *p : named) {
                 for (const rules::ScriptAbility &eachLink :
                      plan.instantiate(p->getPlayerId(), [](const QString &) { return 0; })) {
+                    // A link the chain expansion itself resolves (a choice, a coin, a loop) is not expanded here.
+                    static const QSet<QString> expanded = {"GenericChoice", "Charm",           "RepeatEach",
+                                                           "Repeat",        "RollDice",        "FlipCoin",
+                                                           "Clash",         "VillainousChoice"};
+                    if (expanded.contains(eachLink.api)) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.targeted-players-") + eachLink.api,
+                                            QStringLiteral("this repeats an effect that asks or rolls, which the "
+                                                           "server can't plan for targeted players yet; resolve it "
+                                                           "by hand"));
+                    }
                     const QStringList reasons =
                         rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
                     if (!reasons.isEmpty()) {

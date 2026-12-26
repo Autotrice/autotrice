@@ -24,7 +24,9 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -127,6 +129,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    QList<int> lifeOrder; ///< the players whose life changed in the last resolve, in event order
 
     void SetUp() override
     {
@@ -244,6 +247,14 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        lifeOrder.clear();
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_SetCounter::ext) &&
+                item->getGameEvent().GetExtension(Event_SetCounter::ext).counter_id() ==
+                    Server_Player::LIFE_COUNTER_ID) {
+                lifeOrder.append(item->getGameEvent().player_id());
+            }
+        }
     }
 
     void undo()
@@ -354,4 +365,52 @@ TEST(RepeatPlayersTargetedForms, UnreadFormStaysRefused)
         faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ DBLose\n"
                                    "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"));
     EXPECT_TRUE(raisesRepeatPlayers(reasons));
+}
+
+// CR 101.4: the caster is the active player, so their pass comes before the targeted player's.
+TEST_F(TargetedPassTest, TargetedAndYouRunsTheActivePlayersPassFirst)
+{
+    startGame();
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    castAt("Test Duel", 2);
+    ASSERT_EQ(lifeOrder.size(), 2);
+    EXPECT_EQ(lifeOrder.at(0), players[0]->getPlayerId());
+    EXPECT_EQ(lifeOrder.at(1), players[2]->getPlayerId());
+}
+
+// Disorienting Choice: its GenericChoice is spliced after the chain was expanded and its branches are not read, so
+// the card must not clear the support check.
+TEST(RepeatPlayersTargetedForms, DisorientingChoiceStaysRefused)
+{
+    const QStringList reasons = faceReasons(QStringLiteral(
+        "A:SP$ TargetOnly | ValidTgts$ Artifact.OppCtrl,Enchantment.OppCtrl | TgtPrompt$ Choose up to one target "
+        "artifact or enchantment each opponent controls | TargetMin$ 0 | TargetMax$ OneEach | TargetsForEachPlayer$ "
+        "True | SubAbility$ DBRepeat\n"
+        "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ TargetedController | RepeatSubAbility$ DBChoice | SubAbility$ "
+        "DBExile\n"
+        "SVar:DBChoice:DB$ GenericChoice | Choices$ DBDoNotKeep,DBIncrease | Defined$ Remembered | AILogic$ Random | "
+        "ShowChoice$ ExceptSelf\n"
+        "SVar:DBDoNotKeep:DB$ Bookkeeping | RememberObjects$ Targeted.RememberedPlayerCtrl | SpellDescription$ Exile "
+        "targeted card\n"
+        "SVar:DBIncrease:DB$ StoreSVar | SVar$ X | Type$ CountSVar | Expression$ X/Plus.1 | SpellDescription$ Keep "
+        "targeted card\n"
+        "SVar:DBExile:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Card.IsRemembered | "
+        "SubAbility$ DBSearchLibrary\n"
+        "SVar:DBSearchLibrary:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | "
+        "Tapped$ True | ChangeNum$ X | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:X:Number$0\n"
+        "SVar:OneEach:PlayerCountOpponents$Amount\n"));
+    EXPECT_FALSE(reasons.isEmpty());
+}
+
+// A GenericChoice inside a pass over players has its Choices$ branches read like any chain link.
+TEST(RepeatPlayersTargetedForms, GenericChoiceBranchInsideAPassIsChecked)
+{
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoice\n"
+                                   "SVar:DBChoice:DB$ GenericChoice | Choices$ DBA,DBB | Defined$ Player.IsRemembered\n"
+                                   "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"
+                                   "SVar:DBB:DB$ NoSuchApiForTest | Defined$ Player.IsRemembered\n"));
+    EXPECT_FALSE(reasons.isEmpty());
 }
