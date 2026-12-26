@@ -25,6 +25,7 @@
 #include "effects/alter_attribute.h"
 #include "effects/effect_static.h"
 #include "effects/fixed_tokens.h"
+#include "effects/seek_make_card.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
 #include "keyword_grant.h"
@@ -5200,7 +5201,11 @@ void checkChain(const CardFace &face,
     bool gateNeedsGuard = false;
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
-        const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        // MADE-CARD-ATTACKING: "the made card is still yours" gate of the ChangeCombatants after a MakeCard holds by
+        // construction (the card is conjured under the caster's control); the server does not read it.
+        const ScriptAbility ungifted = changeCombatantsAfterMadeCard(ability, face.svars) ? LinkGate::without(ability)
+                                       : giftGateOf(ability) != GiftGate::None            ? withoutGiftGate(ability)
+                                                                                          : ability;
         const LinkGate gate = LinkGate::parse(ungifted);
         if (gate.present) {
             // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the
