@@ -324,6 +324,14 @@ public:
                 .arg(effecthandlers::nameOf(lines.unknown));
         }
         for (Server_Card *holder : lines.returners) {
+            // The return is a Graveyard -> Battlefield move: a replacement of it (Grafdigger's Cage, Containment
+            // Priest) keeps the learn manual.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, holder, QStringLiteral("Graveyard"),
+                    QStringLiteral("Battlefield"))) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                    .arg(effecthandlers::nameOf(replacer));
+            }
             // CR 616.1: a replacement of "would learn" that the holder may decline; accepting replaces the learn.
             PromptSpec ask;
             ask.kind = PromptSpec::Confirm;

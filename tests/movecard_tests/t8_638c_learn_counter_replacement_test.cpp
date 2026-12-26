@@ -105,6 +105,9 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd Learner\nManaCost:3 R\nTypes:Creature Imp\nPT:2/2\n"
             "R:Event$ Learn | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Odd\n"
             "SVar:Odd:DB$ GainLife | LifeAmount$ 1\n"},
+    {"cage", "Name:Test Cage\nManaCost:2\nTypes:Artifact\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard | Destination$ Battlefield | ValidLKI$ "
+             "Creature | Prevent$ True | Layer$ CantHappen\n"},
     {"learner", "Name:Test Learner\nManaCost:G\nTypes:Sorcery\nA:SP$ Learn | Cost$ G\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -112,7 +115,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Phoenix", "Test Phoenix Twin", "Test Odd Learner", "Test Learner"}) {
+    for (const char *name : {"Test Phoenix", "Test Phoenix Twin", "Test Odd Learner", "Test Learner", "Test Cage"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -538,4 +541,20 @@ TEST_F(LearnReplacementTest, AnotherLearnLineKeepsTheLearnManual)
     GameEventStorage ges;
     resolve(p, spell, ges);
     EXPECT_FALSE(requestOf(ges).has_prompt());
+}
+
+TEST_F(LearnReplacementTest, AGraveyardEntryBlockerKeepsTheReturnManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *phoenix = putIn(p, "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    ASSERT_NE(putIn(players[1], "Test Cage", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = cast(p, "Test Learner");
+    GameEventStorage ges;
+    resolve(p, spell, ges);
+    const Event_PromptRequest ask = requestOf(ges);
+    EXPECT_FALSE(ask.has_prompt() && ask.prompt().text() != "Learn") << "the return is not offered";
+    EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCard(phoenix->getId()), nullptr);
+    EXPECT_EQ(p->getZones().value(ZoneNames::GRAVE)->getCard(phoenix->getId()), phoenix);
 }
