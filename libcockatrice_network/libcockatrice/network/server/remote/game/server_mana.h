@@ -185,6 +185,11 @@ struct ManaRecord
     bool turnedUpRecorded = false;
     /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
     bool megamorphRecorded = false;
+    /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
+    /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
+    bool unlockedRecorded = false;
+    QStringList doorsBefore;
+    QString doorFaceBefore;
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
     /// `ignoredControllerId`; undoing it restores them, while that is unused.
     int ignoredControllerId = -1;
@@ -581,9 +586,9 @@ struct CostPayResult
     bool xCharged = false;          ///< the cost had X and the request's x is in the plan
     int xValue = 0;
     bool optionalCostCharged =
-        false; ///< the bargain or casualty sacrifice or the teamwork or conspire tap is in the plan
-    bool optionalCostGone = false;    ///< Refused: nothing is left to pay that optional cost with
-    bool giftCharged = false;     ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
+        false;                     ///< the bargain or casualty sacrifice or the teamwork or conspire tap is in the plan
+    bool optionalCostGone = false; ///< Refused: nothing is left to pay that optional cost with
+    bool giftCharged = false;      ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
     int giftValue = -1;
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;

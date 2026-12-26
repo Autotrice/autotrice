@@ -106,6 +106,8 @@ struct TriggerScope
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
+    /// TriggeredCounterMap$: the trigger is a card-counter CounterAddedOnce one, whose record names the kind put on
+    bool hasCounterMap = false;
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
     bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one

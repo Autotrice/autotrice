@@ -412,9 +412,10 @@ public:
                link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
-               link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
-               link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
-               link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
+               link.has(QStringLiteral("TriggeredCounterMap")) || link.has(QStringLiteral("RememberCards")) ||
+               link.has(QStringLiteral("RememberPut")) || link.has(QStringLiteral("RememberAmount")) ||
+               link.has(QStringLiteral("UpTo")) || link.has(QStringLiteral("MaxFromEffect")) ||
+               link.has(QStringLiteral("EachExistingCounter")) ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter") ||
                link.has(QStringLiteral("RandomType")) || link.has(QStringLiteral("CounterNumPerDefined")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
@@ -1207,7 +1208,15 @@ public:
         // The kind: fixed for Adapt and Monstrosity, else the one CounterType$ names or the caster picks from the list.
         // CounterTypes$ and EachFromSource$ put several kinds, each with its own number.
         QMap<QString, int> placed;
-        if (fromSource) {
+        if (link.has(QStringLiteral("TriggeredCounterMap"))) {
+            // TRIGGERED-COUNTER-MAP: the kind and number the trigger's event saw (one event per kind of counter put).
+            const TriggerEventRecord *seen =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+            if (!seen || seen->addedCounterType.isEmpty() || seen->amount <= 0) {
+                return QStringLiteral("the server doesn't know which counters were put on; put them on by hand");
+            }
+            placed[seen->addedCounterType] += seen->amount;
+        } else if (fromSource) {
             if (!subjects.isEmpty()) {
                 if (const QString reason = sourceCounters(link, ctx, placed); !reason.isEmpty()) {
                     return reason;

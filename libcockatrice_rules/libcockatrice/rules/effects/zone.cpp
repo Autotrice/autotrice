@@ -2526,6 +2526,37 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeDuplicates();
         return reasons;
     }
+    // T8-952: `Origin$ Sideboard,Exile` (either order), untargeted, to the hand (Karn, the Great Creator): the caster
+    // picks one matching card they own from outside the game or from their face-up exile, or none. Read like the
+    // sideboard wish; any extra move option stays manual.
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        originIs(ability, {QStringLiteral("Sideboard"), QStringLiteral("Exile")}) &&
+        !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("Chooser"))) {
+        QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars, true);
+        // The move options the server does not read for this pick; checkChangeZoneFromHand accepts them for other
+        // shapes.
+        static const QStringList unread = {
+            "Tapped",        "Attacking",         "Blocking",         "LibraryPosition",
+            "Reorder",       "Shuffle",           "WithCountersType", "WithCountersAmount",
+            "AtRandom",      "AttachedTo",        "ExileFaceDown",    "FaceDown",
+            "FaceDownPower", "FaceDownToughness", "FaceDownSetType",  "WithMayLook",
+            "NoReveal",      "GainControl",       "ForgetChanged",    "Foretold",
+            "ForetoldCost",  "Unimprint",         "Imprint",          "ForgetOtherRemembered",
+            "Exactly",       "DifferentNames"};
+        bool extra = ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Hand") ||
+                     ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+                     ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
+                     ability.param(QStringLiteral("Reveal"), QStringLiteral("True")).trimmed() != QLatin1String("True");
+        for (const QString &key : unread) {
+            extra = extra || ability.has(key);
+        }
+        if (extra) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
+                           ability.param(QStringLiteral("Origin")).trimmed());
+        }
+        reasons.removeDuplicates();
+        return reasons;
+    }
     // A wish: an untargeted pick out of the caster's sideboard ("outside the game"), read like a hand pick.
     if (picks && !ability.has(QStringLiteral("Defined")) && originIs(ability, {QStringLiteral("Sideboard")})) {
         return checkChangeZoneFromHand(ability, playerChosen, svars, true);
@@ -2889,7 +2920,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // I-009: the stack alone or with the battlefield. The card goes to the hand, exile or the top or bottom of the
         // library.
         for (const QString &part : originSet) {
-            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield")) {
+            // T8-953: a graveyard card among the targets (Endless Detour) goes to its owner's library, the only
+            // destination the Graveyard part keeps.
+            const bool graveCard =
+                part == QLatin1String("Graveyard") && destination == QLatin1String("Library") &&
+                ability.param(QStringLiteral("ValidTgts")).contains(QLatin1String("inZoneGraveyard"));
+            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield") && !graveCard) {
                 reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + part);
             }
         }

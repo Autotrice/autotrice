@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -20,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -32,6 +34,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -153,6 +156,26 @@ const char *kScripts[][2] = {
                 "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Return | "
                 "RememberObjects$ Remembered\n"
                 "SVar:Return:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    // t8-932: Rod of Absorption's Effect with the spell targeted: the spell is exiled instead of going to the graveyard
+    // once it finishes resolving, and the Effect leaves.
+    {"absorb", "Name:Test Absorb\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ ReMoved | "
+               "RememberObjects$ Targeted\n"
+               "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | "
+               "Fizzle$ False | ReplaceWith$ DBExile\n"
+               "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+               "ExiledWithEffectSource$ True | SubAbility$ ExileSelf\n"
+               "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
+    {"dreamer", "Name:Test Dreamer\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ ReMoved | "
+                "RememberObjects$ Targeted\n"
+                "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered+YouOwn | Origin$ Stack | "
+                "Destination$ Graveyard | Fizzle$ False | ReplaceWith$ DBExile\n"
+                "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+                "WithCountersType$ DREAM | ExiledWithEffectSource$ True | SubAbility$ ExileSelf\n"
+                "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
+    {"negate", "Name:Test Negate\nManaCost:U U\nTypes:Instant\n"
+               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
 };
 
 std::string makeDeck()
@@ -161,9 +184,9 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 3 == 0 ? "Test Warden" : i % 3 == 1 ? "Test Field" : "Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe", "Test Cantrip", "Test Void",
-          "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer", "Test Bringer"}) {
+    for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
+                             "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer",
+                             "Test Bringer", "Test Absorb", "Test Dreamer", "Test Negate"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -278,6 +301,20 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -566,3 +603,218 @@ TEST_F(MovedRunchainTest, AManualMoveRunsTheFollowUpToo)
 }
 
 } // namespace
+
+// t8-932: Rod of Absorption / River Song's Diary / Goliath Daydreamer: the Effect-held line exiles the spell instead.
+TEST_F(MovedRunchainTest, TheRodShapeIsReadAsAOnceOnlyMoveBody)
+{
+    for (const char *name : {"Test Absorb", "Test Dreamer"}) {
+        const auto script = server.library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(script, nullptr);
+        const rules::FaceSupport support = rules::checkSupport(script->faces[0]);
+        ASSERT_FALSE(support.abilities.isEmpty());
+        EXPECT_TRUE(support.abilities[0].supported)
+            << name << ": " << support.abilities[0].reasons.join(",").toStdString();
+    }
+}
+
+TEST_F(MovedRunchainTest, ARodExilesTheResolvingSpellAndTheEffectLeaves)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    // The exiled spell is recorded as exiled with the Effect's source, and the Effect itself is gone.
+    int exiledWithLinks = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_TRUE(entry.exiledWith) << "the once-only Effect is retired";
+        if (entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId()) {
+            ++exiledWithLinks;
+            EXPECT_EQ(entry.remembered.first().card->getName(), QString("Test Cantrip"));
+        }
+    }
+    EXPECT_EQ(exiledWithLinks, 1);
+    // The Effect is used up: the next spell of that name goes to the graveyard.
+    Server_Card *again = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    ASSERT_NE(again, nullptr);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], again, second), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 1);
+}
+
+TEST_F(MovedRunchainTest, TheSpellExiledByADaydreamerCarriesADreamCounter)
+{
+    startGame();
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *dreamer = put(players[0], "Test Dreamer", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(dreamer, nullptr);
+    ASSERT_EQ(arrow(players[0], dreamer, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], dreamer, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    Server_Card *exiled = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::EXILE)->getCards()) {
+        exiled = card->getName() == "Test Cantrip" ? card : exiled;
+    }
+    ASSERT_NE(exiled, nullptr);
+    int dreams = 0;
+    const QMap<int, QString> types = exiled->getCounterTypes();
+    for (auto it = types.cbegin(); it != types.cend(); ++it) {
+        if (it.value() == Server_Card::normalizeCounterType(QStringLiteral("DREAM"))) {
+            dreams = exiled->getCounter(it.key());
+        }
+    }
+    EXPECT_EQ(dreams, 1);
+}
+
+TEST_F(MovedRunchainTest, ACounteredSpellIsNotRedirectedByTheRod)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    Server_Card *negate = put(players[2], "Test Negate", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_NE(negate, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    ASSERT_EQ(arrow(players[2], negate, cantrip), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[2], negate, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 1) << "a countered spell is not redirected";
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 0);
+}
+
+// The cards' real Forge scripts (not stand-ins): each must be read as supported.
+TEST(MovedRealScripts, RodRiverSongAndGoliathAreSupported)
+{
+    const char *scripts[] = {
+        "Name:Goliath Daydreamer\nManaCost:2 R R\nTypes:Creature Giant Wizard\nPT:4/4\n"
+        "T:Mode$ SpellCast | ValidCard$ Instant.YouCtrl+wasCastFromYourHandByYou,Sorcery.YouCtrl+wasCastFromYourHandByYou"
+        " | Execute$ DreamCounters | TriggerZones$ Battlefield | TriggerDescription$ d\n"
+        "SVar:DreamCounters:DB$ Effect | ReplacementEffects$ MoveToExileReplace | RememberObjects$ TriggeredCard | "
+        "ConditionDefined$ TriggeredCard | ConditionPresent$ Card.inZoneStack | ExileOnMoved$ Stack\n"
+        "SVar:MoveToExileReplace:Event$ Moved | ValidCard$ Card.IsRemembered+YouOwn | Origin$ Stack | "
+        "Destination$ Graveyard | Fizzle$ False | ReplaceWith$ ReplaceExile | Description$ d\n"
+        "SVar:ReplaceExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+        "WithCountersType$ DREAM\n",
+        "Name:Rod of Absorption\nManaCost:2 U\nTypes:Artifact\n"
+        "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | Execute$ TrigEffect | TriggerZones$ Battlefield | "
+        "TriggerDescription$ d\n"
+        "SVar:TrigEffect:DB$ Effect | ReplacementEffects$ ReMoved | RememberObjects$ TriggeredCard\n"
+        "SVar:ReMoved:Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | "
+        "Fizzle$ False | ReplaceWith$ DBExile | Description$ d\n"
+        "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | "
+        "ExiledWithEffectSource$ True | SubAbility$ ExileSelf\n"
+        "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"};
+    for (const char *text : scripts) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        for (const auto &ability : support.abilities) {
+            if (!ability.supported) {
+                ADD_FAILURE() << "error: " << script.faces[0].name.toStdString() << " unsupported: "
+                              << ability.reasons.join(",").toStdString();
+            }
+        }
+        EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(",").toStdString();
+    }
+}
+
+TEST_F(MovedRunchainTest, AFizzledSpellGoesToTheGraveyardNotTheRodsExile)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *negate = put(players[2], "Test Negate", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(negate, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[2], negate, cantrip), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], rod, negate), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    // The Negate's target leaves the stack, so the Negate fizzles when it resolves (CR 608.2b).
+    CardToMove away;
+    away.set_card_id(cantrip->getId());
+    GameEventStorage moveEvents;
+    ASSERT_EQ(players[1]->moveCard(moveEvents, zone(players[1], ZoneNames::STACK), {&away},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[2], negate, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Negate"), 1) << "a fizzled spell is not exiled by the Rod";
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE, "Test Negate"), 0);
+}
+
+// CR 616.1: a Rod's Effect and a global "exile instead" permanent both replace the spell leaving the stack for the
+// graveyard. They differ in what the move does besides the landing zone (the Rod's ExiledWith link and its retirement),
+// so they are two results, not one: the move is never decided silently in the permanent's favour.
+TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    (void)resolve(players[1], cantrip, ges);
+    // Nobody answered the choice: the Rod's link must not have been dropped while the spell went to exile anyway.
+    const bool inExile = count(players[1], ZoneNames::EXILE, "Test Cantrip") == 1;
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    if (inExile) {
+        EXPECT_EQ(links, 1) << "an exiled spell under the Rod keeps the Rod's ExiledWith link";
+    } else {
+        EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Cantrip"), 1) << "the undecided move is left to the player";
+        EXPECT_EQ(links, 0);
+    }
+}
+
+// CR 400.7, 607.2a: the link is to the host as the Effect found it, even if the host has changed zones since.
+TEST_F(MovedRunchainTest, TheExiledWithLinkKeepsTheHostsZoneChangesFromWhenTheEffectWasMade)
+{
+    startGame();
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    int made = -2;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.sourceCardId == rod->getId() && !entry.exiledWith) {
+            made = entry.sourceZoneChanges;
+        }
+    }
+    ASSERT_GE(made, 0);
+    ASSERT_NE(rod->getZoneChanges(), made) << "the host has changed zones since the Effect was made";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    int checked = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId()) {
+            EXPECT_EQ(entry.sourceZoneChanges, made);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, 1);
+}
+

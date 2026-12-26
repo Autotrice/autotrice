@@ -4545,6 +4545,108 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbility &cmd, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    if (!library || !card) {
+        return Response::RespNameNotFound;
+    }
+    const QString door = QString::fromStdString(cmd.unlock_door());
+    Event_GameLogNotice event;
+    event.set_card_id(card->getId());
+    event.set_zone_name(ZoneNames::TABLE);
+    auto refuse = [&](const QString &why, Response::ResponseCode code) {
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(why.toStdString());
+        game->enqueueRefusal(event, playerId, card, ges);
+        return code;
+    };
+    const auto lookup = library->find(card->getName());
+    if (card->getFaceDown() || !card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty() || !lookup ||
+        !lookup.script->isSplit()) {
+        gaplog::recordGap(game, QStringLiteral("refused:unlock-door"), card->getName(), QStringLiteral("room"), {},
+                          QStringLiteral("not a Room the server can read"), QStringLiteral("activate"));
+        return refuse(QStringLiteral("this is not a Room whose doors the server can read"), Response::RespContextError);
+    }
+    const int faceIndex = lookup.script->faceIndex(door);
+    if (faceIndex < 0) {
+        return refuse(QStringLiteral("%1 is not a door of this Room").arg(door), Response::RespContextError);
+    }
+    if (!lookup.script->faces[faceIndex]
+             .types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+             .contains(QStringLiteral("Room"))) {
+        gaplog::recordGap(game, QStringLiteral("refused:unlock-door"), card->getName(), QStringLiteral("room"), {},
+                          QStringLiteral("not a Room the server can read"), QStringLiteral("activate"));
+        return refuse(QStringLiteral("this is not a Room whose doors the server can read"), Response::RespContextError);
+    }
+    if (card->getUnlockedDoors().contains(door)) {
+        return refuse(QStringLiteral("%1 is already unlocked").arg(door), Response::RespContextError);
+    }
+    if (cmd.pay_cost()) {
+        const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+        if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+            return refuse(QStringLiteral("unlocking a door is a special action: only in your main phase with an empty "
+                                         "stack"),
+                          Response::RespContextError);
+        }
+    }
+    ManaRecord record;
+    QString spent;
+    if (cmd.pay_cost()) {
+        CostPayRequest request;
+        request.hasCost = true;
+        request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 116.2)
+        request.cost = rules::Cost::parse(lookup.script->faces[faceIndex].manaCost);
+        const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+        if (paid.outcome != CostPayResult::Paid) {
+            QStringList why = paid.issues;
+            if (!paid.reason.isEmpty()) {
+                why.prepend(paid.reason);
+            }
+            if (why.isEmpty()) {
+                why << QStringLiteral("the door's cost was not paid");
+            }
+            return refuse(why.join(QStringLiteral("; ")), Response::RespContextError);
+        }
+        record = paid.record;
+        spent = paid.spend.spend.toString();
+    }
+    const QString faceBefore = card->getActiveFace();
+    const QStringList doorsBefore = card->getUnlockedDoors();
+    if (cmd.pay_cost()) {
+        record.cardId = card->getId();
+        record.cardName = card->getName();
+        record.unlockedRecorded = true;
+        record.doorsBefore = doorsBefore;
+        record.doorFaceBefore = faceBefore;
+        recordManaAction(record);
+    }
+    // The Room shows the door it unlocks; the same note as a Command_SetCardAttr face switch fires DoorUnlocked and,
+    // for the second door, FullyUnlock (CR 709.5i).
+    const Response::ResponseCode response =
+        setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrActiveFace, door);
+    if (response == Response::RespOk) {
+        game->noteDoorUnlocked(card);
+        if (doorsBefore.size() < 2 && card->getUnlockedDoors().size() >= 2) {
+            game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card);
+        }
+        game->noteTransformed(card, faceBefore);
+        if (cmd.pay_cost()) {
+            // What the unlock set off is kept with the payment: undoing the payment withdraws the offers.
+            QList<QPair<int, int>> unlockOffers;
+            game->offerTriggers(ges, &unlockOffers);
+            addOffersToLastMana(unlockOffers);
+            event.set_notice_type(Event_GameLogNotice::COST_PAID);
+            event.set_card_name(card->getName().toStdString());
+            event.set_reason(QStringLiteral("unlock %1: %2").arg(door, spent).toStdString());
+            ges.enqueueGameEvent(event, playerId);
+        }
+    }
+    return response;
+}
+
 Response::ResponseCode
 Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -4559,6 +4661,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (cmd.ignore_effect()) {
         return payToIgnoreEffect(cmd, ges);
+    }
+    if (cmd.has_unlock_door()) {
+        return unlockRoomDoor(cmd, ges);
     }
     if (cmd.cycle()) {
         return cycleFromHand(cmd, ges);

@@ -192,7 +192,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
           "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
           // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
-          "RemovePhase"}},
+          "RemovePhase",
+          // TriggeredCounterMap$ True: the kind and number of counters a CounterAddedOnce event saw (counter_defined).
+          "TriggeredCounterMap"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -1502,6 +1504,11 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
     }
+    // TRIGGERED-COUNTER-MAP: only a CounterAddedOnce event records the kind of counter put on, and only a counter on a
+    // permanent: a player counter event (energy, poison) names the player, and the resolver refuses it.
+    scope.hasCounterMap = spec.event == TriggerSpec::Event::CounterAddedOnce &&
+                          spec.player == TriggerSpec::PlayerFilter::Any &&
+                          playerCounterName(spec.counterType).isEmpty();
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -3075,6 +3082,7 @@ void checkParams(const ScriptAbility &ability,
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
                 !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined && !hauntingDefined &&
+                !removesAllFromPermanentOrOpponent(ability) &&
                 (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
@@ -4396,7 +4404,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     // Discard arm reads (optionalDiscardPick); any other mode would send the "may" to the caster, so it stays manual.
     if (api == QLatin1String("Discard") &&
         ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability)) {
+        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability) &&
+        !optionalHandDiscardEach(ability)) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
@@ -4559,6 +4568,9 @@ struct ChainFlow
     bool imprints = false;
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    /// t8-989: an earlier RepeatEach over players ran passes that end in `Cleanup | ClearRemembered`, so the links
+    /// after the loop find no remembered player: one that reads only the remembered players does nothing (CR 121).
+    bool loopClearedPlayers = false;
     /// an earlier `RememberDamaged$ True` DealDamage / DamageAll link can hurt players: the arm records them in the
     /// remembered-player set (deal_damage_arm.cpp rememberDamaged), which `Player.IsRemembered` reads.
     bool rememberedDamagedPlayers = false;
@@ -6153,6 +6165,10 @@ void checkChain(const CardFace &face,
         flow.remembers = true;
         flow.votedObjects = true;
     }
+    if (ability.api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("RepeatPlayers")) &&
+        playerLoopClearsRemembered(ability, face.svars)) {
+        flow.loopClearedPlayers = true;
+    }
     if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
         // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
         // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered). The subchain's
@@ -6404,7 +6420,8 @@ void checkChain(const CardFace &face,
             const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
             const bool ownTarget =
                 ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined, ability) &&
-                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+                (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None ||
+                 removesAllFromPermanentOrOpponent(ability));
             if (!ancestorTarget && !ownTarget) {
                 reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
             }
@@ -6448,8 +6465,9 @@ void checkChain(const CardFace &face,
             remembered.kind == PlayerSpec::Kind::IsRemembered ||
             (remembered.kind == PlayerSpec::Kind::RememberedPlayers && playerDefinedApis().contains(ability.api) &&
              ability.api != QLatin1String("DealDamage") && !discardsRememberedCards);
-        if (rememberedPlayers && !flow.remembersPlayers && !triggerScope.hasRememberedPlayer &&
-            !readsStoredMemory(face)) {
+        if (rememberedPlayers && !flow.remembersPlayers &&
+            !(flow.loopClearedPlayers && readsOnlyRememberedPlayers(ability, face.svars)) &&
+            !triggerScope.hasRememberedPlayer && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
         }
         if ((remembered.kind == PlayerSpec::Kind::RememberedOwner ||
@@ -6546,6 +6564,12 @@ void checkChain(const CardFace &face,
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
                 flow.rememberedDamagedPlayers = true;
+            }
+            if (key == QLatin1String("RememberAmount") && removesAllFromPermanentOrOpponent(ability) &&
+                !std::any_of(ability.params.cbegin(), ability.params.cend(),
+                             [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
+                // The total is worked out while the chain is planned (no target: 0), like the redirected excess.
+                flow.rememberedNumberPlanned = true;
             }
             if (key == QLatin1String("RememberRedirectedExcess") && ability.api == QLatin1String("DealDamage") &&
                 !std::any_of(ability.params.cbegin(), ability.params.cend(),
@@ -8001,10 +8025,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                !triggerScope.hasTriggeredNewCard &&
                                (triggerScope.hasTriggeredCardController || triggerScope.hasTriggeredActivator) &&
                                !linkGate.stateDependent;
+    // A spell-cast trigger's TriggeredCard is the spell on the stack (the server's defined resolver reads it there):
+    // "if that spell is still on the stack" (Goliath Daydreamer's `ConditionPresent$ Card.inZoneStack`).
+    const bool castSpellGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredSpell &&
+                               triggerScope.hasTriggeredCardFacts;
     if (linkGate.present && !linkGate.onBattlefield) {
         const DefinedSpec &named = linkGate.defined;
-        const bool missingCard =
-            named.usesTriggered() && !triggerScope.hasTriggeredCard && !leftCardGate && !lastKnownGate;
+        const bool missingCard = named.usesTriggered() && !triggerScope.hasTriggeredCard && !leftCardGate &&
+                                 !lastKnownGate && !castSpellGate;
         // LKI-TRIGGERED: the other triggered objects come from the same offer record; the event must fill each one.
         // A plural spelling reads the event's whole list, which has its own flag.
         const bool missingOther =
@@ -8275,6 +8303,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
+        }
+        // TRIGGERED-COUNTER-MAP: the counters the event put on exist only in a counter trigger's chain.
+        if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("TriggeredCounterMap")) &&
+            !triggerScope.hasCounterMap) {
+            registeredReasons.append(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
         }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
         // player of the trigger's event, so it stands only in an attack trigger's chain.

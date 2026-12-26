@@ -133,15 +133,22 @@ const char *kScripts[][2] = {
      "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
     {"doom", "Name:Test Doom\nManaCost:B\nTypes:Sorcery\nA:SP$ LosesGame | Defined$ You\n"},
+    // t8-924: The Book of Exalted Deeds' grant, on a creature that animates itself.
+    {"angel",
+     "Name:Test Angel\nManaCost:W\nTypes:Creature Angel\nPT:2/2\n"
+     "A:AB$ Animate | Cost$ 0 | Defined$ Self | Duration$ Permanent | Replacements$ DBYouCantLose,DBOppCantWin\n"
+     "SVar:DBYouCantLose:Event$ GameLoss | ValidPlayer$ You | Layer$ CantHappen | Description$ x\n"
+     "SVar:DBOppCantWin:Event$ GameWin | ValidPlayer$ Opponent | Layer$ CantHappen | Secondary$ True\n"},
     {"victory", "Name:Test Victory\nManaCost:W\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Reversal", "Test Shuffler", "Test Doom", "Test Victory"}) {
+    for (const char *name : {"Test Reversal", "Test Shuffler", "Test Doom", "Test Victory", "Test Angel"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Doom", "main"); // the t8-924 test casts it twice
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -413,6 +420,75 @@ TEST_F(GameLossBodyTest, WithNoEffectTheLossStillOffersTheConcede)
     EXPECT_NE(promptOf(lose).prompt().prompt_id(), 0u);
 }
 
+TEST_F(GameLossBodyTest, AnAnimateGrantedCantLoseShieldStopsLossAndOpponentWinsUntilItLeaves)
+{
+    startGame();
+    Server_Card *angel = put(players[0], "Test Angel");
+    ASSERT_NE(angel, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(angel->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage act;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, act), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    GameEventStorage ability;
+    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last(), ability), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    GameEventStorage lose;
+    ASSERT_EQ(resolve(players[0], doom, lose), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(promptOf(lose).prompt().prompt_id(), 0u) << "the controller can't lose";
+
+    Server_Card *victory = put(players[1], "Test Victory", ZoneNames::STACK);
+    GameEventStorage win;
+    ASSERT_EQ(resolve(players[1], victory, win), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(promptOf(win).prompt().prompt_id(), 0u) << "an opponent can't win";
+
+    // The Angel leaves the battlefield: the shield goes with it.
+    GameEventStorage leave;
+    Server_Card *onTable = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        onTable = card->getName() == QLatin1String("Test Angel") ? card : onTable;
+    }
+    ASSERT_NE(onTable, nullptr);
+    CardToMove move;
+    move.set_card_id(onTable->getId());
+    ASSERT_EQ(players[0]->moveCard(leave, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *doom2 = put(players[0], "Test Doom", ZoneNames::STACK);
+    GameEventStorage lose2;
+    ASSERT_EQ(resolve(players[0], doom2, lose2), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_NE(promptOf(lose2).prompt().prompt_id(), 0u) << "with the Angel gone the loss is offered again";
+}
+
+TEST_F(GameLossBodyTest, APhasedOutAngelNoLongerShieldsTheLoss)
+{
+    startGame();
+    Server_Card *angel = put(players[0], "Test Angel");
+    ASSERT_NE(angel, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(angel->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage act;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, act), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+    GameEventStorage ability;
+    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last(), ability), Response::RespOk)
+        << gaps().join(QLatin1Char('\n')).toStdString();
+
+    // CR 702.26b: a phased-out permanent doesn't exist, so its granted shield does nothing.
+    angel->setPhasedOut(true);
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    GameEventStorage lose;
+    ASSERT_EQ(resolve(players[0], doom, lose), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_NE(promptOf(lose).prompt().prompt_id(), 0u) << "a phased-out Angel can't shield the loss";
+}
+
 } // namespace
 
 namespace
@@ -434,6 +510,18 @@ QStringList problemsOf(const QString &text)
 TEST(T832GameLossBody, TheMadeUpReversalIsSupported)
 {
     EXPECT_TRUE(problemsOf(QString::fromLatin1(kScripts[1][1])).isEmpty());
+}
+
+TEST(T832GameLossBody, TheCantLoseGrantPairIsSupportedAndOtherPairsAreNot)
+{
+    EXPECT_TRUE(problemsOf(QString::fromLatin1(kScripts[4][1])).isEmpty());
+    QString text = QString::fromLatin1(kScripts[4][1]);
+    text.replace(QStringLiteral("ValidPlayer$ Opponent"), QStringLiteral("ValidPlayer$ You"));
+    EXPECT_FALSE(problemsOf(text).isEmpty());
+    text = QString::fromLatin1(kScripts[4][1]);
+    text.replace(QStringLiteral("Replacements$ DBYouCantLose,DBOppCantWin"),
+                 QStringLiteral("Replacements$ DBYouCantLose"));
+    EXPECT_FALSE(problemsOf(text).isEmpty());
 }
 
 TEST(T832GameLossBody, ABodyTheServerCannotRunStaysManual)

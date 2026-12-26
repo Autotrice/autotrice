@@ -755,6 +755,18 @@ public:
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
+        // spell on the stack that set it off is the card whose script holds the lines.
+        if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
+            !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+            const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
+                                                                        : ctx.spell->getOfferedEventCard();
+            // The spell may have resolved (or been countered) while its trigger waited: the card still holds its
+            // script.
+            if (cast && !cast->isOfferedTrigger() && cast->getZone()) {
+                source = cast;
+            }
+        }
         // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
         // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
         const EffectStatic *detachedParent = nullptr;
@@ -940,6 +952,11 @@ public:
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
+        }
+        if (source) {
+            // The source object as it is now: a later ExiledWith link to it is to this object, not to a new one the
+            // card becomes after leaving and returning (CR 400.7, 607.2a).
+            entry.sourceZoneChanges = source->getZoneChanges();
         }
         // #3083: a copy of a spell stops existing once it has resolved, so its effect keeps what it reads of it.
         // #3403: so does the effect of a token's ability, unless it is tied to the token (CR 113.7a, 611.2).

@@ -5905,6 +5905,28 @@ void Server_Game::setActivePlayer(int _activePlayer)
         ges.sendToGame(this);
     }
 
+    // NumPowerSurgeLands: the untapped lands the active player controlled as the turn began, before the untap step
+    // (phased-out permanents do not exist; types come from the current facts so type changes count). Nobody else
+    // has an entry (they read 0).
+    rules->turnHistory->untappedLandsAtTurnStart.clear();
+    if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+        auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (table) {
+            int lands = 0;
+            for (const Server_Card *card : table->getCards()) {
+                if (card->getTapped() || !serverrules::exists(card)) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+                if (facts.types.contains(QStringLiteral("Land"))) {
+                    ++lands;
+                }
+            }
+            rules->turnHistory->untappedLandsAtTurnStart[activePlayer] = lands;
+        }
+    }
+
     // SKIP-PHASE: a skipped untap step does none of its work (phasing in, untap holds, its triggers), and the turn
     // goes straight on to upkeep. `AddTurn | SkipUntap$ True` starts an extra turn that way too.
     const bool skipQueuedUntap = takeUntapStepSkip();
