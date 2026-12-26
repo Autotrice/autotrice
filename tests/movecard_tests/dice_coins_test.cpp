@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -136,6 +137,7 @@ const char *kScripts[][2] = {
      "StackDescription$ SpellDescription\n"
      "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
      "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -160,6 +162,10 @@ std::string makeDeck()
     }
     deck.addCard("Test Two D6", "main");
     deck.addCard("Test Two D6", "main");
+    deck.addCard("Test Path", "main");
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Forest", "main");
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -454,6 +460,47 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), before);
+}
+
+// Path of the Animist's real shape: the ChangeZone search runs first, then the BlankLine spacer, then the vote.
+// Two basics enter tapped, the vote is held, and the whole script shows no unsupported reasons.
+TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsThenHoldsTheVote)
+{
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
+        EXPECT_EQ(ability.reasons, QStringList{});
+    }
+    startGame();
+    Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
+    const int lands = field->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Path", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote after the blank line is held";
+    EXPECT_EQ(field->getCards().size(), lands) << "nothing enters before the questions are answered";
+    // Every player votes; then the caster is asked which basics to fetch.
+    for (const unsigned option : {0u, 0u, 1u}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(vote(option, ges), Response::RespOk);
+    }
+    // The search asks for up to two basics in one prompt.
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the search question";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    Command_PromptResponse reply;
+    reply.set_prompt_id(game->getPendingResolve()->promptId);
+    reply.add_option(0);
+    reply.add_option(1);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(field->getCards().size(), lands + 2);
+    for (Server_Card *card : field->getCards()) {
+        EXPECT_EQ(card->getName(), QStringLiteral("Test Forest"));
+        EXPECT_TRUE(card->getTapped()) << "the basics enter tapped";
+    }
+    for (const QString &line : saysIn(ges)) {
+        EXPECT_FALSE(line.contains(QStringLiteral("BlankLine"))) << line.toStdString();
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(field->getCards().size(), lands);
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)

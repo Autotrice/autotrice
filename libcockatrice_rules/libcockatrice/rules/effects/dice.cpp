@@ -607,6 +607,8 @@ QStringList checkPlanarNoop(const ScriptAbility &ability, bool)
 }
 
 /// BlankLine is a spacer in a spell's text (Path of the Animist): no effect, only its SubAbility chain runs.
+/// The keys beyond the chain and text ones (Cost, AILogic, the speed keys) are accepted as inert, like
+/// checkPlanarNoop does; BlankLine never reads them.
 QStringList checkBlankLine(const ScriptAbility &ability, bool)
 {
     static const QSet<QString> allowed = {"SubAbility",       "Cost",         "SpellDescription",
