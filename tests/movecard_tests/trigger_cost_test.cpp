@@ -166,6 +166,13 @@ const char *kScripts[][2] = {
               "ConditionCheckSVar$ NumTimes | RememberSVarAmount$ NumTimes | Execute$ TrigPutCounter\n"
               "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ X\n"
               "SVar:X:Count$TriggerRememberAmount\n"},
+    // t8-967 (Incinerator of the Guilty): collect evidence X, then a reflexive trigger carrying the announced X.
+    {"evx", "Name:Test Evx\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
+            "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ CollectEvidence<X> | RememberSVarAmount$ X | "
+            "Execute$ TrigPutCounter\n"
+            "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ Y\n"
+            "SVar:X:Count$xPaid\nSVar:Y:Count$TriggerRememberAmount\n"},
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -180,7 +187,7 @@ std::string makeDeck()
           "Test Ret",   "Test Both",   "Test Selfsac",  "Test Energy", "Test Free",   "Test Draw",
           "Test Mand",  "Test Nick",   "Test Xenergy",  "Test Xlife",  "Test Xdisc",  "Test Xmana",
           "Test Xmand", "Test Clife",  "Test Csac",     "Test Mdisc",  "Test Mtwo",   "Test Saga",
-          "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",  "Test Xrmana", "Test Times"}) {
+          "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",  "Test Xrmana", "Test Times",  "Test Evx"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1219,6 +1226,49 @@ TEST_F(TriggerCostTest, AManaCostPaidZeroTimesMakesNoReflexiveTrigger)
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(manaOf(players[0], QLatin1Char('R')) + manaOf(players[0], QLatin1Char('C')), 2);
     EXPECT_TRUE(source->getCounters().isEmpty());
+}
+
+TEST_F(TriggerCostTest, CollectEvidenceXExilesTheGraveyardPickAndCarriesTheAnnouncedX)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Evx"));
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_X_PROMPT_MAX(4);                   // the graveyard's total mana value
+    ASSERT_EQ(answerAmount(3), Response::RespOk);
+    for (int guard = 0; guard < 6 && game->getPendingResolve() != nullptr; ++guard) {
+        const PromptSpec spec = game->getPendingResolve()->spec;
+        ASSERT_EQ(answer(spec.kind == PromptSpec::PickCards ? QList<int>{0, 1} : QList<int>{0}), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 2);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(source->getCounter(source->counterIdForType(QStringLiteral("+1/+1"))), 3) << "the announced X, not 4";
+}
+
+TEST_F(TriggerCostTest, CollectEvidenceXDeclinedOrUnpayableDoesNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Evx"));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "an empty graveyard can't pay X, so nothing is asked";
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerCostTest, CollectEvidenceXDeclinedLeavesTheGraveyardAlone)
+{
+    startGame();
+    watcher(QStringLiteral("Test Evx"));
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk); // don't pay
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 0);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
