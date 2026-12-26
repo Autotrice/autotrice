@@ -88,18 +88,19 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"emerge",
-     "Name:Test Emergence\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "R:Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ Egress | Description$ x\n"
-     "SVar:Egress:DB$ Sacrifice | SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ Enchanted | KW$ Indestructible\n"},
-    {"emerge2",
-     "Name:Test Emergence Two\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "R:Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ Egress | Description$ x\n"
-     "SVar:Egress:DB$ Sacrifice | SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ Enchanted | KW$ Indestructible\n"},
+    {"emerge", "Name:Test Emergence\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+               "R:Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ Egress | Description$ x\n"
+               "SVar:Egress:DB$ Sacrifice | SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ Enchanted | KW$ "
+               "Indestructible\n"},
+    {"emerge2", "Name:Test Emergence Two\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                "R:Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ Egress | Description$ x\n"
+                "SVar:Egress:DB$ Sacrifice | SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ Enchanted | KW$ "
+                "Indestructible\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n"},
     {"judgment", "Name:Test Judgment\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
+    {"purge", "Name:Test Purge\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature,Enchantment\n"},
 };
 
 std::string makeDeck()
@@ -287,7 +288,6 @@ protected:
     }
 };
 
-
 TEST_F(EmergenceTest, ADestroyEffectSacrificesTheAuraAndTheHostGainsIndestructible)
 {
     startGame();
@@ -341,6 +341,22 @@ TEST_F(EmergenceTest, ADestroyAllSacrificesTheAuraInsteadOfDestroyingTheHost)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Emergence"), 1);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 0) << "an unenchanted creature is still destroyed";
+}
+
+TEST_F(EmergenceTest, ASweepThatAlsoDestroysTheSacrificedAuraIsRefusedAndChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(attach(players[1], "Test Emergence", bear), nullptr);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Emergence"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Emergence"), 0);
 }
 
 TEST_F(EmergenceTest, TwoReplacementsAreTheControllersChoiceSoTheResolveIsRefused)

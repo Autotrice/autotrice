@@ -5165,7 +5165,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             rules::ScriptAbility marker = link;
-            if ((rules::isOptionalRepeat(link) || rules::passAsks(link, face.svars)) && link.has(QStringLiteral("MaxRepeat"))) {
+            if ((rules::isOptionalRepeat(link) || rules::passAsks(link, face.svars)) &&
+                link.has(QStringLiteral("MaxRepeat"))) {
                 // #2900: the count is worked out once, before any pass has changed what it counts
                 repeatContext.players = players;
                 int most = 0;
@@ -10787,6 +10788,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (leaving.contains(aura)) {
                 return QStringLiteral("%1 also leaves in this effect; resolve it by hand").arg(nameOf(aura));
             }
+            // Planned as leaving: a later target, sweep match or link that would move the Aura too is refused as
+            // leaving twice instead of destroying it a second time.
+            leaving.insert(aura);
             saves.append(umbraStep(card, controller, aura, true));
             return {};
         }
@@ -13669,15 +13673,19 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             regenerating.insert(permanent);
                             if (save.kind == DestructionSave::Umbra) {
-                                const QString reason =
-                                    saveByUmbra(permanent, p, save.umbra, step, umbraSteps, leavingBefore, save.sacrifice);
+                                const QString reason = saveByUmbra(permanent, p, save.umbra, step, umbraSteps,
+                                                                   leavingBefore, save.sacrifice);
                                 if (halted) {
                                     return prompts.refusal;
                                 }
                                 if (!reason.isEmpty()) {
                                     return reason;
                                 }
-                                umbrasUsed.insert(save.umbra);
+                                if (!save.sacrifice) {
+                                    if (!save.sacrifice) {
+                                        umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
+                                    } // a sacrificed Aura is not destroyed
+                                }
                             } else {
                                 Step regen{Step::Regenerate, {}, 0};
                                 regen.card = permanent;
@@ -13808,15 +13816,17 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         regenerating.insert(each.card);
                         if (save.kind == DestructionSave::Umbra) {
-                            const QString reason =
-                                saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps, leavingBefore, save.sacrifice);
+                            const QString reason = saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps,
+                                                               leavingBefore, save.sacrifice);
                             if (halted) {
                                 return prompts.refusal;
                             }
                             if (!reason.isEmpty()) {
                                 return reason;
                             }
-                            umbrasUsed.insert(save.umbra);
+                            if (!save.sacrifice) {
+                                umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
+                            }
                             anyLeaves = true;
                         } else {
                             Step regen{Step::Regenerate, {}, 0};
@@ -16759,9 +16769,8 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
             case Step::Umbra: {
                 const int before = step.card ? step.card->getDamage() : 0;
-                const QString reason =
-                    umbraSave(game, library, players, step.card, step.umbraAura, step.umbraSacrifice, record, ges,
-                              caster->getPlayerId());
+                const QString reason = umbraSave(game, library, players, step.card, step.umbraAura, step.umbraSacrifice,
+                                                 record, ges, caster->getPlayerId());
                 if (!reason.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                       QStringLiteral("resolve"));
