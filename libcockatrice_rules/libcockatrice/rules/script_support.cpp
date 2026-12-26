@@ -4581,10 +4581,11 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
-    bool lostLifePlanned = false;      ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
-    bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
-    bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
+    bool lostLifePlanned = false;   ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
+    bool insideSpellCast = false;   ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool triggerLifeAmount = false; ///< the host trigger carries TriggerCount$LifeAmount (LifeGained/LifeLost/PayLife)
+    bool sacRecorded = false;       ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool returnRecorded = false;    ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool unlessSacrificed = false;     ///< an earlier link's switched `UnlessCost$ Sac<...>` records the card it paid
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
@@ -5033,7 +5034,9 @@ void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap
             continue;
         }
         const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
-        if (body != QLatin1String("Count$YourCountersEnergy") && body != QLatin1String("TriggerCount$LifeAmount")) {
+        const bool energy = body == QLatin1String("Count$YourCountersEnergy");
+        const bool lifeAmount = body == QLatin1String("TriggerCount$LifeAmount") && flow.triggerLifeAmount;
+        if (!energy && !lifeAmount) {
             return;
         }
     }
@@ -7349,6 +7352,7 @@ bool staticLineRuns(const CardFace &face,
     ChainFlow flow;
     flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
@@ -7603,6 +7607,7 @@ void checkTrigger(const CardFace &face,
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
     if (effectHosted) {

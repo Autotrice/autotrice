@@ -383,6 +383,15 @@ TEST(T8796aParser, AnUnsupportedSVarBoundStaysManual)
                     .contains(kReason));
 }
 
+// TriggerCount$LifeAmount is only carried by LifeGained, LifeLost and PayLife triggers.
+TEST(T8796aParser, ALifeAmountBoundOnAnotherTriggerModeStaysManual)
+{
+    QString text = QString::fromUtf8(kWell);
+    text.replace(QStringLiteral("Mode$ LifeGained | ValidPlayer$ You"),
+                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"));
+    EXPECT_TRUE(reasonsOf(text.toUtf8().constData()).contains(kReason));
+}
+
 TEST_F(T8796aGame, WellOfLostDreamsOffersUpToTheLifeGained)
 {
     startGame();
