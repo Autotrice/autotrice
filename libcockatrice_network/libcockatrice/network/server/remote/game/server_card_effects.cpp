@@ -5739,7 +5739,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
-            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
+            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId(),
+                                  link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True") ? 1 : 0);
             charmModeChosen = true;
             if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                 // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records

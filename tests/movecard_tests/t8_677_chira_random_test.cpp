@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -34,12 +35,23 @@ TEST(ChiraRandomTriggers, BecomesTargetOnceRandom)
     EXPECT_TRUE(s.unsupported.join(",").contains(QStringLiteral("Random"))) << s.unsupported.join(",").toStdString();
 }
 
-TEST(ChiraRandomTriggers, FacesDilemmaRandom)
+TEST(ChiraRandomTriggers, FacesDilemmaRandomOnlyFiresOnARandomChoice)
 {
     const TriggerSpec s = specOf("Mode$ FacesDilemma | TriggerZones$ Battlefield | ValidPlayer$ You | Random$ True | "
                                  "Execute$ X | Secondary$ True");
-    EXPECT_FALSE(s.supported());
-    EXPECT_TRUE(s.unsupported.join(",").contains(QStringLiteral("Random"))) << s.unsupported.join(",").toStdString();
+    ASSERT_TRUE(s.supported()) << s.unsupported.join(",").toStdString();
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(s.event);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.subjectIsController = true;
+    context.randomChoice = false;
+    EXPECT_FALSE(rule->matches(s, context));
+    context.randomChoice = true;
+    EXPECT_TRUE(rule->matches(s, context));
+    // Without Random$ every dilemma counts, random or not.
+    const TriggerSpec any = specOf("Mode$ FacesDilemma | ValidPlayer$ You | Execute$ X");
+    context.randomChoice = false;
+    EXPECT_TRUE(rule->matches(any, context));
 }
 
 TEST(ChiraRandomTriggers, CoinAndDiceOnce)
