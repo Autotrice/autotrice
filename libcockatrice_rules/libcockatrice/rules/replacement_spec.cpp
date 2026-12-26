@@ -1886,7 +1886,7 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
 }
 
 /// The `TokenScript$ a,b` of a `Type$ ReplaceToken` body. False when it names none, or `Chosen` (Mirrormind Crown,
-/// Esix: a copy of a chosen permanent, which stays manual).
+/// Esix: a copy of a chosen permanent, read by the copy branch).
 bool parseReplaceScripts(const ScriptAbility &replace, QStringList &out)
 {
     for (const QString &raw :
@@ -2009,9 +2009,16 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (copyChosen) {
         if (!out.optional || !out.playerYou || out.holderSolved || commandZone || r.has(QStringLiteral("ValidToken")) ||
             r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Copy") ||
-            !r.has(QStringLiteral("CheckSVar")) ||
-            (validChoices != QLatin1String("Card.EquippedBy") && validChoices != QLatin1String("Card.EnchantedBy"))) {
+            !r.has(QStringLiteral("CheckSVar")) || validChoices.isEmpty()) {
             return false;
+        }
+        if (validChoices != QLatin1String("Card.EquippedBy") && validChoices != QLatin1String("Card.EnchantedBy")) {
+            // t8-438c: Esix's pick among the matching permanents.
+            out.copyPick = ValidSelector::parse(validChoices);
+            if (!out.copyPick.isSupported()) {
+                return false;
+            }
+            out.copyPicked = true;
         }
         out.copyOfAttached = true;
     } else if (!validChoices.isEmpty() || out.holderAttached || out.oncePerTurn) {

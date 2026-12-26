@@ -513,6 +513,10 @@ struct ReplacementSpec
         /// t8-438b `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|Card.EnchantedBy` (Mirrormind Crown, Moonlit
         /// Meditation): the tokens become copies of the permanent the holder is attached to. Always optional.
         bool copyOfAttached = false;
+        /// t8-438c `ValidChoices$ Creature.Other` (Esix): copyOfAttached, but the player picks the permanent to copy
+        /// from those @ref copyPick matches (the holder itself is "Other").
+        bool copyPicked = false;
+        ValidSelector copyPick;
         /// `CheckSVar$ X | SVarCompare$ EQ0` with X "tokens you created this turn": only the first creation each turn.
         bool oncePerTurn = false;
         /// `IsPresent$ Card.Self+AttachedTo Creature`: only while the holder is attached to a creature.
