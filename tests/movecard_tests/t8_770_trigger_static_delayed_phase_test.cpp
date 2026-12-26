@@ -5,10 +5,10 @@
  *  @ingroup Tests
  */
 
-#include "game/server_combat_restrictions.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
