@@ -2054,7 +2054,14 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // imprinted one (Siren's Ruse: exile it, then return the imprinted card). The server finds each card's zone.
     const bool originFromAny =
         originParts == QStringList{QStringLiteral("All")} && (namedCard || kind == DefinedSpec::Imprinted);
-    const bool definedAnywhere = originFromDefined || originFromList || originFromAny;
+    // t8-930: a card an earlier ChooseCard link picked from the hand or the top of the library (Eladamri, Korvecdal:
+    // `Origin$ Library,Hand`; Chief Montgomery Scott's variant link names no origin) goes to the battlefield from
+    // whichever of the two holds it when the move runs.
+    const bool chosenFromHandOrLibrary =
+        kind == DefinedSpec::ChosenCard && destination == QLatin1String("Battlefield") &&
+        (originParts.isEmpty() || (originParts.size() == 2 && originParts.contains(QStringLiteral("Hand")) &&
+                                   originParts.contains(QStringLiteral("Library"))));
+    const bool definedAnywhere = originFromDefined || originFromList || originFromAny || chosenFromHandOrLibrary;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
@@ -2230,7 +2237,15 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool hasType = ability.has(QStringLiteral("WithCountersType"));
     bool amountOk = false;
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
-    if (origin == QLatin1String("Hand")) {
+    if (kind == DefinedSpec::ChosenCard && destination == QLatin1String("Battlefield") &&
+        (chosenFromHandOrLibrary || origin == QLatin1String("Hand"))) {
+        // t8-930: the chosen card enters with counters whose amount is a number or a count worked out when the move is
+        // planned ("X +1/+1 counters, X the differently named lands you control").
+        reasons.append(counterShapeReasons(
+            ability,
+            {QStringLiteral("Hand"), QStringLiteral("Hand,Library"), QStringLiteral("Library,Hand"), QString()},
+            destination, svars));
+    } else if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS: Defined$ Self leaving the hand reads any destination that shape allows (Exile for suspend).
         // SUSPEND-X: a suspend whose X is paid in the cost carries `WithCountersAmount$ X` (`SVar:X:Count$xPaid`);
         // counterShapeReasons judges that expression for the move to exile.
@@ -2295,7 +2310,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                (originFromList && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew))) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
-    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") ||
+    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") || chosenFromHandOrLibrary ||
                // t8-590: a card an earlier ChooseCard link chose out of exile (Free-for-All) enters under the
                // caster's control; the server moves it from wherever it is now.
                (origin == QLatin1String("Exile") && kind == DefinedSpec::ChosenCard)) {
