@@ -4745,7 +4745,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
         return;
     }
-    auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
+    std::function<void(const rules::ScriptAbility &)> followSubAbility = [&](const rules::ScriptAbility &fromLink) {
         // A RepeatEach whose SubAbility$ is its own RepeatSubAbility$ ran it in the passes; nothing follows the loop.
         const QString sub =
             rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : fromLink.param(QStringLiteral("SubAbility"));
@@ -4764,6 +4764,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             if (tempChooser.active) {
                 next = rules::bindTempRememberedChooser(next, tempChooser.playerId, tempChooser.bare);
+            }
+            // t8-989: a link after a player loop whose passes cleared the memory that reads only the remembered
+            // players names nobody (Incendiary Command's trailing Draw), so it is left out of the plan; what follows
+            // it still runs.
+            if (rules::playerLoopClearsRemembered(fromLink, expandFace->svars) &&
+                rules::readsOnlyRememberedPlayers(next, expandFace->svars)) {
+                followSubAbility(next);
+                return;
             }
             expandLink(state, next, depth + 1);
         }

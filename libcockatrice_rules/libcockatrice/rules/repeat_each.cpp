@@ -54,6 +54,56 @@ bool trailingSubAbilityIsLoopBody(const ScriptAbility &link)
     return !trailing.isEmpty() && trailing == link.param(QStringLiteral("RepeatSubAbility")).trimmed();
 }
 
+bool playerLoopClearsRemembered(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    if (link.api != QLatin1String("RepeatEach") || !link.has(QStringLiteral("RepeatPlayers"))) {
+        return false;
+    }
+    bool cleared = false;
+    QSet<QString> seen;
+    for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+         !key.isEmpty() && !seen.contains(key);) {
+        seen.insert(key);
+        const ScriptAbility pass = ScriptAbility::parse(svars.value(key));
+        if (!pass.isValid()) {
+            return false;
+        }
+        if (pass.api == QLatin1String("Cleanup")) {
+            cleared = pass.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
+        } else {
+            cleared = false; // a link after the Cleanup may remember again
+        }
+        key = pass.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return cleared;
+}
+
+bool readsOnlyRememberedPlayers(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    if (link.api != QLatin1String("Draw") || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("Condition")) || link.has(QStringLiteral("ConditionCheckSVar")) ||
+        link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Player.IsRemembered")) {
+        return false;
+    }
+    bool readsAmount = false;
+    for (const auto &[key, value] : link.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Defined") || key == QLatin1String("SubAbility")) {
+            continue;
+        }
+        const QString text = value.trimmed();
+        if (key == QLatin1String("NumCards") && svars.contains(text)) {
+            const QString body = svars.value(text).trimmed();
+            if (body != QLatin1String("Remembered$Amount") && body != QLatin1String("Count$RememberedSize")) {
+                return false;
+            }
+            readsAmount = true;
+        } else if (text.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+    }
+    return readsAmount;
+}
+
 QString assignGroupPassLink(const ScriptAbility &choice)
 {
     if (choice.api != QLatin1String("RepeatEach") ||
