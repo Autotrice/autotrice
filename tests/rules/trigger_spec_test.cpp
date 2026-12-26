@@ -333,9 +333,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife.
-    // #2138 added Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared,
-    // ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #4136 added DamagePreventedOnce. #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep.
+    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
+    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -370,6 +370,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "Crewed",
                                                 "Cycled",
                                                 "DamageDone",
+                                                "DamagePreventedOnce",
                                                 "DayTimeChanges",
                                                 "Destroyed",
                                                 "Devoured",
@@ -475,6 +476,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "DamageDealtOnce",
                                                "DamageDone",
                                                "DamageDoneOnce",
+                                               "DamagePreventedOnce",
                                                "DayTimeChanges",
                                                "Destroyed",
                                                "Devoured",
