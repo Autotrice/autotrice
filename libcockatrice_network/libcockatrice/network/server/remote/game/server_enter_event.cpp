@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/replacement_order.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -3079,6 +3080,9 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
     const Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
         if (excludedFromBoard.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
+            continue;
+        }
+        if (!serverrules::canSacrifice(card, false, controller)) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
