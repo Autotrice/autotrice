@@ -8947,20 +8947,66 @@ const ResolveRecord &Server_Game::resolveRecordAt(int index) const
 void Server_Game::popResolveRecord()
 {
     if (!rules->resolveHistory.isEmpty()) {
-        // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
-        const ResolveRecord &last = rules->resolveHistory.last();
-        if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
-            auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
-            restored->keepAttackersOf(*rules->turnHistory);
-            rules->turnHistory = std::move(restored);
+        releaseEntry(takeResolveRecord());
+    }
+}
+
+ResolveRecord Server_Game::takeResolveRecord()
+{
+    // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
+    const ResolveRecord last = rules->resolveHistory.takeLast();
+    if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
+        auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+        restored->keepAttackersOf(*rules->turnHistory);
+        rules->turnHistory = std::move(restored);
+    }
+    if (last.kind != ResolveRecord::Snapshot) {
+        --rules->resolveDepth;
+    }
+    rules->enterPrompts.dropUndone(this);
+    return last;
+}
+
+void Server_Game::releaseTakenRecords(const QList<ResolveRecord> &taken)
+{
+    for (const ResolveRecord &entry : taken) {
+        releaseEntry(entry);
+    }
+}
+
+struct KeptUndoHistory
+{
+    QList<ResolveRecord> entries;
+    int resolveDepth = 0;
+    QList<Server_Game::ReturnedAs> returnedAs;
+    QStringList sentEffectLines;
+    /// The entries share these and an undo changes them in place, so what they held is kept too.
+    QList<QPair<std::shared_ptr<CombatAdvance>, CombatAdvance>> advances;
+};
+
+std::shared_ptr<const KeptUndoHistory> Server_Game::keepUndoHistory() const
+{
+    auto kept = std::make_shared<KeptUndoHistory>();
+    kept->entries = rules->resolveHistory;
+    kept->resolveDepth = rules->resolveDepth;
+    kept->returnedAs = returnedAs;
+    kept->sentEffectLines = rules->sentEffectLines;
+    for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+        if (entry.advance) {
+            kept->advances.append({entry.advance, *entry.advance});
         }
-        const bool isRecord = last.kind != ResolveRecord::Snapshot;
-        releaseEntry(last);
-        rules->resolveHistory.removeLast();
-        if (isRecord) {
-            --rules->resolveDepth;
-        }
-        rules->enterPrompts.dropUndone(this);
+    }
+    return kept;
+}
+
+void Server_Game::putBackUndoHistory(const KeptUndoHistory &kept)
+{
+    rules->resolveHistory = kept.entries;
+    rules->resolveDepth = kept.resolveDepth;
+    returnedAs = kept.returnedAs;
+    rules->sentEffectLines = kept.sentEffectLines;
+    for (const auto &[advance, held] : kept.advances) {
+        *advance = held;
     }
 }
 
