@@ -6550,7 +6550,8 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChangeZone") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
-        targeted == 0) {
+        targeted == 0 &&
+        !ability.has(QStringLiteral("ValidTgts"))) { // T8-908: the link's own target names the controller
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // Q2a: `DefinedPlayer$ Targeted / TargetedOwner` names the player an earlier link targeted (or the owner of its
@@ -7362,7 +7363,10 @@ void checkTrigger(const CardFace &face,
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
-    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers &&
+    const bool rememberedPlayerFilter = spec.player == TriggerSpec::PlayerFilter::Remembered ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
+                                        spec.player == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
+    if (spec.event == TriggerSpec::Event::Phase && rememberedPlayerFilter && !remembers &&
         trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("trigger:remembered"));
     }
@@ -8763,9 +8767,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
-        family == QLatin1String("Cipher") || family == QLatin1String("Epic") ||
-        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Cipher") || family == QLatin1String("Epic") || family == QLatin1String("Decayed") ||
+        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
         family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
@@ -9797,6 +9800,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
             // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Ripple")) {
+            // KW-RIPPLE: CardScript::parse expands `Ripple:<N>` (integer N >= 1) into a SpellCast trigger on the spell
+            // itself running `DB$ Ripple`, which the `T:` and effect checks judge. Any other shape stays manual.
+            entry.recognised = true;
+            bool ok = false;
+            const int amount = line.trimmed().mid(7).trimmed().toInt(&ok);
+            if (!line.trimmed().startsWith(QLatin1String("Ripple:")) || !ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Ripple.shape"));
+            }
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.

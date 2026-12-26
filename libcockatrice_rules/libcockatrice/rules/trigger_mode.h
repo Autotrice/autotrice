@@ -37,6 +37,8 @@ struct TriggerContext
     /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
     /// read only for an Effect's own trigger, which alone knows its remembered set.
     bool turnPlayerControlsRemembered = false;
+    /// As above, for `Player.controlsCreature.IsRemembered_GE1`: the remembered card is a creature on the battlefield.
+    bool turnPlayerControlsRememberedCreature = false;
     CardFacts facts;          ///< Entered / Dies / Attacks events: the card as the watcher sees it
     CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
     /// Crewed events: the creature that crewed the Vehicle, as the watcher sees it (ValidCrew$). The Vehicle is

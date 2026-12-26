@@ -29,6 +29,7 @@ struct PlayerFacts
     bool controlsEnchanted = false;      ///< `Player.EnchantedController`
     bool isRemembered = false;           ///< `Player.IsRemembered`
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+    bool controlsRememberedCreature = false; ///< `Player.controlsCreature.IsRemembered_GE1`
     bool isChosen = false;               ///< `Player.Chosen`: the player the watcher chose
     bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
 };
@@ -139,6 +140,8 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Player.controlsCard.IsRemembered") ||
                base == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::ControlsRememberedCard;
+    } else if (base == QLatin1String("Player.controlsCreature.IsRemembered_GE1")) {
+        out = TriggerSpec::PlayerFilter::ControlsRememberedCreature;
     } else {
         return false;
     }
@@ -176,6 +179,8 @@ playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &f
             return facts.isRemembered;
         case TriggerSpec::PlayerFilter::ControlsRememberedCard:
             return facts.controlsRememberedCard;
+        case TriggerSpec::PlayerFilter::ControlsRememberedCreature:
+            return facts.controlsRememberedCreature;
         case TriggerSpec::PlayerFilter::Chosen:
             return facts.isChosen;
         case TriggerSpec::PlayerFilter::CardOwner:

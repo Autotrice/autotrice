@@ -95,6 +95,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
+    add(effecthandlers::makeRippleHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());

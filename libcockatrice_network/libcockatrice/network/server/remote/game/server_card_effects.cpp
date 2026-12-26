@@ -2987,8 +2987,10 @@ public:
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {
-                const effectsupport::MoveVerdict verdict = moveVerdict(
-                    *library, livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                const effectsupport::MoveVerdict verdict =
+                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
+                                noticePlayerId); // the caster controls the spell or ability that discards
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (verdict.blocker || (verdict.redirector && !madness)) {
                     skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
@@ -2998,6 +3000,7 @@ public:
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
                 step.discarded = chosen;
+                step.causeControllerId = noticePlayerId; // the caster controls the spell or ability that discards
                 discards.append(step);
             }
         }
@@ -7153,8 +7156,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 Server_Player *responder = nullptr;
                 bool nobodyTargeted = false; // an "up to one target" with no target
                 // The searching link names its own player target (it is not in the chain yet).
+                // T8-908: a ChangeZone that targets the card whose controller decides names that target itself too.
+                const bool ownTargetController =
+                    link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ValidTgts")) &&
+                    link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController");
                 const QList<rules::ScriptAbility> targetLinks =
-                    targetSearchDecides ? QList<rules::ScriptAbility>{link} : chain;
+                    (targetSearchDecides || ownTargetController) ? QList<rules::ScriptAbility>{link} : chain;
                 for (const rules::ScriptAbility &prev : targetLinks) {
                     if (!prev.has(QStringLiteral("ValidTgts"))) {
                         continue;
@@ -7193,6 +7200,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         why = readLinkTargets(library, caster, card, sourcePermanent, prev, earlyArrows, earlyTargets,
                                               earlyDropped, otherZones, false);
                     }
+                    if (!why.isEmpty() && ownTargetController) {
+                        // CR 608.2b: the target is gone or no longer legal, so nobody is asked and the link does
+                        // nothing (the resolve's own target pass fizzles it), rather than halting for a manual fix.
+                        nobodyTargeted = true;
+                        why.clear();
+                        break;
+                    }
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
@@ -7205,6 +7219,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         }
                     }
                     nobodyTargeted = copyTargetCtrl && earlyMin == 0 && earlyArrows.isEmpty();
+                    if (ownTargetController && !responder) {
+                        nobodyTargeted = true; // every target was dropped as illegal: nothing to ask (CR 608.2b)
+                    }
                     break;
                 }
                 if (nobodyTargeted) {
@@ -16655,7 +16672,10 @@ QString runResolveSegment(SegmentContext &seg,
                     continue;
                 }
                 const effectsupport::MoveVerdict verdict = moveVerdict(
-                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                    step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
+                                                : effectsupport::DiscardCause::Unknown,
+                    false, {}, step.causeControllerId);
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (!verdict.blocker && verdict.redirector && !madness &&
                     verdict.zone == QLatin1String(ZoneNames::EXILE)) {
@@ -16934,8 +16954,8 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
     // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
     // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
-                             !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !adventureExile &&
+                             !omenToLibrary && !fizzled && !card->getFaceDown() &&
                              face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
         !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&

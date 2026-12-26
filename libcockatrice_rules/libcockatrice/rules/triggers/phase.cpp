@@ -268,6 +268,7 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isChosen = context.turnPlayerIsChosen;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
+    facts.controlsRememberedCreature = context.turnPlayerControlsRememberedCreature;
     facts.isCardOwner = context.turnPlayerIsCardOwner;
     return eventparams::playerAccepts(spec.player, spec.playerActive, facts, spec.playerNotRemembered);
 }

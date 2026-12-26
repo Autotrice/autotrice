@@ -151,7 +151,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Jump-start)", K::Read);
     add(R"(Freerunning)", K::Read);
     add(R"(Enlist)", K::Read);
-    add(R"(Conspire)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Conspire)", K::Read);
     add(R"(Champion)", K::Read);
     add(R"(All creatures able to block CARDNAME do so.)", K::Read);
     add(R"(Surge)", K::Read);
@@ -177,7 +177,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Offering)", K::Manual, R"(sacrifice the creature and work out the reduced cost)");
     add(R"(Demonstrate)", K::Manual, R"(make the copies / free casts)");
     add(R"(CARDNAME can't attack or block alone.)", K::Read);
-    add(R"(Ripple)", K::Manual, R"(make the copies / free casts)");
+    add(R"(Ripple)", K::Read);
     add(R"(Prevent all damage that would be dealt to CARDNAME.)", K::Read);
     add(R"(Paradigm)", K::Read);
     add(R"(Impending)", K::Read);

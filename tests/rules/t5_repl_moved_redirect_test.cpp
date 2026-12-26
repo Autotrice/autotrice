@@ -139,14 +139,56 @@ TEST(T5ReplMovedRedirect, ExiledWithCountersIsRead)
     EXPECT_EQ(s.moveBody.counterAmount, 3);
 }
 
-TEST(T5ReplMovedRedirect, DiscardedToBattlefieldStaysManual)
+TEST(T5ReplMovedRedirect, DiscardedToBattlefieldIsRead)
 {
-    // Dodecapod / Loxodon Smiter: the discard would put the card onto the battlefield (and with counters).
+    // Loxodon Smiter / Nullhide Ferox / Obstinate Baloth / Wilt-Leaf Liege: an opponent's effect discard puts the card
+    // onto the battlefield instead.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ActiveZones$ Hand | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Discard$ True | "
         "EffectOnly$ True | ReplaceWith$ SurpriseETB",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Hand | Destination$ Battlefield");
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
+    EXPECT_TRUE(s.redirect.enterBattlefield);
+    EXPECT_TRUE(s.redirect.activeInHand);
+    EXPECT_TRUE(s.redirect.opponentCauseOnly);
+    EXPECT_TRUE(s.redirect.counterType.isEmpty());
+    // Only a discard into the graveyard: a hand-to-exile move is untouched.
+    EXPECT_TRUE(s.matchesMove("Hand", "Graveyard"));
+    EXPECT_FALSE(s.matchesMove("Hand", "Exile"));
+    EXPECT_FALSE(s.matchesMove("Battlefield", "Graveyard"));
+}
+
+TEST(T5ReplMovedRedirect, DodecapodEntersWithTwoCounters)
+{
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | ActiveZones$ Hand | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Discard$ True | "
+        "EffectOnly$ True | ReplaceWith$ SurpriseETB",
+        "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Hand | Destination$ Battlefield | WithCountersType$ P1P1 | "
+        "WithCountersAmount$ 2");
+    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
+    EXPECT_EQ(s.redirect.counterType, "P1P1");
+    EXPECT_EQ(s.redirect.counterAmount, 2);
+}
+
+TEST(T5ReplMovedRedirect, DiscardedToBattlefieldStaysManualOutsideTheOwnHandLine)
+{
+    // Any cause, a cost discard, or a global line: not the card's own opponent-caused effect discard.
+    const QString body = "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Hand | Destination$ Battlefield";
+    EXPECT_EQ(parseLine("Event$ Moved | ActiveZones$ Hand | ValidCard$ Card.Self | Discard$ True | EffectOnly$ True | "
+                        "ReplaceWith$ X",
+                        body)
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseLine("Event$ Moved | ActiveZones$ Hand | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | "
+                        "ReplaceWith$ X | Destination$ Graveyard",
+                        body)
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseLine("Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.Self | ValidCause$ "
+                        "SpellAbility.OppCtrl | Discard$ True | EffectOnly$ True | ReplaceWith$ X",
+                        body)
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(T5ReplMovedRedirect, GraveyardToLibraryReadsTheEnchantedOwnersCards)

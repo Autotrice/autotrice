@@ -188,8 +188,34 @@ public:
             }
         }
         const bool nonland = nonlandCount > 0;
+        // A discard-to-battlefield replacement (Dodecapod) the server can't apply leaves the discard to the player.
+        for (const Server_Card *c : pickedCards) {
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(*library, serverrules::livePlayers(controller->getGame()), c, controller,
+                                           controller, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                                           effectsupport::DiscardCause::Effect, false, {}, controller->getPlayerId());
+            if (verdict.blocker) {
+                gaplog::recordGap(
+                    controller->getGame(), QStringLiteral("partial:step-skipped"),
+                    subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),
+                    QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
+                Event_GameLogNotice blockedNotice;
+                blockedNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                blockedNotice.set_card_name(subject ? subject->getName().toStdString()
+                                                    : std::string(tokens > 0 ? "Recruit" : "Connive"));
+                blockedNotice.set_value(1);
+                blockedNotice.set_reason(
+                    QStringLiteral("a replacement effect changes where %1 would go when discarded, so the discard and "
+                                   "the counter are left to you; do them by hand")
+                        .arg(c->getName())
+                        .toStdString());
+                ges.enqueueGameEvent(blockedNotice, controller->getPlayerId());
+                return;
+            }
+        }
         resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
         discarding.discarded = pickedCards;
+        discarding.causeControllerId = controller->getPlayerId();
         QVariantList
             fromIds; // the ids the cards had in hand: an earlier step's undo (a Dig body's) is checked against them
         for (const Server_Card *c : pickedCards) {
@@ -464,8 +490,8 @@ public:
         }
         if (hand->getCards().isEmpty()) {
             // Nothing to discard, but the creature still connived (CR 701.50a): announce it.
-            out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0,
-                                                               0));
+            out.effects.append(
+                std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0, 0));
             chainNext();
             return {};
         }

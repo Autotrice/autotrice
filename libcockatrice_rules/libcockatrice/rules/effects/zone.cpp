@@ -2678,13 +2678,24 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // B2: `DefinedPlayer$ You` / `Chooser$ You` on a targeted card move restate who picks the targets: the caster does.
     const bool youOnly = !targetsPlayersOnly(ability);
     const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    // T8-908: `DefinedPlayer$ TargetedController | Chooser$ TargetedController | Optional$ True` to exile (Brazen
+    // Bluff, Livio): the targeted card's controller is asked, at resolve time, whether to exile it. One target only;
+    // the server asks that card's controller instead of the caster (planCards).
+    const bool controllerMay =
+        ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        definedPlayer == QLatin1String("TargetedController") &&
+        ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController") &&
+        ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+        ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+        !ability.has(QStringLiteral("TargetMax")) && !ability.has(QStringLiteral("TargetMin")) &&
+        !ability.has(QStringLiteral("GainControl"));
     if (ability.has(QStringLiteral("DefinedPlayer")) &&
         (definedPlayer == QLatin1String("True") ||
          definedPlayer != ability.param(QStringLiteral("GainControl")).trimmed()) &&
-        !(youOnly && definedPlayer == QLatin1String("You"))) {
+        !(youOnly && definedPlayer == QLatin1String("You")) && !controllerMay) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
-    if (ability.has(QStringLiteral("Chooser")) &&
+    if (ability.has(QStringLiteral("Chooser")) && !controllerMay &&
         !(youOnly && ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
@@ -2862,6 +2873,18 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         ScriptAbility stripped = ability;
         stripped.params.removeIf(
             [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ChangeNum"); });
+        return checkChangeZone(stripped, playerChosen, svars);
+    }
+    // T8-907: a `Defined$` card move whose `ValidTgts$` names only a player that the unless-cost reads
+    // (`UnlessPayer$ Targeted`, Athreos, God of Passage; the unless keys are read before this check) moves its Defined$
+    // card; the player is no card or zone pick. The shapes judge it as the untargeted Defined$ move (where
+    // `DefinedPlayer$ You` restates the caster); the server's planMove reads the same split
+    // (definedBesidePlayerTarget).
+    if (definedBesidePlayerTarget(ability)) {
+        ScriptAbility stripped = ability;
+        stripped.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("IsCurse");
+        });
         return checkChangeZone(stripped, playerChosen, svars);
     }
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);

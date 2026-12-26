@@ -2644,7 +2644,14 @@ public:
                                 spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
                                 spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
-        const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
+        // T8-908: `Chooser$ TargetedController` is read the same way: the targeted card's controller answers the "may"
+        // before the plan (server_card_effects.cpp), so the move itself needs no chooser.
+        const bool targetedYou =
+            ctx.targeted && !playerPick &&
+            (spec.chooser == QLatin1String("You") ||
+             (spec.chooser == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")));
         // J4b: "target player searches ... library" read by `You` (the caster), an opponent of the caster or the
         // target: planLibrarySearch.
         const bool targetedSearch =
@@ -2735,8 +2742,14 @@ public:
             (destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::EXILE));
         // "When this dies, return it": Defined$ names the card that set the trigger off, in a graveyard.
         const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(spec.defined).kind;
+        // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
+        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
+        const bool auxiliaryPlayerTarget =
+            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
+            std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
+                        [](const EffectTarget &each) { return each.player && !each.card; });
         const bool triggeredGrave =
-            !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+            (!ctx.targeted || auxiliaryPlayerTarget) && origin == QLatin1String(ZoneNames::GRAVE) &&
             (definedKind == rules::DefinedSpec::Triggered || definedKind == rules::DefinedSpec::TriggeredNew);
         // Q6b: the card returns transformed from a graveyard: the trigger's card, or the card itself
         // (`Defined$ Self`, a saga or a creature whose dies-trigger returns it: Skin Invasion, Journey to Eternity),
@@ -3021,12 +3034,6 @@ public:
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
         // this link, then move exactly like targeted ones.
         QList<EffectTarget> named;
-        // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
-        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
-        const bool auxiliaryPlayerTarget =
-            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
-            std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
-                        [](const EffectTarget &each) { return each.player && !each.card; });
         const bool useDefined = (!ctx.targeted || auxiliaryPlayerTarget) && !spec.defined.isEmpty();
         if (useDefined) {
             const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);
@@ -3509,7 +3516,11 @@ public:
             const QString optional = link.param(QStringLiteral("Optional")).trimmed();
             const bool allCards = std::all_of(targets.cbegin(), targets.cend(),
                                               [](const EffectTarget &each) { return each.card != nullptr; });
-            if (!targets.isEmpty() && allCards && ctx.caster &&
+            // T8-908: with `Chooser$ TargetedController` the targeted card's controller was asked before the plan
+            // (server_card_effects.cpp); the caster has no "may" of their own.
+            const bool controllerAnswered =
+                link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController");
+            if (!targets.isEmpty() && allCards && ctx.caster && !controllerAnswered &&
                 (optional == QLatin1String("True") || optional == QLatin1String("You"))) {
                 PromptSpec may;
                 may.kind = PromptSpec::Confirm;
@@ -6521,9 +6532,8 @@ static bool exilesUnrecorded(const rules::CardFace *face)
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
 }
 
-QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx,
-                                              QSet<const Server_Card *> &out,
-                                              bool noneIsFine)
+QString
+effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;

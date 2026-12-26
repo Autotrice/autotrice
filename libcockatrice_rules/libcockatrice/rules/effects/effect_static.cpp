@@ -2338,7 +2338,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     // A Phase trigger reads a remembered player; every other mode reads a remembered card. An
                     // imprinted set is always cards (ImprintCards$ keeps no player), so a mode that names only
                     // `IsImprinted` reads what the link keeps; only a `IsRemembered` read needs remembered cards.
-                    const bool readsPlayer = trigger.api == QLatin1String("Phase");
+                    // A Phase trigger on the player who controls a remembered card reads the cards the link keeps.
+                    const TriggerSpec::PlayerFilter phaseWho = TriggerSpec::parse(trigger).player;
+                    const bool readsCards = phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
+                                            phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
+                    const bool readsPlayer = trigger.api == QLatin1String("Phase") && !readsCards;
                     const bool keepsWhatItReads =
                         readsPlayer ? spec.remembersPlayer : (!mentionsRemembered || spec.remembersCards);
                     refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
