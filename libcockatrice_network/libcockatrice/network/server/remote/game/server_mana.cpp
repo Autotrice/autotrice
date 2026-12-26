@@ -4423,6 +4423,9 @@ struct CastFacts
     bool kicksKnown = false;
     int kicks = 0;
     bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
+    /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then
+    /// known).
+    bool equipAbility = false;
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -4605,14 +4608,38 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (forAbility && !mod.validSpell.isEmpty()) {
-        // `ValidSpell$ Activated.Equip`: which ability it names is not read here. A static whose `ValidCard$` rules
-        // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
+        // `ValidSpell$ Activated.Equip`: a static whose `ValidCard$` rules this ability's card out (`Card.Self` on
+        // another permanent) prices nothing. Otherwise the filter is judged when the priced ability's kind is known
+        // and the filter names only the kind read here (Equip); any other form vetoes automatic pricing.
         const rules::CardFacts abilityCard =
             serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
-        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
-            veto();
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) == rules::Match::No) {
+            if (!mod.validCard.isSupported()) {
+                veto();
+            }
+            return;
         }
-        return;
+        const QSet<QString> kinds = mod.validSpellSelector.namedActivatedKinds();
+        const bool readable = castFacts.known && mod.validSpellSelector.isSupported() &&
+                              mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
+                              !mod.validSpellSelector.namesSpecialAction() &&
+                              std::all_of(kinds.cbegin(), kinds.cend(),
+                                          [](const QString &kind) { return kind == QLatin1String("Equip"); });
+        if (!readable) {
+            veto();
+            return;
+        }
+        rules::SpellAbilityFacts saFacts;
+        saFacts.isActivatedAbility = true;
+        saFacts.isEquipAbility = castFacts.equipAbility;
+        const rules::Match held = mod.validSpellSelector.matches(saFacts);
+        if (held == rules::Match::No) {
+            return;
+        }
+        if (held == rules::Match::Unknown) {
+            veto();
+            return;
+        }
     }
     if (!mod.affectedZone.isEmpty()) {
         // Compare with the zone the priced spell or ability's card is actually in: an ability can be activated
@@ -6030,7 +6057,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     spellAbility = offered;
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
-                    changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability);
+                    // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
+                    rules::ScriptAbility keywordAbility;
+                    rules::AttachSpec::Equip equipKeyword;
+                    castFacts.equipAbility =
+                        index != rules::kGrantedAbilityOffer && index >= spellFace->abilities.size() &&
+                        rules::AttachSpec::activatedAbility(*spellFace, index, keywordAbility, &equipKeyword) &&
+                        !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+                    changes =
+                        costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability, castFacts);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
                     // now).
                     if (offered.has(QStringLiteral("ReduceCost"))) {
