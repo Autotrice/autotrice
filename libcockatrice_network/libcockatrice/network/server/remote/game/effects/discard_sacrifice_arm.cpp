@@ -346,6 +346,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         }
         QList<int> shownIds;         // empty: the whole hand
         QList<Server_Card *> chosen; // every part's pick; a sacrifice leaves in one step
+        bool optedIn = false;        // an Optional$ hand discard the player said yes to (even with an empty hand)
         bool asked = false;
         bool nothingToShow = false;
         for (const QString &part : validParts) {
@@ -588,6 +589,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 }
                 if (answer.value(0) != QLatin1String("yes")) {
                     picked.clear();
+                } else {
+                    optedIn = true;
                 }
             } else if (wholeHand || unlessTaken) {
                 // nothing more to pick
@@ -687,11 +690,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         // are held by pointer and read at plan time, before the discard step runs, so the facts they give a later
         // count are the ones they had in the hand.
         // W23-6: RememberDiscardingPlayers$ remembers each player who really discards at least one card (a player
-        // with an empty hand discards nothing and is not remembered), for a later `Draw | Defined$ Remembered`.
+        // with an empty hand is not remembered unless they chose to discard: Optional$ yes, CR 701.9), for a later `Draw | Defined$ Remembered`.
         // Planning-time only, so there is nothing to undo beyond the discard steps themselves.
         if (discard && link.param(QStringLiteral("RememberDiscardingPlayers")).trimmed() == QLatin1String("True")) {
             remembered.playersProduced = true;
-            if (!chosen.isEmpty() && !remembered.players.contains(p)) {
+            if ((!chosen.isEmpty() || optedIn) && !remembered.players.contains(p)) {
                 remembered.players.append(p);
             }
         }

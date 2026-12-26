@@ -461,6 +461,33 @@ TEST_F(DiscardAnyNumberTest, EachPlayerMayDiscardTheirHandEveryoneNoDoesNothing)
     }
 }
 
+TEST_F(DiscardAnyNumberTest, EachPlayerMayDiscardTheirHandEmptyHandedYesStillDraws)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Wheel", ZoneNames::STACK);
+    // players[1] holds nothing: saying yes still makes them a discarding player (CR 701.9), so they draw.
+    while (handSize(players[1]) > 0) {
+        CardToMove move;
+        move.set_card_id(zone(players[1], ZoneNames::HAND)->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::HAND), {&move},
+                                       zone(players[1], ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(handSize(players[1]), 0);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk); // the caster: no
+    ASSERT_EQ(answer({0}), Response::RespOk); // the empty-handed player: yes
+    ASSERT_EQ(answer({1}), Response::RespOk); // the last player: no
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[1]), 2);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), 0);
+}
+
 TEST_F(DiscardAnyNumberTest, ThePlayerPicksSomeOfTheMatchingCards)
 {
     startGame();
