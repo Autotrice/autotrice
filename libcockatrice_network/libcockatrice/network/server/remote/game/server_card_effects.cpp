@@ -2138,7 +2138,19 @@ bool picksStackObjectWithTargets(const rules::ScriptAbility &link)
     options.minTargets = true;
     const rules::StackTargetKinds kinds =
         rules::StackTargetKinds::parse(link.param(QStringLiteral("TargetType")).trimmed(), options);
-    return kinds.isSupported() && !kinds.terms.isEmpty();
+    if (!kinds.isSupported() || kinds.terms.isEmpty()) {
+        return false;
+    }
+    // Only the plain shape script_support reads: a bare `SpellAbility.numTargets GE1` (a `TargetType$ Spell` pick
+    // stays on the ordinary card legality).
+    for (const rules::StackTargetKinds::Term &term : kinds.terms) {
+        if (term.kind != rules::StackTargetKinds::Kind::Any || term.ctrl != rules::StackTargetKinds::Ctrl::Any ||
+            term.hasSelector || term.singleTarget || term.minTargets != 1 ||
+            term.targeting != rules::StackTargetKinds::Targeting::None) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// The legality of @p card as the stack object a link with `TargetType$ SpellAbility.numTargets GE1` picks: a spell or
@@ -2244,16 +2256,15 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality = link.api == QLatin1String("Counter")
-                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
-                                                        reasonOut, xValue, &counterKinds)
-                              : picksStackObjectWithTargets(link)
-                                  ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source,
-                                                                   otherZones, controller, reasonOut, xValue)
-                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
-                                                       source, otherZones, spell, xValue,
-                                                       link.api == QLatin1String("CopySpellAbility") ||
-                                                           link.api == QLatin1String("ChangeTargets"));
+    const Legality legality =
+        link.api == QLatin1String("Counter") ? stackTargetLegality(library, caster, spec, valid, card, spell,
+                                                                   controller, reasonOut, xValue, &counterKinds)
+        : picksStackObjectWithTargets(link)
+            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones, controller,
+                                             reasonOut, xValue)
+            : cardTargetLegality(
+                  library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell, xValue,
+                  link.api == QLatin1String("CopySpellAbility") || link.api == QLatin1String("ChangeTargets"));
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -2678,7 +2689,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality =
-                    picksStackObjectWithTargets(link)
+                    zoneName == QLatin1String(ZoneNames::STACK) && picksStackObjectWithTargets(link)
                         ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones,
                                                          controller, ignored, xValue)
                         : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source,
@@ -18446,12 +18457,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                              : player->getZones().value(zoneName);
                 for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                     Server_Player *controller = nullptr;
-                    Legality legality = picksStackObjectWithTargets(link)
-                                            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell,
-                                                                             nullptr, otherZones, controller, ignored,
-                                                                             targetX)
-                                            : cardTargetLegality(library, caster, spec, valid, card, controller,
-                                                                 ignored, nullptr, otherZones, spell, targetX);
+                    Legality legality =
+                        zoneName == QLatin1String(ZoneNames::STACK) && picksStackObjectWithTargets(link)
+                            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, nullptr,
+                                                             otherZones, controller, ignored, targetX)
+                            : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr,
+                                                 otherZones, spell, targetX);
                     // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
