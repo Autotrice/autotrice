@@ -140,4 +140,3 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
                                                                "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"));
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
-
