@@ -66,7 +66,7 @@ QList<KeywordAutomation> buildTable()
         K::Read);
     add(R"(Plot)", K::Read);
     add(R"(MayEffectFromOpeningHand)", K::Partly,
-        R"(only the begin-the-game-on-the-battlefield form (Leylines) runs; reveal it for an effect at the first upkeep (Chancellors) stays manual)");
+        R"(only the begin-the-game-on-the-battlefield forms run (Leylines, and Gemstone Caverns' not-the-starting-player counter-and-exile form); reveal it for an effect at the first upkeep (Chancellors) stays manual)");
     add(R"(Disturb)", K::Read);
     add(R"(Splice)", K::Read);
     add(R"(Horsemanship)", K::Read);
