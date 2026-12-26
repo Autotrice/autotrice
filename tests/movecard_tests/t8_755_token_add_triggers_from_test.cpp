@@ -119,7 +119,8 @@ const char *kHand = "Hand of Vecna";
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {kBook, kEye, kHand, "Chatterfang, Squirrel General", "Peregrin Took", "Divine Visitation"}) {
+    for (const char *name :
+         {kBook, kEye, kHand, "Chatterfang, Squirrel General", "Peregrin Took", "Divine Visitation"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -162,7 +163,8 @@ protected:
         server.library.addScript("chatterfang", forgeFile(QStringLiteral("c/chatterfang_squirrel_general.txt")));
         server.library.addScript("peregrin", forgeFile(QStringLiteral("p/peregrin_took.txt")));
         server.library.addScript("visitation", forgeFile(QStringLiteral("d/divine_visitation.txt")));
-        server.library.addTokenScript("g_1_1_squirrel", forgeFile(QStringLiteral("../tokenscripts/g_1_1_squirrel.txt")));
+        server.library.addTokenScript("g_1_1_squirrel",
+                                      forgeFile(QStringLiteral("../tokenscripts/g_1_1_squirrel.txt")));
         server.library.addTokenScript("c_a_food_sac", forgeFile(QStringLiteral("../tokenscripts/c_a_food_sac.txt")));
         server.library.addTokenScript("w_4_4_angel_flying_vigilance",
                                       forgeFile(QStringLiteral("../tokenscripts/w_4_4_angel_flying_vigilance.txt")));

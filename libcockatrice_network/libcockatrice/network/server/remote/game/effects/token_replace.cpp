@@ -10,8 +10,8 @@
 #include "../server_rules_support.h"
 #include "replacement_order.h"
 
-#include <QSet>
 #include <QMap>
+#include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
