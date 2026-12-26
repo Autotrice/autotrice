@@ -6201,10 +6201,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
                 // sent explicitly is only checked against it, so casting it another way still works.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-                    rules::AltCastSpec alt =
-                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
+                    // Yixlid Jailer: the card had no abilities in the graveyard, so its printed Flashback, Escape,
+                    // Jump-start and Retrace are gone (grants are judged by grantedGraveyardKeywordsOf).
+                    const bool printedLostInGrave =
+                        game->getAutomateCardEffects() &&
+                        abilityLossInGraveyardOf(game, *library, spell).kind == AbilityLossKind::Lost;
+                    const auto printedAlt = [&](rules::AltCastSpec::Kind kind) {
+                        return printedLostInGrave ? rules::AltCastSpec{}
+                                                  : rules::AltCastSpec::firstSupported(*spellFace, kind);
+                    };
+                    rules::AltCastSpec alt = printedAlt(rules::AltCastSpec::Flashback);
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
+                        alt = printedAlt(rules::AltCastSpec::Escape);
                     }
                     // GRAVEYARD-KEYWORDS: an Escape a battlefield static gives the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -6213,7 +6221,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     // KW-JUMPSTART / KW-RETRACE (CR 702.133, CR 702.81): cast from the graveyard for the card's own
                     // cost plus one discard.
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::JumpStart);
+                        alt = printedAlt(rules::AltCastSpec::JumpStart);
                     }
                     // GRAVEYARD-KEYWORDS: a Jump-start a Pump granted the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -6226,7 +6234,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
+                        alt = printedAlt(rules::AltCastSpec::Retrace);
                     }
                     // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
