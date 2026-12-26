@@ -136,8 +136,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             !affectedOk) {
             reasons.append(QStringLiteral("static-param:Continuous.ControlOpponentsSearchingLibrary"));
         }
-        static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected",
-                                            "ControlOpponentsSearchingLibrary", "EffectZone"};
+        static const QSet<QString> plain = {
+            "Mode", "Description", "Secondary", "Affected", "ControlOpponentsSearchingLibrary", "EffectZone"};
         for (const auto &[key, value] : ability.params) {
             Q_UNUSED(value);
             if (!plain.contains(key) && !isIgnoredParam(key)) {

@@ -1206,8 +1206,8 @@ TEST(SearchControlSupport, StaticIsReadAndOnlyTheReplacementRemains)
 {
     const auto reasonsOf = [](const QString &params) {
         const rules::FaceSupport support = rules::checkSupport(
-            rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Human\nPT:1/1\nS:") + params +
-                                     QLatin1Char('\n'))
+            rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Human\nPT:1/1\nS:") +
+                                     params + QLatin1Char('\n'))
                 .faces[0]);
         return support.vetoReasons.join(QLatin1Char(','));
     };

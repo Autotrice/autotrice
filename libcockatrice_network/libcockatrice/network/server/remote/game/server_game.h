@@ -1183,7 +1183,8 @@ public:
     /// CR 722: the player controlling @p playerId's turn right now, or -1.
     int turnControllerOf(int playerId) const;
     /// CR 722.2 / 701.19: the player who makes @p searcher's choices while @p searcher searches their own library
-    /// (Opposition Agent: the controller of the latest-timestamp battlefield static that affects @p searcher), else null.
+    /// (Opposition Agent: the controller of the latest-timestamp battlefield static that affects @p searcher), else
+    /// null.
     Server_Player *searchControllerOf(const Server_Player *searcher) const;
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
