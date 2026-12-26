@@ -12,6 +12,7 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
@@ -62,21 +63,28 @@ bool changeCounter(Server_AbstractPlayer *controller,
                    const QString &type,
                    int delta,
                    GameEventStorage &ges,
-                   QList<ResolveUndoStep> &undoSteps)
+                   QList<ResolveUndoStep> &undoSteps,
+                   const QString &zoneName = QString(ZoneNames::TABLE))
 {
-    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *table = controller->getZones().value(zoneName);
     if (!table || table->getCard(card->getId()) != card) {
         return false;
     }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
-    Command_SetCardCounter cmd;
-    cmd.set_zone(ZoneNames::TABLE);
-    cmd.set_card_id(card->getId());
-    cmd.set_counter_type(type.toStdString());
-    cmd.set_counter_value(qMax(0, before + delta));
-    ResponseContainer rc(0);
-    controller->cmdSetCardCounter(cmd, rc, ges);
+    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+        // A card in exile has no coordinates, so no client command: set the counter directly.
+        (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type,
+                                             qMax(0, before + delta));
+    } else {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(zoneName.toStdString());
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type(type.toStdString());
+        cmd.set_counter_value(qMax(0, before + delta));
+        ResponseContainer rc(0);
+        controller->cmdSetCardCounter(cmd, rc, ges);
+    }
     const int change = card->getCounter(counterId) - before;
     if (change != 0) {
         ResolveUndoStep undoStep;
@@ -86,6 +94,9 @@ bool changeCounter(Server_AbstractPlayer *controller,
         undoStep.counterId = counterId;
         undoStep.counterType = Server_Card::normalizeCounterType(type);
         undoStep.delta = change;
+        if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+            undoStep.counterZone = zoneName; // a card outside the battlefield (exile): undo finds it there
+        }
         undoSteps.append(undoStep);
     }
     return true;
@@ -102,9 +113,10 @@ public:
                       QMap<QString, int> _kinds,
                       QMap<QString, int> _landing = {},
                       bool _takeAll = false,
-                      bool _takeEveryKind = false)
+                      bool _takeEveryKind = false,
+                      QString _fromZone = QString(ZoneNames::TABLE))
         : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds)),
-          landing(std::move(_landing)), takeAll(_takeAll), takeEveryKind(_takeEveryKind)
+          landing(std::move(_landing)), takeAll(_takeAll), takeEveryKind(_takeEveryKind), fromZone(std::move(_fromZone))
     {
     }
 
@@ -117,7 +129,7 @@ public:
             for (auto it = types.cbegin(); it != types.cend(); ++it) {
                 const int now = from->getCounter(it.key());
                 if (now > 0) {
-                    changeCounter(fromController, from, it.value(), -now, ges, undoSteps);
+                    changeCounter(fromController, from, it.value(), -now, ges, undoSteps, fromZone);
                 }
             }
             return;
@@ -127,11 +139,11 @@ public:
                 // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
                 const int now = from->getCounter(from->counterIdForType(it.key()));
                 if (now > 0) {
-                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps);
+                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps, fromZone);
                 }
                 continue;
             }
-            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps)) {
+            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps, fromZone)) {
                 return;
             }
             if (to) {
@@ -150,6 +162,7 @@ private:
     QMap<QString, int> landing; ///< kind to the number put on the receiver (default: the number taken off)
     bool takeAll;               ///< take every counter of each kind that is there when the step runs
     bool takeEveryKind;         ///< take every kind there is when the step runs (CounterType$ All)
+    QString fromZone;           ///< the zone `from` is in (the battlefield, or exile for `ChoiceZone$ Exile`)
 };
 
 struct Permanent
@@ -415,16 +428,22 @@ public:
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        if (link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() !=
-            QLatin1String("Battlefield")) {
-            return QStringLiteral("counters are only picked on the battlefield; do it by hand");
+        // CHOICE-ZONE-EXILE: `ChoiceZone$ Exile` picks among the exiled cards (a fixed kind and a fixed number).
+        const QString choiceZone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
+        const bool inExile = choiceZone == QLatin1String("Exile");
+        if (choiceZone != QLatin1String("Battlefield") && !inExile) {
+            return QStringLiteral("counters are only picked on the battlefield or in exile; do it by hand");
         }
+        const QString poolZone = inExile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
         const QString type = link.param(QStringLiteral("CounterType")).trimmed();
         const QString kind = Server_Card::normalizeCounterType(type);
         if (kind.isEmpty() || type == QLatin1String("All") || type == QLatin1String("EachNotOn")) {
             return QStringLiteral("this removal needs one kind of counter; do it by hand");
         }
         const bool anyKind = type == QLatin1String("Any");
+        if (inExile && (anyKind || link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any"))) {
+            return QStringLiteral("counters in exile are only taken in a fixed kind and number; do it by hand");
+        }
         const bool rememberAmount = link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True") ||
                                     link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
         const auto markProduced = [&](int taken = 0) {
@@ -445,18 +464,32 @@ public:
                             : QStringLiteral("Choose permanents to remove %1 counters from").arg(kind);
         QMap<QString, Permanent> byKey;
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = p->getZones().value(poolZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                if (ctx.isLeaving && ctx.isLeaving(permanent)) {
+                if (!inExile && ctx.isLeaving && ctx.isLeaving(permanent)) {
                     continue;
                 }
                 if (anyKind ? namedCounters(permanent).isEmpty()
                             : permanent->getCounter(permanent->counterIdForType(kind)) <= 0) {
                     continue; // nothing to take
                 }
-                const rules::Match m = selector.matches(serverrules::factsOf(
+                rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                if (inExile) {
+                    facts.offBattlefield = true; // `Permanent` must not match an exiled card
+                    facts.ownerKnown = true;     // an exile zone holds its owner's cards
+                }
+                // `OwnedBy TriggeredTarget`: the player a DamageDone trigger's damage went to.
+                if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    const auto &event = ctx.spell->getOfferedEvent();
+                    if (event.damagedPlayer >= 0) {
+                        facts.triggeredTargetKnown = true;
+                        facts.controlledByTriggeredTarget = p->getPlayerId() == event.damagedPlayer;
+                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                    }
+                }
+                const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(permanent), valid);
@@ -468,7 +501,7 @@ public:
                 o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
                 o.label = nameOf(permanent);
                 o.playerId = p->getPlayerId();
-                o.zoneName = ZoneNames::TABLE;
+                o.zoneName = poolZone;
                 o.cardId = permanent->getId();
                 pick.options.append(o);
                 byKey.insert(o.key, {permanent, p});
@@ -677,7 +710,8 @@ public:
                 continue;
             }
             out.effects.append(std::make_shared<CounterPickEffect>(subject.controller, subject.card, nullptr, nullptr,
-                                                                   QMap<QString, int>{{kind, take}}));
+                                                                   QMap<QString, int>{{kind, take}},
+                                                                   QMap<QString, int>{}, false, false, poolZone));
             total += take;
         }
         markProduced(total);

@@ -51,7 +51,7 @@ TEST(ChoicesPickParamsT6, RemoveCounterPicksPermanents)
 TEST(ChoicesPickParamsT6, RemoveCounterPickShapesThatStayManual)
 {
     // The pool is the battlefield: another zone is not read.
-    EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Card.YouOwn | ChoiceZone$ Exile | CounterType$ P1P1 | "
+    EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Card.YouOwn | ChoiceZone$ Graveyard | CounterType$ P1P1 | "
                            "CounterNum$ 1")
                     .contains(QStringLiteral("param:RemoveCounter.ChoiceZone")));
     // Any kind is read (the kind is picked from what the permanent holds); a kind list is not one kind.
