@@ -928,6 +928,44 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 auras.append({player, card});
             }
+            // CR 704.5n: Equipment attached to a non-creature, or a Fortification attached to a non-land, becomes
+            // unattached and stays on the battlefield. Skipped while a static may still change types.
+            if (!anyStatic(serverrules::livePlayers(game), library, {}, true)) {
+                for (Server_Player *owner : serverrules::livePlayers(game)) {
+                    Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                        const Server_Card *host = card->getParentCard();
+                        if (!host || card->getFaceDown() || !serverrules::exists(card) || !serverrules::exists(host) ||
+                            card->isBestowed()) {
+                            continue;
+                        }
+                        const rules::CardFacts own =
+                            serverrules::factsOf(library, card, true, false, false, nullptr, false);
+                        const rules::CardFacts hostFacts =
+                            serverrules::factsOf(library, host, true, false, false, nullptr, false);
+                        const bool badEquipment = own.types.contains(QStringLiteral("Equipment")) &&
+                                                  !hostFacts.types.contains(QStringLiteral("Creature"));
+                        const bool badFortification = own.types.contains(QStringLiteral("Fortification")) &&
+                                                      !hostFacts.types.contains(QStringLiteral("Land"));
+                        if (!badEquipment && !badFortification) {
+                            continue;
+                        }
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::Handler;
+                        step.handler = QStringLiteral("Attach");
+                        step.playerId = owner->getPlayerId();
+                        step.cardId = card->getId();
+                        step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                        step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
+                        step.data.insert(QStringLiteral("beforeCard"), host->getId());
+                        owner->unattachCard(ges, card);
+                        record.steps.append(step);
+                        movedAny = true;
+                        needFinalFindings = true;
+                        unbestowController = owner->getPlayerId();
+                    }
+                }
+            }
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);

@@ -2023,17 +2023,41 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
+        // t8-1010 (CR 615): a prevention shield on the player stops the damage first, as in the resolver; the
+        // steps it records are held in the rider record so undo gives the shield back.
+        int dealt = checked.record.selfDamage;
         {
+            ResolveRecord shieldRecord;
+            // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
+            const bool unpreventable = effectsupport::damageCantBePrevented(game, library, source,
+                                                                            player->getPlayerId(), false, nullptr);
+            const int prevented =
+                unpreventable ? 0
+                              : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord, ges,
+                                                                 player->getPlayerId(), source, &library);
+            if (!shieldRecord.steps.isEmpty()) {
+                if (!checked.record.riderRecord) {
+                    checked.record.riderRecord = std::make_shared<ResolveRecord>();
+                    checked.record.riderRecord->noSpell = true;
+                    checked.record.riderRecord->casterPlayerId = player->getPlayerId();
+                }
+                for (const ResolveUndoStep &step : shieldRecord.steps) {
+                    checked.record.riderRecord->steps.append(step);
+                }
+            }
+            dealt = qMax(0, dealt - prevented);
+        }
+        if (dealt > 0) {
             // ValidCause$: damage has no cause (CR 119.3a), whatever effect may be running around this tap.
             const Server_Game::LifeLossCauseScope noCause(game, -1);
-            mutators::changeLife(player, ges, -checked.record.selfDamage, nullptr, true);
+            mutators::changeLife(player, ges, -dealt, nullptr, true);
         }
-        if (source) {
-            checked.record.offeredTokens += effectsupport::offerDamage(
-                game,
-                {effectsupport::damageEvent(library, source, player->getPlayerId(), player, nullptr, false, false,
-                                            checked.record.selfDamage)},
-                ges);
+        if (source && dealt > 0) {
+            checked.record.offeredTokens +=
+                effectsupport::offerDamage(game,
+                                           {effectsupport::damageEvent(library, source, player->getPlayerId(), player,
+                                                                       nullptr, false, false, dealt)},
+                                           ges);
         }
     }
     // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
@@ -9154,6 +9178,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.lifePaid += tap.record.lifePaid;
         selfDamageApplied += tap.record.selfDamage;
         record.offeredTokens += tap.record.offeredTokens;
+        if (tap.record.riderRecord) {
+            // t8-1010: a painland's spent prevention shield is undone with the payment.
+            if (!record.riderRecord) {
+                record.riderRecord = std::make_shared<ResolveRecord>();
+                record.riderRecord->noSpell = true;
+                record.riderRecord->casterPlayerId = player->getPlayerId();
+            }
+            for (const ResolveUndoStep &step : tap.record.riderRecord->steps) {
+                record.riderRecord->steps.append(step);
+            }
+        }
         for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
             record.counterDeltas[it.key()] += it.value();
         }
