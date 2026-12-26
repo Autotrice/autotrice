@@ -281,3 +281,8 @@ target_precompile_headers(
 )
 
 target_precompile_headers(libcockatrice_network_server_remote REUSE_FROM cockatrice_pch_server_remote)
+
+# server_card_effects.cpp outgrew MSVC's default object-section limit (C1128).
+if(MSVC)
+  set_source_files_properties(game/server_card_effects.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+endif()

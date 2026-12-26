@@ -56,11 +56,11 @@ TEST(T8804, ProtectionFromNotCommanderColorIDGrantIsSupported)
         "AddKeyword$ Protection from NotCommanderColorID | Description$ x\nK:Equip:5\n")));
 }
 
-TEST(T8804, AnimateDeadShapeStaysManual)
+TEST(T8804, AnimateDeadShapeIsSupported)
 {
-    // The server can't yet resolve an Aura that targets a graveyard card, nor re-attach it through the swapped
-    // `Enchant:Creature.IsRemembered`, so the Animate that swaps the restriction stays refused.
-    EXPECT_FALSE(
+    // t8-950b: the Animate that swaps `Enchant:Creature.inZoneGraveyard` for `Enchant:Creature.IsRemembered` is read
+    // (the removal is kept as an enchant removal, judged by effectiveEnchantKeywords), so nothing is refused.
+    EXPECT_TRUE(
         refusals(QStringLiteral(
                      "Name:Test Animate\nManaCost:1 B\nTypes:Enchantment Aura\n"
                      "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"
