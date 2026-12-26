@@ -82,7 +82,8 @@ struct SpellAbilityFacts
 class SpellAbilitySelector
 {
 public:
-    static SpellAbilitySelector parse(const QString &text);
+    /// `allowFaceDownCast` accepts `Spell.isCastFaceDown`: only the pricing seam sets the face-down cast fact.
+    static SpellAbilitySelector parse(const QString &text, bool allowFaceDownCast = false);
 
     [[nodiscard]] bool isSupported() const
     {
