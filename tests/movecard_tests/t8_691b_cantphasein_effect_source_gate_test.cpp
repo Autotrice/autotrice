@@ -5,9 +5,12 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 
 using namespace rules;
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
