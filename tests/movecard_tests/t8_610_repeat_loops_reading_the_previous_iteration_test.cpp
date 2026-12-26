@@ -133,7 +133,9 @@ protected:
             server.library.addScript(path, text);
         }
         const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
-        ASSERT_FALSE(folder.isEmpty()) << "set FORGE_CARDSFOLDER";
+        if (folder.isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
         for (const char *file : {"k/kamahls_summons.txt", "m/march_of_souls.txt"}) {
             server.library.addScript(file, read(folder + "/" + file));
         }

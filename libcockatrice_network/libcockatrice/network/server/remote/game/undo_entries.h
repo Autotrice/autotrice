@@ -190,6 +190,11 @@ void clearKeyframes(Server_Game *game);
 /// Puts the game back to the keyframe taken right before entry @p entryId was pushed; false when there is none.
 bool restoreKeyframeBefore(Server_Game *game, int entryId);
 
+/// #3713: a paid activation makes no entry, so the undo of an older one would take its ability off the stack and leave
+/// the payment. Why the entries from history index @p firstIndex on can't be undone by @p playerId while Undo mana can
+/// still take such a payment back; empty when nothing is in the way.
+QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
+
 /// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
 QString undoEntry(Server_Game *game, const ResolveRecord &entry);
 

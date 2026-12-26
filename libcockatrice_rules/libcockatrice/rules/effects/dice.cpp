@@ -7,6 +7,9 @@
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
+#include <QRegularExpression>
+#include <QSet>
+
 namespace rules
 {
 
@@ -30,6 +33,8 @@ bool readsRemembered(const QString &text, const QMap<QString, QString> &svars)
 
 } // namespace
 
+static bool branchesRead(const DiceSpec &spec, const QMap<QString, QString> &svars, const QString &name);
+
 DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     DiceSpec spec;
@@ -41,31 +46,16 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         static const QSet<QString> shared = {"SubAbility",   "Cost",        "SpellDescription", "StackDescription",
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides",
-                                           "ResultSubAbilities",
-                                           "Defined",
-                                           "Amount",
-                                           "Modifier",
-                                           rolledParam(),
-                                           rolledDiceParam(),
-                                           rolledStoreParam(),
-                                           "ResultSVar",
-                                           "ChosenSVar",
-                                           "OtherSVar",
-                                           "EvenOddResults",
-                                           "DifferentResults",
-                                           "IgnoreLower",
-                                           "MaxRollsResults",
-                                           "NoteDoubles",
-                                           "SubsForEach",
-                                           "UseHighestRoll",
-                                           rolledKeptParam(),
-                                           rolledHighestParam(),
-                                           rolledBasePtParam()};
-        static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
-                                           "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
-                                           "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
-                                           rolledStoreParam()};
+        static const QSet<QString> dice = {
+            "Sides",       "ResultSubAbilities", "Defined",          "Amount",          "Modifier",
+            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",      "ChosenSVar",
+            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",     "MaxRollsResults",
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam(), rolledHighestParam(),
+            rolledBasePtParam()};
+        static const QSet<QString> coin = {
+            "WinSubAbility", "LoseSubAbility",  "HeadsSubAbility",  "TailsSubAbility",   "NoCall",
+            "Defined",       "Amount",          "FlipUntilYouLose", "ValidTgts",         "TgtPrompt",
+            rolledParam(),   rolledDiceParam(), rolledStoreParam(), "SaveNumFlipsToSVar"};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
@@ -169,6 +159,21 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         if (ability.has(second)) {
             spec.ranges.append({2, 2, ability.param(second).trimmed()});
+        }
+        if (svars && hasHeadsTails && noCall && !spec.untilLose && ability.has(QStringLiteral("Amount"))) {
+            // COIN-COUNT-X: a branch that reads the count by name runs once with the count bound (Forge's
+            // FlipCoinEffect). A branch that never reads it keeps running once per flip (Urza's Academy Headmaster).
+            QString name = QStringLiteral("X");
+            if (ability.has(QStringLiteral("SaveNumFlipsToSVar"))) {
+                name = ability.param(QStringLiteral("SaveNumFlipsToSVar")).trimmed();
+            }
+            static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+            if (!nameRe.match(name).hasMatch()) {
+                veto(QStringLiteral("SaveNumFlipsToSVar"));
+            } else if (!svars->contains(name) && branchesRead(spec, *svars, name)) {
+                spec.headsCountOnce = true;
+                spec.countSVar = name;
+            }
         }
         return spec;
     }
@@ -279,6 +284,31 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     return spec;
 }
 
+/// Whether a branch of @p spec (or a sub-ability it chains to) names @p name as a value.
+static bool branchesRead(const DiceSpec &spec, const QMap<QString, QString> &svars, const QString &name)
+{
+    const QRegularExpression word(
+        QStringLiteral("(^|[^A-Za-z0-9_])%1([^A-Za-z0-9_]|$)").arg(QRegularExpression::escape(name)));
+    for (const DiceSpec::Range &range : spec.ranges) {
+        QString current = range.name;
+        QSet<QString> seen;
+        while (!current.isEmpty() && !seen.contains(current) && svars.contains(current)) {
+            seen.insert(current);
+            const ScriptAbility link = ScriptAbility::parse(svars.value(current));
+            QString next;
+            for (const auto &[key, value] : link.params) {
+                if (key == QLatin1String("SubAbility")) {
+                    next = value.trimmed();
+                } else if (word.match(value).hasMatch()) {
+                    return true;
+                }
+            }
+            current = next;
+        }
+    }
+    return false;
+}
+
 void declareRollResults(CardFace &face)
 {
     QList<ScriptAbility> links = face.abilities;
@@ -286,6 +316,13 @@ void declareRollResults(CardFace &face)
         links.append(ScriptAbility::parse(value));
     }
     for (const ScriptAbility &link : std::as_const(links)) {
+        if (link.api == QLatin1String("FlipCoin")) {
+            const DiceSpec coin = DiceSpec::parse(link, &face.svars);
+            if (coin.headsCountOnce) {
+                face.svars.insert(rollResultKey(coin.countSVar), coin.countSVar);
+            }
+            continue;
+        }
         if (link.api != QLatin1String("RollDice")) {
             continue;
         }

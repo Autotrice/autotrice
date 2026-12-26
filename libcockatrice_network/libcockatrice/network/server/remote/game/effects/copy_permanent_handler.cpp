@@ -846,6 +846,12 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.api != rules::CopySpec::Api::Clone) {
         return false;
     }
+    if (spec.clonesOntoNamedCard()) {
+        return true;
+    }
+    if (spec.cloneZoneBattlefield) {
+        return false; // no other form reads the becomer's zone
+    }
     if (spec.cloneTargetIsValid) {
         // VALID-CLONE-TARGET: the copied card is named by `Defined$ Targeted` (an inherited target is handed over
         // by planLink); the selector names the permanents that become copies.
@@ -1854,6 +1860,67 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
     return {};
 }
 
+/// `CloneZone$ Battlefield` beside `Defined$ Self`: the permanents `CloneTarget$` names (the earlier link's targets,
+/// or the permanent the trigger's damage went to) become copies of the source. One that has left the battlefield, or
+/// is a new object since the damage (CR 400.7), is skipped: CloneZone$ says nothing happens to it.
+QString planCloneOntoNamed(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    Server_Card *const source = ctx.sourcePermanent;
+    const auto refuse = [&](const QString &reason) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                          QStringLiteral("Clone"), reason, QStringLiteral("resolve"));
+        return reason;
+    };
+    QList<Server_Card *> named;
+    if (spec.cloneTarget == QLatin1String("ParentTarget")) {
+        if (ctx.parentTargets.isEmpty()) {
+            return refuse(QStringLiteral("this effect needs a permanent as its target"));
+        }
+        for (const EffectTarget &parent : ctx.parentTargets) {
+            named.append(parent.card);
+        }
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        named.append(ctx.spell->getOfferedEvent().damagedCardPtr()); // null once it has moved
+    } else {
+        return refuse(QStringLiteral("there is no damaged permanent here; copy it by hand"));
+    }
+    QList<Server_Card *> becomers;
+    for (Server_Card *card : std::as_const(named)) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        // A permanent that becomes a copy of itself changes nothing.
+        if (zone && zone->getName() == ZoneNames::TABLE && card != source && !becomers.contains(card)) {
+            becomers.append(card);
+        }
+    }
+    if (becomers.isEmpty()) {
+        return {};
+    }
+    Server_Card *copied = nullptr;
+    bool lastKnown = false;
+    bool checked = false;
+    if (const QString reason = planCloneDefinedSource(spec, ctx, source, copied, lastKnown, checked);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    if (ctx.isLeaving && ctx.isLeaving(copied)) {
+        return refuse(QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied)));
+    }
+    // Every permanent is checked before any changes, so a refusal changes nothing.
+    for (Server_Card *becomer : std::as_const(becomers)) {
+        if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+            return refuse(reason);
+        }
+        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+            return refuse(QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer)));
+        }
+    }
+    for (Server_Card *becomer : std::as_const(becomers)) {
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    }
+    return {};
+}
+
 /// `DefinedName$ <card name>`: tokens that are copies of the named card (CR 111.2), from its own script. Nothing is
 /// copied from a permanent, so no copy exceptions and no attacking tokens; the card must be in the script library.
 QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -2245,6 +2312,9 @@ public:
                 subject.kind == rules::DefinedSpec::ValidZone) {
                 return planValidCopy(spec, ctx, out);
             }
+        }
+        if (spec.clonesOntoNamedCard()) {
+            return planCloneOntoNamed(spec, ctx, out);
         }
         if (namesFramedBecomer(spec)) {
             return planFramedBecomer(spec, ctx, out);

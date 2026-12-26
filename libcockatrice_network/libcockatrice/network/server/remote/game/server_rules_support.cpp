@@ -5548,7 +5548,8 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Card *source,
                             const Server_Card *triggeredCard,
                             const rules::TriggerContext *context,
-                            const DepartedEventCard *departed)
+                            const DepartedEventCard *departed,
+                            const QList<int> *rememberedPlayers)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -5559,7 +5560,29 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.selfZone.isEmpty() && source && source->getZone() && source->getZone()->getName() != spec.selfZone) {
         return rules::Match::No;
     }
-    if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
+    if (spec.designation == rules::TriggerSpec::DesignationCondition::RememberedPlayerCounters) {
+        // Without the Effect's players the state can't be told.
+        if (!rememberedPlayers) {
+            return rules::Match::Unknown;
+        }
+        const QString kind = rules::playerCounterKey(spec.designationType);
+        bool found = false;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (!rememberedPlayers->contains(player->getPlayerId())) {
+                continue;
+            }
+            int count = 0;
+            for (const Server_Counter *counter : player->getCounters()) {
+                if (rules::playerCounterKey(counter->getName()) == kind) {
+                    count += counter->getCount();
+                }
+            }
+            found = found || spec.designationCompare.test(count, spec.designationCompare.value);
+        }
+        if (!found) {
+            return rules::Match::No;
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
         // "the player with the most life or tied for most": no other player has more than you.
         const auto lifeOf = [](const Server_Player *player) {
             const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
