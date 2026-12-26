@@ -95,6 +95,13 @@ inline QString rolledStoreParam()
     return QStringLiteral("RolledStore");
 }
 
+/// The `playerId:cardId:P|T:value` entries a roll sets as base power (P) or toughness (T), after its roller exchanged
+/// a die's result with it.
+inline QString rolledBasePtParam()
+{
+    return QStringLiteral("RolledBasePt");
+}
+
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script
 /// SVar name can't hold a ':', so it never collides.
 inline QString rollResultKey(const QString &name)
