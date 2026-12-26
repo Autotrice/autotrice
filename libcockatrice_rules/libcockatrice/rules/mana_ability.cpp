@@ -589,7 +589,7 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     // withdraws them too.
     static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",        "DealDamage", "PutCounter",
                                        "RemoveCounter",    "Mill",     "Poison",      "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger", "RollDice", "ChooseColor", "Scry"};
+                                       "ImmediateTrigger", "RollDice", "ChooseColor", "Scry",       "EndOfTurn"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
