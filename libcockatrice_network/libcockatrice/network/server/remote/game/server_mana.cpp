@@ -334,11 +334,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         QStringLiteral("AddType"),         QStringLiteral("RemoveType"),         QStringLiteral("SetType"),
         QStringLiteral("RemoveLandTypes"), QStringLiteral("RemoveAllAbilities"), QStringLiteral("AddAbility")};
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(other)) {
             if (card->getFaceDown()) {
                 continue;
             }
@@ -918,7 +914,9 @@ QString bonusLetters(Server_Game *game,
             }
             const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
             for (const Server_Card *held : zone->getCards()) {
-                holders.append({holder, held, fromCommand});
+                if (serverrules::exists(held)) {
+                    holders.append({holder, held, fromCommand});
+                }
             }
         }
     }
@@ -5309,7 +5307,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || card == spell) {
+                if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
                 }
                 const rules::CardFace *face = serverrules::faceOf(library, card);

@@ -10,8 +10,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
@@ -154,6 +156,13 @@ const char *kScripts[][2] = {
     {"odd_draw", "Name:Test Odd Draw\nManaCost:1 U\nTypes:Enchantment\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
                  "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"flare", "Name:Test Flare\nManaCost:2 R\nTypes:Enchantment\n"
+              "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
+              "TriggerZones$ Battlefield | Static$ True\n"
+              "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
+    {"explorer", "Name:Test Explorer\nManaCost:1 G\nTypes:Creature Scout\nPT:1/1\n"
+                 "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1\n"},
     {"returner", "Name:Test Returner\nManaCost:2 U\nTypes:Creature Spirit\nPT:2/2\n"
                  "T:Mode$ PhaseIn | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife | "
                  "TriggerDescription$ When CARDNAME phases in, gain 1 life.\n"
@@ -1563,6 +1572,46 @@ TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantApplyLeavesNoEventToThePlay
     EXPECT_TRUE(drawAllowed());
     setAttr(odd, AttrPhasedOut, false);
     EXPECT_FALSE(drawAllowed());
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutManaBonusAddsNothing)
+{
+    Server_Player *mine = active();
+    Server_Card *flare = make(mine, QStringLiteral("Test Flare"));
+    Server_Card *forest = make(mine, QStringLiteral("Forest"));
+    Server_Counter *pool = mine->getCounters().value(ManaTapper::counterIdFor(mine, QLatin1Char('G')), nullptr);
+    ASSERT_NE(pool, nullptr);
+    const auto tapGives = [&] {
+        setAttr(forest, AttrTapped, false);
+        const int before = pool->getCount();
+        GameCommand command;
+        auto *tap = command.MutableExtension(Command_TapForMana::ext);
+        tap->set_card_id(forest->getId());
+        tap->set_ability_index(0);
+        EXPECT_EQ(run(mine, command), Response::RespOk);
+        return pool->getCount() - before;
+    };
+    EXPECT_EQ(tapGives(), 2);
+    setAttr(flare, AttrPhasedOut, true);
+    EXPECT_EQ(tapGives(), 1);
+    setAttr(flare, AttrPhasedOut, false);
+    EXPECT_EQ(tapGives(), 2);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentGivesNoExtraLandPlay)
+{
+    Server_Player *mine = active();
+    Server_Card *explorer = make(mine, QStringLiteral("Test Explorer"));
+    const auto expectLandPlays = [&](int plays) {
+        EXPECT_EQ(serverrules::maxLandPlays(game, mine->getPlayerId()), plays);
+        const serverrules::BoardEvalScope scope(game, server.library); // the same answer from the shared board view
+        EXPECT_EQ(serverrules::maxLandPlays(game, mine->getPlayerId()), plays);
+    };
+    expectLandPlays(2);
+    setAttr(explorer, AttrPhasedOut, true);
+    expectLandPlays(1);
+    setAttr(explorer, AttrPhasedOut, false);
+    expectLandPlays(2);
 }
 
 // Teferi's Protection: the whole board stops acting, undo brings it back acting, and at its controller's next untap

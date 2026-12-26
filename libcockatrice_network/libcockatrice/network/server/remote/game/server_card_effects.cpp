@@ -15170,8 +15170,7 @@ QString runResolveSegment(SegmentContext &seg,
                             "this effect acts on tokens made earlier in this resolve; resolve it by hand");
                     }
                     for (Server_Player *p : players) {
-                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                             const rules::CardFace *holderFace =
                                 holder->getFaceDown() ? nullptr : faceOf(library, holder);
                             for (const rules::ScriptAbility &r :

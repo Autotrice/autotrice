@@ -67,8 +67,7 @@ const Server_Card *unreadTokenHolder(const rules::CardScriptLibrary &library,
                                      const QList<rules::CardFacts> &tokens)
 {
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -176,8 +175,7 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         return true;
     };
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
@@ -315,8 +313,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             return {};
         };
         for (Server_Player *p : players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                 const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     if (const QString why = considerController(rules::cachedReplacementSpec(*face, r),
@@ -365,8 +362,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                        !appliesTo(spec, holder, solvedOk, newController);
             };
             for (Server_Player *p : players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                for (const Server_Card *holder : serverrules::permanentsOf(p)) {
                     const rules::CardFace *face =
                         holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
                     for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -415,8 +411,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
 
     QList<TokenLine> lines;
     for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             int index = 0;
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {

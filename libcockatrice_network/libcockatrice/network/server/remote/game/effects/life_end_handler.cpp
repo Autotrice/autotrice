@@ -79,8 +79,7 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
         return spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events);
     };
     for (Server_Player *holder : ctx.players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
             const rules::CardFace *face =
                 permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -127,8 +126,7 @@ bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, 
                                                        *ctx.library) == rules::Match::Yes;
     };
     for (Server_Player *holder : ctx.players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
             if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
                 continue;
             }
