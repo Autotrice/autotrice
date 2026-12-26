@@ -2597,8 +2597,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
-                 !opponentPicksRemembered &&
-                 !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
+                 !opponentPicksRemembered && !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
                 // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
                 // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
                 (ability.has(QStringLiteral("OriginAlternative")) &&
