@@ -9,6 +9,8 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -36,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The grouped movecard suite defines the global `RNG_Abstract *rng` (movecard_rng.cpp); this file only sets it.
 
 namespace
 {
@@ -97,7 +100,15 @@ const char *kScripts[][2] = {
                       "A:SP$ ChooseDirection\n"},
     {"homecoming", "Name:Test Homecoming\nManaCost:1 U\nTypes:Sorcery\n"
                    "A:SP$ GainControlVariant | AllValid$ Creature | ChangeController$ CardOwner\n"},
-    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n" "PT:2/2\n"},
+    {"barrier", "Name:Test Barrier\nManaCost:4 W\nTypes:Enchantment\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigChooseDirection | TriggerDescription$ choose left or right.\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                "Execute$ TrigChooseDirection | Secondary$ True | TriggerDescription$ choose left or right.\n"
+                "SVar:TrigChooseDirection:DB$ ChooseDirection\n"
+                "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n"
+             "PT:2/2\n"},
     {"blade", "Name:Test Blade\nManaCost:1 U\nTypes:Artifact Equipment\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
@@ -106,7 +117,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Bear", "Test Blade", "Test Field"}) {
+        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Barrier",
+                                 "Test Bear", "Test Blade", "Test Field"}) {
             deck.addCard(name, "main");
         }
     }
@@ -363,6 +375,121 @@ TEST_F(ChooseDirectionTest, CardOwnerGivesCreaturesBackAndKeepsAttachmentsAndUnd
     EXPECT_TRUE(controls(players[0], bear));
     EXPECT_TRUE(controls(players[2], own));
     EXPECT_EQ(blade->getParentCard(), bear);
+}
+
+namespace
+{
+QStringList faceReasonsOf(const QString &text)
+{
+    const rules::CardScript script = rules::CardScript::parse(text);
+    if (script.faces.isEmpty()) {
+        return {QStringLiteral("unparsed")};
+    }
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    QStringList reasons = support.vetoReasons;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        reasons += ability.reasons;
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+} // namespace
+
+TEST_F(ChooseDirectionTest, ABarrierFaceIsReadableAndAStaticWithNoChooserIsNot)
+{
+    EXPECT_EQ(faceReasonsOf(QString::fromUtf8(kScripts[3][1])), QStringList{});
+    const QString noChooser = "Name:Test X\nTypes:Enchantment\n"
+                              "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n";
+    EXPECT_TRUE(faceReasonsOf(noChooser).contains("static:CantAttack.chosenDirection"));
+    // A choice with a follow-up that is not a read of it stays manual.
+    EXPECT_TRUE(faceReasonsOf("Name:Test Y\nTypes:Enchantment\n"
+                              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ T1\n"
+                              "SVar:T1:DB$ ChooseDirection | SubAbility$ T2\nSVar:T2:DB$ GainLife | LifeAmount$ 1\n"
+                              "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
+                    .contains("choosedirection:unused"));
+}
+
+TEST_F(ChooseDirectionTest, BarrierKeepsTheDirectionAndNewChoiceReplacesItAndLeavingEndsIt)
+{
+    startGame();
+    // Enters under player 0, and its enters trigger is offered.
+    Server_Card *inHand = put(players[0], "Test Barrier", ZoneNames::HAND);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(0);
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(0);
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+    ResponseContainer moveRc(0);
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->processGameCommand(command, moveRc, moveGes), Response::RespOk);
+    Server_Card *barrier = players[0]->getZones().value(ZoneNames::TABLE)->getCard(inHand->getId());
+    ASSERT_NE(barrier, nullptr);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage trig;
+    ASSERT_EQ(resolve(players[0], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answered;
+    ASSERT_EQ(choose(players[0], pendingId(), 0, answered), Response::RespOk) << refusalOf(answered).toStdString();
+    EXPECT_EQ(barrier->getChosenParity(), QStringLiteral("Left"));
+
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_TRUE(attack(2).isEmpty()); // left of player 0 is the previous seat
+    EXPECT_EQ(attack(1).size(), 1);
+
+    // Undoing the choice puts the old (empty) direction back.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(barrier->getChosenParity().isEmpty());
+    EXPECT_TRUE(attack(1).isEmpty());
+    // Choose again; the upkeep trigger replaces the choice.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], offer, again), Response::RespOk) << refusalOf(again).toStdString();
+    GameEventStorage left;
+    ASSERT_EQ(choose(players[0], pendingId(), 0, left), Response::RespOk);
+    ASSERT_EQ(barrier->getChosenParity(), QStringLiteral("Left"));
+    game->setActivePhase(1);
+    Server_Card *upkeep = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            upkeep = card;
+        }
+    }
+    ASSERT_NE(upkeep, nullptr);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], upkeep, second), Response::RespOk) << refusalOf(second).toStdString();
+    GameEventStorage right;
+    ASSERT_EQ(choose(players[0], pendingId(), 1, right), Response::RespOk);
+    EXPECT_EQ(barrier->getChosenParity(), QStringLiteral("Right"));
+    EXPECT_TRUE(attack(1).isEmpty());
+    EXPECT_EQ(attack(2).size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(barrier->getChosenParity(), QStringLiteral("Left"));
+
+    // With the Barrier gone the restriction ends.
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(barrier->getId());
+    GameEventStorage gone;
+    ASSERT_EQ(players[0]->moveCard(gone, table, {&move}, grave, 0, 0), Response::RespOk);
+    EXPECT_TRUE(attack(1).isEmpty());
+    EXPECT_TRUE(attack(2).isEmpty());
 }
 
 TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)

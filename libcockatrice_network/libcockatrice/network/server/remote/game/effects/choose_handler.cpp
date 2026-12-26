@@ -203,6 +203,34 @@ private:
     int value;
 };
 
+/// A closing ChooseDirection of a trigger (Mystic Barrier): the latest choice is kept on the source permanent,
+/// replacing the one before, for its `DefenderNotNearestToYouInChosenDirection` CantAttack static. Undone as one unit
+/// (the undo step restores the direction held before).
+class KeepChosenDirectionEffect : public PlannedEffect
+{
+public:
+    KeepChosenDirectionEffect(Server_Card *_card, bool _right) : card(_card), right(_right)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return; // the source left the battlefield since planning: nothing keeps the direction
+        }
+        auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        if (!controller) {
+            return;
+        }
+        effecthandlers::applyChosenParity(card, controller, right ? QStringLiteral("Right") : QStringLiteral("Left"),
+                                          ges, undoSteps);
+    }
+
+private:
+    Server_Card *card;
+    bool right;
+};
+
 class ChooseEffect : public PlannedEffect
 {
 public:
@@ -838,6 +866,13 @@ public:
             !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
         }
+        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            const Server_Card *source = ctx.sourcePermanent;
+            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(source))) {
+                return QStringLiteral("the source is not on the battlefield to keep the direction");
+            }
+        }
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
         prompt.min = 1;
@@ -855,6 +890,12 @@ public:
             return {};
         }
         ctx.remembered->chosenRight = keys.value(0) == right.key;
+        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            // The check only lets a closing link through when the source keeps the choice for its statics.
+            out.effects.append(
+                std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
+            return {};
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
