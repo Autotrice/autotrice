@@ -6,6 +6,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -102,7 +103,23 @@ const char *kWall =
     "T:Mode$ Phase | Phase$ Cleanup | TriggerZones$ Battlefield | Execute$ DBCleanup | Static$ True\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
+// A static AbilityCast line that remembers the tapped cards but also names the kind of ability (`hasTapCost`).
+const char *kTapper =
+    "Name:Test Tapper\nManaCost:2\nTypes:Artifact\n"
+    "T:Mode$ AbilityCast | ValidCard$ Card.Self | ValidSA$ Activated.hasTapCost | Static$ True | Execute$ TrigStore\n"
+    "SVar:TrigStore:DB$ Bookkeeping | RememberObjects$ TriggeredSpellAbility>TappedCards\n"
+    "A:AB$ Pump | Cost$ T tapXType<1/Merfolk> | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
+
+// A permanent with the remembering line whose own ability taps nothing.
+const char *kPlain =
+    "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"
+    "T:Mode$ AbilityCast | ValidCard$ Card.Self | Static$ True | Execute$ TrigStore\n"
+    "SVar:TrigStore:DB$ Bookkeeping | RememberObjects$ TriggeredSpellAbility>TappedCards\n"
+    "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
+
 const char *kScripts[][2] = {
+    {"tapper", kTapper},
+    {"plain", kPlain},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"wall", kWall},
     {"merfolk", "Name:Test Merfolk\nManaCost:U\nTypes:Creature Merfolk\nPT:1/1\n"},
@@ -111,7 +128,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wall", "Test Merfolk"}) {
+    for (const char *name : {"Test Wall", "Test Merfolk", "Test Tapper", "Test Plain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -472,4 +489,69 @@ TEST_F(WarMachineTest, UndoOfThePaymentWithdrawsTheMemory)
     GameEventStorage undoEvents;
     ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
     EXPECT_FALSE(merfolk->getTapped());
+}
+
+TEST_F(WarMachineTest, TheSecondNoteKeepsTheKindOfTheActivation)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *tapper = put(p, "Test Tapper");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(tapper, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, tapper, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    // `ValidSA$ Activated.hasTapCost` needs the activation's kinds, which the second note must carry.
+    ASSERT_EQ(tapper->getRememberedCards().size(), 1);
+    EXPECT_EQ(tapper->getRememberedCards().first(), merfolk);
+}
+
+TEST_F(WarMachineTest, AnAbilityThatTapsNothingOffersNothing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *plain = put(p, "Test Plain");
+    ASSERT_NE(plain, nullptr);
+    const int gapsBefore = game->gapRecorder().total();
+    GameEventStorage ges;
+    Server_Card *token = activate(p, plain, -1, ges);
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(game->gapRecorder().total(), gapsBefore);
+    int offers = 0;
+    for (const Server_Card *c : zone(p, ZoneNames::STACK)->getCards()) {
+        offers += (c != token && c->isOfferedTrigger()) ? 1 : 0;
+    }
+    EXPECT_EQ(offers, 0);
+    EXPECT_EQ(plain->getRememberedCards().size(), 0);
+}
+
+TEST_F(WarMachineTest, UndoOfThePaymentWaitsForTheRunThatRememberedTheCards)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *wall = put(p, "Test Wall");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(wall, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, wall, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    ASSERT_EQ(wall->getRememberedCards().size(), 1);
+    GameEventStorage early;
+    EXPECT_NE(undoMana(p, early), Response::RespOk); // the memory run has to be undone first
+    EXPECT_TRUE(merfolk->getTapped());
+    EXPECT_EQ(wall->getRememberedCards().size(), 1);
+    GameEventStorage resolveUndo;
+    ASSERT_EQ(undoResolve(p, resolveUndo), Response::RespOk);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
+    EXPECT_FALSE(merfolk->getTapped());
+    EXPECT_EQ(wall->getRememberedCards().size(), 0);
 }

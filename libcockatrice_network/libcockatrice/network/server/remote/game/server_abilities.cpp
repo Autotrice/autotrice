@@ -389,6 +389,9 @@ void noteActivation(Server_Player *player,
     for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
         tapsCards = tapsCards || part.kind == QLatin1String("tapXType");
     }
+    if (token) {
+        token->setOfferedActivationKinds(kinds);
+    }
     noteAbilityActivated(player, library, source, token, kinds, tapsCards);
 }
 

@@ -2412,7 +2412,9 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::AbilityActivated && prep.face) {
                         const bool readsTapped = spec.staticRuns && i < prep.face->triggers.size() &&
                                                  rules::triggerReadsTappedCards(*prep.face, prep.face->triggers[i]);
-                        if ((readsTapped && event.tappedCostPending) || (!readsTapped && event.tappedCostPaid)) {
+                        // A line that reads them waits for the note made once the cost is paid; an ability that taps
+                        // nothing never makes one, and there is nothing to remember then.
+                        if ((readsTapped && !event.tappedCostPaid) || (!readsTapped && event.tappedCostPaid)) {
                             continue;
                         }
                     }
