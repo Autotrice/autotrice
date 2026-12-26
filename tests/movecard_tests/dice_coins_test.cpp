@@ -110,6 +110,11 @@ const char *kScripts[][2] = {
      "Name:Test Planar Spell\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ RollPlanarDice | SorcerySpeed$ True | SubAbility$ DBGain | SpellDescription$ Roll the planar die.\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"planewalk",
+     "Name:Test Planewalk Spell\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Planeswalk | Optional$ True | SubAbility$ DBChaos\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -126,6 +131,7 @@ std::string makeDeck()
     deck.addCard("Test Coin Spell", "main");
     deck.addCard("Test Result Spell", "main");
     deck.addCard("Test Planar Spell", "main");
+    deck.addCard("Test Planewalk Spell", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -317,6 +323,30 @@ TEST_F(DiceCoinsTest, PlanarDiceIsALoggedNoOpAndTheChainStillRuns)
         says.contains(QStringLiteral("Test Planar Spell: the planar die is not used in Commander; nothing happens")))
         << says.join('|').toStdString();
     EXPECT_EQ(players[0]->getLifeTotal(), 43); // the SubAbility still ran
+}
+
+TEST_F(DiceCoinsTest, PlaneswalkAndChaosEnsuesAreLoggedNoOpsAndTheChainStillRuns)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Planeswalk | Optional$ True")), QStringList{});
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ ChaosEnsues | Defined$ You")), QStringList{});
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Planeswalk | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Planeswalk")), nullptr);
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChaosEnsues")), nullptr);
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Planewalk Spell", ZoneNames::STACK), ges), Response::RespOk);
+    QStringList says;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameSay::ext)) {
+            says.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+        }
+    }
+    EXPECT_TRUE(says.contains(QStringLiteral("Test Planewalk Spell: would planeswalk, but there is no planar deck")))
+        << says.join('|').toStdString();
+    EXPECT_TRUE(says.contains(QStringLiteral("Test Planewalk Spell: chaos ensues, but no plane is face up")))
+        << says.join('|').toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)
