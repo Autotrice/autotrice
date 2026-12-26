@@ -51,6 +51,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
@@ -3584,10 +3585,11 @@ static bool applyEffectEnterCopy(Server_Game *game,
                 return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
             }
             const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+            QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
             if (!copied && source.rememberedCount == 1) {
-                // CR 608.2h / 707.12: the chosen creature left the battlefield (one zone change since it was chosen),
-                // so its last-known copiable values are copied; a token that ceased to exist has none and stays
-                // refused.
+                // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
+                // the turn history noted when it left (a token that ceased to exist has none and stays refused).
+                const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
                 for (const EffectStatic &entry : game->getEffectStatics()) {
                     if (entry.id != source.effectId || entry.remembered.size() != 1) {
                         continue;
@@ -3596,14 +3598,33 @@ static bool applyEffectEnterCopy(Server_Game *game,
                     const Server_Card *left = object.recorded && object.object.isNull()
                                                   ? nullptr
                                                   : serverrules::findCardByObject(game, object.card);
-                    if (left && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
-                        left->getZoneChanges() - object.zoneChanges == 1 && !left->getFaceDown()) {
-                        copied = left;
+                    // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
+                    // has left it. Exactly one zone change since it was chosen means it is that same object,
+                    // and the move out of the battlefield is the one the history noted.
+                    if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
+                        left->getZoneChanges() - object.zoneChanges != 1) {
+                        break;
                     }
+                    for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
+                        if (move->card != reinterpret_cast<quintptr>(left) ||
+                            move->from != QLatin1String(ZoneNames::TABLE)) {
+                            continue;
+                        }
+                        if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
+                            !(move->facts.tokenKnown && move->facts.isToken)) {
+                            copied = left;
+                            copiedName = move->facts.name;
+                        }
+                        break;
+                    }
+                    break; // an Effect's id is unique
                 }
             }
             if (!copied) {
                 return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
+            }
+            if (copiedName.isEmpty()) {
+                copiedName = copied->getName();
             }
             QString blocked;
             if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -3624,7 +3645,7 @@ static bool applyEffectEnterCopy(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters as a copy");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyCloneCopy(card, controller, copied->getName(), ges, record.steps);
+            effecthandlers::applyCloneCopy(card, controller, copiedName, ges, record.steps);
             game->pushResolveRecord(record);
             plan.usedLines.insert(key);
             if (!plan.retireEffectIds.contains(source.effectId)) {

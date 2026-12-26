@@ -23,6 +23,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -41,6 +42,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -1001,12 +1003,20 @@ TEST(EffectEnterCopyReader, MarkerWithoutEffectRewriteDoesNotParseOnCardSelf)
 // t8-958c: the edges of an Effect's enters-as-a-copy line.
 TEST_F(EffectEnterCopyServerTest, APlaneswalkerEnteringAsACreatureCopyIsNoPlaneswalkerAndGetsNoLoyalty)
 {
+    // Control: without the Effect the same walker enters with its loyalty.
+    const Server_Card *plain = enterTogether(players[0], {"Test Walker"}).first();
+    ASSERT_EQ(plain->getCounter(plain->counterIdForType("loyalty")), 4);
+    EXPECT_TRUE(plain->getCopyOf().isEmpty());
+
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
     const Server_Card *walker = enterTogether(players[1], {"Test Walker"}).first();
     EXPECT_EQ(walker->getCopyOf(), QString("Test Bear"));
     EXPECT_EQ(walker->getPT(), QString("2/2"));
     EXPECT_EQ(walker->getCounter(walker->counterIdForType("loyalty")), 0);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, walker, true, false);
+    EXPECT_TRUE(facts.types.contains(QStringLiteral("Creature")));
+    EXPECT_FALSE(facts.types.contains(QStringLiteral("Planeswalker")));
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
@@ -1022,17 +1032,54 @@ TEST_F(EffectEnterCopyServerTest, TheChosenCreatureHavingLeftIsStillCopiedByItsL
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
+TEST_F(EffectEnterCopyServerTest, TheChosenCreatureLeftWithNoLastKnownRecordStaysManual)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    move(players[0], bear, ZoneNames::GRAVE);
+    game->restoreTurnHistory(std::make_shared<const rules::TurnHistory>(),
+                             game->getTurnHistoryEpoch()); // no last-known facts
+    const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
+    EXPECT_TRUE(giant->getCopyOf().isEmpty());
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "nothing was copied, so the Effect is unused";
+}
+
+TEST_F(EffectEnterCopyServerTest, ATokenEnteringAsACopyStaysAToken)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    GameEventStorage ges;
+    Command_CreateToken token;
+    token.set_zone(ZoneNames::TABLE);
+    token.set_card_name("Test Elf");
+    token.set_pt("1/1");
+    ASSERT_EQ(players[1]->cmdCreateToken(token, rc, ges), Response::RespOk);
+    Server_Card *made = zone(players[1], ZoneNames::TABLE)->getCards().last();
+    game->noteEntered(made);
+    game->applyEnterReplacements(ges);
+    game->clearTriggerEvents();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(made->getPT(), QString("2/2"));
+    EXPECT_TRUE(made->getZone() && made->getZone()->getName() == ZoneNames::TABLE);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
 TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRestoresIt)
 {
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
+    game->clearResolveHistory(); // only what the entering event itself records is left to undo
     const Server_Card *elf = enterTogether(players[1], {"Test Elf"}).first();
-    EXPECT_EQ(elf->getCopyOf(), QString("Test Bear"));
-    for (int i = 0; i < 6 && game->hasResolveHistory(); ++i) {
+    ASSERT_EQ(elf->getCopyOf(), QString("Test Bear"));
+    int undos = 0;
+    while (game->hasResolveHistory() && undos < 10) {
         GameCommand undo;
         undo.MutableExtension(Command_UndoResolve::ext);
         ASSERT_EQ(send(players[1], undo), Response::RespOk);
+        ++undos;
     }
+    EXPECT_EQ(undos, 2);
     EXPECT_TRUE(elf->getCopyOf().isEmpty());
+    EXPECT_EQ(elf->getPT(), QString("1/1"));
     EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
