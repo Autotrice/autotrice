@@ -30,7 +30,8 @@ bool abilitiesSupported(const QString &text)
 
 const char *kHandToCommand =
     "Name:Test Join\nManaCost:2 R\nTypes:Sorcery\n"
-    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Command | Optional$ You | ChangeType$ Card.Creature+Legendary+YouOwn"
+    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Command | Optional$ You | ChangeType$ "
+    "Card.Creature+Legendary+YouOwn"
     " | ChangeNum$ 1 | RememberChanged$ True | SubAbility$ Crown\n"
     "SVar:Crown:DB$ AlterAttribute | Defined$ Remembered | Attributes$ Commander | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
