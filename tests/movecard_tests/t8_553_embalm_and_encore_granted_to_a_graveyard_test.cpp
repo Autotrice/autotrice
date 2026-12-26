@@ -560,8 +560,8 @@ TEST_F(GrantedKeywordTest, APrintedEmbalmAndAGrantedOneAreBothOffered)
     ASSERT_NE(card, nullptr);
     mainPhase();
     grantTo(QStringLiteral("Yard Wrappings"), card);
-    EXPECT_TRUE(grantedGraveyardKeywordsOf(game, server.library, card).keywords.contains(
-        QStringLiteral("Embalm:3 W W")));
+    EXPECT_TRUE(
+        grantedGraveyardKeywordsOf(game, server.library, card).keywords.contains(QStringLiteral("Embalm:3 W W")));
     addPool("w", 5);
     EXPECT_EQ(activateGranted(card, QStringLiteral("K:Embalm:3 W W")), Response::RespOk);
 }

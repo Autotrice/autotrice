@@ -12,9 +12,6 @@
 #include "server_top_card_statics.h"
 
 #include <QMap>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -25,6 +22,9 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <map>
+#include <memory>
+#include <mutex>
 
 namespace
 {
