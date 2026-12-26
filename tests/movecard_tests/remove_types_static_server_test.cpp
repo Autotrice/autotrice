@@ -134,6 +134,8 @@ const char *kScripts[][2] = {
     {"luxury", "Name:Test Luxury\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:3\n"
                "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Permanent | AddType$ Creature | "
                "RemoveType$ Planeswalker\n"},
+    {"bog", "Name:Test Bog\nManaCost:no cost\nTypes:Legendary Land\n"
+            "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
     {"sweep",
      "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
     {"construct", "Name:Test Construct\nManaCost:3\nTypes:Legendary Artifact Creature Construct Equipment\nPT:3/3\n"},
@@ -517,7 +519,7 @@ TEST_F(RemoveTypesStaticTest, ALineForLandsLeavesAGodSettled)
 {
     startGame();
     put(players[0], "Test God", ZoneNames::TABLE);
-    put(players[0], "Test Thaw", ZoneNames::TABLE);
+    put(players[0], "Test Bog", ZoneNames::TABLE); // Urborg
     EXPECT_FALSE(anyTypeChange());
 }
 
