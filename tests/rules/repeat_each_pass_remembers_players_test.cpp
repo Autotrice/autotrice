@@ -41,6 +41,13 @@ TEST(RepeatEachPassRemembersPlayers, OtherRememberedPlayerReadsStayRefused)
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ GainLife | Defined$ Remembered | LifeAmount$ 1").isSupported());
 }
 
+TEST(RepeatEachPassRemembersPlayers, AConditionDefinedRememberedGateStaysRefused)
+{
+    EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ Draw | Defined$ Remembered | ConditionDefined$ Remembered | "
+                                            "ConditionPresent$ Card | ConditionCompare$ GE1")
+                     .isSupported());
+}
+
 TEST(RepeatEachPassRemembersPlayers, ANonNotedPassThatRemembersTheCasterStaysRefused)
 {
     EXPECT_FALSE(
@@ -58,7 +65,7 @@ TEST(RepeatEachPassRemembersPlayers, AnSVarAmountReadingRememberedStaysRefused)
 
 // Runs the same checkSupport the coverage generator (forge_coverage_test.cpp) uses on the real script: Master of
 // Ceremonies has no unsupported ability, so it is not a sole-blocker row. Skipped without FORGE_CARDSFOLDER.
-TEST(RepeatEachPassRemembersPlayers, CoverageNoLongerListsMasterOfCeremonies)
+TEST(RepeatEachPassRemembersPlayers, RealMasterOfCeremoniesScriptHasNoUnsupportedAbility)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     if (folder.isEmpty()) {

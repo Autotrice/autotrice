@@ -1892,7 +1892,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
-            } else if (key == QLatin1String("ConditionDefined") &&
+            } else if (key == QLatin1String("ConditionDefined") && !passRemembersPlayers &&
                        (isRememberedCardForm(value) || readsRealRememberedSet(value))) {
                 // CONDITION-GATE: a player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
                 // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).
