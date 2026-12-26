@@ -434,6 +434,13 @@ SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
     return result;
 }
 
+bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword)
+{
+    const QString defined = ability.param(QStringLiteral("KeywordDefined")).trimmed();
+    return keyword == QLatin1String("Protection from EachCMCAmongDefined") && !defined.isEmpty() &&
+           ValidSelector::parse(defined).isSupported();
+}
+
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
@@ -469,6 +476,11 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           // TOP-CARD-GATE / SHARED-KEYWORDS: read below.
                                           "TopCardOfLibraryIs", "SharedKeywordsZone",
                                           "SharedRestrictions"}; // Goad$: GoadStatic's, SetColor$: ColorStatic's
+    // KEYWORD-DEFINED: `KeywordDefined$` is read only for the keyword it defines.
+    bool definedKeyword = false;
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        definedKeyword = definedKeyword || (battlefieldStatic && isDefinedManaValueProtection(ability, raw.trimmed()));
+    }
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
@@ -485,7 +497,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability) && !staticGrant && !typeRemoval && !allCreatureTypes &&
-            !marker && !loseAbilities) {
+            !marker && !loseAbilities &&
+            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) &&
+            !(param.first == QLatin1String("KeywordDefined") && definedKeyword)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
@@ -560,7 +574,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
             battlefieldStatic &&
                 (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
                  isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
-                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars));
+                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars) ||
+                 isDefinedManaValueProtection(ability, keyword));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

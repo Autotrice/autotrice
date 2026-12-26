@@ -317,6 +317,37 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         }
         return out;
     }
+    if (line.ability && rules::isDefinedManaValueProtection(*line.ability, keyword)) {
+        // KEYWORD-DEFINED: protection from each mana value among the permanents KeywordDefined$ names now.
+        const rules::ValidSelector defined =
+            rules::ValidSelector::parse(line.ability->param(QStringLiteral("KeywordDefined")).trimmed());
+        QList<int> values;
+        bool unread = false;
+        for (const Server_Player *player : players) {
+            for (const Server_Card *perm : serverrules::permanentsOf(player)) {
+                const rules::CardFacts facts = serverrules::factsOf(library, perm, player == line.player,
+                                                                    perm == line.source, false, line.source);
+                const rules::Match match = defined.matches(facts);
+                if (match == rules::Match::Yes && facts.cmcKnown) {
+                    if (!values.contains(facts.cmc)) {
+                        values.append(facts.cmc);
+                    }
+                } else if (match != rules::Match::No) {
+                    unread = true;
+                }
+            }
+        }
+        std::sort(values.begin(), values.end());
+        QStringList out;
+        for (const int value : values) {
+            out.append(QStringLiteral("Protection:Card.cmcEQ") + QString::number(value));
+        }
+        if (unread) {
+            unknown = true;
+            out.append(unknownProtection);
+        }
+        return out;
+    }
     QString varName;
     if (rules::isVariableWard(keyword, line.face->svars, &varName)) {
         if (!ownPermanentLine) {
@@ -661,7 +692,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
                                 rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars) ||
-                                rules::isOwnChosenValueProtection(ability, kw, face->svars)) {
+                                rules::isOwnChosenValueProtection(ability, kw, face->svars) ||
+                                rules::isDefinedManaValueProtection(ability, kw)) {
                                 entry.allLiteral = false;
                                 break;
                             }

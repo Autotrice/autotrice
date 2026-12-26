@@ -157,6 +157,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
+            !isDefinedManaValueProtection(ability, keyword) &&
             !(isOwnChosenValueProtection(ability, keyword, face.svars) && EtbChooseSpec::parse(face).isReadable())) {
             grantOk = false;
             if (grant.supported()) {
@@ -171,6 +172,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // NAME-STATIC: `SetName$` is layer 3; the server applies it in nameInEffect.
+    const NameStatic nameStatic = NameStatic::parse(ability);
     // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
     // combatKeywordsOf drops the keyword from the affected permanents.
     const KeywordRemoval removal = KeywordRemoval::parse(ability);
@@ -429,6 +432,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("CharacteristicDefining")) &&
                    !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
             continue; // ColorStatic has read the affected set, the zone and the CDA flag
+        } else if (nameStatic.supported && (key == QLatin1String("SetName") ||
+                                            key == QLatin1String("AffectedDefined") ||
+                                            key == QLatin1String("EffectZone"))) {
+            continue; // NameStatic has read the name, the affected set and the zone
+        } else if (grantOk && key == QLatin1String("KeywordDefined")) {
+            continue; // KeywordGrant has read it with the keyword
         } else if (key == QLatin1String("Goad")) {
             continue; // judged above
         } else if (goad.supported() && !pt.defining &&
