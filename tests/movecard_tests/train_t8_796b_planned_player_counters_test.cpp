@@ -109,6 +109,30 @@ const char *kScripts[][2] = {
                   "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | SubAbility$ DBDraw\n"
                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | UnlessCost$ PayEnergy<2> | UnlessPayer$ You | "
                   "UnlessSwitched$ True\n"},
+    // Galvanic Discharge's real shape: the damage-like effect happens unless the energy picked is paid.
+    {"galvanic", "Name:Test Galvanic\nManaCost:R\nTypes:Instant\n"
+                 "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 3 | SubAbility$ DBChoose\n"
+                 "SVar:DBChoose:DB$ ChooseNumber | Defined$ You | Min$ 0 | Max$ E | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | "
+                 "UnlessSwitched$ True\n"
+                 "SVar:E:Count$YourCountersEnergy\nSVar:X:Count$ChosenNumber\n"},
+    // A doubler of the caster's energy, and a spell giving 2 then asking 3 (only enough once doubled).
+    {"refinery", "Name:Test Refinery\nManaCost:2\nTypes:Artifact\n"
+                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ ENERGY | "
+                 "ReplaceWith$ Double | Description$ twice\n"
+                 "SVar:Double:DB$ ReplaceCounter | ValidCounterType$ ENERGY | Amount$ Y\n"
+                 "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"doubled", "Name:Test Doubled\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | UnlessCost$ PayEnergy<3> | UnlessPayer$ You | "
+                "UnlessSwitched$ True\n"},
+    // A gated gain that fails (nothing on the board is a Dragon): the payer has no energy to offer.
+    {"gated", "Name:Test Gated\nManaCost:R\nTypes:Instant\n"
+              "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | "
+              "ConditionCheckSVar$ Z | ConditionSVarCompare$ GE1 | SubAbility$ DBDraw\n"
+              "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | UnlessCost$ PayEnergy<2> | UnlessPayer$ You | "
+              "UnlessSwitched$ True\n"
+              "SVar:Z:Count$Valid Dragon.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -117,7 +141,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Discharge", "Test Unless Pay"}) {
+    for (const char *name :
+         {"Test Discharge", "Test Unless Pay", "Test Galvanic", "Test Refinery", "Test Doubled", "Test Gated"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -345,6 +370,74 @@ TEST_F(T8796bGame, AnUnlessEnergyCostCountsEnergyAnEarlierLinkGains)
     ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
     EXPECT_EQ(energyOf(players[0]), 0);
     EXPECT_EQ(handSize(players[0]), hand + 1);
+}
+
+// The late-expanded unless (`PayEnergy<X>`, X the chosen number) sees the energy the spell gave.
+TEST_F(T8796bGame, AnUnlessEnergyCostOfTheChosenNumberCountsTheGainedEnergy)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Galvanic", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeText(ges).toStdString();
+    GameEventStorage picked;
+    ASSERT_EQ(answer(3, picked), Response::RespOk) << noticeText(picked).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "paying 3 of the 3 gained energy is offered";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
+    EXPECT_EQ(energyOf(players[0]), 0);
+    EXPECT_EQ(handSize(players[0]), hand + 3);
+}
+
+// A doubler of the gain makes a payment of 3 possible after a gain of 2.
+TEST_F(T8796bGame, AnUnlessEnergyCostCountsTheDoubledGain)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Refinery"), nullptr);
+    Server_Card *spell = put(players[0], "Test Doubled", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
+    EXPECT_EQ(energyOf(players[0]), 1);
+}
+
+// A gain whose condition fails is not counted: nothing is offered, and the resolve is not refused.
+TEST_F(T8796bGame, AGatedEnergyGainIsNotCountedForTheUnlessCost)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Gated", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no question for a payment that can't be made";
+    EXPECT_TRUE(noticeText(ges).isEmpty()) << noticeText(ges).toStdString();
+}
+
+// Undoing the gain and the payment together ends at the old energy.
+TEST_F(T8796bGame, UndoingTheGainAndThePaymentRestoresTheEnergy)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Galvanic", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int before = qMax(0, energyOf(players[0])); // -1: no energy counter yet
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    GameEventStorage picked;
+    ASSERT_EQ(answer(2, picked), Response::RespOk) << noticeText(picked).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
+    EXPECT_EQ(energyOf(players[0]), 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(qMax(0, energyOf(players[0])), before);
 }
 
 } // namespace

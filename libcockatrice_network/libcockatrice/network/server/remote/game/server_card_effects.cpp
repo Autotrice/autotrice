@@ -6597,22 +6597,29 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
                 // PayEnergy is judged, though the counters are only put on once the chain has been planned.
-                int plannedEnergy = 0;
+                int plannedEnergy = state.plannedEnergyBase;
                 if (payer == caster) {
                     for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
                         if (earlier.api != QLatin1String("PutCounter") ||
                             rules::playerCounterName(earlier.param(QStringLiteral("CounterType"))) !=
                                 QLatin1String("energy") ||
                             earlier.has(QStringLiteral("ValidTgts")) ||
-                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
-                            continue;
+                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+                            std::any_of(earlier.params.cbegin(), earlier.params.cend(), [](const auto &pair) {
+                                return pair.first.startsWith(QLatin1String("Condition"));
+                            })) {
+                            continue; // a gated link may not run: counting it could offer a payment the plan refuses
                         }
                         int amount = 0;
-                        if (effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
-                                                    QStringLiteral("1"))) {
-                            plannedEnergy +=
-                                earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True") ? -amount
-                                                                                                             : amount;
+                        if (!effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
+                                                     QStringLiteral("1"))) {
+                            continue;
+                        }
+                        if (earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+                            plannedEnergy -= amount;
+                        } else {
+                            plannedEnergy += effectsupport::replacedPlayerCounterCount(
+                                library, players, caster, QStringLiteral("energy"), amount, caster);
                         }
                     }
                 }
@@ -10659,6 +10666,7 @@ QString runResolveSegment(SegmentContext &seg,
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
             lateState.expansionRemembered = remembered;
             lateState.unlessPoolLeft = seg.unlessPoolLeft;
             lateState.unlessQuestions = seg.unlessQuestions;
