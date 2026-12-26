@@ -14312,6 +14312,10 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
                 }
                 for (const RememberedObject &object : exiled) {
+                    // CR 400.7: a card that left exile since the cost is a new object, no longer an exiled card.
+                    if (!serverrules::rememberedObjectPresent(game, object)) {
+                        continue;
+                    }
                     const rules::CardFace *face = object.object ? serverrules::faceOf(library, object.card) : nullptr;
                     if (!face) {
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,

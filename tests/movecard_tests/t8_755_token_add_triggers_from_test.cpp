@@ -119,7 +119,7 @@ const char *kHand = "Hand of Vecna";
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {kBook, kEye, kHand}) {
+    for (const char *name : {kBook, kEye, kHand, "Chatterfang, Squirrel General", "Peregrin Took", "Divine Visitation"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -159,6 +159,13 @@ protected:
         server.library.addScript("book", bookText());
         server.library.addScript("eye", forgeFile(QStringLiteral("e/eye_of_vecna.txt")));
         server.library.addScript("hand", forgeFile(QStringLiteral("h/hand_of_vecna.txt")));
+        server.library.addScript("chatterfang", forgeFile(QStringLiteral("c/chatterfang_squirrel_general.txt")));
+        server.library.addScript("peregrin", forgeFile(QStringLiteral("p/peregrin_took.txt")));
+        server.library.addScript("visitation", forgeFile(QStringLiteral("d/divine_visitation.txt")));
+        server.library.addTokenScript("g_1_1_squirrel", forgeFile(QStringLiteral("../tokenscripts/g_1_1_squirrel.txt")));
+        server.library.addTokenScript("c_a_food_sac", forgeFile(QStringLiteral("../tokenscripts/c_a_food_sac.txt")));
+        server.library.addTokenScript("w_4_4_angel_flying_vigilance",
+                                      forgeFile(QStringLiteral("../tokenscripts/w_4_4_angel_flying_vigilance.txt")));
         server.library.addTokenScript("vecna", forgeFile(QStringLiteral("../tokenscripts/vecna.txt")));
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -414,6 +421,77 @@ TEST_F(AddTriggersFromTest, CostPaidByHandIsNotResolvedWithoutTheTriggers)
     GameEventStorage ges;
     resolve(ability, ges);
     EXPECT_TRUE(named(p, ZoneNames::TABLE, "Vecna").isEmpty());
+}
+
+/// Only the token the Book's ability makes may carry the gained triggers (CR 111.3, 614.16): a token another effect
+/// adds or swaps in is not "the token" the ability creates.
+class AddTriggersFromReplacementTest : public AddTriggersFromTest
+{
+protected:
+    void expectOnlyVecnaGainsTriggers(const char *replacer)
+    {
+        startGame();
+        Server_Player *p = players[0];
+        Server_Card *book = put(p, kBook);
+        ASSERT_NE(put(p, kEye), nullptr);
+        ASSERT_NE(put(p, kHand), nullptr);
+        ASSERT_NE(put(p, replacer), nullptr);
+        clearStack();
+        Server_Card *ability = activate(book);
+        ASSERT_NE(ability, nullptr);
+        GameEventStorage ges;
+        resolve(ability, ges);
+        for (const Server_Card *card : zone(p, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() != QLatin1String("Vecna")) {
+                EXPECT_TRUE(card->getGainedTriggers().isEmpty()) << card->getName().toStdString();
+            }
+        }
+    }
+};
+
+TEST_F(AddTriggersFromReplacementTest, TokenAdderDoesNotGiveTheTriggersToTheAddedToken)
+{
+    expectOnlyVecnaGainsTriggers("Chatterfang, Squirrel General");
+}
+
+TEST_F(AddTriggersFromReplacementTest, FoodAdderDoesNotGiveTheTriggersToTheFood)
+{
+    expectOnlyVecnaGainsTriggers("Peregrin Took");
+}
+
+TEST_F(AddTriggersFromReplacementTest, ReplacedTokensDoNotGetTheTriggers)
+{
+    expectOnlyVecnaGainsTriggers("Divine Visitation");
+}
+
+TEST_F(AddTriggersFromTest, ExiledCardThatLeftExileGrantsNothing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *book = put(p, kBook);
+    ASSERT_NE(put(p, kEye), nullptr);
+    ASSERT_NE(put(p, kHand), nullptr);
+    clearStack();
+    Server_Card *ability = activate(book);
+    ASSERT_NE(ability, nullptr);
+    // The Eye leaves exile before the ability resolves: it is a new object, no longer one of the exiled cards.
+    Server_Card *eye = named(p, ZoneNames::EXILE, kEye).first();
+    CardToMove move;
+    move.set_card_id(eye->getId());
+    GameEventStorage moved;
+    ASSERT_EQ(p->moveCard(moved, zone(p, ZoneNames::EXILE), {&move}, zone(p, ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(ability, ges), Response::RespOk);
+    ASSERT_EQ(named(p, ZoneNames::TABLE, "Vecna").size(), 1);
+    clearStack();
+    const Server_Card *vecna = named(p, ZoneNames::TABLE, "Vecna").first();
+    ASSERT_NE(vecna, nullptr);
+    for (const auto &[name, svar] : vecna->getGainedTriggers()) {
+        EXPECT_NE(name, QString(kEye)) << svar.toStdString();
+    }
+    EXPECT_EQ(offeredAt(1), 0) << "the Eye's upkeep trigger is not gained";
+    EXPECT_EQ(offeredAt(4), 1) << "the Hand, still exiled, is";
 }
 
 } // namespace
