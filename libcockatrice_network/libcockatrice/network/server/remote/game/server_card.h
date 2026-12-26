@@ -525,6 +525,10 @@ struct CardRulesState
     /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
     /// (-1: none or paid by hand). Z, R, U as xPaid.
     int costCountersRemoved = -1;
+    /// COST-ROLL-X, server-only: the die a `RollDice<1/SIDES/NAME>` activation cost rolled, stored as the ability's
+    /// SVar `costRollName` (-1: none or paid by hand, so the amount that reads it stays manual). Z, R, U as xPaid.
+    int costRollResult = -1;
+    QString costRollName;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -1449,6 +1453,19 @@ public:
     {
         rules.costCountersRemoved = value;
     }
+    int getCostRollResult() const
+    {
+        return rules.costRollResult;
+    }
+    const QString &getCostRollName() const
+    {
+        return rules.costRollName;
+    }
+    void setCostRollResult(const QString &name, int value)
+    {
+        rules.costRollName = value < 0 ? QString() : name;
+        rules.costRollResult = value;
+    }
     const QList<int> &getManaSpent() const
     {
         return rules.manaSpent;
@@ -2214,6 +2231,11 @@ public:
     QString departedCopyOf(int zoneChangesThen) const
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
+    }
+    /// The zone-change count of the card's last leaving of a battlefield (-1 before it left one).
+    int departedZoneChangesOf() const
+    {
+        return rules.departedZoneChanges;
     }
     /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
     /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either

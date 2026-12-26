@@ -32,8 +32,10 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -297,7 +299,7 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
             if (card->getFaceDown() || !serverrules::exists(card)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -340,7 +342,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             if (card->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -3500,6 +3502,9 @@ QString ManaTapper::undo(Server_Game *game,
                 .arg(record.cardName);
         }
     } else if (record.kind == ManaRecord::PayCost) {
+        if (record.rollRecorded) {
+            return QStringLiteral("a die was rolled paying for %1; it can't be rolled back").arg(record.cardName);
+        }
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -4418,6 +4423,9 @@ struct CastFacts
     bool kicksKnown = false;
     int kicks = 0;
     bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
+    /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then
+    /// known).
+    bool equipAbility = false;
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -4588,6 +4596,9 @@ void considerCostStatic(CostChanges &out,
     if (forSpecialAction && mod.applies == rules::CostModifier::Applies::SpecialAction) {
         const bool foretellStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::Foretell;
         const bool morphUpStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::MorphUp;
+        if (mod.specialActionKind == rules::CostModifier::SpecialActionKind::Plot) {
+            return; // plotting is priced where the card is plotted (server_player.cpp)
+        }
         if (foretellStatic && !castFacts.turnUpKeyword.isEmpty()) {
             return;
         }
@@ -4600,14 +4611,38 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (forAbility && !mod.validSpell.isEmpty()) {
-        // `ValidSpell$ Activated.Equip`: which ability it names is not read here. A static whose `ValidCard$` rules
-        // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
+        // `ValidSpell$ Activated.Equip`: a static whose `ValidCard$` rules this ability's card out (`Card.Self` on
+        // another permanent) prices nothing. Otherwise the filter is judged when the priced ability's kind is known
+        // and the filter names only the kind read here (Equip); any other form vetoes automatic pricing.
         const rules::CardFacts abilityCard =
             serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
-        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
-            veto();
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) == rules::Match::No) {
+            if (!mod.validCard.isSupported()) {
+                veto();
+            }
+            return;
         }
-        return;
+        const QSet<QString> kinds = mod.validSpellSelector.namedActivatedKinds();
+        const bool readable = castFacts.known && mod.validSpellSelector.isSupported() &&
+                              mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
+                              !mod.validSpellSelector.namesSpecialAction() &&
+                              std::all_of(kinds.cbegin(), kinds.cend(),
+                                          [](const QString &kind) { return kind == QLatin1String("Equip"); });
+        if (!readable) {
+            veto();
+            return;
+        }
+        rules::SpellAbilityFacts saFacts;
+        saFacts.isActivatedAbility = true;
+        saFacts.isEquipAbility = castFacts.equipAbility;
+        const rules::Match held = mod.validSpellSelector.matches(saFacts);
+        if (held == rules::Match::No) {
+            return;
+        }
+        if (held == rules::Match::Unknown) {
+            veto();
+            return;
+        }
     }
     if (!mod.affectedZone.isEmpty()) {
         // Compare with the zone the priced spell or ability's card is actually in: an ability can be activated
@@ -6025,7 +6060,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     spellAbility = offered;
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
-                    changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability);
+                    // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
+                    rules::ScriptAbility keywordAbility;
+                    rules::AttachSpec::Equip equipKeyword;
+                    castFacts.equipAbility =
+                        index != rules::kGrantedAbilityOffer && index >= spellFace->abilities.size() &&
+                        rules::AttachSpec::activatedAbility(*spellFace, index, keywordAbility, &equipKeyword) &&
+                        !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+                    changes =
+                        costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability, castFacts);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
                     // now).
                     if (offered.has(QStringLiteral("ReduceCost"))) {
@@ -8086,9 +8129,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    // COST-ROLL-X: only an activated ability's own cost rolls a die (a spell, an unless cost or two dice stay manual).
+    const bool allowRoll = spell->isOfferedAbility() && !request.hasCost;
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
-        result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers, conversion);
+        result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers, conversion, allowRoll);
         if (!changes.modifiers.isEmpty()) {
             result.adjustments = changes.adjustments;
             result.baseCost = rules::planPayment(cost, sure, result.commanderTax).effectiveCost;
@@ -8101,7 +8146,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         possible.total() > sure.total()) {
         // F4-S3: only mana the server can't judge makes up the difference: the player confirms it, never auto-paid.
         rules::PaymentPlan withUnknown =
-            rules::planPayment(cost, possible, result.commanderTax, changes.modifiers, conversion);
+            rules::planPayment(cost, possible, result.commanderTax, changes.modifiers, conversion, allowRoll);
         if (withUnknown.status != rules::PaymentPlan::Insufficient &&
             withUnknown.status != rules::PaymentPlan::Unsupported) {
             result.plan = withUnknown;
@@ -8205,6 +8250,39 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             break;
         }
     }
+    // COST-ROLL-X: `RollDice<1/SIDES/NAME>` on an activated ability. Rolled below, once the payment is going through.
+    const rules::CostPart *rollPart = nullptr;
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.isRollDice() && spell->isOfferedAbility() && !request.hasCost) {
+            rollPart = &part;
+            break;
+        }
+    }
+    // COST-ROLL-X (CR 614.1, 706.2): a RollDice replacement on the roller's battlefield changes the roll. An Advantage
+    // line adds a die and drops the lowest; any other one the server doesn't automate refuses the payment.
+    int rollExtraDice = 0;
+    if (rollPart && library) {
+        const Server_CardZone *rollTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *permanent : rollTable ? rollTable->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *heldFace = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &line : heldFace ? heldFace->replacements : QList<rules::ScriptAbility>()) {
+                if (line.api != QLatin1String("RollDice")) {
+                    continue;
+                }
+                const rules::ReplacementSpec held = rules::cachedReplacementSpec(*heldFace, line);
+                if (held.kind == rules::ReplacementSpec::RollDiceAdvantageLine) {
+                    ++rollExtraDice;
+                } else if (held.kind != rules::ReplacementSpec::Inert) {
+                    return refusedPayment(result, QStringLiteral("%1 changes how dice are rolled in a way that isn't "
+                                                                 "automated; roll by hand")
+                                                      .arg(permanent->getName()));
+                }
+            }
+        }
+    }
     bool payNow = false;
     if (request.hasPayment) {
         result.spend.spend = request.payment;
@@ -8246,7 +8324,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("negative life payment"));
         }
         if (planned) {
-            const QString problem = rules::checkPayment(plan.effectiveCost, pool, result.spend, conversion);
+            const QString problem = rules::checkPayment(plan.effectiveCost, pool, result.spend, conversion, allowRoll);
             if (!problem.isEmpty()) {
                 result.issues << problem;
             }
@@ -8661,6 +8739,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.counterAllSourceId = counterAllSource->getId();
         record.counterAllType = counterAllType;
         record.counterAllRemoved = counterAllHeld;
+    }
+    if (rollPart) {
+        // COST-ROLL-X (CR 601.2h): the die is rolled as the cost is paid; its result is the ability's X from here on.
+        const int sides = rollPart->rollSides();
+        QList<int> dieValues;
+        for (int die = 0; die <= rollExtraDice; ++die) {
+            dieValues.append(int(rng->rand(1, sides)));
+        }
+        int value = 0; // the extra dice are ignored from the lowest up: the highest die is the one that counts
+        for (const int one : std::as_const(dieValues)) {
+            value = qMax(value, one);
+        }
+        Event_RollDie rolled;
+        rolled.set_sides(static_cast<uint32_t>(sides));
+        rolled.set_value(static_cast<uint32_t>(value));
+        for (const int one : std::as_const(dieValues)) {
+            rolled.add_values(static_cast<uint32_t>(one));
+        }
+        ges->enqueueGameEvent(rolled, player->getPlayerId());
+        spell->setCostRollResult(rollPart->description.trimmed(), value);
+        record.rollRecorded = true;
+        if (game->getAutomateCardEffects()) {
+            for (const rules::TriggerSpec::Event kind :
+                 {rules::TriggerSpec::Event::RolledDie, rules::TriggerSpec::Event::RolledDieOnce}) {
+                TriggerEvent event;
+                event.kind = kind;
+                event.controllerId = player->getPlayerId();
+                event.eventAmount = value;
+                event.rollSides = sides;
+                event.rollHighest = kind == rules::TriggerSpec::Event::RolledDieOnce ? value : -1;
+                event.turnPlayerId = game->getActivePlayer();
+                game->noteTriggerEvent(event);
+            }
+        }
     }
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;

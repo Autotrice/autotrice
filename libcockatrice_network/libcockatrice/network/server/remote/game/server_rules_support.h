@@ -123,6 +123,24 @@ void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rule
 /// cleared; types, cost, P/T and SVars kept).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
+/// nullptr. faceOf returns it merged into the card's own face; the trigger watchers, which look scripts up by name,
+/// watch the card as the card that face belongs to.
+const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card);
+
+/// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
+/// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
+/// (or the card itself) and, for a swap with no source, the partner still there.
+/// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
+/// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+                                                    const QList<std::pair<quintptr, int>> &sameEvent);
+
+/// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
+/// it): the face whose statics, replacements, triggers, abilities and keywords @p card has. Equal to printedFaceOf
+/// when the card is not exchanged.
+const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// The script of a split card that is away from the stack and the battlefield and has no half picked, whose
 /// characteristics are both halves combined (709.4); else nullptr.
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
@@ -304,7 +322,7 @@ nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &librar
 /// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
 /// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
 /// the legend rule read this; script lookups keep Server_Card::getName().
-QString nameInEffect(const Server_Card *card);
+QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source

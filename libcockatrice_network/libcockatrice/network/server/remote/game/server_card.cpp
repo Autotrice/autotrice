@@ -252,6 +252,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
         costCountersRemoved = -1;
+        costRollResult = -1;
+        costRollName.clear();
         castInOwnMainPhase = -1;
         manaSpent.clear();
         convoked = -1;
@@ -308,6 +310,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!toTable && !toStack) {
         costCountersRemoved = -1;
+        costRollResult = -1;
+        costRollName.clear();
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
         convoked = -1;
@@ -352,8 +356,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
         tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
         tributeDeclined = false;
-        saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
-        saddlerEpoch = -1;     // KW-SADDLE: a new object saddled nothing
+        saddledEpoch = -1; // TRIGGER-VALID-SADDLE
+        saddlerEpoch = -1; // KW-SADDLE: a new object saddled nothing
         saddledMountIds.clear();
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         devoured.reset();      // nor did it devour anything

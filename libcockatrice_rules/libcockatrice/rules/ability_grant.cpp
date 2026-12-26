@@ -133,7 +133,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }

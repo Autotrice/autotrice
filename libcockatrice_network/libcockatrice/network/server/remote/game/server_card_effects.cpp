@@ -4434,6 +4434,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return each.api == QLatin1String("ChooseNumber");
         }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+        if (!state.lateUnlessAllowed) {
+            // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads
+            // the SVar its store writes in the same plan).
+            judgedLink.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
+        }
     }
     const QStringList linkCheck =
         rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
@@ -4887,6 +4892,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 for (rules::ScriptAbility each_link : plan.instantiate(p->getPlayerId(), stat)) {
                     if (plan.amountFromVotes) {
                         each_link = voteexpand::withVotes(each_link, playerVoteCounts.value(p->getPlayerId()));
+                    }
+                    if (each_link.has(QStringLiteral("UnlessCost")) &&
+                        rules::UnlessSpec::parse(each_link, &expandedSvars).readsChosenNumber) {
+                        // t8-796c: the chain walk judged this pass body (its picker is the payer), so a late unless
+                        // in it may sit on a store link too.
+                        each_link.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
                     }
                     expandLink(state, each_link, depth + 1);
                     if (halted) {
@@ -8683,6 +8694,131 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
+        if (plan.over == rules::RepeatEachPlan::Over::Players) {
+            // REPEAT-TARGETED-PLAYERS: `Targeted`, `TargetedAndYou`, `TargetedController`: one pass per player the
+            // earlier link's targets name (a card target names its controller), the caster last for AndYou.
+            const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(plan.playersForm).kind;
+            QList<Server_Player *> named;
+            const auto add = [&](Server_Player *who) {
+                if (who && !who->getConceded() && !named.contains(who)) {
+                    named.append(who);
+                }
+            };
+            for (const Target &each : found) {
+                if (kind == rules::PlayerSpec::Kind::TargetedController) {
+                    add(each.card ? each.controller : each.player);
+                } else if (each.card || !each.player) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-player"),
+                                        QStringLiteral("this effect repeats for players, but a target isn't one; "
+                                                       "resolve it by hand"));
+                } else {
+                    add(each.player);
+                }
+            }
+            if (kind == rules::PlayerSpec::Kind::TargetedAndYou) {
+                add(caster);
+            }
+            if (!plan.amounts.isEmpty()) {
+                // The counts would be read per pass player; none is planned here, so a count stays manual.
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.targeted-players-amount"),
+                                    QStringLiteral("this repeats an effect with a per-player count, which the "
+                                                   "server can't plan yet; resolve it by hand"));
+            }
+            // CR 101.4: the passes run in turn order from the active player (or from StartingWith$).
+            if (!plan.startingWith.isEmpty()) {
+                named =
+                    effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
+            } else {
+                Server_Player *active = nullptr;
+                for (Server_Player *p : players) {
+                    active = p->getPlayerId() == game->getActivePlayer() ? p : active;
+                }
+                if (active) {
+                    named = effectsupport::inTurnOrderFrom(game, named, active, false);
+                }
+            }
+            QList<rules::ScriptAbility> spliced;
+            QList<std::pair<int, int>> passOf;
+            QList<Server_Player *> passPlayers;
+            for (Server_Player *p : named) {
+                for (const rules::ScriptAbility &eachLink :
+                     plan.instantiate(p->getPlayerId(), [](const QString &) { return 0; })) {
+                    // A link the chain expansion itself resolves (a choice, a coin, a loop) is not expanded here.
+                    static const QSet<QString> expanded = {"GenericChoice", "Charm",           "RepeatEach",
+                                                           "Repeat",        "RollDice",        "FlipCoin",
+                                                           "Clash",         "VillainousChoice"};
+                    if (expanded.contains(eachLink.api)) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.targeted-players-") + eachLink.api,
+                                            QStringLiteral("this repeats an effect that asks or rolls, which the "
+                                                           "server can't plan for targeted players yet; resolve it "
+                                                           "by hand"));
+                    }
+                    const QStringList reasons =
+                        rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
+                    if (!reasons.isEmpty()) {
+                        gaplog::recordGaps(game, reasons, card->getName(), QStringLiteral("SP"), eachLink.api,
+                                           QStringLiteral("resolve"));
+                        return QStringLiteral("part of this repeated effect isn't automated (%1); resolve it by "
+                                              "hand")
+                            .arg(reasons.first());
+                    }
+                    spliced.append(eachLink);
+                    passOf.append({0, int(passPlayers.size())});
+                }
+                passPlayers.append(p);
+            }
+            if (spliced.size() > 64) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
+                                    QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
+            }
+            const int shift = int(spliced.size()) - 1;
+            const int group = repeatGroups++;
+            const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+            QList<int> newTargeted;
+            for (const int index : targetedIdx) {
+                newTargeted.append(moved(index));
+            }
+            targetedIdx = newTargeted;
+            for (auto &range : unlessSubRanges) {
+                auto &[owner, first, count] = range;
+                const int last = first + count - 1;
+                owner = owner == marker ? -1 : moved(owner);
+                first = moved(first);
+                count = (last == marker ? last + shift : moved(last)) - first + 1;
+            }
+            QHash<int, QList<Target>> newTargets;
+            for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
+                newTargets.insert(moved(it.key()), it.value());
+            }
+            linkTargets = newTargets;
+            QHash<int, BranchTag> newBranch;
+            for (auto it = branchTags.cbegin(); it != branchTags.cend(); ++it) {
+                newBranch.insert(moved(it.key()), it.value());
+            }
+            branchTags = newBranch;
+            QHash<int, std::pair<int, int>> newPass;
+            for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+                newPass.insert(moved(it.key()), it.value());
+            }
+            for (int i = 0; i < spliced.size(); ++i) {
+                newPass.insert(marker + i, {group, passOf.at(i).second});
+            }
+            repeatPass = newPass;
+            repeatPassPlayers[group] = passPlayers;
+            supportedLinks.removeAt(marker);
+            linkGates.removeAt(marker);
+            skippedTargetedBefore.removeAt(marker);
+            for (int i = 0; i < spliced.size(); ++i) {
+                supportedLinks.insert(marker + i, spliced.at(i));
+                linkGates.insert(marker + i, spliced.at(i));
+                skippedTargetedBefore.insert(marker + i, false);
+            }
+            if (spliced.isEmpty()) {
+                choiceResolvedToNoOp = true;
+            }
+            marker += int(spliced.size()) - 1;
+            continue;
+        }
         for (const Target &each : found) {
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
@@ -9423,6 +9559,9 @@ QString runResolveSegment(SegmentContext &seg,
             sourceKeywords = facts.keywords;
         }
         damageKeywords = sourceKeywords;
+        if (serverrules::witherDamageActive(game, library)) {
+            damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+        }
         for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
             for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Deathtouch")}) {
@@ -10764,7 +10903,9 @@ QString runResolveSegment(SegmentContext &seg,
             // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
             // reaches the same ones.
             rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__UnlessLate"); });
+            lateLink.params.removeIf([](const auto &pair) {
+                return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
+            });
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
@@ -12957,6 +13098,11 @@ QString runResolveSegment(SegmentContext &seg,
                         facts.rememberedKnown = true;
                         facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
                     }
+                    // T8-820: `Card.IsImprinted` is the cards earlier links of this plan imprinted (a pass's
+                    // Bookkeeping ImprintCards$) plus any the source permanent kept.
+                    facts.imprintedKnown = true;
+                    facts.isImprinted = remembered.imprinted.contains(permanent) ||
+                                        (sourcePermanent && sourcePermanent->getImprintedCards().contains(permanent));
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
@@ -13514,7 +13660,11 @@ QString runResolveSegment(SegmentContext &seg,
             // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
             const bool relativeSources =
                 link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
-            if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed();
+            // ThisTargetedCard is Forge's word for the link's own Targeted card.
+            if (const QString from =
+                    link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("ThisTargetedCard")
+                        ? QStringLiteral("Targeted")
+                        : link.param(QStringLiteral("DamageSource")).trimmed();
                 from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
                 Server_Card *entered = handlerContext.triggeredCard;
                 Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
@@ -14531,16 +14681,21 @@ QString runResolveSegment(SegmentContext &seg,
             int runningTotal = baseTokensPlanned;
             QList<PreMoveEnterItem> tokenEnterItems;
             int createStepCount = 0;
-            for (Server_Player *tokenOwner : tokenOwners) {
+            for (Server_Player *plannedOwner : tokenOwners) {
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
-                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
+                // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's
+                // control.
                 bool askingToken = false;
-                if (const QString reason = effectsupport::applyTokenReplacements(
-                        library, handlerContext.players, tokenOwner, perOwnerPlan, handlerContext.ask, &askingToken);
+                Server_Player *movedTo = nullptr;
+                if (const QString reason =
+                        effectsupport::applyTokenReplacements(library, handlerContext.players, plannedOwner,
+                                                              perOwnerPlan, handlerContext.ask, &askingToken, &movedTo);
                     !reason.isEmpty()) {
                     return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
+                // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
+                Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
                 runningTotal = perOwnerPlan.total;
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {

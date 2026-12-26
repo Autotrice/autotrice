@@ -1895,6 +1895,7 @@ public:
                     owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
                                            look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
                 undoStep.createdTokenIds.append(token->getId());
+                made.append(token);
                 if (hostPlayer) {
                     // t8-683: a Curse token enchants the player (the server checked it can when it planned the
                     // tokens); a player who left meanwhile leaves the token unattached.
@@ -1948,16 +1949,34 @@ public:
         }
     }
 
+    /// `RememberTokens$ True`: the tokens this effect made, which the resolver files under tokenGroup.
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return made;
+    }
+
 private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
     Server_Player *owner;
     Server_Card *host;
     Server_Player *hostController;
+    QList<Server_Card *> made;
     Server_Player *hostPlayer; ///< t8-683: the player a Curse token enchants instead of `host`, or null
     QList<Batch> batches;
     QString pt;
 };
+
+/// `RememberTokens$ True` on an attached Token link: the tokens are made when the plan runs, so a later link reads
+/// them by token group, as it reads an unattached Token link's.
+static void fileRememberedTokens(const rules::TokenEffect &effect, const EffectPlanContext &ctx, PlannedEffect &made)
+{
+    if (effect.rememberTokens && ctx.remembered && ctx.nextTokenGroup) {
+        made.tokenGroup = (*ctx.nextTokenGroup)++;
+        ctx.remembered->pendingTokenGroups.append(made.tokenGroup);
+        ctx.remembered->certainTokenGroup = made.tokenGroup;
+    }
+}
 
 /// TOKEN-ATTACHED: the Token links that carry `AttachedTo$`. Every other Token link stays with the built-in arm.
 class TokenAttachedHandler : public EffectHandler
@@ -2035,8 +2054,10 @@ public:
                 }
             }
             if (!playerBatches.isEmpty()) {
-                out.effects.append(std::make_shared<TokenAttachedEffect>(
-                    ctx.game, ctx.library, owner, nullptr, nullptr, playerBatches, tokenPlan.pt, hostPlayers.first()));
+                auto effectPtr = std::make_shared<TokenAttachedEffect>(
+                    ctx.game, ctx.library, owner, nullptr, nullptr, playerBatches, tokenPlan.pt, hostPlayers.first());
+                fileRememberedTokens(effect, ctx, *effectPtr);
+                out.effects.append(effectPtr);
             }
             return {};
         }
@@ -2102,8 +2123,10 @@ public:
             }
         }
         if (!batches.isEmpty()) {
-            out.effects.append(std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, host, hostController,
-                                                                     batches, tokenPlan.pt));
+            auto effectPtr = std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, host, hostController,
+                                                                   batches, tokenPlan.pt);
+            fileRememberedTokens(effect, ctx, *effectPtr);
+            out.effects.append(effectPtr);
             for (const auto &[old, oldController] : oldRoles) {
                 out.effects.append(std::make_shared<OlderRoleLeavesEffect>(ctx.library, host, old, oldController));
             }

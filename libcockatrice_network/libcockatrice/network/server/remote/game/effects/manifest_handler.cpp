@@ -26,6 +26,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "exiled_with.h"
 #include "token_replace.h"
 
 #include <QVariant>
@@ -404,6 +405,29 @@ public:
                     named.insert(who == QLatin1String("RememberedOwner")
                                      ? effectsupport::cardOwner(ctx.game, card, holder)
                                      : holder);
+                }
+            }
+            manifesters.clear();
+            for (Server_Player *p : ctx.players) {
+                if (named.contains(p)) {
+                    manifesters.append(p);
+                }
+            }
+        } else if (who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1")) {
+            // T8-815: every player holding a card in exile that the source exiled manifests (in turn order).
+            if (targetsPlayers) {
+                return QStringLiteral("%1 needs the cards its source exiled; resolve it by hand").arg(link.api);
+            }
+            QSet<const Server_Card *> exiled;
+            if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiled); !reason.isEmpty()) {
+                return reason;
+            }
+            QSet<Server_Player *> named;
+            for (const Server_Card *card : exiled) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (holder && zone->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    named.insert(holder);
                 }
             }
             manifesters.clear();

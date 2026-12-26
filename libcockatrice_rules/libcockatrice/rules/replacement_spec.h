@@ -487,6 +487,9 @@ struct ReplacementSpec
         QList<QPair<QString, QStringList>> choices;
         /// `IsPresent$ Card.Self+IsSolved` (Case of the Pilfered Proof): only while the holding Case is solved.
         bool holderSolved = false;
+        /// `Type$ ReplaceController | NewController$ You` with `Layer$ Control` (Crafty Cutpurse): the matching tokens
+        /// are created under the holder's controller instead. The count and kinds do not change.
+        bool controllerYou = false;
 
         /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
         [[nodiscard]] int apply(int count) const

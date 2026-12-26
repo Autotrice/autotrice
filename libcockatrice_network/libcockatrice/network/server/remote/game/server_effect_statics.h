@@ -452,6 +452,10 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card);
 /// Whoever removes an effect inside a resolve records it, so the undo of that resolve gets the effect back.
 ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index);
 
+/// T8-848: whether a face-up permanent carries a `Mode$ WitherDamage` static (Everlasting Torment): all damage is dealt
+/// as though its source had wither (CR 702.80), so a creature it hurts gets -1/-1 counters instead of marked damage.
+bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library);
+
 } // namespace serverrules
 
 #endif
