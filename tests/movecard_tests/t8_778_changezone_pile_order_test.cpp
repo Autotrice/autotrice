@@ -98,7 +98,8 @@ public:
     }
 };
 
-const char *kTwilight = "Name:Test Twilight\nManaCost:X G\nTypes:Sorcery\n"
+const char *kTwilight =
+    "Name:Test Twilight\nManaCost:X G\nTypes:Sorcery\n"
     "A:SP$ DigMultiple | DigNum$ SVar$X/Plus.1 | Reveal$ True | ChangeValid$ Creature,Land | ChangeLater$ True | "
     "RememberChanged$ True | ImprintRest$ True | SubAbility$ DBChangeZone\n"
     "SVar:DBChangeZone:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | "

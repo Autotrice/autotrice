@@ -1345,8 +1345,8 @@ public:
                     }
                 }
             }
-            const bool orderRest = !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) &&
-                                                               !randomRest && !skipReorder));
+            const bool orderRest =
+                !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder));
             if (isDig && randomRest) {
                 for (int i = 0; i < ordered.size() - 1; ++i) {
                     ordered.swapItemsAt(i, int(rng->rand(i, ordered.size() - 1)));
