@@ -235,6 +235,14 @@ TEST(ManaConvertPayment, ConvokedCreaturesPayOnlyAsThemselves)
     EXPECT_EQ(plan("W R", pool(0, 1, 0, 0, 1, 0), any).status, PaymentPlan::Insufficient);
 }
 
+TEST(ManaConvertPayment, ConvokedColourlessCreatureCannotPayColourlessPip)
+{
+    ManaConversion any = conversion("AnyType->AnyColor");
+    any.literal.at(5) = 1; // a colourless creature
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Insufficient);
+    EXPECT_EQ(plan("1", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Forced);
+}
+
 TEST(ManaConvertPayment, NoConversionChangesNothing)
 {
     EXPECT_TRUE(ManaConversion().isIdentity());
