@@ -95,6 +95,8 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"protected", "Name:Test Protected\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                  "S:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"
                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigTok | "
@@ -109,7 +111,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Devourer", "Test Devourer",
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Protected", "Test Devourer", "Test Devourer",
                              "Test Artifact Devourer", "Test X Devourer"}) {
         deck.addCard(name, "main");
     }
@@ -516,3 +518,25 @@ TEST_F(DevourTest, AutomationOffAutomatesNothing)
 }
 
 } // namespace
+
+TEST_F(DevourTest, CreatureThatCantBeSacrificedIsNotOffered)
+{
+    Server_Card *shielded = put(players[0], "Test Protected");
+    ASSERT_NE(shielded, nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    put(players[0], "Test Devourer");
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.options.size(), 1); // only the Bear
+    ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Protected"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DevourTest, OnlyUnsacrificeableCreatureAsksNothing)
+{
+    put(players[0], "Test Protected");
+    put(players[0], "Test Devourer");
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
