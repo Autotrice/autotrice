@@ -46,6 +46,7 @@
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
@@ -1888,6 +1889,15 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
             rules::reportGap(QStringLiteral("amount:no-script"), text); // GAP-LOG-2
         }
         return false;
+    }
+    // COST-ROLL-X: the die the ability's `RollDice<1/SIDES/NAME>` cost rolled is the SVar NAME while it resolves.
+    QMap<QString, QString> withCostRoll;
+    if (ctx.spell && ctx.spell->getCostRollResult() >= 0 &&
+        svars->contains(rules::rollResultKey(ctx.spell->getCostRollName()))) {
+        withCostRoll = *svars;
+        withCostRoll.insert(ctx.spell->getCostRollName(),
+                            QStringLiteral("Number$%1").arg(ctx.spell->getCostRollResult()));
+        svars = &withCostRoll;
     }
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text, *svars);
     if (!expr.isSupported()) {
@@ -4349,7 +4359,8 @@ bool effectPreventsDamage(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) || !spec.prevention.supported() ||
+            if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
+                !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
