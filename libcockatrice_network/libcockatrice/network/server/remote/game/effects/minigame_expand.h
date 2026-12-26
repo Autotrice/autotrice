@@ -723,13 +723,33 @@ bool expand(const rules::ScriptAbility &link,
         return true;
     }
 
+    // Every earlier library-changing link must be a Draw of a fixed size by the caster; the clash then reveals the
+    // card just below the ones drawn (the caster's library is offset by the sum, the opponent's is not).
+    int casterDrawn = 0;
     for (const rules::ScriptAbility &earlier : chain) {
-        if (changesLibraryTop(earlier.api)) {
+        if (!changesLibraryTop(earlier.api)) {
+            continue;
+        }
+        bool fixed = earlier.api == QLatin1String("Draw");
+        if (fixed) {
+            const QString who = earlier.param(QStringLiteral("Defined")).trimmed();
+            fixed = (who.isEmpty() || who == QLatin1String("You")) && !earlier.has(QStringLiteral("ValidTgts")) &&
+                    !earlier.has(QStringLiteral("Optional")) && !earlier.has(QStringLiteral("Unless")) &&
+                    !earlier.has(QStringLiteral("UnlessCost"));
+        }
+        int n = 1;
+        if (fixed && earlier.has(QStringLiteral("NumCards"))) {
+            const QString num = earlier.param(QStringLiteral("NumCards")).trimmed();
+            n = num.toInt(&fixed);
+            fixed = fixed && n >= 0;
+        }
+        if (!fixed) {
             halted = true;
             refusal = QStringLiteral(
                 "an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand");
             return true;
         }
+        casterDrawn += n;
     }
     // CLASH-DEFINED: Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
     // clashing opponent directly; without it the caster clashes with their only opponent, or is asked when there
@@ -786,7 +806,14 @@ bool expand(const rules::ScriptAbility &link,
     QList<Server_Card *> tops;
     for (Server_Player *p : clashers) {
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().first() : nullptr;
+        const int offset = p == caster ? casterDrawn : 0;
+        if (offset > 0 && (!deck || deck->getCards().size() <= offset)) {
+            halted = true;
+            refusal = QStringLiteral("the library is too short to know what the clash reveals after the draw; "
+                                     "resolve the clash by hand");
+            return true;
+        }
+        Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().value(offset) : nullptr;
         tops.append(top);
         int value = -1; // no card to reveal: it can't beat anything
         if (top) {
