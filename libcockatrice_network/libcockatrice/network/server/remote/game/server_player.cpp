@@ -1086,8 +1086,10 @@ struct PlotStatics
     QStringList names;               ///< the permanents whose statics changed (or could change) the cost
 };
 
-PlotStatics specialActionStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library,
-                                    const Server_Player *player, rules::SpellAbilityFacts::SpecialAction action,
+PlotStatics specialActionStaticsFor(Server_Game *game,
+                                    const rules::CardScriptLibrary &library,
+                                    const Server_Player *player,
+                                    rules::SpellAbilityFacts::SpecialAction action,
                                     const char *word)
 {
     PlotStatics out;
@@ -1141,7 +1143,6 @@ PlotStatics specialActionStaticsFor(Server_Game *game, const rules::CardScriptLi
     }
     return out;
 }
-
 
 PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
 {
