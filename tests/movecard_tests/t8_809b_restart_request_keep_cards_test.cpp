@@ -83,9 +83,12 @@ public:
 
 constexpr int kPlayers = 4;
 
-std::string makeDeck(int relics)
+std::string makeDeck(int relics, bool commander = false)
 {
     DeckList deck;
+    if (commander) {
+        deck.addCard("Chief", "side");
+    }
     for (int i = 0; i < 30 - relics; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -146,7 +149,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(i == 1 ? 2 : 0));
+            cmd.set_deck(makeDeck(i == 1 ? 2 : 0, i == 3));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -258,4 +261,39 @@ TEST_F(RestartKeepTest, KeptCardsEnterTriggerIsOffered)
         offered = offered || cardsIn(p, "stack") > 0;
     }
     EXPECT_TRUE(offered);
+}
+
+TEST_F(RestartKeepTest, KeptCommanderStaysRegisteredWithoutDanglingPointers)
+{
+    // Player 3's sideboard holds Chief, the commander.
+    ASSERT_EQ(players[3]->getCommanders().size(), 1);
+
+    for (auto *p : players) {
+        p->clearZones(); // the game ended: its zones are cleared before the next one begins
+    }
+    RestartRequest request;
+    request.activatorId = 0;
+    request.keep.append(RestartKeep{3, CardRef{QStringLiteral("Chief"), QString()}});
+    game->beginNewGame(&request);
+
+    ASSERT_EQ(players[3]->getCommanders().size(), 1);
+    const Server_Card *commander = players[3]->getCommanders().first();
+    EXPECT_TRUE(commander->isCommander());
+    EXPECT_EQ(commander->getZone()->getName(), QStringLiteral("table"));
+    EXPECT_EQ(count(players[3], "command", "Chief"), 0);
+    EXPECT_EQ(count(players[0], "table", "Chief"), 1);
+}
+
+TEST_F(RestartKeepTest, OwnerActivatorNotesTheEnterOnce)
+{
+    const RestartRequest request = relicRestart(1, 1);
+
+    game->beginNewGame(&request);
+
+    // One Entered event for the one Relic: a duplicate would offer its draw trigger twice.
+    int offers = 0;
+    for (auto *p : players) {
+        offers += cardsIn(p, "stack");
+    }
+    EXPECT_LE(offers, 1);
 }

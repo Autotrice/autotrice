@@ -1287,8 +1287,9 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     for (Server_AbstractPlayer *player : players.values()) {
         player->setupZones();
     }
+    QList<bool> keptWereCommanders;
     if (keep) {
-        dropKeptCardsFromRebuiltZones(*keep);
+        keptWereCommanders = dropKeptCardsFromRebuiltZones(*keep);
     }
     if (commanderRules) {
         linkCommanderDamageCounters();
@@ -1339,7 +1340,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
             ges.enqueueGameEvent(said, -1);
             ges.sendToGame(this);
         }
-        enterKeptCards(*keep);
+        enterKeptCards(*keep, keptWereCommanders);
         rolledFirstPlayer = players.contains(keep->activatorId) ? keep->activatorId : -1;
     }
 
@@ -1374,12 +1375,15 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     emit gameInfoChanged(gameInfo);
 }
 
-void Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
+QList<bool> Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
 {
     // The kept cards are in the deck lists, so the rebuilt library holds a copy of each: take out one per kept card,
     // from its owner's library (a commander from the command zone). A card no deck list had stays kept all the same.
+    // Returns, per kept card, whether it was a commander: the designation follows the card (CR 903.3).
+    QList<bool> wasCommander;
     const auto players = getPlayers();
     for (const RestartKeep &kept : keep.keep) {
+        wasCommander.append(false);
         Server_AbstractPlayer *owner = players.value(kept.ownerId, nullptr);
         if (!owner) {
             continue;
@@ -1389,7 +1393,17 @@ void Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
             bool found = false;
             for (int i = 0; zone && i < zone->getCards().size(); ++i) {
                 if (zone->getCards().at(i)->getCardRef() == kept.card) {
-                    delete zone->getCard(i, nullptr, true);
+                    // A hidden zone is addressed by position, a public one by card id.
+                    const int at = zone->getType() == ServerInfo_Zone::HiddenZone ? i : zone->getCards().at(i)->getId();
+                    Server_Card *dropped = zone->getCard(at, nullptr, true);
+                    if (dropped->isCommander()) {
+                        wasCommander.last() = true;
+                        // Clears the owner's commander list, tax counter and the opponents' damage counters first.
+                        if (auto *ownerPlayer = qobject_cast<Server_Player *>(owner)) {
+                            ownerPlayer->unregisterCommander(dropped, nullptr);
+                        }
+                    }
+                    delete dropped;
                     found = true;
                     break;
                 }
@@ -1399,9 +1413,10 @@ void Server_Game::dropKeptCardsFromRebuiltZones(const RestartRequest &keep)
             }
         }
     }
+    return wasCommander;
 }
 
-void Server_Game::enterKeptCards(const RestartRequest &keep)
+void Server_Game::enterKeptCards(const RestartRequest &keep, const QList<bool> &wasCommander)
 {
     // Each kept card is made again as a new object owned by its original owner and put onto the activator's
     // battlefield through the ordinary hand-to-battlefield move, so enter replacements and triggers apply.
@@ -1411,7 +1426,8 @@ void Server_Game::enterKeptCards(const RestartRequest &keep)
     if (!table) {
         return;
     }
-    for (const RestartKeep &kept : keep.keep) {
+    for (int index = 0; index < keep.keep.size(); ++index) {
+        const RestartKeep &kept = keep.keep.at(index);
         auto *owner = qobject_cast<Server_Player *>(players.value(kept.ownerId, nullptr));
         Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
         if (!hand) {
@@ -1422,8 +1438,12 @@ void Server_Game::enterKeptCards(const RestartRequest &keep)
         hand->insertCard(card, -1, 0);
         GameEventStorage ges;
         effectsupport::moveCards(ges, owner, hand, {card}, table, -1);
-        if (automateCardEffects && card->getZone() == table) {
+        // The owner's own move already notes the entry when the owner is the activator.
+        if (automateCardEffects && card->getZone() == table && kept.ownerId != keep.activatorId) {
             noteEntered(card); // the watchers' and the card's own enters triggers
+        }
+        if (wasCommander.value(index, false)) {
+            owner->registerCommander(card, &ges, true); // still its owner's commander (CR 903.3)
         }
         ges.sendToGame(this);
     }
