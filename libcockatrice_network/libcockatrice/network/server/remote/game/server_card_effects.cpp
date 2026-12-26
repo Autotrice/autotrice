@@ -7821,7 +7821,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                     }
                     const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                    const rules::ValidSelector tappable = rules::ValidSelector::parse(QStringLiteral("Artifact,Creature"));
+                    const rules::ValidSelector tappable =
+                        rules::ValidSelector::parse(QStringLiteral("Artifact,Creature"));
                     int available = 0;
                     for (const Server_Card *each : serverrules::permanentsOf(payer)) {
                         if (!each->getTapped() &&
@@ -8039,15 +8040,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
                 if (paid) {
-                if (paid && waterbendTaps > 0) {
-                    // t8-1037: the permanents tapped to waterbend are picked and tapped through the Tap link, so undo
-                    // untaps them with the rest of the resolve.
-                    chain.append(rules::ScriptAbility::parse(
-                        QStringLiteral("DB$ Tap | Defined$ You | CardChoices$ Artifact.YouCtrl,Creature.YouCtrl | "
-                                       "AnyNumber$ True | ChoiceAmount$ %1 | ChoiceExactly$ True | "
-                                       "ChoicePrompt$ Tap %1 permanent(s) to waterbend")
-                            .arg(waterbendTaps)));
-                }
+                    if (paid && waterbendTaps > 0) {
+                        // t8-1037: the permanents tapped to waterbend are picked and tapped through the Tap link, so
+                        // undo untaps them with the rest of the resolve.
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ Tap | Defined$ You | CardChoices$ Artifact.YouCtrl,Creature.YouCtrl | "
+                                           "AnyNumber$ True | ChoiceAmount$ %1 | ChoiceExactly$ True | "
+                                           "ChoicePrompt$ Tap %1 permanent(s) to waterbend")
+                                .arg(waterbendTaps)));
+                    }
                     paidBy = payer->getPlayerId();
                     break;
                 }

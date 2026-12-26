@@ -23,11 +23,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -124,10 +124,11 @@ QStringList reasonsOf(const QString &text)
 
 QString lessonWith(const QString &cost)
 {
-    return QStringLiteral("Name:Test Lesson\nManaCost:3 U\nTypes:Sorcery Lesson\n"
-                          "A:SP$ Draw | NumCards$ 3 | SubAbility$ DBDiscard\n"
-                          "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | UnlessCost$ %1 | "
-                          "UnlessPayer$ You\n")
+    return QStringLiteral(
+               "Name:Test Lesson\nManaCost:3 U\nTypes:Sorcery Lesson\n"
+               "A:SP$ Draw | NumCards$ 3 | SubAbility$ DBDiscard\n"
+               "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | UnlessCost$ %1 | "
+               "UnlessPayer$ You\n")
         .arg(cost);
 }
 
