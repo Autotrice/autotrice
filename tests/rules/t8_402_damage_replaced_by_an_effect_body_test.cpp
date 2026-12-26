@@ -36,8 +36,8 @@ TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectToSourceControllerIsS
     EXPECT_TRUE(effect.replacements.contains(QStringLiteral("DamageEvent")));
 }
 
-// Reverberation: a redirect with no victim filter is not read yet (the body parser needs a named victim).
-TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectWithoutVictimStaysManual)
+// Reverberation: a redirect with no victim filter is read (t8-904): the remembered source's damage to anything.
+TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectWithoutVictimIsSupported)
 {
     const QMap<QString, QString> svars{
         {"DamageEvent",
@@ -45,9 +45,7 @@ TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectWithoutVictimStaysMan
                         "DamageTarget$ ReplacedSourceController")},
         {"SelflessDmg", kMirrorStrikeBody}};
     const EffectStaticSpec effect = effectOf(svars);
-    EXPECT_FALSE(effect.supported());
-    EXPECT_TRUE(effect.reasons.contains(QStringLiteral("replacement:DamageDone.body:ReplaceEffect")))
-        << effect.reasons.join(",").toStdString();
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
 // A redirect to the source's controller whose source is not the remembered set has no source to read: manual.
